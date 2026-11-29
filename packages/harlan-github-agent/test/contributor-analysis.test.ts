@@ -72,7 +72,7 @@ describe('contributor analysis', () => {
       await pilot.poll(signal)
       expect(requests).toBe(2)
       expect(analyze).toHaveBeenCalledTimes(1)
-      expect(pilot.status().runs.filter(run => run.result !== null)).toEqual([
+      expect(pilot.status().runs).toEqual([
         expect.objectContaining({ number: 12, result: finding }),
       ])
     }

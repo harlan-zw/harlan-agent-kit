@@ -175,8 +175,12 @@ export function openContributorAnalysisStore(path: string) {
         FROM contributor_analysis_runs JOIN contributor_grants USING (grantId)
         WHERE contributor_analysis_runs.repository = ?
           AND (result IS NOT NULL OR error IS NOT NULL OR contributor_grants.revokedAt IS NULL)
+          AND contributor_analysis_runs.id IN (
+            SELECT MAX(id) FROM contributor_analysis_runs
+            WHERE repository = ? GROUP BY kind, number, revision
+          )
         ORDER BY contributor_analysis_runs.id DESC LIMIT 30
-      `).all(repository) as unknown as Array<Omit<ContributorAnalysisRun, 'snapshot' | 'result'> & { snapshot: string | null, result: string | null }>
+      `).all(repository, repository) as unknown as Array<Omit<ContributorAnalysisRun, 'snapshot' | 'result'> & { snapshot: string | null, result: string | null }>
       return rows.map(row => ({
         ...row,
         snapshot: row.snapshot === null ? null : JSON.parse(row.snapshot),
