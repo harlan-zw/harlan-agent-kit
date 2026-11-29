@@ -1,5 +1,6 @@
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { BrowserAuth } from './browser-auth.ts'
+import type { createContributorAnalysis } from './contributor-analysis.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
 import type { EmergencyProxy } from './emergency-isolation.ts'
 import type { AgentHost, AgentSlotLimits, HostAgentPool, HostCapacity } from './host-capacity.ts'
@@ -22,6 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { assertBodySize, createError, createEventStream, H3, setResponseStatus } from 'h3'
 import { parseAgentFeedback } from './agent-feedback.ts'
 import { parseAgentSelection } from './agent-profile.ts'
+import { parseContributorTrustChange } from './contributor-analysis.ts'
 import { parseDesktopEvents, parseDesktopFailure, parseDesktopReport, parseDesktopWorktree } from './desktop-protocol.ts'
 import { registerEmergencyRoutes } from './emergency-routes.ts'
 import { parseAgentSlots } from './host-capacity.ts'
@@ -37,6 +39,7 @@ import { parseTimelineWindow, timelineWindowMessage } from './timeline.ts'
 
 export interface AgentAppOptions {
   emergencyIsolation?: EmergencyProxy
+  contributorAnalysis?: Pick<ReturnType<typeof createContributorAnalysis>, 'change' | 'status'>
   pullRequestDiff?: ReturnType<typeof createPullRequestDiffSource>
   repairRecovery?: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, string>>
   registerCompletion?: JournalStore['registerCompletion']
@@ -898,6 +901,29 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         limit,
       }),
     }
+  })
+
+  app.get('/api/contributor-analysis', (event) => {
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    return pilot?.status() ?? { _tag: 'Off' }
+  })
+
+  app.post('/api/contributor-analysis/trust', async (event) => {
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    if (pilot === undefined)
+      throw createError({ status: 404, statusText: 'Not Found', message: 'Contributor analysis is unavailable.' })
+    assertBodySize(event, 1024)
+    const change = parseContributorTrustChange(await event.req.json().catch(() => {
+      // Invalid JSON is handled by the same 400 response as an invalid trust request.
+      return undefined
+    }))
+    if (change === undefined)
+      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid GitHub account for contributor trust.' })
+    const signal = AbortSignal.any([event.req.signal, AbortSignal.timeout(15_000), ...(options.shutdownSignal ? [options.shutdownSignal] : [])])
+    const result = await pilot.change(change, signal)
+    if (result._tag === 'Err')
+      throw createError({ status: 409, statusText: 'Conflict', message: result.error })
+    return pilot.status()
   })
 
   app.post('/api/approvals', async (event) => {

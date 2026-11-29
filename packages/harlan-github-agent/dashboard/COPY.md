@@ -7,6 +7,11 @@ owns: words; DESIGN.md owns pixels; ../GLOSSARY.md owns concepts
 
 The dashboard uses short, direct controls and specific state descriptions.
 
+## Contributor analysis
+
+Use **Contributor analysis**, **Trust for analysis**, and **Revoke trust**.
+Explain the scope with “Issue work and Repair still need approval.”
+
 ## Canonical assets
 
 | Asset | String | Where |

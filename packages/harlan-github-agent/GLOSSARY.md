@@ -81,6 +81,8 @@ did not cover it.
 | Protected path | `isProtectedPath`, fixed in code | Controller | Any one changed holds Auto merge for that head commit | protected path |
 | Publication | `review_publications` | Journal | N to 1 Review run | automated review |
 | Approval | `pull_request_approvals` or `tasks.kind = issue_work` | Controller | N to 1 Revision | approval |
+| Contributor analysis | `contributor_analysis_runs` | Controller | Private Issue triage or pull request review from a public snapshot | none |
+| Contributor trust | `contributor_grants` | Controller | One revocable analysis grant per GitHub account and Repository | none |
 | Legacy issue cutoff | `issue_cutoff` | Configuration | One per service | none |
 | Action required | `tasks.state_tag` | Scheduler | One Task state | action required |
 | Incident | `incidents` | Controller | N to 1 Repository mapping, Task, or the service | incident |

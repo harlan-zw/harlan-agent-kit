@@ -1363,6 +1363,7 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, LoggedFin
   setRepositoryPaused: (github: string, paused: boolean) => boolean
   /** True when a person has trusted the controller to write to this repository. */
   mayWriteRepository: (github: string) => boolean
+  isRepositoryPaused: (github: string) => boolean
   /** Trusts, or stops trusting, the controller to write to one repository. */
   setRepositoryWritesEnabled: (github: string, writesEnabled: boolean) => boolean
   /** Records a poll with identity derived from the normalized subject. */
@@ -18290,6 +18291,7 @@ export function openJournalStore(
     pauseAgents,
     setRepositoryPaused,
     mayWriteRepository,
+    isRepositoryPaused: github => database.prepare('SELECT 1 FROM repositories WHERE github = ? AND paused = 1').get(github) !== undefined,
     setRepositoryWritesEnabled,
     recordObservation,
     recordPollObservation,

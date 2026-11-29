@@ -45,6 +45,12 @@ repositories:
 `
 
 describe('configuration boundary', () => {
+  it('configures one optional contributor analysis repository', () => {
+    const enabled = parseConfigText(`${configText}\ncontributor_analysis_repository: harlan-zw/brundlefly\n`)
+    expect(enabled._tag === 'Ok' && enabled.value.contributorAnalysisRepository).toBe('harlan-zw/brundlefly')
+    const multiple = parseConfigText(`${configText}\ncontributor_analysis_repository: [harlan-zw/brundlefly, harlan-zw/example]\n`)
+    expect(multiple._tag === 'Err' && multiple.error.map(issue => issue.path)).toContain('$.contributor_analysis_repository')
+  })
   it('requires private Agent sessions and one public origin before enabling public terminals', () => {
     const configured = configText.replace('server:', 'server:\n  public_terminal_sessions: true\n  agent_sessions: true\n  browser_origins: [https://agent.example.com]')
     const valid = parseConfigText(configured)

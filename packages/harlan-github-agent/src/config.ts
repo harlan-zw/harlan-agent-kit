@@ -965,6 +965,12 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   if (allowedOwners !== undefined && new Set(allowedOwners.map(owner => owner.toLowerCase())).size !== allowedOwners.length)
     issues.push({ path: '$.github.allowed_owners', message: 'Expected unique GitHub owners.' })
 
+  const contributorAnalysisRepository = document.value.contributor_analysis_repository
+  if (contributorAnalysisRepository !== undefined
+    && (typeof contributorAnalysisRepository !== 'string' || !/^[\w-]+\/[\w.-]+$/.test(contributorAnalysisRepository))) {
+    issues.push({ path: '$.contributor_analysis_repository', message: 'Expected one GitHub repository as owner/name.' })
+  }
+
   const host = server === undefined ? undefined : requiredString(server, 'host', '$.server', issues)
   const portValue = server?.port
   const port = typeof portValue === 'number' && Number.isInteger(portValue) && portValue > 0 && portValue <= 65_535
@@ -1134,6 +1140,7 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     server: { host, port, allowedOrigin, frameAncestors, agentSessions, agentSessionsCodexMode, browserOrigins: browserOrigins ?? [], publicTerminalSessions },
     webhook,
     classification,
+    ...(typeof contributorAnalysisRepository === 'string' ? { contributorAnalysisRepository } : {}),
     triggers,
     storage: { path: storagePath },
     trustedCheckoutRoots,
