@@ -1,10 +1,12 @@
+import type { PublicContributorSource } from '../src/contributor-snapshots.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { createContributorAnalysis, openContributorAnalysisStore } from '../src/contributor-analysis.ts'
 import { createPublicContributorSource } from '../src/contributor-snapshots.ts'
-import { ok } from '../src/result.ts'
+import { err, ok } from '../src/result.ts'
 
 const repository = 'harlan-zw/brundlefly'
 const account = { id: 42, login: 'alice' }
@@ -18,7 +20,7 @@ function controller(path = ':memory:', selectedRepository = repository) {
   const source = {
     account: vi.fn(async () => ok(account)),
     candidates: vi.fn(async () => ok([issue])),
-    snapshot: vi.fn(async () => ok({ kind: 'issue' as const, base: commit, files: [] })),
+    snapshot: vi.fn<PublicContributorSource['snapshot']>(async () => ok({ kind: 'issue', base: commit, files: [] })),
   }
   const analyze = vi.fn(async () => ok(finding))
   let time = new Date('2026-11-30T00:00:00.000Z')
@@ -35,6 +37,139 @@ function controller(path = ':memory:', selectedRepository = repository) {
 }
 
 describe('contributor analysis', () => {
+  it('retries an unchanged issue after HTTP 503 and saves exactly one successful result', async () => {
+    const { pilot, source, analyze, setTime } = controller()
+    let requests = 0
+    const publicSource = createPublicContributorSource({
+      repository,
+      fetch: async (input) => {
+        if (String(input).endsWith('/commits/main')) {
+          requests++
+          return requests === 1
+            ? new Response(null, { status: 503 })
+            : Response.json({ sha: commit, commit: { tree: { sha: commit } } })
+        }
+        return String(input).includes('/git/trees/')
+          ? Response.json({ sha: commit, truncated: false, tree: [
+              { path: 'README.md', type: 'blob', mode: '100644', sha: commit, size: 5 },
+            ] })
+          : Response.json({ sha: commit, encoding: 'base64', content: 'SGVsbG8=' })
+      },
+    })
+    source.snapshot.mockImplementation(publicSource.snapshot)
+    const signal = new AbortController().signal
+    try {
+      await pilot.change({ action: 'grant', login: 'alice' }, signal)
+      await pilot.poll(signal)
+      expect(pilot.status().runs[0]?.error).toContain('HTTP 503')
+      await pilot.poll(signal)
+      expect(requests).toBe(1)
+      setTime('2026-11-30T00:05:01.000Z')
+      await pilot.poll(signal)
+      expect(requests).toBe(2)
+      expect(pilot.status().runs[0]?.result).toEqual(finding)
+      setTime('2026-12-01T00:05:02.000Z')
+      await pilot.poll(signal)
+      expect(requests).toBe(2)
+      expect(analyze).toHaveBeenCalledTimes(1)
+      expect(pilot.status().runs.filter(run => run.result !== null)).toEqual([
+        expect.objectContaining({ number: 12, result: finding }),
+      ])
+    }
+    finally { pilot.close() }
+  })
+
+  it('recovers an abandoned claim after restart without accepting its late result', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'contributor-analysis-'))
+    const path = join(directory, 'pilot.sqlite')
+    const storage = openContributorAnalysisStore(path)
+    const start = new Date('2026-11-30T00:00:00.000Z')
+    storage.grant(repository, account, start.toISOString())
+    const grant = storage.grants(repository)[0]!
+    const candidate = { ...issue, revision: 'unchanged' }
+    const abandoned = storage.claim(repository, candidate, grant, start)!
+    storage.close()
+    const restarted = openContributorAnalysisStore(path)
+    try {
+      expect(restarted.claim(repository, candidate, restarted.grants(repository)[0]!, new Date('2026-11-30T00:02:00.000Z'))).toBeUndefined()
+      const retry = restarted.claim(repository, candidate, restarted.grants(repository)[0]!, new Date('2026-11-30T00:05:01.000Z'))
+      expect(retry).toBeDefined()
+      restarted.finish(abandoned, { base: commit }, ok(finding))
+      expect(restarted.runs(repository, start).filter(run => run.result !== null)).toEqual([])
+      restarted.finish(retry!, { base: commit }, ok(finding))
+      expect(restarted.runs(repository, start).filter(run => run.result !== null)).toEqual([
+        expect.objectContaining({ result: finding }),
+      ])
+    }
+    finally {
+      restarted.close()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('bounds retries and counts failed claims toward daily limits', () => {
+    const storage = openContributorAnalysisStore(':memory:')
+    const start = new Date('2026-11-30T00:00:00.000Z')
+    storage.grant(repository, account, start.toISOString())
+    const grant = storage.grants(repository)[0]!
+    const candidate = { ...issue, revision: 'unchanged' }
+    try {
+      for (const at of ['2026-11-30T00:00:00Z', '2026-11-30T00:05:01Z', '2026-12-01T00:05:02Z']) {
+        const id = storage.claim(repository, candidate, grant, new Date(at))
+        expect(id).toBeDefined()
+        storage.finish(id!, null, err('Source unavailable'))
+        if (at === '2026-11-30T00:05:01Z') {
+          expect(storage.claim(repository, { ...candidate, number: 13 }, grant, new Date('2026-11-30T01:00:00Z'))).toBeUndefined()
+        }
+      }
+      expect(storage.claim(repository, candidate, grant, new Date('2026-12-02T00:00:00Z'))).toBeUndefined()
+    }
+    finally { storage.close() }
+  })
+
+  it('preserves legacy results and recovers legacy unfinished claims', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'contributor-analysis-'))
+    const path = join(directory, 'pilot.sqlite')
+    const legacy = new DatabaseSync(path)
+    legacy.exec(`
+      CREATE TABLE contributor_grants (
+        grantId INTEGER PRIMARY KEY, repository TEXT NOT NULL, id INTEGER NOT NULL,
+        login TEXT NOT NULL, grantedAt TEXT NOT NULL, revokedAt TEXT
+      ) STRICT;
+      CREATE TABLE contributor_analysis_runs (
+        id INTEGER PRIMARY KEY, repository TEXT NOT NULL,
+        grantId INTEGER NOT NULL REFERENCES contributor_grants (grantId),
+        kind TEXT NOT NULL CHECK (kind IN ('issue', 'pull_request')),
+        number INTEGER NOT NULL, revision TEXT NOT NULL, startedAt TEXT NOT NULL,
+        snapshot TEXT, result TEXT, error TEXT,
+        UNIQUE (repository, kind, number, revision)
+      ) STRICT;
+      CREATE INDEX contributor_analysis_recent ON contributor_analysis_runs (repository, startedAt);
+    `)
+    const at = '2026-11-30T00:00:00.000Z'
+    legacy.prepare('INSERT INTO contributor_grants VALUES (1, ?, ?, ?, ?, NULL)').run(repository, account.id, account.login, at)
+    const insert = legacy.prepare(`
+      INSERT INTO contributor_analysis_runs VALUES (?, ?, 1, 'issue', ?, 'unchanged', ?, NULL, ?, NULL)
+    `)
+    insert.run(1, repository, 12, at, JSON.stringify(finding))
+    insert.run(2, repository, 13, at, null)
+    legacy.close()
+    const storage = openContributorAnalysisStore(path)
+    const now = new Date('2026-12-01T00:00:01.000Z')
+    try {
+      const grant = storage.grants(repository)[0]!
+      expect(storage.claim(repository, { ...issue, revision: 'unchanged' }, grant, now)).toBeUndefined()
+      const retry = storage.claim(repository, { ...issue, number: 13, revision: 'unchanged' }, grant, now)
+      expect(retry).toBeDefined()
+      storage.finish(retry!, { base: commit }, ok(finding))
+      expect(storage.runs(repository, now).filter(run => run.result !== null).map(run => run.number)).toEqual([13, 12])
+    }
+    finally {
+      storage.close()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('runs only for a grant matching the stable account ID and records one result per revision', async () => {
     const { pilot, source, analyze } = controller()
     try {
@@ -87,7 +222,7 @@ describe('contributor analysis', () => {
   })
 
   it('discards a result if the grant was revoked while it ran, even after a new grant', async () => {
-    const { pilot, analyze } = controller()
+    const { pilot, analyze, setTime } = controller()
     const signal = new AbortController().signal
     try {
       await pilot.change({ action: 'grant', login: 'alice' }, signal)
@@ -98,6 +233,10 @@ describe('contributor analysis', () => {
       })
       await pilot.poll(signal)
       expect(pilot.status().runs).toEqual([])
+      setTime('2026-11-30T00:05:01.000Z')
+      await pilot.poll(signal)
+      expect(analyze).toHaveBeenCalledTimes(2)
+      expect(pilot.status().runs).toEqual([expect.objectContaining({ result: finding })])
     }
     finally { pilot.close() }
   })

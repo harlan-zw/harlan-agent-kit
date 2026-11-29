@@ -72,20 +72,7 @@ export type ContributorAnalysisStatus
 
 export function openContributorAnalysisStore(path: string) {
   const database = new DatabaseSync(path)
-  database.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA foreign_keys = ON;
-    PRAGMA busy_timeout = 3000;
-    CREATE TABLE IF NOT EXISTS contributor_grants (
-      grantId INTEGER PRIMARY KEY,
-      repository TEXT NOT NULL,
-      id INTEGER NOT NULL,
-      login TEXT NOT NULL,
-      grantedAt TEXT NOT NULL,
-      revokedAt TEXT
-    ) STRICT;
-    CREATE UNIQUE INDEX IF NOT EXISTS contributor_active_grant
-      ON contributor_grants (repository, id) WHERE revokedAt IS NULL;
+  const runTable = `
     CREATE TABLE IF NOT EXISTS contributor_analysis_runs (
       id INTEGER PRIMARY KEY,
       repository TEXT NOT NULL,
@@ -96,11 +83,41 @@ export function openContributorAnalysisStore(path: string) {
       startedAt TEXT NOT NULL,
       snapshot TEXT,
       result TEXT,
-      error TEXT,
-      UNIQUE (repository, kind, number, revision)
+      error TEXT
     ) STRICT;
+  `
+  database.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 3000;
+    BEGIN IMMEDIATE;
+    CREATE TABLE IF NOT EXISTS contributor_grants (
+      grantId INTEGER PRIMARY KEY,
+      repository TEXT NOT NULL,
+      id INTEGER NOT NULL,
+      login TEXT NOT NULL,
+      grantedAt TEXT NOT NULL,
+      revokedAt TEXT
+    ) STRICT;
+    CREATE UNIQUE INDEX IF NOT EXISTS contributor_active_grant
+      ON contributor_grants (repository, id) WHERE revokedAt IS NULL;
+    ${runTable}
+  `)
+  // Older stores reserve a revision forever. Keep their history while allowing new claims.
+  if (database.prepare('PRAGMA index_list(\'contributor_analysis_runs\')').all().some(index => index.origin === 'u')) {
+    database.exec(`
+      ALTER TABLE contributor_analysis_runs RENAME TO contributor_analysis_runs_legacy;
+      ${runTable}
+      INSERT INTO contributor_analysis_runs SELECT * FROM contributor_analysis_runs_legacy;
+      DROP TABLE contributor_analysis_runs_legacy;
+    `)
+  }
+  database.exec(`
     CREATE INDEX IF NOT EXISTS contributor_analysis_recent
       ON contributor_analysis_runs (repository, startedAt);
+    CREATE INDEX IF NOT EXISTS contributor_analysis_revision
+      ON contributor_analysis_runs (repository, kind, number, revision);
+    COMMIT;
   `)
   return {
     grant(repository: string, account: ContributorAccount, at: string): void {
@@ -123,6 +140,7 @@ export function openContributorAnalysisStore(path: string) {
     },
     claim(repository: string, candidate: RunIdentity, grant: AnalysisGrant, now: Date): number | undefined {
       const since = new Date(now.getTime() - 86_400_000).toISOString()
+      const retryBefore = new Date(now.getTime() - 300_000).toISOString()
       const result = database.prepare(`
         INSERT INTO contributor_analysis_runs (repository, grantId, kind, number, revision, startedAt)
         SELECT ?, ?, ?, ?, ?, ?
@@ -130,8 +148,12 @@ export function openContributorAnalysisStore(path: string) {
           AND (SELECT COUNT(*) FROM contributor_analysis_runs WHERE repository = ? AND startedAt > ?) < 6
           AND (SELECT COUNT(*) FROM contributor_analysis_runs JOIN contributor_grants USING (grantId)
             WHERE contributor_analysis_runs.repository = ? AND contributor_grants.id = ? AND startedAt > ?) < 2
-        ON CONFLICT (repository, kind, number, revision) DO NOTHING
-      `).run(repository, grant.grantId, candidate.kind, candidate.number, candidate.revision, now.toISOString(), grant.grantId, repository, since, repository, grant.id, since)
+          AND NOT EXISTS (SELECT 1 FROM contributor_analysis_runs
+            WHERE repository = ? AND kind = ? AND number = ? AND revision = ?
+              AND (result IS NOT NULL OR startedAt > ?))
+          AND (SELECT COUNT(*) FROM contributor_analysis_runs
+            WHERE repository = ? AND kind = ? AND number = ? AND revision = ?) < 3
+      `).run(repository, grant.grantId, candidate.kind, candidate.number, candidate.revision, now.toISOString(), grant.grantId, repository, since, repository, grant.id, since, repository, candidate.kind, candidate.number, candidate.revision, retryBefore, repository, candidate.kind, candidate.number, candidate.revision)
       return result.changes === 1 ? Number(result.lastInsertRowid) : undefined
     },
     live(grantId: number): boolean {
@@ -141,6 +163,10 @@ export function openContributorAnalysisStore(path: string) {
       database.prepare(`
         UPDATE contributor_analysis_runs SET snapshot = ?, result = ?, error = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM contributor_grants WHERE grantId = contributor_analysis_runs.grantId AND revokedAt IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM contributor_analysis_runs AS newer
+            WHERE newer.repository = contributor_analysis_runs.repository
+              AND newer.kind = contributor_analysis_runs.kind AND newer.number = contributor_analysis_runs.number
+              AND newer.revision = contributor_analysis_runs.revision AND newer.id > contributor_analysis_runs.id)
       `).run(snapshot === null ? null : JSON.stringify(snapshot), result._tag === 'Ok' ? JSON.stringify(result.value) : null, result._tag === 'Err' ? result.error : null, runId)
     },
     runs(repository: string, now: Date): ContributorAnalysisRun[] {
