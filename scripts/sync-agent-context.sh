@@ -37,6 +37,11 @@ tools_sync="$script_dir/agent-tools.ts"
 tools_sync_suffix='.local/share/harlan-agent-kit/agent-tools.ts'
 plugins_sync="$script_dir/agent-plugins.ts"
 plugins_sync_suffix='.local/share/harlan-agent-kit/agent-plugins.ts'
+# dev-browser 0.2 ships idle cleanup disabled, so each task browser lives until
+# the daemon dies. The leak used every inotify instance on the desktop.
+# The daemon reads this file on each request, so no restart is needed.
+dev_browser_config="$script_dir/dev-browser-config.json"
+dev_browser_config_suffix='.dev-browser/config.json'
 # Plugins read one fixed checkout on every host. A run from a worktree or the service clone
 # must not move them, because wt removes worktrees and the service clone moves on deploy.
 plugin_checkout="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
@@ -100,6 +105,7 @@ require_sources() {
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
   [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
   [ -f "$plugins_sync" ] || fail "The plugin sync is missing: $plugins_sync"
+  [ -f "$dev_browser_config" ] || fail "The dev-browser config is missing: $dev_browser_config"
   [ -f "$check_runner" ] || fail "The check command is missing: $check_runner"
   [ -f "$shared_check" ] || fail "Check is missing: $shared_check"
   for source in "$agent_cli" "$agent_cli_plan" "$hogwild_scripts/hw.ts" "$hogwild_scripts/plan.ts"; do
@@ -217,6 +223,8 @@ sync_local() {
   install -m 755 "$github_wrapper" "$target_home/$github_cli_suffix"
   install -m 644 "$tools_sync" "$target_home/$tools_sync_suffix"
   install -m 644 "$plugins_sync" "$target_home/$plugins_sync_suffix"
+  mkdir -p "$target_home/$(dirname "$dev_browser_config_suffix")"
+  install -m 644 "$dev_browser_config" "$target_home/$dev_browser_config_suffix"
   install -m 755 "$check_runner" "$target_home/$check_install_suffix"
   install -m 755 "$check_runner" "$target_home/$check_cli_suffix"
   install -m 755 "$shared_check" "$target_home/$shared_check_install_suffix"
@@ -263,6 +271,7 @@ opencode_remote_targets() {
   printf '%s\n' "$hogwild_home/$github_cli_suffix"
   printf '%s\n' "$hogwild_home/$tools_sync_suffix"
   printf '%s\n' "$hogwild_home/$plugins_sync_suffix"
+  printf '%s\n' "$hogwild_home/$dev_browser_config_suffix"
   printf '%s\n' "$hogwild_home/$check_install_suffix"
   printf '%s\n' "$hogwild_home/$check_cli_suffix"
   printf '%s\n' "$hogwild_home/$shared_check_install_suffix"
@@ -284,6 +293,7 @@ opencode_local_sources() {
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$tools_sync"
   printf '%s\n' "$plugins_sync"
+  printf '%s\n' "$dev_browser_config"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$shared_check"
@@ -305,7 +315,7 @@ sync_hogwild() {
   codex_hooks_hash=$(sha256sum "$local_staging/hooks.json" | cut -d' ' -f1)
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts'"
+    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts' '$hogwild_home/$(dirname "$dev_browser_config_suffix")'"
   record_staged "$hogwild_home/.claude/CLAUDE.md.$stage_token"
   if ! scp "$local_staging/CLAUDE.md" "$hogwild_host:$hogwild_home/.claude/CLAUDE.md.$stage_token"; then
     fail 'Hogwild did not receive Claude instructions.'
@@ -334,7 +344,7 @@ sync_hogwild() {
       fail "Hogwild did not receive $(basename "$source")."
     fi
     case "$target" in
-      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$worker_context_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
+      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$worker_context_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/$dev_browser_config_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
       *) mode=755 ;;
     esac
     staged_list="$staged_list '$target.$stage_token'"
