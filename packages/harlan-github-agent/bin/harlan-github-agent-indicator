@@ -58,10 +58,11 @@ def request_agent_control(action):
         raise ValueError(f'Unsupported agent control action: {action}')
     request = urllib.request.Request(
         f'{DASHBOARD_URL}api/agents/{action}',
-        data=b'',
+        data=b'{"source":"tray"}',
         method='POST',
         headers={
             'Authorization': dashboard_authorization(),
+            'Content-Type': 'application/json',
             'Origin': DASHBOARD_ORIGIN,
         },
     )
@@ -776,9 +777,9 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
         menu.append(section_item('Controls'))
         menu.append(submenu_item(agent_provider_label(dashboard), agent_selection_items(dashboard, select_agent)))
         control_label, action = agent_control_action(dashboard.get('agentControl', {'_tag': 'Running'}))
-        control_item = menu_item(control_label)
+        control_item = menu_item('Pause new Tasks' if action == 'pause' else control_label)
         control_item.connect('activate', lambda *_args: set_agent_control(action))
-        menu.append(control_item)
+        menu.append(submenu_item(control_label, [control_item]) if action == 'pause' else control_item)
         restart = dashboard.get('restartRequest')
         restart_active = restart is not None and restart.get('_tag') in ('Requested', 'Restarting')
         restart_item = menu_item(

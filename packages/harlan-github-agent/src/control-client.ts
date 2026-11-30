@@ -456,8 +456,8 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       const suffix = search.size === 0 ? '' : `?${search.toString()}`
       return request({ method: 'GET', path: `api/workflow-events${suffix}`, parse: parseWorkflowEvents })
     },
-    pause: () => request({ method: 'POST', path: 'api/agents/pause', parse: parseAgentControl }),
-    resume: () => request({ method: 'POST', path: 'api/agents/resume', parse: parseAgentControl }),
+    pause: () => request({ method: 'POST', path: 'api/agents/pause', body: { source: 'cli' }, parse: parseAgentControl }),
+    resume: () => request({ method: 'POST', path: 'api/agents/resume', body: { source: 'cli' }, parse: parseAgentControl }),
     restart: () => request({ method: 'POST', path: 'api/service/restart', body: { source: 'helper' }, parse: parseRestartRequest, acceptedStatuses: [202] }),
     reloadExternalWatches: () => request({ method: 'POST', path: 'api/external-watches/reload', parse: parseExternalWatchReload }),
     update: targetCommit => request({ method: 'POST', path: 'api/service/update', body: { source: 'helper', ...(targetCommit === undefined ? {} : { targetCommit }) }, parse: parseRestartRequest, acceptedStatuses: [202] }),

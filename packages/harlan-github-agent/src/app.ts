@@ -56,6 +56,7 @@ export interface AgentAppOptions {
   hostSlotPolicy?: () => { hogwild: number, desktop: number, desktopMaintenanceReserve?: number }
   pauseAgents?: (at: string) => ReturnType<JournalStore['pauseAgents']> | Promise<ReturnType<JournalStore['pauseAgents']>>
   resumeAgents?: (at: string) => ReturnType<JournalStore['resumeAgents']> | Promise<ReturnType<JournalStore['resumeAgents']>>
+  logAgentControlRequest?: (action: 'pause' | 'resume', source: 'dashboard' | 'tray' | 'cli' | 'helper' | 'unknown') => void
   /** Dated rates and an hourly value for Payback. Absent leaves every cost unpriced. */
   paybackPricing?: PaybackPricing
   store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident'>
@@ -665,9 +666,23 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return write(request.host, request.slots)
   })
 
-  app.post('/api/agents/pause', () => (options.pauseAgents ?? options.store.pauseAgents)(options.now().toISOString()))
-
-  app.post('/api/agents/resume', () => (options.resumeAgents ?? options.store.resumeAgents)(options.now().toISOString()))
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/api/agents/${action}`, async (event) => {
+      const at = options.now().toISOString()
+      assertBodySize(event, 1024)
+      const body = await event.req.text()
+      let source: unknown
+      try {
+        source = (JSON.parse(body) as { source?: unknown } | null)?.source
+      }
+      catch {
+        // Older clients need no body. Log those requests as unknown.
+      }
+      options.logAgentControlRequest?.(action, source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper' ? source : 'unknown')
+      const control = action === 'pause' ? options.pauseAgents ?? options.store.pauseAgents : options.resumeAgents ?? options.store.resumeAgents
+      return control(at)
+    })
+  }
 
   app.post('/api/service/restart', async (event) => {
     const body = await event.req.json().catch(() => {

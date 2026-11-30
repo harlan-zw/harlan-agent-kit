@@ -592,11 +592,13 @@ describe('dashboard HTTP app', () => {
 
   it('pauses and resumes new agent work', async () => {
     const controls: unknown[] = []
+    const logAgentControlRequest = vi.fn()
     const app = createAgentApp({
       allowedOrigin,
       dashboardPassword,
       dashboardRoot,
       now,
+      logAgentControlRequest,
       store: {
         ...agentControls,
         approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
@@ -617,12 +619,22 @@ describe('dashboard HTTP app', () => {
     })
     const headers = { authorization, host: allowedHost, origin: allowedOrigin }
 
-    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
+    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'tray' }),
+    })
     const resumed = await app.request(`http://${allowedHost}/api/agents/resume`, { method: 'POST', headers })
+    const refused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, origin: 'http://evil.local' },
+    })
 
     expect(await paused.json()).toEqual({ _tag: 'Paused', pausedAt: now().toISOString() })
     expect(await resumed.json()).toEqual({ _tag: 'Running' })
     expect(controls).toEqual([{ _tag: 'Pause', at: now().toISOString() }, { _tag: 'Resume', at: now().toISOString() }])
+    expect(refused.status).toBe(403)
+    expect(logAgentControlRequest.mock.calls).toEqual([['pause', 'tray'], ['resume', 'unknown']])
   })
 
   it('sends desktopMaintenanceReserve=0 to protocol 16 desktop clients and keeps active reserve for protocol 15', async () => {

@@ -103,7 +103,9 @@ Link existing issues for ongoing actions. Keep archive maintenance inside the ru
 Other Routines keep their shared tracking issue.
 For weekly production D1 review, apply [d1-query-review](../../d1-query-review/SKILL.md).
 
-Use `pause`, `resume`, `restart`, `update`, or `cancel --task TASK_ID` for the matching durable control.
+Use `pause --confirm-global` only for an explicitly requested hold across every repository.
+Use the repository Pause action in Watching for a hold on one repository.
+Use `resume`, `restart`, `update`, or `cancel --task TASK_ID` for the matching durable control.
 Every command prints one JSON value. A tagged JSON error exits with status 1.
 `watch-pr` streams changed pull request states to stderr and prints its terminal state to stdout.
 It uses the authenticated Service stream, without polling GitHub.

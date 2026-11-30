@@ -297,7 +297,7 @@ Repeated requests return the existing queued or running Task.
 Target another instance with its URL and password file:
 
 ```bash
-harlan-github-agent control pause --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
+harlan-github-agent control pause --confirm-global --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control resume --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control restart --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control update --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password

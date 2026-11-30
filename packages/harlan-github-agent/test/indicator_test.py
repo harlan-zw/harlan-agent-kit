@@ -536,6 +536,23 @@ class IndicatorDisplayTest(unittest.TestCase):
             ('▶ Resume agents', 'resume'),
         )
 
+    def test_requests_pause_only_from_the_submenu_action(self):
+        stub = StubIndicator()
+        actions = []
+        indicator.build_menu(
+            stub,
+            {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': {'agentControl': {'_tag': 'Running'}}}},
+            None,
+            lambda: None,
+            actions.append,
+            lambda *_args: None,
+        )
+        pause = next(item for item in stub.menus[0].get_children() if item.get_label() == '⏸ Pause agents')
+        pause.emit('activate')
+        self.assertEqual(actions, [])
+        pause.get_submenu().get_children()[0].emit('activate')
+        self.assertEqual(actions, ['pause'])
+
     def test_selection_mode_label(self):
         self.assertIsNone(indicator.selection_mode_label({'selectionMode': 'auto'}))
         self.assertIn('Manual selection', indicator.selection_mode_label({'selectionMode': 'manual'}))
@@ -759,6 +776,7 @@ class AgentControlRequestTest(unittest.TestCase):
         self.assertEqual(result, {'_tag': 'Paused', 'pausedAt': '2026-08-14T00:00:00.000Z'})
         self.assertEqual(request.full_url, 'https://hogwild.tailcad325.ts.net/api/agents/pause')
         self.assertEqual(request.get_method(), 'POST')
+        self.assertEqual(json.loads(request.data), {'source': 'tray'})
         self.assertEqual(request.get_header('Origin'), 'https://hogwild.tailcad325.ts.net')
         self.assertEqual(request.get_header('Authorization'), 'Basic YWdlbnQ6c2VjcmV0')
         self.assertEqual(timeout, 3)
