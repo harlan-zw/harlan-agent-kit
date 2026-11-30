@@ -1,5 +1,5 @@
 # Agent provider the service starts with. Codex is the default.
-# opencode runs zai-coding-plan/glm-5.3-flash at the high reasoning effort.
+# opencode runs opencode-go/beam-free at the high reasoning effort.
 # The dashboard and the tray switch the Agent selection without a restart.
 # A switch overrides this value and survives a restart.
 agent:

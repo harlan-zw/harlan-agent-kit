@@ -45,10 +45,12 @@ describe('agent selection parsing', () => {
     expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' } })
   })
 
-  it('accepts GLM 5.3 Flash from OpenCode Go', () => {
+  it('accepts GLM 5.3 Flash and Beam Free from OpenCode Go', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' })
+    const beam = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' })
 
     expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' } })
+    expect(beam).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' } })
   })
 
   it('rejects a model that belongs to the other provider', () => {
@@ -111,9 +113,9 @@ describe('agent profile resolution', () => {
       { opencode: { review_fix: 'medium', issue_triage: 'low' } },
     )
 
-    expect(profile.roles.review_fix).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'medium', reasoningEffortExplicit: true })
-    expect(profile.roles.issue_triage).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'low', reasoningEffortExplicit: true })
-    expect(profile.roles.adversarial_review).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' })
+    expect(profile.roles.review_fix).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'medium', reasoningEffortExplicit: true })
+    expect(profile.roles.issue_triage).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'low', reasoningEffortExplicit: true })
+    expect(profile.roles.adversarial_review).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'high' })
   })
 
   it('applies the configured Reasoning effort only to its own Agent provider', () => {
@@ -223,7 +225,7 @@ describe('agent runtime source', () => {
     expect(before.provider).toBe(codexProvider)
     expect(before.profile.roles.issue_triage.model).toBe('gpt-6.1-sol')
     expect(after.provider).toBe(opencodeProvider)
-    expect(after.profile.roles.issue_triage.model).toBe('zai-coding-plan/glm-5.3-flash')
+    expect(after.profile.roles.issue_triage.model).toBe('opencode-go/beam-free')
   })
 })
 

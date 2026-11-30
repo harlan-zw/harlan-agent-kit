@@ -342,7 +342,7 @@ describe('resolving an automatic Agent selection', () => {
     const after = runtime()
 
     expect(before.profile.roles.adversarial_review.model).toBe('gpt-6.2-sol')
-    expect(after.profile.roles.adversarial_review.model).toBe('zai-coding-plan/glm-5.3-flash')
+    expect(after.profile.roles.adversarial_review.model).toBe('opencode-go/beam-free')
   })
 })
 

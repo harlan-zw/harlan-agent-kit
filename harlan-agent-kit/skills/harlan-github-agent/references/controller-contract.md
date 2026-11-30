@@ -130,7 +130,7 @@ Automatic selection picks the Agent provider by remaining capacity. It walks `or
 
 For `codex`, use `gpt-6.2-sol` with high reasoning for adversarial review. Use `gpt-6.1-sol` with medium reasoning for Repair, conflict resolution, issue triage, issue work, and Baseline repair. Pull request triage needs no Agent: Classification answers it through the `advocaat` package over the Cloudflare AI endpoint.
 
-For `opencode`, use `zai-coding-plan/glm-5.3-flash` at the `high` Reasoning effort for every role. `agent.reasoning_effort.<provider>.<role>` in the configuration replaces one role's default, for example `agent.reasoning_effort.opencode.review_fix: medium`. A pinned Agent selection with an explicit Reasoning effort still wins over the file.
+For `opencode`, use `opencode-go/beam-free` at the `high` Reasoning effort for every role. `agent.reasoning_effort.<provider>.<role>` in the configuration replaces one role's default, for example `agent.reasoning_effort.opencode.review_fix: medium`. A pinned Agent selection with an explicit Reasoning effort still wins over the file.
 
 Use `repositories[].reasoning_effort.<provider>.<role>` to override Reasoning effort for one repository.
 Unlisted roles keep their global setting. An explicit pinned Reasoning effort wins over both scopes.
