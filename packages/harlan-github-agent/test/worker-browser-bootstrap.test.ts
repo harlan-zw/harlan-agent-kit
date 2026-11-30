@@ -7,6 +7,7 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { afterEach, expect, it } from 'vitest'
 import { prepareAgentSandbox } from '../src/agent-sandbox.ts'
+import { besideHomeLayer } from '../src/worker-home-layer.ts'
 import { homeOverlayMissing } from './home-overlay.ts'
 
 const execute = promisify(execFile)
@@ -59,10 +60,11 @@ it.skipIf(homeOverlayMissing)('lazily seeds fresh browser state with Node24 and 
   try {
     const original = JSON.parse(sandbox.environment.HARLAN_AGENT_SANDBOX_ENVIRONMENT!)
     const environment = { ...sandbox.environment, HARLAN_AGENT_SANDBOX_ENVIRONMENT: JSON.stringify({ ...original, NUXTSEO_TOKEN: 'fixture-secret', NPM_CONFIG_USERCONFIG: '/home/agent/private-npmrc' }) }
-    const run = (args: string[]) => execute(sandbox.binary, [...sandbox.args, '/run/agent/host-tools/dev-browser', ...args], { env: environment, timeout: 10_000 })
+    const run = (args: string[], mounts = sandbox.args) => execute(sandbox.binary, [...mounts, '/run/agent/host-tools/dev-browser', ...args], { env: environment, timeout: 10_000 })
     await run(['--help'])
     await expect(readFile(join(f.worker, proofs, 'npm-runtimes'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    const [result, concurrent] = await Promise.all([run(['--headless', '--browser', 'bootstrap-fixture']), run(['--headless', '--browser', 'second-fixture'])])
+    // Concurrent namespaces need separate writable overlays. Both retain the shared browser cache and setup lock.
+    const [result, concurrent] = await Promise.all([run(['--headless', '--browser', 'bootstrap-fixture']), run(['--headless', '--browser', 'second-fixture'], besideHomeLayer(sandbox.args))])
     expect(JSON.parse(result.stdout)).toEqual({ runtime: '/run/agent/node', args: ['--headless', '--browser', 'bootstrap-fixture'], ready: true, token: true })
     expect(JSON.parse(concurrent.stdout).ready).toBe(true)
     expect((await readFile(join(f.worker, proofs, 'npm-runtimes'), 'utf8')).trim()).toBe('/run/agent/browser-node')
