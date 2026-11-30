@@ -33,6 +33,30 @@ afterEach(async () => {
 })
 
 describe('harlan GitHub Agent control CLI', () => {
+  it.each([false, true])('requires explicit global Pause confirmation: %s', async (confirmed) => {
+    const directory = await mkdtemp(join(tmpdir(), 'harlan-pause-cli-'))
+    temporaryDirectories.push(directory)
+    const passwordFile = join(directory, 'password')
+    await writeFile(passwordFile, 'test-password-with-at-least-32-bytes\n', { mode: 0o600 })
+    const requests: unknown[] = []
+    const paused = { _tag: 'Paused', pausedAt: '2026-11-30T01:00:00.000Z' }
+    const server = createServer(async (request, response) => {
+      let body = ''
+      for await (const chunk of request) body += chunk
+      requests.push({ method: request.method, path: request.url, body: JSON.parse(body) })
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify(paused))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as AddressInfo
+    const result = await runControlCli(['control', 'pause', ...(confirmed ? ['--confirm-global'] : []), '--url', `http://127.0.0.1:${address.port}`, '--password-file', passwordFile])
+      .finally(() => new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error))))
+
+    expect(result.code).toBe(confirmed ? 0 : 1)
+    expect(JSON.parse(confirmed ? result.stdout : result.stderr)).toEqual(confirmed ? paused : expect.objectContaining({ _tag: 'GlobalPauseConfirmationRequired' }))
+    expect(requests).toEqual(confirmed ? [{ method: 'POST', path: '/api/agents/pause', body: { source: 'cli', confirmGlobal: true } }] : [])
+  })
+
   it.each(['Completed', 'Missing', 'Running'])('reads focused Task activity: %s', async (state) => {
     const directory = await mkdtemp(join(tmpdir(), 'harlan-activity-cli-'))
     temporaryDirectories.push(directory)
