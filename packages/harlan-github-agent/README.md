@@ -304,6 +304,8 @@ harlan-github-agent control update --url https://harlan-github-agent.localhost -
 harlan-github-agent control cancel --task TASK_ID --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 ```
 
+The Control API requires a JSON body with `confirmGlobal: true` for global Pause.
+
 Recover one retained commit from a failed Logged finding Repair:
 
 ```bash

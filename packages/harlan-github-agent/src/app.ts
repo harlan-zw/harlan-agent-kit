@@ -671,13 +671,17 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       const at = options.now().toISOString()
       assertBodySize(event, 1024)
       const body = await event.req.text()
-      let source: unknown
+      let value: unknown
       try {
-        source = (JSON.parse(body) as { source?: unknown } | null)?.source
+        value = JSON.parse(body)
       }
       catch {
-        // Older clients need no body. Log those requests as unknown.
+        // Resume still accepts an empty body from older clients.
       }
+      const input = value !== null && typeof value === 'object' ? value as { source?: unknown, confirmGlobal?: unknown } : undefined
+      if (action === 'pause' && input?.confirmGlobal !== true)
+        throw createError({ status: 400, message: 'Use the current CLI, dashboard or tray to confirm global Pause.' })
+      const source = input?.source
       options.logAgentControlRequest?.(action, source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper' ? source : 'unknown')
       const control = action === 'pause' ? options.pauseAgents ?? options.store.pauseAgents : options.resumeAgents ?? options.store.resumeAgents
       return control(at)

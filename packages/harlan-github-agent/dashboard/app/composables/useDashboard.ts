@@ -191,7 +191,7 @@ function createDashboard() {
   }
 
   const setAgentControl = (action: 'pause' | 'resume'): Promise<void> =>
-    control(() => $fetch(`/api/agents/${action}`, { method: 'POST', body: { source: 'dashboard' } }))
+    control(() => $fetch(`/api/agents/${action}`, { method: 'POST', body: { source: 'dashboard', confirmGlobal: action === 'pause' } }))
 
   const setSelectionMode = (mode: SelectionMode): Promise<void> =>
     control(() => $fetch('/api/agents/selection-mode', { method: 'POST', body: { mode } }))

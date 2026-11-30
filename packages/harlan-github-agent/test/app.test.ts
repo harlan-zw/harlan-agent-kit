@@ -619,10 +619,11 @@ describe('dashboard HTTP app', () => {
     })
     const headers = { authorization, host: allowedHost, origin: allowedOrigin }
 
+    const unconfirmed = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
     const paused = await app.request(`http://${allowedHost}/api/agents/pause`, {
       method: 'POST',
       headers: { ...headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ source: 'tray' }),
+      body: JSON.stringify({ source: 'tray', confirmGlobal: true }),
     })
     const resumed = await app.request(`http://${allowedHost}/api/agents/resume`, { method: 'POST', headers })
     const refused = await app.request(`http://${allowedHost}/api/agents/pause`, {
@@ -630,6 +631,7 @@ describe('dashboard HTTP app', () => {
       headers: { ...headers, origin: 'http://evil.local' },
     })
 
+    expect(unconfirmed.status).toBe(400)
     expect(await paused.json()).toEqual({ _tag: 'Paused', pausedAt: now().toISOString() })
     expect(await resumed.json()).toEqual({ _tag: 'Running' })
     expect(controls).toEqual([{ _tag: 'Pause', at: now().toISOString() }, { _tag: 'Resume', at: now().toISOString() }])
@@ -966,7 +968,8 @@ describe('dashboard HTTP app', () => {
     const app = createAgentApp({ allowedOrigin, listenOrigin, dashboardPassword, dashboardRoot, now, store: { ...agentControls } as never })
     const response = await app.request(`${listenOrigin}/api/agents/pause`, {
       method: 'POST',
-      headers: { authorization, host: '127.0.0.1:3210', origin: listenOrigin },
+      headers: { authorization, 'host': '127.0.0.1:3210', 'origin': listenOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'cli', confirmGlobal: true }),
     })
 
     expect(response.status).toBe(200)

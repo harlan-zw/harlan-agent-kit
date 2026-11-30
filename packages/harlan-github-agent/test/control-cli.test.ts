@@ -54,7 +54,7 @@ describe('harlan GitHub Agent control CLI', () => {
 
     expect(result.code).toBe(confirmed ? 0 : 1)
     expect(JSON.parse(confirmed ? result.stdout : result.stderr)).toEqual(confirmed ? paused : expect.objectContaining({ _tag: 'GlobalPauseConfirmationRequired' }))
-    expect(requests).toEqual(confirmed ? [{ method: 'POST', path: '/api/agents/pause', body: { source: 'cli' } }] : [])
+    expect(requests).toEqual(confirmed ? [{ method: 'POST', path: '/api/agents/pause', body: { source: 'cli', confirmGlobal: true } }] : [])
   })
 
   it.each(['Completed', 'Missing', 'Running'])('reads focused Task activity: %s', async (state) => {
