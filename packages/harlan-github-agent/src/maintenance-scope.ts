@@ -60,7 +60,11 @@ async function proofAnswer(authority: ReviewProofAuthority | undefined, action: 
   return { _tag: 'Recorded' }
 }
 
-type AdmissionPhase = { _tag: 'Awaiting' } | { _tag: 'Started' } | { _tag: 'AtCapacity' }
+type AdmissionPhase
+  = | { _tag: 'Awaiting' }
+    | { _tag: 'Started' }
+    | { _tag: 'AtCapacity' }
+    | { _tag: 'HostFailure', reason: string }
 async function* executeAttempt(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal, authority?: ReviewProofAuthority): AsyncGenerator<unknown, { _tag: 'Completed' } | { _tag: 'AtCapacity' }> {
   if (signal.aborted)
     throw new Error('The maintenance Task was cancelled.')
@@ -123,8 +127,17 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
         admission = { _tag: 'AtCapacity' }
         continue
       }
+      // The broker can report a failure on stdout before launch or after the worker exits.
+      if (typeof value === 'object' && value !== null && '_tag' in value && (value._tag === 'Unavailable' || value._tag === 'Unknown')) {
+        if (admission._tag === 'AtCapacity' || !('reason' in value) || typeof value.reason !== 'string' || value.reason.trim() === '')
+          throw new Error('The maintenance host failure response is invalid.')
+        admission = { _tag: 'HostFailure', reason: value.reason }
+        continue
+      }
       if (admission._tag === 'AtCapacity')
         throw new Error('The maintenance worker sent a mixed admission response.')
+      if (admission._tag === 'HostFailure')
+        throw new Error('The maintenance worker sent a message after a host failure.')
       admission = { _tag: 'Started' }
       const callback = parseReviewProofCallback(value)
       if (callback !== null) {
@@ -142,6 +155,11 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       return { _tag: 'AtCapacity' }
     if (admission._tag === 'AtCapacity')
       throw new Error('The maintenance admission exit code is invalid.')
+    if (admission._tag === 'HostFailure') {
+      if (code !== 69)
+        throw new Error('The maintenance host failure exit code is invalid.')
+      throw new Error(`The maintenance host reported a failure. ${admission.reason}`)
+    }
     if (code !== 0)
       throw new Error(`The admitted maintenance worker exited with code ${code}. ${stderr.trim()}`)
     return { _tag: 'Completed' }
