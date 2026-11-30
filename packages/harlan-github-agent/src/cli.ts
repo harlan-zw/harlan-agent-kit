@@ -13,6 +13,7 @@ import { createClassificationSource } from './classification.ts'
 import { forwardLeadingOptions } from './cli-leading-options.ts'
 import { invokesSubCommand } from './cli-subcommand.ts'
 import { configuredCheckoutRoots, loadClassificationToken, loadConfig } from './config.ts'
+import { parseContributorTrustChange } from './contributor-analysis.ts'
 import { createControlClient } from './control-client.ts'
 import { loadDashboardPassword } from './dashboard-password.ts'
 import { parseIncidentResolutionRequest } from './incident-resolution.ts'
@@ -72,6 +73,8 @@ type ControlCommandError
     | { _tag: 'InvalidStream', message: string }
     | { _tag: 'InvalidIncidentResolution', message: string }
     | { _tag: 'InvalidReviewTarget', message: string }
+    | { _tag: 'InvalidApprovalTarget', message: string }
+    | { _tag: 'InvalidContributorTrust', message: string }
     | { _tag: 'InvalidIssueTarget', message: string }
     | { _tag: 'InvalidWatchTarget', message: string }
     | { _tag: 'InvalidCompletionTarget', message: string }
@@ -181,12 +184,69 @@ function controlTaskCommand(input: { name: 'activity' | 'cancel', description: s
   })
 }
 
+function approvalCommand(name: 'approve-issue' | 'review-and-repair', description: string) {
+  return defineCommand({
+    meta: { name, description },
+    args: {
+      ...controlConnectionArguments,
+      repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
+      number: { type: 'string', description: 'Issue or pull request number.', required: true },
+      revision: { type: 'string', description: 'Exact Revision ID from the Service.', required: true },
+    },
+    async run({ args }) {
+      const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+      if (target._tag === 'Err' || !/^[a-f\d]{64}$/.test(args.revision)) {
+        writeJson({ _tag: 'InvalidApprovalTarget', message: 'Set a repository, item number, and exact Revision ID.' } satisfies ControlCommandError, process.stderr)
+        process.exitCode = 1
+        return
+      }
+      if (name === 'approve-issue')
+        await runControl(args, client => client.approveIssue(target.value.repository, target.value.number, args.revision))
+      else
+        await runControl(args, client => client.reviewAndRepair(target.value.repository, target.value.number, args.revision))
+    },
+  })
+}
+
 const controlCommand = defineCommand({
   meta: {
     name: 'control',
     description: 'Read and control one running Harlan GitHub Agent service.',
   },
   subCommands: {
+    'contributor-analysis': defineCommand({
+      meta: { name: 'contributor-analysis', description: 'Show the pilot repository, trusted contributors, and recent analysis.' },
+      args: controlConnectionArguments,
+      run: ({ args }) => runControl(args, client => client.contributorAnalysis()),
+    }),
+    'trust-contributor': defineCommand({
+      meta: { name: 'trust-contributor', description: 'Trust one GitHub account for analysis in the pilot repository.' },
+      args: { ...controlConnectionArguments, login: { type: 'string', description: 'GitHub login.', required: true } },
+      async run({ args }) {
+        const change = parseContributorTrustChange({ action: 'grant', login: args.login.replace(/^@/, '') })
+        if (change === undefined) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set a valid GitHub login.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeContributorTrust(change))
+      },
+    }),
+    'revoke-contributor': defineCommand({
+      meta: { name: 'revoke-contributor', description: 'Revoke analysis trust for one GitHub account.' },
+      args: { ...controlConnectionArguments, 'account-id': { type: 'string', description: 'GitHub account ID from contributor-analysis.', required: true } },
+      async run({ args }) {
+        const change = parseContributorTrustChange({ action: 'revoke', accountId: Number(args['account-id']) })
+        if (change === undefined || !/^[1-9]\d*$/.test(args['account-id'])) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set the numeric GitHub account ID.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeContributorTrust(change))
+      },
+    }),
+    'approve-issue': approvalCommand('approve-issue', 'Approve work on an exact Issue Revision.'),
+    'review-and-repair': approvalCommand('review-and-repair', 'Approve Review and Repair for an exact pull request Revision.'),
     'reviews': defineCommand({
       meta: { name: 'reviews', description: 'Show automated review runs, findings, and Review gates for one pull request.' },
       args: {

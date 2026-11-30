@@ -1,3 +1,4 @@
+import type { ContributorAnalysisStatus, ContributorTrustChange } from './contributor-analysis.ts'
 import type { IncidentResolutionReceipt, IncidentResolutionRequest } from './incident-resolution.ts'
 import type { PullRequestWatchOptions, PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
 import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
@@ -5,7 +6,7 @@ import type { HandoffPage, HandoffQuery, PostHandoff, RepositoryHandoff } from '
 import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
 import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
-import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueTriageRerunResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
+import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, PullRequestApprovalResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { parsePullRequestWatchTarget, watchPullRequestStream } from './pull-request-watch.ts'
@@ -67,10 +68,16 @@ export interface ReviewQuery {
 }
 
 type TaskCancellation = Extract<CancelTaskResult, { _tag: 'Cancelled' | 'AlreadyCancelled' }>
+type IssueApproval = Exclude<IssueApprovalResult, { _tag: 'Rejected' }>
+type PullRequestApproval = Exclude<PullRequestApprovalResult, { _tag: 'Rejected' }>
 type Parsed<Value> = Result<Value, string>
 type ResponseParser<Value> = (value: unknown) => Parsed<Value>
 
 export interface ControlClient {
+  contributorAnalysis: () => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
+  changeContributorTrust: (body: ContributorTrustChange) => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
+  approveIssue: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<IssueApproval, ControlApiError>>
+  reviewAndRepair: (repository: string, pullRequestNumber: number, revisionId: string) => Promise<Result<PullRequestApproval, ControlApiError>>
   reviews: (query: ReviewQuery) => Promise<Result<{ runs: ControlReviewRun[] }, ControlApiError>>
   recoverRepair: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, ControlApiError>>
   watchPullRequest: (target: PullRequestWatchTarget, options?: PullRequestWatchOptions) => Promise<Result<PullRequestWatchState, ControlApiError>>
@@ -106,6 +113,39 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function integer(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0
+}
+
+function parseContributorAnalysis(value: unknown): Parsed<ContributorAnalysisStatus> {
+  const input = record(value)
+  if (input?._tag === 'Off')
+    return ok({ _tag: 'Off' })
+  if (input?._tag !== 'Enabled' || typeof input.repository !== 'string' || !Array.isArray(input.grants) || !Array.isArray(input.runs)
+    || (input.error !== null && typeof input.error !== 'string')) {
+    return err('The Service returned invalid contributor analysis.')
+  }
+  return ok(value as ContributorAnalysisStatus)
+}
+
+function parseIssueApproval(value: unknown): Parsed<IssueApproval> {
+  const input = record(value)
+  if ((input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
+    || (input.work !== 'issue_work' && input.work !== 'issue_triage')
+    || typeof input.taskId !== 'string' || input.taskId.length === 0) {
+    return err('The Service returned an invalid Issue Approval.')
+  }
+  return ok({ _tag: input._tag, work: input.work, taskId: input.taskId })
+}
+
+function parsePullRequestApproval(value: unknown): Parsed<PullRequestApproval> {
+  const input = record(value)
+  const approval = record(input?.approval)
+  if (input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
+    return err('The Service returned an invalid pull request Approval.')
+  if (approval?._tag === 'ReviewApproved' && typeof approval.approvedAt === 'string')
+    return ok({ _tag: input._tag, approval: { _tag: approval._tag, approvedAt: approval.approvedAt } })
+  if (approval?._tag === 'ReviewRequired' || approval?._tag === 'NotRequired')
+    return ok({ _tag: input._tag, approval: { _tag: approval._tag } })
+  return err('The Service returned an invalid pull request Approval.')
 }
 
 function validActivityItem(value: unknown): value is AgentActivityItem {
@@ -397,6 +437,10 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
   const state = () => request({ method: 'GET', path: 'api/state', parse: parseState })
 
   return ok({
+    contributorAnalysis: () => request({ method: 'GET', path: 'api/contributor-analysis', parse: parseContributorAnalysis }),
+    changeContributorTrust: body => request({ method: 'POST', path: 'api/contributor-analysis/trust', body, parse: parseContributorAnalysis }),
+    approveIssue: (repository, issueNumber, revisionId) => request({ method: 'POST', path: 'api/issues/approve', body: { repository, issueNumber, revisionId }, parse: parseIssueApproval }),
+    reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({ method: 'POST', path: 'api/approvals', body: { repository, pullRequestNumber, revisionId, kind: 'review' }, parse: parsePullRequestApproval }),
     handoffs(query) {
       const search = new URLSearchParams({ repository: query.repository })
       for (const [key, value] of [['after', query.after], ['limit', query.limit], ['wait-seconds', query.waitSeconds]] as const) {

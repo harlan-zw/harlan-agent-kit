@@ -33,6 +33,46 @@ afterEach(async () => {
 })
 
 describe('harlan GitHub Agent control CLI', () => {
+  const revision = 'a'.repeat(64)
+  const repository = 'harlan-zw/example'
+  const pilot = { _tag: 'Enabled', repository, grants: [{ id: 42, login: 'octocat' }], runs: [], error: null }
+
+  it.each([
+    ['contributor-analysis', [], 'GET', '/api/contributor-analysis', undefined, pilot],
+    ['trust-contributor', ['--login', '@octocat'], 'POST', '/api/contributor-analysis/trust', { action: 'grant', login: 'octocat' }, pilot],
+    ['revoke-contributor', ['--account-id', '42'], 'POST', '/api/contributor-analysis/trust', { action: 'revoke', accountId: 42 }, { ...pilot, grants: [] }],
+    ['approve-issue', ['--repository', repository, '--number', '12', '--revision', revision], 'POST', '/api/issues/approve', { repository, issueNumber: 12, revisionId: revision }, { _tag: 'Approved', work: 'issue_work', taskId: 'b'.repeat(64) }],
+    ['review-and-repair', ['--repository', repository, '--number', '12', '--revision', revision], 'POST', '/api/approvals', { repository, pullRequestNumber: 12, revisionId: revision, kind: 'review' }, { _tag: 'Duplicate', approval: { _tag: 'ReviewApproved', approvedAt: '2026-11-30T00:00:00.000Z' } }],
+  ] as const)('operates contributor analysis and exact approvals through %s', async (command, args, method, path, body, receipt) => {
+    const directory = await mkdtemp(join(tmpdir(), 'harlan-contributor-cli-'))
+    temporaryDirectories.push(directory)
+    const passwordFile = join(directory, 'password')
+    const password = 'test-password-with-at-least-32-bytes'
+    await writeFile(passwordFile, `${password}\n`, { mode: 0o600 })
+    const requests: unknown[] = []
+    const server = createServer(async (request, response) => {
+      let text = ''
+      for await (const chunk of request) text += chunk
+      requests.push({ method: request.method, path: request.url, body: text ? JSON.parse(text) : undefined, authorization: request.headers.authorization, origin: request.headers.origin })
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify(receipt))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as AddressInfo
+    const url = `http://127.0.0.1:${address.port}`
+    const result = await runControlCli(['control', command, ...args, '--url', url, '--password-file', passwordFile])
+      .finally(() => new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error))))
+    expect(result, result.stderr).toMatchObject({ code: 0 })
+    expect(JSON.parse(result.stdout)).toEqual(receipt)
+    expect(requests).toEqual([{ method, path, body, authorization: `Basic ${Buffer.from(`agent:${password}`).toString('base64')}`, origin: method === 'POST' ? url : undefined }])
+  })
+
+  it.each(['approve-issue', 'review-and-repair'])('refuses an unpinned approval through %s', async (command) => {
+    const result = await runControlCli(['control', command, '--repository', repository, '--number', '12', '--revision', 'latest'])
+    expect(result.code).toBe(1)
+    expect(JSON.parse(result.stderr)).toMatchObject({ _tag: 'InvalidApprovalTarget' })
+  })
+
   it.each(['Completed', 'Missing', 'Running'])('reads focused Task activity: %s', async (state) => {
     const directory = await mkdtemp(join(tmpdir(), 'harlan-activity-cli-'))
     temporaryDirectories.push(directory)
