@@ -16,6 +16,7 @@ useDocumentStatus()
 const toast = useToast()
 
 const keyboardOpen = ref(false)
+const pauseOpen = ref(false)
 const route = useRoute()
 const sessionPage = computed(() => route.path === '/sessions')
 const fullBleed = computed(() => fullBleedPaths.includes(route.path))
@@ -40,6 +41,12 @@ const terminalHost = useTerminalHost()
 const tabBar = computed(() => terminalHost.controller.value && !sessionPage.value)
 
 const paused = computed(() => snapshot.value.agentControl._tag === 'Paused')
+
+async function confirmPause() {
+  await setAgentControl('pause')
+  if (controlError.value === undefined)
+    pauseOpen.value = false
+}
 
 watch(controlError, (error) => {
   if (error !== undefined)
@@ -95,12 +102,12 @@ onMounted(() => {
               :icon="paused ? 'i-octicon-play-16' : undefined"
               :loading="controlPending"
               :disabled="controlPending || controlsUnavailable"
-              @click="setAgentControl(paused ? 'resume' : 'pause')"
+              @click="paused ? setAgentControl('resume') : (pauseOpen = true)"
             >
               {{ paused ? 'Resume' : 'Pause' }}
             </UButton>
           </div>
-          <OverflowMenu v-if="terminalHost.controller.value" @keyboard="keyboardOpen = true" />
+          <OverflowMenu v-if="terminalHost.controller.value" @keyboard="keyboardOpen = true" @pause="pauseOpen = true" />
           <BrowserAuthControls :trigger="!terminalHost.controller.value" />
         </div>
       </header>
@@ -124,5 +131,15 @@ onMounted(() => {
     <AppTabBar v-if="tabBar" />
     <SystemSlideover />
     <KeyboardModal v-model:open="keyboardOpen" />
+    <ConfirmModal
+      v-model:open="pauseOpen"
+      title="Pause new Tasks?"
+      consequence="Running Tasks can finish. The Service starts new Tasks after you resume."
+      confirm-label="Pause"
+      tone="primary"
+      :pending="controlPending"
+      :error="controlError"
+      @confirm="confirmPause"
+    />
   </div>
 </template>

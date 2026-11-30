@@ -107,7 +107,7 @@ Prefer the control CLI from the desktop over raw `systemctl`:
 
 ```bash
 harlan-github-agent control status
-harlan-github-agent control pause
+harlan-github-agent control pause --confirm-global
 harlan-github-agent control restart
 ```
 

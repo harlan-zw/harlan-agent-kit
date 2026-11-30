@@ -1956,6 +1956,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const app = createAgentApp({
     handoffs,
     ...(contributorPilot === undefined ? {} : { contributorAnalysis: contributorPilot.pilot }),
+    logAgentControlRequest: (action, source) => options.logger.info(`Agent control: ${action} requested by ${source}.`),
     paybackPricing: config.payback,
     ...(config.mutationsEnabled && config.triggers.includes('github') ? { registerCompletion: store.registerCompletion } : {}),
     ...(browserAuth ? { browserAuth } : {}),

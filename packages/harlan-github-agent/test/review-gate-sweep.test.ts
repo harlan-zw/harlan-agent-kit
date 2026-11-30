@@ -319,6 +319,17 @@ describe('refreshControllerGates', () => {
     expect(refreshed.gates.merge).toEqual(passedControllerGates().merge)
   })
 
+  it('uses passing head checks when a base deployment was cancelled', () => {
+    const live = snapshot([check({ name: 'deploy', conclusion: 'cancelled' })], [check({ name: 'test', conclusion: 'success' })])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+
+    const refreshed = refreshControllerGates(pendingControllerGates(), live.value, repositoryMapping(), refreshClock)
+
+    expect(refreshed.gates.ci._tag).toBe('Passed')
+    expect(refreshed.ciCause).toEqual({ _tag: 'Settled' })
+  })
+
   it('takes a red base branch over the settled gate', () => {
     const live = snapshot([check({ name: 'test', conclusion: 'failure' })])
     if (live._tag !== 'Ok')

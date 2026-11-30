@@ -80,6 +80,7 @@ type ControlCommandError
     | { _tag: 'InvalidCompletionTarget', message: string }
     | { _tag: 'InvalidHandoff', message: string }
     | { _tag: 'InvalidBaseUrl', message: string }
+    | { _tag: 'GlobalPauseConfirmationRequired', message: string }
 
 const workflowEventStreams = [
   'task',
@@ -433,9 +434,19 @@ const controlCommand = defineCommand({
       },
     }),
     'pause': defineCommand({
-      meta: { name: 'pause', description: 'Pause new agent Tasks.' },
-      args: controlConnectionArguments,
-      run: ({ args }) => runControl(args, client => client.pause()),
+      meta: { name: 'pause', description: 'Pause new Tasks for every repository.' },
+      args: {
+        ...controlConnectionArguments,
+        'confirm-global': { type: 'boolean', description: 'Confirm Pause for every repository.' },
+      },
+      run: ({ args }) => {
+        if (!args['confirm-global']) {
+          writeJson({ _tag: 'GlobalPauseConfirmationRequired', message: 'Use Watching to pause one repository. To pause every repository, pass --confirm-global.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        return runControl(args, client => client.pause())
+      },
     }),
     'resume': defineCommand({
       meta: { name: 'resume', description: 'Resume new agent Tasks.' },

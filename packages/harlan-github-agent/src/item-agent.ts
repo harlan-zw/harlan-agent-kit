@@ -727,6 +727,11 @@ function checkFailed(check: GitHubCheck): boolean {
   return !checkRunnerLost(check) && FAILED_CONCLUSIONS.has(check.conclusion ?? '')
 }
 
+// A cancelled base job says nothing about whether its revision passed.
+function baseCheckFailed(check: GitHubCheck): boolean {
+  return check.conclusion !== 'cancelled' && checkFailed(check)
+}
+
 function checkRunning(check: GitHubCheck): boolean {
   return check.status !== 'completed' || check.conclusion === null || check.conclusion === 'pending'
 }
@@ -790,7 +795,7 @@ function checksGate(
       cause: { _tag: 'NoCheckRun', detail: base ? 'GitHub reported no check run for the base commit or the ten commits before it.' : 'GitHub reported no check run for the head commit.' },
     }
   }
-  const failed = checks.checks.find(checkFailed)
+  const failed = checks.checks.find(base ? baseCheckFailed : checkFailed)
   if (failed !== undefined) {
     return {
       state: { _tag: failedTag, reason: `${base ? 'Base branch CI: ' : ''}${cleanLine(failed.name)} failed.`, evidence: checkEvidence },
@@ -997,11 +1002,11 @@ function basesDefaultBranch(pullRequest: GitHubPullRequestItem, mapping: Reposit
 /**
  * True when the base commit CI says the default branch is broken.
  *
- * It reads `checkFailed`, so a base check run that lost its runner never
+ * It reads `baseCheckFailed`, so a cancelled check or a check that lost its runner never
  * queues a Baseline repair for a default branch nothing is wrong with.
  */
 function baseChecksFailed(snapshot: PullRequestReviewSnapshot): boolean {
-  return snapshot.baseChecks._tag === 'Available' && snapshot.baseChecks.checks.some(checkFailed)
+  return snapshot.baseChecks._tag === 'Available' && snapshot.baseChecks.checks.some(baseCheckFailed)
 }
 
 function sameCheckContext(left: GitHubCheck, right: GitHubCheck): boolean {
@@ -1015,7 +1020,7 @@ function sameCheckContext(left: GitHubCheck, right: GitHubCheck): boolean {
 function headRepairsFailedBaseChecks(snapshot: PullRequestReviewSnapshot): boolean {
   if (snapshot.baseChecks._tag !== 'Available' || snapshot.checks._tag !== 'Available')
     return false
-  const failedBaseChecks = currentGitHubChecks(snapshot.baseChecks.checks).filter(checkFailed)
+  const failedBaseChecks = currentGitHubChecks(snapshot.baseChecks.checks).filter(baseCheckFailed)
   const headChecks = currentGitHubChecks(snapshot.checks.checks)
   return failedBaseChecks.length > 0 && failedBaseChecks.every(baseCheck => headChecks.some(headCheck =>
     sameCheckContext(baseCheck, headCheck)
