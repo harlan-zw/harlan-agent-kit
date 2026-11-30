@@ -107,6 +107,10 @@ cmp "$repo_root/agent-context/context.md" "$test_home/.claude/CLAUDE.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.codex/AGENTS.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
 cmp "$repo_root/agent-context/worker.md" "$test_home/.local/share/harlan-agent-kit/worker.md"
+# dev-browser 0.2 ships idle cleanup disabled, so every task browser stays alive
+# until the daemon dies. The managed config turns cleanup on for each host.
+cmp "$repo_root/scripts/dev-browser-config.json" "$test_home/.dev-browser/config.json"
+jq -e '.idleTimeout | type == "string" and . != "0"' "$test_home/.dev-browser/config.json" >/dev/null
 if rg -F '{{> context.md}}' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" >/dev/null; then
   printf '%s\n' 'Installed Agent instructions contain a template tag.' >&2
   exit 1
@@ -177,6 +181,7 @@ printf '%s %s\n' worker.md \
 printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$opencode_hashes"
@@ -301,6 +306,9 @@ worker_target=/home/harlan/.local/share/harlan-agent-kit/worker.md
 grep -F "hogwild:$worker_target.next" "$calls" >/dev/null
 grep -E "mv '$worker_target.next\.[0-9.]+' '$worker_target'" "$calls" >/dev/null
 grep -E "chmod 644 '$worker_target.next\.[0-9.]+'" "$calls" >/dev/null
+dev_browser_target=/home/harlan/.dev-browser/config.json
+grep -F "hogwild:$dev_browser_target.next" "$calls" >/dev/null
+grep -E "chmod 644 '$dev_browser_target.next\.[0-9.]+' && mv '$dev_browser_target.next\.[0-9.]+' '$dev_browser_target'" "$calls" >/dev/null
 
 # A hook added to plugin.json must reach both installs with no other edit.
 fixture="$test_root/fixture"
@@ -309,7 +317,7 @@ mkdir -p "$fixture/scripts" "$fixture/harlan-agent-kit/hooks" \
   "$fixture/harlan-agent-kit/plugins/antigravity/scripts" "$fixture/.skills"
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
-cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
+cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$repo_root/scripts/dev-browser-config.json" "$fixture/scripts/"
 cp "$repo_root/scripts/agent-cli.ts" "$repo_root/scripts/agent-cli-plan.ts" "$fixture/scripts/"
 mkdir -p "$fixture/harlan-agent-kit/skills/hogwild/scripts"
 cp "$repo_root/harlan-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/harlan-agent-kit/skills/hogwild/scripts/"
@@ -363,6 +371,7 @@ printf '%s %s\n' harlan-hooks.ts \
 printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$fixture_hashes"
