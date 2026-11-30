@@ -580,7 +580,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const defaultModel = profile.roles.routine_scan.model
     const canStart = (model: string): boolean => hasSpendableCapacity(capacity.read(provider, model), config.agent.reservePercent[provider])
       && store.providerCanStart({ provider, credential: profile.authentication, model, at: now().toISOString() })
-    return { provider, model: provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/glm-5.3-flash') ? 'opencode-go/glm-5.3-flash' as const : null, reasoningEffort: null }
+    return { provider, model: provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/beam-free') ? 'opencode-go/beam-free' as const : null, reasoningEffort: null }
   }
   const chooseProvider = (order: readonly AgentProviderName[]): AgentProviderName | null => chooseAgentProvider({
     capacity: provider => capacity.read(provider, automaticSelection(provider).model ?? agentProfile(provider).roles.routine_scan.model),

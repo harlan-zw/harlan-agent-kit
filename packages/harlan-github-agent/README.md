@@ -21,10 +21,10 @@ Current:
 - safe merge conflict commits and pushes
 - two agent providers: [Codex](https://developers.openai.com/codex/sdk/) and [opencode](https://opencode.ai). Set `agent.provider` to `codex` or `opencode`
 - Codex uses `gpt-6.2-sol` with high reasoning for adversarial review, and `gpt-6.1-sol` with medium reasoning for other work
-- the opencode profile runs `zai-coding-plan/glm-5.3-flash` at the high reasoning effort for every role
+- the opencode profile runs `opencode-go/beam-free` at the high reasoning effort for every role
 - switch the Agent provider, model, and reasoning effort from the dashboard or the tray, with no restart
 - `Automatic` Agent selection picks the provider with capacity left, and keeps a reserve of each published window for your own terminal
-- opencode answers on the GLM Coding Plan with `zai-coding-plan/glm-5.3-flash`, and the service reads that plan's live quota
+- opencode answers on OpenCode Go with `opencode-go/beam-free` by default, and reads the GLM Coding Plan live quota when you select a `zai-coding-plan/` model
 - one global limit of three active agents across reviews, issue work, and pull request fixes
 - cancel running or queued Tasks from the dashboard
 - read-only public issue watches outside the GitHub App installation
