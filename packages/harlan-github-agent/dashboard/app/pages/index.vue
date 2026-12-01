@@ -112,41 +112,44 @@ useHead({
     <BoardCompletion v-if="snapshot.completionTasks?.length" :tasks="snapshot.completionTasks" />
     <BoardReservationObservation v-if="snapshot.reservationObservations" :observations="snapshot.reservationObservations" :now="now" />
 
-    <div v-if="workKinds.length > 1" class="filter-row flex shrink-0 flex-wrap items-center gap-1" role="group" aria-label="Filter by work">
-      <UButton
-        size="xs"
-        color="neutral"
-        :variant="workFilter === 'all' ? 'outline' : 'ghost'"
-        :aria-pressed="workFilter === 'all'"
-        @click="workFilter = 'all'"
-      >
-        All
-      </UButton>
-      <UButton
-        v-for="[role, chip] in workKinds"
-        :key="role"
-        size="xs"
-        color="neutral"
-        :icon="chip.icon"
-        :variant="workFilter === role ? 'outline' : 'ghost'"
-        :aria-pressed="workFilter === role"
-        @click="workFilter = role"
-      >
-        {{ chip.label }}
-      </UButton>
+    <div v-if="workKinds.length > 1" class="filter-row flex shrink-0 items-center" role="group" aria-label="Filter by work">
+      <div class="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-default bg-muted p-0.5">
+        <UButton
+          size="xs"
+          color="neutral"
+          :variant="workFilter === 'all' ? 'outline' : 'ghost'"
+          :aria-pressed="workFilter === 'all'"
+          @click="workFilter = 'all'"
+        >
+          All
+        </UButton>
+        <UButton
+          v-for="[role, chip] in workKinds"
+          :key="role"
+          size="xs"
+          color="neutral"
+          :icon="chip.icon"
+          :variant="workFilter === role ? 'outline' : 'ghost'"
+          :aria-pressed="workFilter === role"
+          @click="workFilter = role"
+        >
+          {{ chip.label }}
+        </UButton>
+      </div>
     </div>
 
     <!-- Question one. A list, capped at half the board, scrolling on its own. -->
     <section
       role="region"
       aria-labelledby="attention-heading"
-      class="flex min-h-0 shrink-0 flex-col md:max-h-[50%]"
+      class="flex min-h-0 shrink-0 flex-col overflow-hidden rounded-lg border border-default bg-muted md:max-h-[50%]"
     >
       <span id="attention-heading" class="sr-only">{{ attentionLabel }}, {{ attentionCards.length }}</span>
-      <div class="flex flex-wrap items-center gap-2 px-2 pb-2" role="group" aria-label="Who acts next">
+      <div class="flex flex-wrap items-center gap-1.5 px-2.5 py-2" :class="attentionOpen ? 'border-b border-default' : undefined" role="group" aria-label="Who acts next">
         <UButton
           color="neutral"
           variant="ghost"
+          size="xs"
           square
           class="min-h-11 md:min-h-0"
           :icon="attentionOpen ? 'i-octicon-chevron-down-16' : 'i-octicon-chevron-right-16'"
@@ -157,35 +160,37 @@ useHead({
         />
         <UButton
           color="neutral"
+          size="xs"
           class="min-h-11 md:min-h-0"
           :variant="attentionOwner === 'You' && attentionOpen ? 'outline' : 'ghost'"
           :aria-pressed="attentionOwner === 'You'"
           aria-controls="attention-list"
           @click="showAttention('You')"
         >
-          Needs you <span class="font-mono" :class="columns.needsYou.length > 0 ? 'text-warning' : 'text-dimmed'">{{ columns.needsYou.length }}</span>
+          Needs you <span class="rounded-full px-1.5 py-0.5 font-mono text-xs leading-none" :class="columns.needsYou.length > 0 ? 'bg-warning/15 status-warning' : 'bg-elevated text-dimmed'">{{ columns.needsYou.length }}</span>
         </UButton>
         <UButton
           color="neutral"
+          size="xs"
           class="min-h-11 md:min-h-0"
           :variant="attentionOwner === 'Agent' && attentionOpen ? 'outline' : 'ghost'"
           :aria-pressed="attentionOwner === 'Agent'"
           aria-controls="attention-list"
           @click="showAttention('Agent')"
         >
-          Agent tasks <span class="font-mono text-muted">{{ columns.agentTasks.length }}</span>
+          Agent tasks <span class="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted">{{ columns.agentTasks.length }}</span>
         </UButton>
+        <p v-if="attentionOpen" class="ms-auto hidden text-xs text-dimmed xl:block">
+          {{ attentionOwner === 'You'
+            ? 'Your decisions, permissions, or account access.'
+            : 'Ready for an agent. Open a task to copy its instructions.' }}
+        </p>
       </div>
       <template v-if="attentionOpen">
-        <p class="px-2 pb-2 text-sm text-muted">
-          {{ attentionOwner === 'You'
-            ? 'Your decisions, permissions, or account access. Each row explains what is needed.'
-            : 'An agent can handle these next steps. They are not queued. Open a task to copy its instructions.' }}
-        </p>
-        <div v-if="loading" id="attention-list" class="flex flex-col gap-px border-y border-default" aria-busy="true">
-          <USkeleton v-for="row in 3" :key="row" class="h-8 rounded-sm" />
+        <div v-if="loading" id="attention-list" class="flex flex-col gap-px bg-elevated p-2" aria-busy="true">
+          <USkeleton v-for="row in 3" :key="row" class="h-10 rounded-md" />
         </div>
-        <ul v-else-if="attentionCards.length > 0" id="attention-list" :aria-label="attentionLabel" class="min-h-0 divide-y divide-muted border-y border-default md:overflow-y-auto" role="list">
+        <ul v-else-if="attentionCards.length > 0" id="attention-list" :aria-label="attentionLabel" class="min-h-0 divide-y divide-muted bg-elevated md:overflow-y-auto" role="list">
           <li v-for="(card, index) in attentionCards" :key="card.key">
             <BoardCard
               :ref="component => setNeedsYouCard(index, component)"
@@ -194,7 +199,7 @@ useHead({
             />
           </li>
         </ul>
-        <p v-else id="attention-list" class="border-y border-default px-2 py-2 text-sm text-dimmed">
+        <p v-else id="attention-list" class="bg-elevated px-3.5 py-3 text-sm text-dimmed">
           {{ attentionOwner === 'You' ? emptyReason('needsYou').text : 'No agent tasks need follow-up.' }}
         </p>
       </template>

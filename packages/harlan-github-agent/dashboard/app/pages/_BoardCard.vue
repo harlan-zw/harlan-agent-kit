@@ -245,14 +245,14 @@ defineExpose({
 <template>
   <article
     class="group relative"
-    :class="shape === 'card' ? 'rounded-md border border-default bg-elevated transition-colors hover:border-accented' : shape === 'timeline' ? 'h-full' : 'transition-colors hover:bg-muted'"
+    :class="shape === 'card' ? 'rounded-lg border border-default bg-elevated transition-colors hover:border-accented' : shape === 'timeline' ? 'h-full' : 'transition-colors hover:bg-muted/80'"
   >
     <!-- The face. Stretched under the content so links and buttons stay their own controls. -->
     <button
       ref="face"
       type="button"
       class="absolute inset-0"
-      :class="shape === 'card' ? 'rounded-md' : undefined"
+      :class="shape === 'card' ? 'rounded-lg' : undefined"
       :tabindex="tabindex"
       :aria-label="identity ? `Details for ${identity.repository} number ${identity.number}` : 'Details'"
       @click="slideoverOpen = true"
@@ -264,7 +264,7 @@ defineExpose({
     -->
     <div
       v-if="shape === 'row' && identity"
-      class="pointer-events-none relative grid items-center gap-x-3 gap-y-0.5 px-2 py-2 [grid-template-areas:'dot_avatar_title'_'dot_avatar_repository'_'dot_avatar_meta'_'dot_avatar_actions'] grid-cols-[8px_20px_minmax(0,1fr)] md:[grid-template-areas:'dot_avatar_title_actions'_'dot_avatar_repository_actions'_'dot_avatar_meta_actions'] md:grid-cols-[8px_20px_minmax(0,1fr)_14rem] lg:min-h-12 lg:gap-y-0 lg:py-1.5 lg:[grid-template-areas:'dot_avatar_title_repository_meta_actions'] lg:grid-cols-[8px_20px_minmax(12rem,5fr)_minmax(8rem,3fr)_minmax(0,7fr)_14rem] [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
+      class="pointer-events-none relative grid items-center gap-x-3 gap-y-0.5 px-3.5 py-2.5 [grid-template-areas:'dot_avatar_title'_'dot_avatar_repository'_'dot_avatar_meta'_'dot_avatar_actions'] grid-cols-[8px_20px_minmax(0,1fr)] md:[grid-template-areas:'dot_avatar_title_actions'_'dot_avatar_repository_actions'_'dot_avatar_meta_actions'] md:grid-cols-[8px_20px_minmax(0,1fr)_auto] lg:min-h-12 lg:gap-y-0 lg:py-2 lg:[grid-template-areas:'dot_avatar_title_repository_meta_actions'] lg:grid-cols-[8px_20px_minmax(14rem,6fr)_minmax(10rem,3.5fr)_minmax(11rem,5fr)_auto] [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
     >
       <LiveDot class="[grid-area:dot]" :tone="badge.tone" :label="badge.label" />
       <a :href="`https://github.com/${identity.author}`" target="_blank" rel="noreferrer" class="flex [grid-area:avatar]" :title="`@${identity.author}`">
@@ -372,18 +372,18 @@ defineExpose({
     <!-- Done: an outcome, then what it was about. -->
     <div
       v-else-if="shape === 'done'"
-      class="pointer-events-none relative grid h-8 items-center gap-2.5 px-2.5 [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
-      style="grid-template-columns: 7.5rem minmax(0, 1fr) auto auto"
+      class="pointer-events-none relative grid h-9.5 items-center gap-2.5 px-3 [&_a]:pointer-events-auto [&_button]:pointer-events-auto"
+      style="grid-template-columns: 6.25rem minmax(0, 1fr) auto auto"
     >
       <StateBadge :tone="badge.tone" :label="badge.label" :confidence="badge.confidence" :uppercase="badge.uppercase" />
       <p class="min-w-0 truncate text-sm text-toned">
         <template v-if="identity">
-          <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link text-muted">{{ repositoryName(identity.repository) }}<span class="text-dimmed"> #{{ identity.number }}</span></a>
-          <span class="ms-1">{{ identity.title }}</span>
+          <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link font-mono text-xs text-muted">{{ repositoryName(identity.repository) }}<span class="text-dimmed">#{{ identity.number }}</span></a>
+          <span class="ms-1.5">{{ identity.title }}</span>
         </template>
-        <a v-else-if="card._tag === 'Done' && card.record._tag === 'Task'" :href="taskSubjectUrl(card.record.task)" target="_blank" rel="noreferrer" class="entity-link text-muted">{{ repositoryName(card.record.task.repository) }}<span class="text-dimmed"> #{{ taskNumber(card.record.task) }}</span></a>
+        <a v-else-if="card._tag === 'Done' && card.record._tag === 'Task'" :href="taskSubjectUrl(card.record.task)" target="_blank" rel="noreferrer" class="entity-link font-mono text-xs text-muted">{{ repositoryName(card.record.task.repository) }}<span class="text-dimmed">#{{ taskNumber(card.record.task) }}</span></a>
       </p>
-      <time class="font-mono text-sm text-dimmed" :datetime="card._tag === 'Done' ? card.record.at : undefined" :title="card._tag === 'Done' ? relativeTime(card.record.at) : undefined">{{ doneAge }}</time>
+      <time class="font-mono text-xs text-dimmed" :datetime="card._tag === 'Done' ? card.record.at : undefined" :title="card._tag === 'Done' ? relativeTime(card.record.at) : undefined">{{ doneAge }}</time>
       <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
         <UButton
           icon="i-octicon-kebab-horizontal-16"
@@ -399,14 +399,14 @@ defineExpose({
     </div>
 
     <!-- Queued, Waiting, Running: three lines and a fixed shape. -->
-    <div v-else class="pointer-events-none relative flex flex-col gap-0.5 py-2 pe-2 ps-2.5 [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+    <div v-else class="pointer-events-none relative flex flex-col gap-1.5 px-3.5 py-3 [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
       <div class="flex h-5 items-center gap-2">
-        <p v-if="identity" class="flex min-w-0 flex-1 items-center gap-1 text-sm text-muted">
+        <p v-if="identity" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted">
           <UIcon :name="kindIcon[identity.kind]" class="size-3.5 shrink-0 text-dimmed" aria-hidden="true" />
           <span class="sr-only">{{ identity.kind === 'issue' ? 'Issue' : 'Pull request' }}</span>
-          <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link truncate"><RepositoryIdentity :repository="identity.repository"><span class="text-dimmed"> #{{ identity.number }}</span></RepositoryIdentity></a>
+          <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link truncate font-mono"><RepositoryIdentity :repository="identity.repository"><span class="text-dimmed">#{{ identity.number }}</span></RepositoryIdentity></a>
         </p>
-        <span v-if="card._tag === 'Queued'" class="shrink-0 font-mono text-sm text-dimmed">{{ String(entry?.position).padStart(2, '0') }}</span>
+        <span v-if="card._tag === 'Queued'" class="shrink-0 font-mono text-xs text-dimmed">#{{ String(entry?.position).padStart(2, '0') }}</span>
         <a
           v-if="identity"
           :href="`https://github.com/${identity.author}`"
@@ -415,7 +415,7 @@ defineExpose({
           class="flex shrink-0"
           :title="`@${identity.author}`"
         >
-          <UAvatar :src="avatarUrl(identity.author)" :alt="`@${identity.author}`" size="3xs" class="size-[18px]" />
+          <UAvatar :src="avatarUrl(identity.author)" :alt="`@${identity.author}`" size="2xs" />
         </a>
         <UDropdownMenu :items="menuItems" :content="{ align: 'end' }">
           <UButton
@@ -424,18 +424,18 @@ defineExpose({
             variant="ghost"
             size="xs"
             square
-            class="-my-1 -me-1"
+            class="-my-1 -me-1.5"
             :class="[menuButtonClass, shape === 'row' ? 'min-h-11 min-w-11 md:min-h-0 md:min-w-0' : undefined]"
             :aria-label="identity ? `More actions for ${identity.repository} number ${identity.number}` : 'More actions'"
           />
         </UDropdownMenu>
       </div>
 
-      <p v-if="identity" class="line-clamp-2 text-sm font-medium text-highlighted">
+      <p v-if="identity" class="line-clamp-2 text-sm font-medium leading-snug text-highlighted">
         <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link">{{ identity.title }}<span class="sr-only"> on GitHub</span></a>
       </p>
 
-      <p class="flex h-5 items-center gap-2 text-sm">
+      <p class="flex h-5 items-center gap-2 text-xs">
         <LiveDot :tone="stateDot.tone" :live="stateDot.live" :label="card._tag === 'Running' ? 'Agent running' : undefined" />
         <span class="min-w-0 flex-1 truncate" :class="stateDot.tone === 'neutral' || stateDot.tone === 'success' ? 'text-muted' : 'text-default'" :title="meta">{{ meta }}</span>
         <span v-if="agent" class="shrink-0 font-mono text-dimmed">{{ duration(agent.startedAt) }}</span>
