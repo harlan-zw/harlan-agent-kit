@@ -16,10 +16,10 @@ onMounted(() => {
 <template>
   <slot v-if="auth.session.value?.authenticated" />
   <main v-else class="flex min-h-dvh items-center justify-center bg-default px-5 py-10">
-    <section class="w-full max-w-sm rounded-lg border border-default bg-muted p-6 shadow-sm" aria-labelledby="browser-login-title" :aria-busy="checking || auth.pending.value !== null">
+    <section class="w-full max-w-sm rounded-xl border border-default bg-elevated p-6" aria-labelledby="browser-login-title" :aria-busy="checking || auth.pending.value !== null">
       <div class="mb-6 flex items-center gap-3">
-        <UIcon name="i-octicon-hubot-16" class="size-6 text-highlighted" aria-hidden="true" />
-        <h1 id="browser-login-title" class="text-lg font-semibold text-highlighted">
+        <BrandMark class="size-5 text-highlighted" />
+        <h1 id="browser-login-title" class="text-base font-semibold tracking-tight text-highlighted">
           {{ checking ? 'Opening Agent' : enrolling ? 'Add a Passkey' : 'Sign in to Agent' }}
         </h1>
       </div>

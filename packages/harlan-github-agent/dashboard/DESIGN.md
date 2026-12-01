@@ -1,25 +1,25 @@
 ---
 name: Harlan GitHub Agent
-description: Cursor-inspired Agent panel. Neutral surfaces, compact navigation, real terminal input, colour only for state.
+description: Vercel Geist-inspired Agent panel. High-contrast monochrome surfaces, crisp hairlines, geometric brand mark, colour only for state.
 colors:
-  primary: "#1F1E1B"
-  neutral: "#78746D"
-  success: "#1A7F37"
-  warning: "#9A6700"
-  error: "#CF222E"
+  primary: "#171717"
+  neutral: "#71717A"
+  success: "#16803C"
+  warning: "#A16207"
+  error: "#CB2431"
 typography:
   display:
-    fontFamily: Hubot Sans
+    fontFamily: Geist
     fontSize: 1.125rem
     fontWeight: 600
     lineHeight: 1.3
   body:
-    fontFamily: Hubot Sans
+    fontFamily: Geist
     fontSize: 0.875rem
     fontWeight: 400
     lineHeight: 1.5
   mono:
-    fontFamily: JetBrains Mono
+    fontFamily: Geist Mono
     fontSize: 0.875rem
 rounded:
   sm: 4px
@@ -46,10 +46,10 @@ Vocabulary is `../GLOSSARY.md`. GitHub's word wins where GitHub has one.
 
 ## Aesthetic Direction
 
-- **Theme**: Cursor-inspired developer tool. Neutral surfaces, compact tabs, hairline borders, no ornament.
+- **Theme**: Vercel Geist-inspired developer console. True monochrome surfaces, crisp 1px hairlines, geometric `BrandMark`, no ornament.
 - **Mode**: Dark first. Preserve light mode and the saved theme preference.
-- **Vibe**: Quiet, exact, calm.
-- **Influences**: GitHub Primer for entities, Cursor for persistent navigation and terminal views, Linear for density, Scandinavian print for restraint.
+- **Vibe**: Quiet, exact, high-contrast.
+- **Influences**: Vercel Geist for surface contrast, typography, and hairline framing; GitHub Primer for entities; Linear for density.
 - **Design principle**: We prioritise the exception over the inventory. The screen shows what changed or what needs a decision; everything else waits one click away.
 - **Personality of motion**: Nearly none. 120ms to 160ms ease-out on colour and opacity. Overlays slide 200ms. The live dot is the only looping animation.
 
@@ -222,8 +222,8 @@ Hide on demand: terminal, evidence, candidates, per-repository controls, host me
 
 | Role | Font | Why |
 | --- | --- | --- |
-| Body and display (`--font-sans`) | Hubot Sans, 400 to 600 | Requested UI face. One family for every panel |
-| Mono (`--font-mono`) | JetBrains Mono 400 | SHAs, positions, elapsed time, terminal. Distinct from the sans at a glance |
+| Body and display (`--font-sans`) | Geist, 400 to 600 | Crisp technical UI face with tight tracking. One family for every panel |
+| Mono (`--font-mono`) | Geist Mono 400 | SHAs, positions, elapsed time, counts. Pairs natively with Geist; JetBrains Mono stays on the terminal canvas |
 
 - **Type system**: fixed rem scale. 0.75rem labels, 0.875rem body, 1rem card titles, 1.125rem page titles. Nothing larger anywhere in the app.
 - **Weights**: 400 body, 500 titles and buttons, 600 counts. Hierarchy comes from weight and colour, never size jumps.

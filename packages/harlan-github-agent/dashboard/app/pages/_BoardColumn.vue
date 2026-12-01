@@ -28,17 +28,17 @@ const {
   <section
     role="region"
     :aria-labelledby="`${id}-heading`"
-    class="flex min-h-0 min-w-0 flex-col rounded-lg bg-muted p-2"
+    class="flex min-h-0 min-w-0 flex-col rounded-lg border border-default bg-muted"
   >
     <!-- The label and count as one string, so no accessible-name algorithm runs them together. -->
     <span :id="`${id}-heading`" class="sr-only">{{ label }}, {{ count }}</span>
-    <div class="px-1 pb-1.5">
+    <div class="border-b border-muted px-3.5 py-2.5">
       <ColumnHeading :label="label" :count="count" :tone="tone" :live="live" />
     </div>
-    <div class="flex min-h-0 flex-1 flex-col gap-1.5 md:overflow-y-auto">
+    <div class="flex min-h-0 flex-1 flex-col gap-2 p-2.5 md:overflow-y-auto">
       <template v-if="loading">
-        <USkeleton class="h-20 shrink-0 rounded-md" />
-        <USkeleton class="h-20 shrink-0 rounded-md" />
+        <USkeleton class="h-24 shrink-0 rounded-lg" />
+        <USkeleton class="h-24 shrink-0 rounded-lg" />
       </template>
       <slot v-else />
     </div>
