@@ -62,6 +62,7 @@ Move fast and stay inside the real design system:
 
 - Copy the existing page or component markup into `variants/<id>-<name>.vue`.
 - Make hardcoded edits directly with real Nuxt UI components and project tokens.
+- Make every variant as interactive as possible with local Vue state (`ref`, `computed`). Mock clicks, filters, toggles, modals, and mutations locally without adding new backend data or endpoints.
 - Tag every changed element with `data-lab-changed="Short label"` so the workbench **Changes** focus ring (`d` key) shows exactly what changed without altering layout.
 - Keep custom CSS inside `<style scoped>` so variants never leak styles.
 - Attach metadata with `defineOptions({ lab: defineLabVariant({ id, title, summary, tradeoff, pick, author }) })`.

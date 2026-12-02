@@ -33,6 +33,7 @@ Rules:
 - Write ONLY the single file above. Edit no other file and do not modify production components.
 - Copy whatever markup or logic you need from the target component and make direct hardcoded edits.
 - Use the app's real Nuxt UI components, Tailwind utilities, and design tokens.
+- Make the variant as interactive as possible using local reactive Vue state. Mock any clicks, filters, toggles, drawers, or write actions locally without adding new backend endpoints or mutating real data.
 - Tag every changed element with data-lab-changed="Short label" (no wrapper divs) so the workbench Changes focus ring highlights what you modified.
 - If lab.ts defines states or controls, read them via `const { state, controls } = useLabState()` instead of adding custom toggle buttons.
 - Keep any custom CSS inside <style scoped> so nothing leaks into other variants.
