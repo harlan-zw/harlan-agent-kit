@@ -9,7 +9,7 @@ license: MIT
 
 Build interactive multi-variant mockups inside the real app with real data and the real design system. Every variant carries a short reply handle (`Today`, `A`, `B`, `C` or `1A`, `2B`) so feedback stays cheap.
 
-This Skill is ideation. Copy and edit fast inside `app/lab/`. Do not refactor production components while exploring.
+This Skill is a pure dev affordance for ideation. Copy and edit fast inside `app/lab/`. Never commit `app/lab/` files, and do not refactor production components while exploring.
 
 ## 1. Choose the mode
 
@@ -96,7 +96,7 @@ Reply with:
 ## Gotchas
 
 - **Put labs inside `app/lab/`, not root `lab/`.** Tailwind v4, Nuxt UI, `#components`, and `~` aliases scan `app/` automatically.
-- **Do not edit production components during ideation.** Copy them into `variants/` and hardcode edits. When the user picks a winner, implement it cleanly in a new `wt` worktree.
+- **Never commit `app/lab/` files.** Lab runs are strictly local dev affordances (`@harlan-zw/nuxt-lab` auto-writes `app/lab/.gitignore` with `*`). When the user picks a winner, implement it cleanly in a new `wt` worktree without staging `app/lab/`.
 - **Tag changed elements with `data-lab-changed`.** On copied full pages, untagged edits are easy to miss; never wrap elements in extra `<div>`s to highlight them.
 - **One broken variant will not crash the lab.** `@harlan-zw/nuxt-lab` wraps each variant in `<NuxtErrorBoundary>`, but fix any variant error before replying.
 - **Sticky headers in `page` mode.** Use "Hide bar" (`h`) or `/_lab/<slug>/<variant>` to inspect full-page sticky chrome without the lab toolbar.

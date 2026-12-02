@@ -30,16 +30,16 @@ Defaults:
 - `routePrefix`: `'/_lab'`
 - `enabled`: `nuxt.options.dev`
 
-## 3. Keep throwaway runs out of git
+## 3. Ignore `app/lab/` in git
 
-Add `app/lab/` to `.gitignore` if you want lab runs to stay local and never pollute pull requests:
+Lab runs are a pure dev affordance and must never be committed. Add `app/lab/` to `.gitignore`:
 
 ```gitignore
 # Local dev lab runs
 app/lab/
 ```
 
-Skip `.gitignore` if the repo intentionally commits permanent component labs.
+`@harlan-zw/nuxt-lab` also writes `app/lab/.gitignore` (`*`) automatically in dev as a second safety net so `git status` stays clean.
 
 ## 4. Verify the workbench
 
