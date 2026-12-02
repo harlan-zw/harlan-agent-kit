@@ -29,6 +29,9 @@ Defaults:
 - `dir`: `'app/lab'` (keeps Tailwind v4, Nuxt UI, and auto-imports working)
 - `routePrefix`: `'/_lab'`
 - `enabled`: `nuxt.options.dev`
+- `layout`: `'nuxt-lab'` (set `nuxtLab: { layout: false }` if the app's `app.vue` hides chrome when `route.meta.layout === false`)
+
+When the repo disables implicit auto-imports (`imports: { autoImport: false }`), import `defineLab`, `defineLabVariant`, and `useLabState` explicitly from `#imports`.
 
 ## 3. Ignore `app/lab/` in git
 
