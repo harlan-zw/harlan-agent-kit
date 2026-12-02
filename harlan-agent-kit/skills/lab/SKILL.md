@@ -43,7 +43,7 @@ Create `app/lab/<slug>/`:
 
 ```text
 app/lab/<slug>/
-  lab.ts            # experiment metadata (optional)
+  lab.ts            # experiment metadata, states, and controls
   data.ts           # real API snapshot (when live fetch needs auth or fixtures)
   variants/
     today.vue       # exact current baseline
@@ -51,9 +51,10 @@ app/lab/<slug>/
     b-editorial.vue # variant B
 ```
 
-1. Write `lab.ts` using `defineLab({ title, mode, thesis, target, dataSource })`. State the one-sentence thesis up front.
-2. Wire real data. Prefer calling the local dev server's real `/api/...` endpoints with `useFetch`, or snapshot one real response into `data.ts`. Label any invented numbers as example data.
-3. Add `variants/today.vue` rendering the current component or page with that same data.
+1. Write `lab.ts` using `defineLab({ title, mode, thesis, target, dataSource, states, controls })`. State the one-sentence thesis up front.
+2. Declare shared interactive `states` (for example `['populated', 'empty', 'loading']`) and boolean or select `controls` when the feature has multiple UI states. Variants read them via `useLabState()` so the toolbar flips every variant together.
+3. Wire real data. Prefer calling the local dev server's real `/api/...` endpoints with `useFetch`, or snapshot one real response into `data.ts`. Label any invented numbers as example data.
+4. Add `variants/today.vue` rendering the current component or page with that same data.
 
 ## 5. Build variants fast
 
@@ -61,6 +62,7 @@ Move fast and stay inside the real design system:
 
 - Copy the existing page or component markup into `variants/<id>-<name>.vue`.
 - Make hardcoded edits directly with real Nuxt UI components and project tokens.
+- Tag every changed element with `data-lab-changed="Short label"` so the workbench **Changes** focus ring (`d` key) shows exactly what changed without altering layout.
 - Keep custom CSS inside `<style scoped>` so variants never leak styles.
 - Attach metadata with `defineOptions({ lab: defineLabVariant({ id, title, summary, tradeoff, pick, author }) })`.
 - Mark your recommended direction with `pick: true`.
@@ -79,10 +81,10 @@ When the user asks for more variants or multi-model comparisons, read [reference
 
 Read the `browser` Skill. Start the app's dev server if it is not already running.
 
-1. Check `/_lab/__meta` for warnings (`EmptyExperiment`, `MissingBaseline`, `DuplicateVariantId`). Fix any broken files.
+1. Check `/_lab/__meta` and verify `checks.passed` is `true` (zero warnings for `EmptyExperiment`, `MissingBaseline`, `DuplicateVariantId`, `UnscopedStyle`, `MissingVariantMeta`, or `MissingChangedMarker`). Fix any warning before replying.
 2. Open `/_lab/<slug>` in the browser.
 3. Check dark and light themes, console errors, and card or viewport overflow.
-4. In `page` mode, also check at desktop (`1280`) and mobile (`390`) viewports.
+4. In `page` mode, toggle **Changes** (`d` key) to confirm modified sections highlight cleanly, and check desktop (`1280`) and mobile (`390`) viewports.
 
 Reply with:
 
@@ -95,6 +97,7 @@ Reply with:
 
 - **Put labs inside `app/lab/`, not root `lab/`.** Tailwind v4, Nuxt UI, `#components`, and `~` aliases scan `app/` automatically.
 - **Do not edit production components during ideation.** Copy them into `variants/` and hardcode edits. When the user picks a winner, implement it cleanly in a new `wt` worktree.
+- **Tag changed elements with `data-lab-changed`.** On copied full pages, untagged edits are easy to miss; never wrap elements in extra `<div>`s to highlight them.
 - **One broken variant will not crash the lab.** `@harlan-zw/nuxt-lab` wraps each variant in `<NuxtErrorBoundary>`, but fix any variant error before replying.
-- **Sticky headers in `page` mode.** Use "Hide bar" or `/_lab/<slug>/<variant>` to inspect full-page sticky chrome without the lab toolbar.
+- **Sticky headers in `page` mode.** Use "Hide bar" (`h`) or `/_lab/<slug>/<variant>` to inspect full-page sticky chrome without the lab toolbar.
 - **"Make N variations" means N new variants.** Keep existing variants and add new letters (`D`, `E`, ...).
