@@ -61,9 +61,17 @@ Derive one outcome without judgment:
 Gate outcomes are deterministic. Confidence never changes an outcome. Do not show
 `PENDING` or `BLOCKED` a confidence score or call either a sign-off.
 
-The Agent returns only the premise, scored findings, confidence, and the
+The Agent returns only the premise, direction, scored findings, confidence, mergeRisk, and the
 [Review run fields](#review-run-fields). It never returns workflow state. The
 controller derives every gate and the outcome.
+
+## Direction
+
+Score Direction from 0 to 100 against the trusted base `VISION.md`, `AGENTS.md`, `GLOSSARY.md` bans, and `docs/adr/` titles:
+
+- `Aligned` (80 to 100): practical fit. Stays silent in the status comment.
+- `Reconsider` (50 to 79): names basis (`vision`, `architecture`, or `simplicity`) and one concrete alternative. Holds Auto merge and pauses automatic Repair until Harlan decides.
+- `Misaligned` (0 to 49): contradicts a stated non-goal, repository boundary, ADR, or safe intent. Fails the Review gate without needing a separate bug finding, holds Auto merge, and skips Repair.
 
 ## Confidence
 

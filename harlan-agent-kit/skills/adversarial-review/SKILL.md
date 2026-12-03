@@ -121,7 +121,9 @@ Findings at 80 or below are optional follow-ups. Show their proposed next action
 They never block Review or start automatic Repair.
 The status comment adds the optional follow-up label, so never start a next action with it.
 
-Decide the pull request premise once before classifying findings.
+Decide the pull request premise and Direction score (0 to 100) against trusted base filter documents (`VISION.md`, `AGENTS.md`, `GLOSSARY.md`, `docs/adr/`) before classifying findings.
+
+Score Direction independently of bug findings: 80 to 100 is `Aligned` (silent), 50 to 79 is `Reconsider` (names basis `vision`, `architecture`, or `simplicity` plus a concrete alternative; holds Auto merge and pauses automatic Repair), and 0 to 49 is `Misaligned` (fails the Review gate without needing a bug finding and skips Repair).
 
 Use a sound premise only when safe fixes preserve the pull request intent. Findings above 80 use resolution `Repair`. Name the regression test Repair must write first. Record none only when no test can cover the finding, such as a stale comment or documentation.
 

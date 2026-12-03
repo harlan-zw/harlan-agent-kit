@@ -69,6 +69,7 @@ Cite a session id and a timestamp for every claim. Tag each opportunity with exa
 - `prompt`: the controller prompt text should say it.
 - `skill`: a `SKILL.md` should say it.
 - `model`: the model or Reasoning effort should change, with a comparison run named.
+- `values`: repeated `ClosedUnmerged` pull requests or `WrongDirection` Agent feedback show an unwritten project value; propose one concrete line for that repository's `VISION.md` or `AGENTS.md`.
 
 Do not propose a change without a saving estimate in minutes or tokens. Do not propose a `model` change from one group alone.
 

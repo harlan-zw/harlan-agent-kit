@@ -2,6 +2,7 @@ import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AgentTurnStore } from './agent-turn-store.ts'
 import type { AutoMergeHoldRecord } from './auto-merge.ts'
 import type { BatchStore } from './batch-store.ts'
+import type { DirectionAssessment } from './direction.ts'
 import type { TransientKind } from './failure.ts'
 import type { FindingThreadSyncStore } from './finding-thread-sync-store.ts'
 import type { ForeignReviewCommentReason } from './github-agent-source.ts'
@@ -147,6 +148,7 @@ import { RESULT_PHASE_RANK } from './agent-progress.ts'
 import { agentTurnSchema, createAgentTurnStore } from './agent-turn-store.ts'
 import { createBatchStore } from './batch-store.ts'
 import { conflictByHandStep, conflictStopReason } from './conflict-stop.ts'
+import { parseStoredDirection } from './direction.ts'
 import { canRecoverFailure, classifyFailure, MAXIMUM_PROVIDER_RECOVERY_ATTEMPTS, MAXIMUM_RECOVERY_ATTEMPTS, mayRetryFailure, nextRecoveryAt, REVIEW_NOT_READY_REASON, REVIEW_REPAIR_REFUSALS } from './failure.ts'
 import { createFindingThreadSyncStore, findingThreadSyncSchema } from './finding-thread-sync-store.ts'
 import { gitHubRateLimitRetryAt } from './github-rate-limit.ts'
@@ -648,6 +650,8 @@ export interface ReviewGateRefresh {
    * line. Null covers every run recorded before this existed.
    */
   mergeRisk: MergeRiskRecord | null
+  /** The Direction verdict and score this run recorded, or null before Direction existed. */
+  direction?: DirectionAssessment | null
   /** What the Review exercised, so a restated comment keeps its Checked line. Null before the field existed. */
   checked: string | null
   notChecked: string | null
@@ -677,6 +681,7 @@ interface ReviewGateRefreshRow {
   findings: string
   confidence: number | null
   merge_risk: string | null
+  direction: string | null
   checked: string | null
   not_checked: string | null
   github_comment_id: number
@@ -1592,6 +1597,7 @@ interface ReviewRunRow {
   feedback_reason: string | null
   feedback_updated_at: string | null
   merge_risk: string | null
+  direction?: string | null
   reasoning_effort: string | null
   /** Absent from the dashboard selects, which never render the comment. */
   checked?: string | null
@@ -3019,6 +3025,7 @@ function reviewRunFromRow(row: ReviewRunRow, publications: ReviewPublication[]):
     // repository that never asked for it. Both must read as "no verdict",
     // never as a Contained one.
     mergeRisk: row.merge_risk === null || row.merge_risk === undefined ? null : JSON.parse(row.merge_risk) as MergeRiskRecord,
+    direction: row.direction === null || row.direction === undefined ? null : parseStoredDirection(JSON.parse(row.direction)),
     // Null covers every run recorded before the Reasoning effort band existed.
     reasoningEffort: reasoningEffortFromRow(row.reasoning_effort),
     // Null covers every run recorded before the Review named its coverage.
@@ -6281,7 +6288,7 @@ const statsMigration = `
 const agentFeedbackMigration = `
   CREATE TABLE agent_feedback (
     review_run_id TEXT PRIMARY KEY REFERENCES review_runs(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('Useful', 'Noisy', 'Wrong')),
+    kind TEXT NOT NULL CHECK (kind IN ('Useful', 'Noisy', 'Wrong', 'WrongDirection')),
     reason TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
@@ -7806,7 +7813,34 @@ function installSchema(database: DatabaseSync): void {
     applyForeignKeyMigration(database, `${statements.join('\n')}\nPRAGMA user_version = 115;`)
     version = 115
   }
-  if (version === 115)
+  if (version === 115) {
+    // Store the orthogonal Direction score and verdict on Review runs, and allow
+    // WrongDirection Agent feedback so missing project values feed agent-retro.
+    const reviewColumns = database.prepare('PRAGMA table_info(review_runs)').all() as Array<{ name: string }>
+    const addDirection = reviewColumns.some(column => column.name === 'direction')
+      ? ''
+      : 'ALTER TABLE review_runs ADD COLUMN direction TEXT NULL CHECK (direction IS NULL OR json_valid(direction));'
+    const feedbackSchema = database.prepare('SELECT sql FROM sqlite_master WHERE type = \'table\' AND name = \'agent_feedback\'').get() as { sql: string } | undefined
+    if (feedbackSchema !== undefined && !feedbackSchema.sql.includes('\'WrongDirection\'')) {
+      const widened = feedbackSchema.sql
+        .replace(/^CREATE TABLE[^(]+/, 'CREATE TABLE agent_feedback_v116 ')
+        .replace('\'Useful\', \'Noisy\', \'Wrong\'', '\'Useful\', \'Noisy\', \'Wrong\', \'WrongDirection\'')
+      if (!widened.includes('\'WrongDirection\''))
+        throw new Error('The agent_feedback kind constraint could not be widened.')
+      applyForeignKeyMigration(database, `${addDirection}
+        ${widened};
+        INSERT INTO agent_feedback_v116 SELECT * FROM agent_feedback;
+        DROP TABLE agent_feedback;
+        ALTER TABLE agent_feedback_v116 RENAME TO agent_feedback;
+        CREATE INDEX IF NOT EXISTS agent_feedback_updated ON agent_feedback(updated_at DESC);
+        PRAGMA user_version = 116;`)
+    }
+    else {
+      applyMigration(database, `${addDirection} PRAGMA user_version = 116;`)
+    }
+    version = 116
+  }
+  if (version === 116)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
@@ -8021,6 +8055,7 @@ function dashboardReviewAgents(database: DatabaseSync): Array<Extract<DashboardA
       COALESCE(review_gate_projections.confidence, review_runs.confidence) AS confidence,
       review_runs.findings,
       review_runs.merge_risk,
+      review_runs.direction,
       review_runs.reasoning_effort,
       agent_feedback.kind AS feedback_tag,
       agent_feedback.reason AS feedback_reason,
@@ -10027,9 +10062,9 @@ export function openJournalStore(
         INSERT INTO review_runs (
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
-          confidence, findings, content_digest, usage, base_ref, merge_risk, reasoning_effort,
+          confidence, findings, content_digest, usage, base_ref, merge_risk, direction, reasoning_effort,
           checked, not_checked
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         revision.subject_id,
@@ -10050,6 +10085,7 @@ export function openJournalStore(
         usage,
         pullRequest.baseRef ?? null,
         input.mergeRisk === undefined || input.mergeRisk === null ? null : JSON.stringify(input.mergeRisk),
+        input.direction === undefined || input.direction === null ? null : JSON.stringify(input.direction),
         input.reasoningEffort ?? null,
         input.checked ?? null,
         input.notChecked ?? null,
@@ -10171,7 +10207,7 @@ export function openJournalStore(
       // controller gates and never re-judges the diff, so it inherits the
       // parent's Merge risk verdict and coverage verbatim.
       const parent = database.prepare(`
-        SELECT merge_risk, checked, not_checked FROM review_runs
+        SELECT merge_risk, direction, checked, not_checked FROM review_runs
         WHERE id = ? AND subject_id = ? AND revision_id = ? AND head_sha = ?
           AND base_ref = ?
           AND NOT EXISTS (
@@ -10184,7 +10220,7 @@ export function openJournalStore(
         revisionId,
         input.headSha,
         pullRequest.baseRef ?? null,
-      ) as { merge_risk: string | null, checked: string | null, not_checked: string | null } | undefined
+      ) as { merge_risk: string | null, direction: string | null, checked: string | null, not_checked: string | null } | undefined
       if (parent === undefined) {
         const orphaned = database.prepare('SELECT 1 FROM review_runs WHERE id = ?').get(input.supersedesReviewRunId)
         database.exec('COMMIT')
@@ -10197,8 +10233,8 @@ export function openJournalStore(
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
           confidence, findings, content_digest, usage, supersedes_review_run_id, base_ref,
-          merge_risk, reasoning_effort, checked, not_checked
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          merge_risk, direction, reasoning_effort, checked, not_checked
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         revision.subject_id,
@@ -10220,6 +10256,7 @@ export function openJournalStore(
         input.supersedesReviewRunId,
         pullRequest.baseRef ?? null,
         parent.merge_risk,
+        parent.direction,
         input.reasoningEffort ?? null,
         parent.checked,
         parent.not_checked,
@@ -10370,6 +10407,7 @@ export function openJournalStore(
         review_runs.outcome_tag,
         review_runs.confidence,
         review_runs.findings,
+        review_runs.direction,
         agent_feedback.kind AS feedback_tag,
         agent_feedback.reason AS feedback_reason,
         agent_feedback.updated_at AS feedback_updated_at,
@@ -10397,6 +10435,7 @@ export function openJournalStore(
       outcome_tag: ReviewOutcome['_tag']
       confidence: number | null
       findings: string
+      direction: string | null
       feedback_tag: AgentFeedback['_tag']
       feedback_reason: string | null
       feedback_updated_at: string
@@ -10413,6 +10452,7 @@ export function openJournalStore(
       usage: agentTokenUsageFromJson(row.usage),
       outcome: row.confidence === null ? { _tag: row.outcome_tag } : { _tag: row.outcome_tag, confidence: row.confidence },
       findings: JSON.parse(row.findings) as ReviewFinding[],
+      direction: row.direction === null ? null : parseStoredDirection(JSON.parse(row.direction)),
       feedback: row.feedback_tag === 'Useful'
         ? { _tag: 'Useful', reason: row.feedback_reason, updatedAt: row.feedback_updated_at }
         : { _tag: row.feedback_tag, reason: row.feedback_reason ?? '', updatedAt: row.feedback_updated_at },
@@ -10493,6 +10533,7 @@ export function openJournalStore(
         agent_feedback.reason AS feedback_reason,
         agent_feedback.updated_at AS feedback_updated_at,
         review_runs.merge_risk,
+        review_runs.direction,
         review_runs.reasoning_effort,
         review_runs.checked,
         review_runs.not_checked
@@ -16150,6 +16191,7 @@ export function openJournalStore(
       ranked.findings,
       COALESCE(projection.confidence, ranked.confidence) AS confidence,
       ranked.merge_risk,
+      ranked.direction,
       ranked.checked,
       ranked.not_checked,
       published.github_comment_id,
@@ -16261,6 +16303,7 @@ export function openJournalStore(
     findings: JSON.parse(row.findings) as ReviewFinding[],
     confidence: row.confidence ?? undefined,
     mergeRisk: row.merge_risk === null ? null : JSON.parse(row.merge_risk) as MergeRiskRecord,
+    direction: row.direction === null ? null : parseStoredDirection(JSON.parse(row.direction)),
     checked: row.checked,
     notChecked: row.not_checked,
     commentId: row.github_comment_id,

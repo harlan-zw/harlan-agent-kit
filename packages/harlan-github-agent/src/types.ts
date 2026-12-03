@@ -2,6 +2,7 @@ import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
+import type { DirectionAssessment } from './direction.ts'
 import type { FindingScope } from './finding-scope.ts'
 import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
@@ -497,11 +498,13 @@ export type AgentFeedback
   = | { _tag: 'Useful', reason: string | null, updatedAt: string }
     | { _tag: 'Noisy', reason: string, updatedAt: string }
     | { _tag: 'Wrong', reason: string, updatedAt: string }
+    | { _tag: 'WrongDirection', reason: string, updatedAt: string }
 
 export type AgentFeedbackInput
   = | { _tag: 'Useful', reason: string | null }
     | { _tag: 'Noisy', reason: string }
     | { _tag: 'Wrong', reason: string }
+    | { _tag: 'WrongDirection', reason: string }
 
 /** One Agent feedback signal with the Review evidence needed to improve a skill. */
 export interface AgentFeedbackSignal {
@@ -515,6 +518,7 @@ export interface AgentFeedbackSignal {
   usage: AgentTokenUsage
   outcome: ReviewOutcome
   findings: ReviewFinding[]
+  direction?: DirectionAssessment | null
   feedback: AgentFeedback
 }
 
@@ -558,6 +562,12 @@ export interface ReviewRun {
    * both as no verdict, never as a Contained one.
    */
   mergeRisk?: MergeRiskRecord | null
+  /**
+   * Whether the pull request makes practical sense against project values,
+   * architecture, and simplicity (0 to 100 score paired with Aligned, Reconsider,
+   * or Misaligned). Absent or null covers runs recorded before Direction existed.
+   */
+  direction?: DirectionAssessment | null
   /**
    * The Reasoning effort this Review answered at.
    *
@@ -613,9 +623,11 @@ export type ReviewResolution
 
 export type ReviewDesiredOutcome = 'READY' | 'PENDING' | 'BLOCKED' | 'WAITING' | 'EXISTING' | 'SKIPPED'
 
-export interface RecordReviewRunInput extends Omit<ReviewRun, 'baseRef' | 'feedback' | 'gatePublication' | 'mergeRisk' | 'outcome' | 'publications' | 'usage'> {
+export interface RecordReviewRunInput extends Omit<ReviewRun, 'baseRef' | 'direction' | 'feedback' | 'gatePublication' | 'mergeRisk' | 'outcome' | 'publications' | 'usage'> {
   /** Absent for a repository that never asked for Merge risk. */
   mergeRisk?: MergeRiskRecord | null
+  /** Absent when the Review Agent did not supply a Direction assessment. */
+  direction?: DirectionAssessment | null
   confidence?: number
   /** Trusted repository policy used by this Review. */
   policyDigest?: string

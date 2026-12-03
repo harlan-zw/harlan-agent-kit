@@ -1,5 +1,6 @@
 import type { IssueTriageResult } from './issue-triage.ts'
 import type { StatusDot } from './review-comment.ts'
+import { formatDirectionCommentLines } from './direction.ts'
 import { issueTriageStateLabel } from './issue-triage.ts'
 import { automatedDisclosure, statusLine } from './review-comment.ts'
 
@@ -52,10 +53,12 @@ export function issueTriageComment(input: IssueTriageResult): string {
     ...(input.relatedIssues.length === 0 ? [] : [`- Fix with: ${input.relatedIssues.map(number => `#${number}`).join(', ')}`]),
     ...input.relatedPullRequests.map(reference => `- #${reference.number}: ${reference.reason}`),
   ]
+  const directionLines = formatDirectionCommentLines(input.direction)
   return [
     AUTOMATED_ISSUE_TRIAGE_MARKER,
     statusLine(routeDots[input._tag], issueTriageStateLabel(input._tag), `difficulty \`${input.difficulty}/5\` · impact \`${input.impact}/5\``),
     '',
+    ...directionLines,
     input.summary,
     '',
     '<details><summary>Plan for the implementing agent</summary>',

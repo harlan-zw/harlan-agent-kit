@@ -6,6 +6,7 @@ import type { RepositoryMapping, ReviewGates, ReviewOutcomeName } from './types.
 import { createHash } from 'node:crypto'
 import { reviewVerdictLabel } from './agent-label.ts'
 import { ciGatePendingMessage, readCiGate } from './ci-gate-pending.ts'
+import { directionPausesRepair } from './direction.ts'
 import { hasHeadCiFinding, headCiFinding } from './head-ci-finding.ts'
 import { refreshControllerGates, repairPreflight, reviewOutcome, terminalComment } from './item-agent.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
@@ -89,6 +90,7 @@ export async function refreshReviewGates(
         findings = [...findings, finding]
     }
     const repairable = (gates.review._tag === 'Failed' || redHeadCheck !== undefined)
+      && !directionPausesRepair(review.direction)
       && findings.some(finding => finding._tag === 'Open' && finding.resolution !== 'Dismissal')
       && !findings.some(finding => finding._tag === 'Open' && finding.resolution === 'Dismissal')
     if (repairable) {
@@ -121,6 +123,7 @@ export async function refreshReviewGates(
       confidence,
       reportedChecks,
       mergeRisk: review.mergeRisk?.combined,
+      direction: review.direction,
       repository: review.repository,
       baseRef: review.baseRef,
       commands,

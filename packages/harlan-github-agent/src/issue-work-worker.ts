@@ -4,6 +4,7 @@ import type { AgentRuntimeSource } from './agent-profile.ts'
 import type { AgentPhase } from './agent-progress.ts'
 import type { GitHubAgentSource, PullRequestTemplate } from './github-agent-source.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
+import type { ProjectValuesContext } from './project-values.ts'
 import type { PullRequestDiagramReference } from './pull-request-diagram.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
@@ -19,6 +20,7 @@ import { agentPhase } from './agent-progress.ts'
 import { runRepairedAgentTurn, unwrapJsonResponse } from './agent-turn.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { issueSnapshotDigest } from './item-agent.ts'
+import { projectValuesPromptBlock, readProjectValuesFromGit } from './project-values.ts'
 import { PULL_REQUEST_DIAGRAM_PATH, readPullRequestDiagram } from './pull-request-diagram.ts'
 import { canWorkIssues } from './repository-policy.ts'
 import { err, ok } from './result.ts'
@@ -43,11 +45,19 @@ interface BlockedAgentResponse {
   checks: string[]
 }
 
-type AgentResponse = ImplementedAgentResponse | BlockedAgentResponse
+interface RethinkAgentResponse {
+  outcome: 'rethink'
+  summary: string
+  alternative: string
+  checks: string[]
+}
+
+type AgentResponse = ImplementedAgentResponse | BlockedAgentResponse | RethinkAgentResponse
 
 interface AgentResponsePayload {
-  outcome?: 'implemented' | 'blocked'
+  outcome?: 'implemented' | 'blocked' | 'rethink'
   summary?: string
+  alternative?: string | null
   checks?: unknown[]
   commitMessage?: string
   pullRequestTitle?: string
@@ -101,10 +111,11 @@ export interface IssueWorkWorkerOptions {
 const outputSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['outcome', 'summary', 'checks', 'commitMessage', 'pullRequestTitle', 'pullRequestBody'],
+  required: ['outcome', 'summary', 'alternative', 'checks', 'commitMessage', 'pullRequestTitle', 'pullRequestBody'],
   properties: {
-    outcome: { type: 'string', enum: ['implemented', 'blocked'] },
+    outcome: { type: 'string', enum: ['implemented', 'blocked', 'rethink'] },
     summary: { type: 'string' },
+    alternative: { type: ['string', 'null'] },
     checks: { type: 'array', items: { type: 'string' } },
     commitMessage: { type: 'string' },
     pullRequestTitle: { type: 'string' },
@@ -254,6 +265,18 @@ function parseAgentResponse(text: string, issueNumbers: readonly number[], templ
           checks: Array.isArray(value.checks) && value.checks.every(check => typeof check === 'string') ? value.checks : [],
         })
       }
+      if (value.outcome === 'rethink') {
+        const summary = typeof value.summary === 'string' ? cleanLine(value.summary) : ''
+        const alternative = typeof value.alternative === 'string' ? cleanLine(value.alternative) : ''
+        if (summary.length === 0 || alternative.length === 0)
+          return err('The Agent returned rethink without both a summary and a concrete alternative.')
+        return ok({
+          outcome: 'rethink',
+          summary,
+          alternative,
+          checks: Array.isArray(value.checks) && value.checks.every(check => typeof check === 'string') ? value.checks : [],
+        })
+      }
       if (typeof value.summary !== 'string' || !Array.isArray(value.checks) || !value.checks.every(check => typeof check === 'string'))
         return err('The agent returned an invalid issue work result.')
       if (value.outcome !== 'implemented' || typeof value.commitMessage !== 'string' || value.commitMessage.trim().length === 0 || typeof value.pullRequestTitle !== 'string' || typeof value.pullRequestBody !== 'string')
@@ -345,6 +368,8 @@ export interface IssueWorkPromptInput {
   memory?: RepositoryMemory | null
   /** The pr-lens authoring reference, or null when this checkout carries none. */
   diagramReference?: PullRequestDiagramReference | null
+  /** Trusted base VISION.md, AGENTS.md, GLOSSARY.md bans, and docs/adr/ titles. */
+  projectValues?: ProjectValuesContext | null
 }
 
 function combinedIssueLines(combined: readonly CombinedIssue[]): string {
@@ -362,6 +387,8 @@ export function issueWorkPrompt(input: IssueWorkPromptInput): string {
   const { task, routineSource } = input
   const memory = repositoryMemoryLine(input.memory ?? null)
   const memoryBlock = memory === '' ? '' : `${memory}\n`
+  const values = projectValuesPromptBlock(input.projectValues)
+  const valuesBlock = values === '' ? '' : `${values}\n`
   return `Continue working on the approved GitHub issue ${task.repository}#${task.issueNumber}.
 
 ${storedTriageLines(input.triage)}
@@ -369,7 +396,7 @@ Plan, implement, and verify the complete fix.
 Work as a normal local agent session inside this Git worktree. Use the user's global agent context and installed skills.
 This worktree was prepared fresh for this turn. No work from an earlier turn of this session is present in it. Redo the whole change here before returning a result.
 ${instructionFilesLine(input.instructionFiles)}
-${memoryBlock}Select every installed code-domain skill whose trigger matches the affected implementation. Do not load workflow skills such as pr, unit-tests, or im-part-human. Their rules are inlined below.
+${memoryBlock}${valuesBlock}Select every installed code-domain skill whose trigger matches the affected implementation. Do not load workflow skills such as pr, unit-tests, or im-part-human. Their rules are inlined below.
 ${UNIT_TEST_LINES}
 ${checkBudgetLines(routineSource?.routineName === 'vitals-review' ? CHECK_SCOPES.focusedPerformance : CHECK_SCOPES.changedFiles)}
 ${TOOLCHAIN_LINES}
@@ -387,9 +414,10 @@ ${routineSource === null || routineSource === undefined ? '' : getRoutine(routin
 Prefer a complete focused fix. Do not limit useful investigation or implementation because the controller has conservative publication checks.
 Do not stage, commit, push, amend, rebase, change Git configuration, post comments, or edit GitHub metadata.
 Return outcome blocked when required product intent or safe implementation cannot be determined.
+Before editing code, check the trusted base filter docs and surrounding architecture: if implementing this conflicts with project values or a materially simpler approach exists, stop before editing and return outcome rethink with summary and a concrete alternative.
 If the issue needs only deployment or another external operation, return blocked with the exact next action.
 Do not invent a file change or perform an external operation to satisfy the result schema.
-For an implemented outcome, return pullRequestTitle and pullRequestBody with the issue work result.
+For an implemented outcome, set alternative to null and return pullRequestTitle and pullRequestBody with the issue work result.
 Return only the required JSON. Do not wrap it in a code fence.
 ${combinedIssueLines(input.combinedIssues ?? [])}
 Trusted pull request template follows as JSON:
@@ -453,6 +481,7 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const memory = options.claudeHome === undefined
         ? null
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: validated.value.checkout })
+      const projectValues = await readProjectValuesFromGit(prepared.value.path, prepared.value.baseSha)
       const triage = parseStoredIssueTriage(options.store.getIssueTriageEvidence(task.repository, task.issueNumber, task.revisionId))
 
       // The triage session is keyed on the issue alone, so neither stacking nor
@@ -495,6 +524,7 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
           combinedIssues,
           memory,
           diagramReference: options.diagramReference ?? null,
+          projectValues,
         })}\n\n${issueGitHubOwnershipLines(githubEvidence)}`,
         repository: task.repository,
         role: 'issue_work',
@@ -538,6 +568,14 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
             _tag: 'ActionRequired',
             reason: cleanLine(turn.value.value.summary),
             evidence: JSON.stringify(vitalsComparison === undefined ? turn.value.value : { ...turn.value.value, performanceEvidence: turn.value.vitalsComparison ?? null, retainedDirectory: turn.value.vitalsEvidenceDirectory ?? null }),
+            usage: turn.value.usage,
+          })
+        }
+        if (turn.value.value.outcome === 'rethink') {
+          return ok({
+            _tag: 'ActionRequired',
+            reason: `Rethink direction: ${cleanLine(turn.value.value.summary)} Alternative: ${cleanLine(turn.value.value.alternative)}`,
+            evidence: JSON.stringify(turn.value.value),
             usage: turn.value.usage,
           })
         }

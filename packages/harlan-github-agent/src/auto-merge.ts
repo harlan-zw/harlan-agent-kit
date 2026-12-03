@@ -2,6 +2,7 @@ import type { ChangedLines } from './finding-scope.ts'
 import type { Result } from './result.ts'
 import type { GitHubPullRequestItem, RepositoryMapping, ReviewRun } from './types.ts'
 import type { ConflictMergeWithFailingChecks } from './worktree.ts'
+import { directionAutoMergeHold } from './direction.ts'
 import { isProtectedPath } from './pull-request-triage.ts'
 
 /**
@@ -59,6 +60,8 @@ export const AUTO_MERGE_HOLD_CAUSES = {
   NoReadyReview: 'The head has no READY review.',
   NoPublishedReadyReview: 'The READY review is not published.',
   OpenFinding: 'The review left an open finding.',
+  DirectionReconsider: 'Review flagged Direction as Reconsider.',
+  DirectionMisaligned: 'Review flagged Direction as Misaligned.',
   ChangedFilesUnavailable: 'Its changed files are unavailable.',
   ChangedFilesStale: 'Its changed files were compared for other commits.',
   ProtectedPath: 'It changes a Protected path.',
@@ -200,6 +203,10 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
   }
   if (attempt.findings.some(finding => finding._tag === 'Open'))
     return hold('OpenFinding', 'The review left an open finding.')
+  // Before any scope rule or label, so a questioned or wrong direction never merges without Harlan.
+  const directionHold = directionAutoMergeHold(attempt.direction)
+  if (directionHold !== null)
+    return hold(directionHold.cause, directionHold.reason)
   // Before any scope rule, so neither the label nor a Merge risk verdict can
   // merge a head whose local checks failed where CI may never look.
   if (input.mergedWithFailingChecks?.commitSha === pullRequest.headSha)

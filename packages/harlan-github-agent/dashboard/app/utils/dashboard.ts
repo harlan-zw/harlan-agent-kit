@@ -1,3 +1,4 @@
+import type { DirectionAssessment } from '../../../src/direction.ts'
 import type {
   ActiveAgent,
   AgentProfile,
@@ -1071,5 +1072,75 @@ export function boardCardBadge(card: BoardCard): CardBadge {
       if (card.record._tag === 'TriageSkip')
         return { label: 'Skipped', tone: 'neutral', confidence: card.record.skip.confidence ?? undefined, uppercase: false }
       return { label: card.record.task.state._tag, tone: taskStateTone(card.record.task), uppercase: false }
+  }
+}
+
+export interface DirectionPresentation {
+  label: DirectionAssessment['_tag']
+  score: number
+  tone: 'success' | 'warning' | 'error'
+  basis?: string
+  reason: string
+  alternative?: string
+  citedDoc?: string
+}
+
+/** Presentation helper for a Review run's Direction score and verdict. */
+export function directionPresentation(direction: DirectionAssessment | null | undefined): DirectionPresentation | undefined {
+  if (direction === null || direction === undefined)
+    return undefined
+  if (direction._tag === 'Aligned') {
+    return {
+      label: 'Aligned',
+      score: direction.score,
+      tone: 'success',
+      reason: direction.reason,
+    }
+  }
+  return {
+    label: direction._tag,
+    score: direction.score,
+    tone: direction._tag === 'Reconsider' ? 'warning' : 'error',
+    basis: direction.basis,
+    reason: direction.reason,
+    ...(direction.alternative === null ? {} : { alternative: direction.alternative }),
+    ...(direction.citedDoc === null ? {} : { citedDoc: direction.citedDoc }),
+  }
+}
+
+/** Finds the Direction assessment for one board card's current pull request head, when recorded. */
+export function boardCardDirection(card: BoardCard, snapshot: DashboardSnapshot): DirectionAssessment | undefined {
+  if (card._tag === 'Done') {
+    if (card.record._tag === 'Review')
+      return card.record.agent.direction ?? undefined
+    return undefined
+  }
+  if (card._tag === 'Running')
+    return undefined
+  if (card.entry.kind !== 'pull_request')
+    return undefined
+  const { repository, number, headSha } = card.entry
+  const matching = snapshot.agents
+    .filter((agent): agent is ReviewAgent =>
+      agent._tag === 'ReviewAgent'
+      && agent.repository === repository
+      && agent.pullRequestNumber === number
+      && agent.headSha === headSha
+      && agent.direction !== null
+      && agent.direction !== undefined)
+    .sort((left, right) => right.completedAt.localeCompare(left.completedAt))[0]
+  return matching?.direction ?? undefined
+}
+
+/** Compact card-face badge for non-aligned Direction verdicts; Aligned stays silent. */
+export function boardCardDirectionBadge(card: BoardCard, snapshot: DashboardSnapshot): CardBadge | undefined {
+  const direction = boardCardDirection(card, snapshot)
+  if (direction === undefined || direction._tag === 'Aligned')
+    return undefined
+  return {
+    label: direction._tag,
+    tone: direction._tag === 'Reconsider' ? 'warning' : 'error',
+    confidence: direction.score,
+    uppercase: false,
   }
 }

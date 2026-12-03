@@ -1,3 +1,5 @@
+import type { DirectionAssessment, ValuesSource } from './direction.ts'
+import { parseDirectionPayload, parseStoredDirection } from './direction.ts'
 import { cleanLine } from './text.ts'
 
 export const ISSUE_TRIAGE_STATES = [
@@ -33,6 +35,11 @@ interface IssueTriageEvidence {
    * stored before the list existed.
    */
   ask: readonly string[]
+  /**
+   * Practical direction fit (0 to 100 score + Aligned / Reconsider / Misaligned).
+   * Absent or null for triage evidence stored before Direction existed.
+   */
+  direction?: DirectionAssessment | null
 }
 
 /** One routing decision, with the evidence the next Agent receives. */
@@ -66,12 +73,31 @@ function issueReference(value: unknown): IssueTriageReference | null {
 }
 
 /**
+ * Enforces deterministic Direction routing on an Issue triage result.
+ *
+ * - Reconsider demotes READY_TO_IMPLEMENT to READY_TO_SPEC so Harlan confirms
+ *   the approach before Issue work writes code.
+ * - Misaligned demotes READY_TO_IMPLEMENT and READY_TO_SPEC to WAIT_TO_IMPLEMENT
+ *   so misaligned work never enters automated implementation.
+ */
+export function enforceIssueTriageDirection(result: IssueTriageResult): IssueTriageResult {
+  const direction = result.direction
+  if (direction === null || direction === undefined || direction._tag === 'Aligned')
+    return result
+  if (direction._tag === 'Reconsider' && result._tag === 'READY_TO_IMPLEMENT')
+    return { ...result, _tag: 'READY_TO_SPEC' }
+  if (direction._tag === 'Misaligned' && (result._tag === 'READY_TO_IMPLEMENT' || result._tag === 'READY_TO_SPEC'))
+    return { ...result, _tag: 'WAIT_TO_IMPLEMENT' }
+  return result
+}
+
+/**
  * Reads one stored Issue triage result back from Task evidence.
  *
  * The controller stores the Agent's JSON as the evidence of the completed
  * Issue triage Task. Issue work reads it so the Agent does not triage twice.
  */
-export function parseStoredIssueTriage(evidence: string | null | undefined): IssueTriageResult | null {
+export function parseStoredIssueTriage(evidence: string | null | undefined, valuesSource?: ValuesSource): IssueTriageResult | null {
   if (evidence === null || evidence === undefined)
     return null
   let value: unknown
@@ -121,6 +147,19 @@ export function parseStoredIssueTriage(evidence: string | null | undefined): Iss
   if (!Array.isArray(rawAsk) || rawAsk.some(item => typeof item !== 'string'))
     return null
   const ask = (rawAsk as string[]).map(item => cleanLine(item)).filter(item => item !== '').slice(0, MAXIMUM_ASKED_ITEMS)
+  let direction: DirectionAssessment | null | undefined
+  if (record.direction !== undefined && record.direction !== null) {
+    const stored = parseStoredDirection(record.direction)
+    if (stored !== null) {
+      direction = stored
+    }
+    else {
+      const parsed = parseDirectionPayload(record.direction, valuesSource)
+      if (parsed._tag === 'Err')
+        return null
+      direction = parsed.value
+    }
+  }
   return {
     _tag: record._tag,
     difficulty: record.difficulty,
@@ -133,5 +172,6 @@ export function parseStoredIssueTriage(evidence: string | null | undefined): Iss
     duplicateIssue,
     relatedPullRequests,
     ask,
+    ...(direction === undefined ? {} : { direction }),
   }
 }

@@ -5,6 +5,7 @@ import ConfirmModal from '../components/ConfirmModal.vue'
 import {
   avatarUrl,
   boardCardBadge,
+  boardCardDirectionBadge,
   boardCardIdentity,
   boardCardWork,
   cancelConsequence,
@@ -71,6 +72,7 @@ const agent = computed(() => card._tag === 'Running' ? card.agent : undefined)
 const work = computed(() => boardCardWork(card))
 const identity = computed(() => boardCardIdentity(card, snapshot.value))
 const badge = computed(() => boardCardBadge(card))
+const directionBadge = computed(() => boardCardDirectionBadge(card, snapshot.value))
 const stateLine = computed(() => entry.value === undefined ? undefined : cardStateLine(entry.value, snapshot.value, now.value))
 const recommendation = computed(() => entry.value === undefined ? undefined : queueRecommendation(entry.value, snapshot.value))
 const primaryLabel = computed(() => recommendation.value?.label)
@@ -274,6 +276,7 @@ defineExpose({
         <UIcon :name="kindIcon[identity.kind]" class="size-3.5 shrink-0 text-dimmed" aria-hidden="true" />
         <span class="sr-only">{{ identity.kind === 'issue' ? 'Issue' : 'Pull request' }}</span>
         <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link truncate">{{ identity.title }}<span class="sr-only"> on GitHub</span></a>
+        <StateBadge v-if="directionBadge" :tone="directionBadge.tone" :label="directionBadge.label" :confidence="directionBadge.confidence" class="shrink-0" />
       </p>
       <p class="min-w-0 truncate text-sm text-muted [grid-area:repository]">
         <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link"><RepositoryIdentity :repository="identity.repository"><span class="text-dimmed"> #{{ identity.number }}</span></RepositoryIdentity></a>

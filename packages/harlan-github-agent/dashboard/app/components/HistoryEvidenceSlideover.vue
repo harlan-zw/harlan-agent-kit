@@ -5,6 +5,7 @@ import type { DetailItem } from './DetailList.vue'
 import { useClipboard } from '@vueuse/core'
 import SessionMarkdown from '../pages/_SessionMarkdown.vue'
 import {
+  directionPresentation,
   gateTone,
   reviewOutcomeDetail,
   reviewUsageLabel,
@@ -18,6 +19,7 @@ import {
 import {
   canRerunReview,
   feedbackFormState,
+  feedbackLabel,
   feedbackTone,
   gateRows,
   historyRowBadge,
@@ -104,6 +106,7 @@ const outcome = computed(() => {
 })
 
 const gates = computed(() => review.value === undefined ? [] : gateRows(review.value))
+const direction = computed(() => directionPresentation(review.value?.direction))
 const findings = computed(() => review.value?.findings ?? [])
 const candidates = computed(() => row?._tag === 'Routine' ? row.run.candidates : [])
 
@@ -238,6 +241,23 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           <SessionMarkdown :text="row.run.report.body" report />
         </div>
 
+        <section v-if="review && direction" class="space-y-1.5">
+          <p class="field-label">
+            Direction
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <StateBadge :tone="direction.tone" :label="direction.label" :confidence="direction.score" />
+            <span v-if="direction.basis" class="font-mono text-xs text-muted">{{ direction.basis }}</span>
+            <span v-if="direction.citedDoc" class="font-mono text-xs text-dimmed">{{ direction.citedDoc }}</span>
+          </div>
+          <p class="text-sm text-default">
+            {{ direction.reason }}
+          </p>
+          <p v-if="direction.alternative" class="text-sm text-muted">
+            Alternative: {{ direction.alternative }}
+          </p>
+        </section>
+
         <section v-if="review">
           <p class="field-label mb-2">
             Review gates
@@ -280,7 +300,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </p>
           <template v-if="feedback._tag === 'Recorded'">
             <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedback.feedback._tag" />
+              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedbackLabel(feedback.feedback._tag)" />
               <time class="font-mono text-sm text-dimmed" :datetime="feedback.feedback.updatedAt">{{ relativeTime(feedback.feedback.updatedAt) }}</time>
             </div>
             <p v-if="feedback.feedback.reason" class="mt-2 text-sm text-muted">
@@ -293,7 +313,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
               :rows="2"
               autoresize
               class="w-full"
-              placeholder="Reason. Noisy and Wrong require one."
+              placeholder="Reason. Noisy, Wrong, and Wrong direction require one."
               aria-label="Agent feedback reason"
               :disabled="controlsUnavailable || feedback.pending"
             />
@@ -327,6 +347,16 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
                 @click="save('Wrong')"
               >
                 Wrong
+              </UButton>
+              <UButton
+                size="xs"
+                variant="outline"
+                color="neutral"
+                :loading="feedback.pending && chosen === 'WrongDirection'"
+                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
+                @click="save('WrongDirection')"
+              >
+                Wrong direction
               </UButton>
             </div>
             <p v-if="feedback.error" role="alert" class="status-error mt-2 text-sm">

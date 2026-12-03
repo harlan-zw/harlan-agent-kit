@@ -61,6 +61,7 @@ did not cover it.
 | Take Ownership | `repositories.take_ownership` | Controller | One policy per Repository mapping | Take Ownership |
 | Publication command | `publication_commands` | Controller | One to one Task | none |
 | Review run | `review_runs` | Runner | N to 1 Revision, 1 to N Publications | review |
+| Direction | `review_runs.direction`, Issue triage `direction` | Runner, Controller | One 0 to 100 score and band (`Aligned`, `Reconsider`, `Misaligned`) per Review run or Issue triage | Direction |
 | Agent feedback | `agent_feedback` | Controller | One per Review run | Agent feedback |
 | Implicit signal | `implicit_signals` | Controller | N per pull request the service opened or reviewed | Implicit signal |
 | Review usage | `review_runs.usage` | Runner | One per Review run | Review usage |
@@ -666,11 +667,22 @@ A new head commit or a different failure starts a new Agent turn.
 
 Use Agent blocker. Do not use stuck, blocked reason, or stop reason.
 
+### Direction
+
+How well one pull request or issue fits the repository's base values, architecture, and simplicity, scored from 0 to 100 beside a deterministic status band.
+
+- `Aligned` (80 to 100): fits project values and takes a practical path. Stays silent in comments and lets normal Auto merge and Repair run.
+- `Reconsider` (50 to 79): may be bug-free, but a simpler path exists or the change fights project values. Holds Auto merge, pauses automatic Repair, demotes `READY_TO_IMPLEMENT` triage to `READY_TO_SPEC`, and names a concrete alternative.
+- `Misaligned` (0 to 49): contradicts a trusted base `VISION.md` non-goal, repository boundary, ADR, or safe intent. Fails the Review gate without needing a separate bug finding, holds Auto merge, skips Repair, and demotes issue triage to `WAIT_TO_IMPLEMENT`.
+
+Direction is orthogonal to bug findings and Merge risk. Use Direction. Do not use value score, worth, or vibe check.
+
 ### Agent feedback
 
-One explicit human judgment about one Review run: Useful, Noisy, or Wrong.
+One explicit human judgment about one Review run: Useful, Noisy, Wrong, or Wrong direction.
 
-Noisy and Wrong need a reason. Useful may include a reason.
+Noisy, Wrong, and Wrong direction need a reason. Useful may include a reason.
+Wrong direction records that a pull request or Review missed a project value or simpler approach so `agent-retro` and `agent-feedback` can propose a `VISION.md` or `AGENTS.md` rule.
 
 Use Agent feedback. Do not use rating, vote, or reaction.
 

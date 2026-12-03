@@ -6,8 +6,10 @@ import { useClipboard } from '@vueuse/core'
 import {
   approvalConsequence,
   boardCardBadge,
+  boardCardDirection,
   boardCardWork,
   cardStateLine,
+  directionPresentation,
   reviewOutcomeDetail,
   runningPhaseLine,
   taskProgressDetail,
@@ -60,6 +62,7 @@ async function copyTask(): Promise<void> {
 }
 
 const badge = computed(() => boardCardBadge(card))
+const direction = computed(() => directionPresentation(boardCardDirection(card, snapshot.value)))
 const work = computed(() => boardCardWork(card))
 
 const title = computed(() => identity === undefined
@@ -153,6 +156,23 @@ const actionLabels: Record<CardAction, string> = {
             <LiveDot tone="success" live label="Agent running" />
             <span class="font-mono text-sm">{{ duration(card.agent.startedAt) }}</span>
           </span>
+        </div>
+
+        <div v-if="direction" class="space-y-1.5">
+          <p class="field-label">
+            Direction
+          </p>
+          <div class="flex flex-wrap items-center gap-2">
+            <StateBadge :tone="direction.tone" :label="direction.label" :confidence="direction.score" />
+            <span v-if="direction.basis" class="font-mono text-xs text-muted">{{ direction.basis }}</span>
+            <span v-if="direction.citedDoc" class="font-mono text-xs text-dimmed">{{ direction.citedDoc }}</span>
+          </div>
+          <p class="text-sm text-default">
+            {{ direction.reason }}
+          </p>
+          <p v-if="direction.alternative" class="text-sm text-muted">
+            Alternative: {{ direction.alternative }}
+          </p>
         </div>
 
         <div v-if="recommendation" class="space-y-2">

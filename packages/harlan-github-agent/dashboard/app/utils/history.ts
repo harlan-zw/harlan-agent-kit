@@ -180,10 +180,22 @@ const feedbackTones: Record<FeedbackVerdict, 'success' | 'warning' | 'error'> = 
   Useful: 'success',
   Noisy: 'warning',
   Wrong: 'error',
+  WrongDirection: 'error',
+}
+
+const feedbackLabels: Record<FeedbackVerdict, string> = {
+  Useful: 'Useful',
+  Noisy: 'Noisy',
+  Wrong: 'Wrong',
+  WrongDirection: 'Wrong direction',
 }
 
 export function feedbackTone(verdict: FeedbackVerdict): 'success' | 'warning' | 'error' {
   return feedbackTones[verdict]
+}
+
+export function feedbackLabel(verdict: FeedbackVerdict): string {
+  return feedbackLabels[verdict]
 }
 
 /**
