@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -78,115 +78,6 @@ async function main(): Promise<void> {
     return state.memoryGiB - state.reservedGiB >= DESKTOP_MEMORY_PER_AGENT_GIB
   }
 
-  async function run(turn: DesktopTurn): Promise<void> {
-    if (!/^[a-f0-9-]{36}$/.test(turn.id))
-      throw new Error('Desktop turn identity is invalid.')
-    const directory = join(root, createHash('sha256').update(turn.id).digest('hex'))
-    await mkdir(directory, { recursive: true, mode: 0o700 })
-    const input = join(directory, 'turn.json')
-    await writeFile(input, JSON.stringify(turn), { mode: 0o600 })
-    await rm(join(directory, 'result.json'), { force: true })
-    const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
-    const executable = join(dirname(fileURLToPath(import.meta.url)), `desktop-execute.${extension}`)
-    const child = spawn(capacity, ['run', turn.id, String(DESKTOP_MEMORY_PER_AGENT_GIB), process.execPath, '--experimental-strip-types', executable, input], { stdio: ['pipe', 'pipe', 'pipe'] })
-    let stderr = ''
-    child.stderr.on('data', (chunk) => {
-      stderr = (stderr + String(chunk)).slice(-8000)
-    })
-    const stop = () => {
-      child.kill('SIGTERM')
-    }
-    child.stdin.on('error', (error) => {
-      console.error('The desktop proof callback disconnected.', error)
-      stop()
-    })
-    shutdown.signal.addEventListener('abort', stop, { once: true })
-    const heartbeat = new AbortController()
-    const lease = createDesktopTurnLease({ signal: shutdown.signal, stop, now: () => performance.now() })
-    const watching = (async () => {
-      while (!heartbeat.signal.aborted && !lease.signal.aborted) {
-        await lease.heartbeat(() => api<{ active: boolean }>('/api/desktop/heartbeat', { id: turn.id }))
-        if (lease.signal.aborted)
-          return
-        await delay(3000, undefined, { signal: AbortSignal.any([heartbeat.signal, lease.signal]) }).catch((error: unknown) => {
-          if (!heartbeat.signal.aborted && !lease.signal.aborted)
-            throw error
-        })
-      }
-    })()
-    const completion = new Promise<number>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('close', code => resolve(code ?? 1))
-    })
-    let setup: DesktopFailure | null = null
-    let sequence = 0
-    try {
-      for await (const line of createInterface({ input: child.stdout })) {
-        const event: unknown = JSON.parse(line)
-        const proof = parseReviewProofCallback(event)
-        if (proof !== null) {
-          const answer = await api<unknown>('/api/desktop/proof', { id: turn.id, action: proof.action, input: proof.input })
-            .then(result => ({ id: proof.id, result }))
-            .catch((error: unknown) => ({ id: proof.id, error: error instanceof Error ? error.message.slice(0, 500) : 'The controller proof callback failed.' }))
-          child.stdin.write(`${JSON.stringify(answer)}\n`)
-          continue
-        }
-        // Capacity refusal is handled after exit, before any provider starts.
-        if (typeof event === 'object' && event !== null && '_tag' in event && event._tag === 'AtCapacity')
-          continue
-        // No provider started, so the controller may run this turn on Hogwild.
-        if (typeof event === 'object' && event !== null && '_tag' in event && event._tag === 'SetupFailed' && 'reason' in event && typeof event.reason === 'string') {
-          setup = { _tag: 'SetupFailed', reason: event.reason }
-          continue
-        }
-        const answer = await lease.request(() => api<{ accepted: boolean }>('/api/desktop/events', { id: turn.id, events: [event], sequence }))
-        if (!answer?.accepted)
-          stop()
-        sequence += 1
-      }
-      const code = await completion
-      if (code === 75) {
-        await lease.request(() => api('/api/desktop/defer', { id: turn.id }))
-        return
-      }
-      const result = await readFile(join(directory, 'result.json'), 'utf8')
-        .then(text => JSON.parse(text) as unknown)
-        .catch((error: NodeJS.ErrnoException) => {
-          if (code !== 0 && error.code === 'ENOENT')
-            return null
-          throw error
-        })
-      const failure: DesktopFailure | null = code === 0
-        ? null
-        : setup ?? { _tag: 'AgentFailed', reason: `Desktop Agent stopped with status ${code}. ${stderr}` }
-      await lease.request(() => api('/api/desktop/complete', { id: turn.id, result, failure }))
-    }
-    catch (error) {
-      if (error instanceof DesktopControllerRejection && error.path === '/api/desktop/events' && !lease.signal.aborted) {
-        stop()
-        // Report the cause while the lease is valid. If the report fails,
-        // the Controller releases the turn when the lease expires.
-        await api('/api/desktop/complete', {
-          id: turn.id,
-          result: null,
-          failure: { _tag: 'AgentFailed', reason: error.message } satisfies DesktopFailure,
-        }).catch((reportError: unknown) => {
-          console.error('The Controller could not receive the desktop failure.', reportError)
-        })
-      }
-      throw error
-    }
-    finally {
-      heartbeat.abort()
-      lease.close()
-      await rm(input, { force: true })
-      stop()
-      await completion
-      await watching
-      shutdown.signal.removeEventListener('abort', stop)
-    }
-  }
-
   // The controller decides how many Agents the desktop runs, and it only ever
   // queues that many turns. This loop claims each one and runs them together,
   // so an Agent slot count above one is real work rather than a queue.
@@ -205,7 +96,7 @@ async function main(): Promise<void> {
         if (turn !== null) {
           // The shared authority refuses a turn memory cannot hold, and
           // the controller queues it again, so claiming never overcommits.
-          const work = run(turn)
+          const work = runDesktopTurn(turn, { root, capacity, shutdown, api })
             .catch((error: unknown) => {
               console.error(error)
             })
@@ -227,7 +118,128 @@ async function main(): Promise<void> {
   await Promise.all(running)
 }
 
-void main().catch((error: unknown) => {
-  console.error(error)
-  process.exitCode = 1
-})
+export async function runDesktopTurn(turn: DesktopTurn, options: {
+  root: string
+  capacity: string
+  shutdown: AbortController
+  api: <T>(path: string, body: unknown) => Promise<T | null>
+}): Promise<void> {
+  const { root, capacity, shutdown, api } = options
+  if (!/^[a-f0-9-]{36}$/.test(turn.id))
+    throw new Error('Desktop turn identity is invalid.')
+  const directory = join(root, createHash('sha256').update(turn.id).digest('hex'))
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  const input = join(directory, 'turn.json')
+  await writeFile(input, JSON.stringify(turn), { mode: 0o600 })
+  await rm(join(directory, 'result.json'), { force: true })
+  const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
+  const executable = join(dirname(fileURLToPath(import.meta.url)), `desktop-execute.${extension}`)
+  const child = spawn(capacity, ['run', turn.id, String(DESKTOP_MEMORY_PER_AGENT_GIB), process.execPath, '--experimental-strip-types', executable, input], { stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (chunk) => {
+    stderr = (stderr + String(chunk)).slice(-8000)
+  })
+  const stop = () => {
+    child.kill('SIGTERM')
+  }
+  child.stdin.on('error', (error) => {
+    console.error('The desktop proof callback disconnected.', error)
+    stop()
+  })
+  shutdown.signal.addEventListener('abort', stop, { once: true })
+  const heartbeat = new AbortController()
+  const lease = createDesktopTurnLease({ signal: shutdown.signal, stop, now: () => performance.now() })
+  const watching = (async () => {
+    while (!heartbeat.signal.aborted && !lease.signal.aborted) {
+      await lease.heartbeat(() => api<{ active: boolean }>('/api/desktop/heartbeat', { id: turn.id }))
+      if (lease.signal.aborted)
+        return
+      await delay(3000, undefined, { signal: AbortSignal.any([heartbeat.signal, lease.signal]) }).catch((error: unknown) => {
+        if (!heartbeat.signal.aborted && !lease.signal.aborted)
+          throw error
+      })
+    }
+  })()
+  const completion = new Promise<number>((resolve, reject) => {
+    child.once('error', reject)
+    child.once('close', code => resolve(code ?? 1))
+  })
+  const readResult = (code: number): Promise<unknown> => readFile(join(directory, 'result.json'), 'utf8')
+    .then(text => JSON.parse(text) as unknown)
+    .catch((error: NodeJS.ErrnoException) => {
+      if (code !== 0 && error.code === 'ENOENT')
+        return null
+      throw error
+    })
+  let setup: DesktopFailure | null = null
+  let sequence = 0
+  try {
+    for await (const line of createInterface({ input: child.stdout })) {
+      const event: unknown = JSON.parse(line)
+      const proof = parseReviewProofCallback(event)
+      if (proof !== null) {
+        const answer = await api<unknown>('/api/desktop/proof', { id: turn.id, action: proof.action, input: proof.input })
+          .then(result => ({ id: proof.id, result }))
+          .catch((error: unknown) => ({ id: proof.id, error: error instanceof Error ? error.message.slice(0, 500) : 'The controller proof callback failed.' }))
+        child.stdin.write(`${JSON.stringify(answer)}\n`)
+        continue
+      }
+      // Capacity refusal is handled after exit, before any provider starts.
+      if (typeof event === 'object' && event !== null && '_tag' in event && event._tag === 'AtCapacity')
+        continue
+      // No provider started, so the controller may run this turn on Hogwild.
+      if (typeof event === 'object' && event !== null && '_tag' in event && event._tag === 'SetupFailed' && 'reason' in event && typeof event.reason === 'string') {
+        setup = { _tag: 'SetupFailed', reason: event.reason }
+        continue
+      }
+      const answer = await lease.request(() => api<{ accepted: boolean }>('/api/desktop/events', { id: turn.id, events: [event], sequence }))
+      if (!answer?.accepted)
+        stop()
+      sequence += 1
+    }
+    const code = await completion
+    if (code === 75) {
+      await lease.request(() => api('/api/desktop/defer', { id: turn.id }))
+      return
+    }
+    const result = await readResult(code)
+    const failure: DesktopFailure | null = code === 0
+      ? null
+      : setup ?? { _tag: 'AgentFailed', reason: `Desktop Agent stopped with status ${code}. ${stderr}` }
+    await lease.request(() => api('/api/desktop/complete', { id: turn.id, result, failure }))
+  }
+  catch (error) {
+    if (error instanceof DesktopControllerRejection && error.path === '/api/desktop/events' && !lease.signal.aborted) {
+      stop()
+      // Shutdown captures edits before the child closes. Keep heartbeats active
+      // until recovery finishes, and fence completion if authority is lost.
+      await lease.request(() => completion)
+        .then(readResult)
+        .then(result => lease.request(() => api('/api/desktop/complete', {
+          id: turn.id,
+          result,
+          failure: { _tag: 'AgentFailed', reason: error.message } satisfies DesktopFailure,
+        })))
+        .catch((reportError: unknown) => {
+          console.error('The Controller could not receive the desktop failure.', reportError)
+        })
+    }
+    throw error
+  }
+  finally {
+    heartbeat.abort()
+    lease.close()
+    await rm(input, { force: true })
+    stop()
+    await completion
+    await watching
+    shutdown.signal.removeEventListener('abort', stop)
+  }
+}
+
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  void main().catch((error: unknown) => {
+    console.error(error)
+    process.exitCode = 1
+  })
+}
