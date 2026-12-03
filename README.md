@@ -121,6 +121,7 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 | [`nuxt-frontend-review`](./harlan-agent-kit/skills/nuxt-frontend-review/SKILL.md) | Run a Nuxt frontend and check it against its contract |
 | [`nuxt-improve-codebase-architecture`](./harlan-agent-kit/skills/nuxt-improve-codebase-architecture/SKILL.md) | Find Nuxt-native architecture improvements |
 | [`nuxt-4-minors-migration`](./harlan-agent-kit/skills/nuxt-4-minors-migration/SKILL.md) | Move a Nuxt 4 site to the latest 4.x release with compatibility version 5, and migrate what the minors changed |
+| [`overserve`](./harlan-agent-kit/skills/overserve/SKILL.md) | Audit an active customer end to end across Nuxt SEO Pro, gscdump, or Request Indexing with blind impersonation and live-site crawl subagents |
 | [`pkg-conform`](./harlan-agent-kit/skills/pkg-conform/SKILL.md) | Conform or scaffold a TypeScript package or Nuxt module |
 | [`plan-ceo`](./harlan-agent-kit/skills/plan-ceo/SKILL.md) | Challenge scope and strategy before anyone writes code |
 | [`pr`](./harlan-agent-kit/skills/pr/SKILL.md) | Create or update a pull request from current work |
