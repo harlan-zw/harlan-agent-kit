@@ -115,6 +115,10 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       stop()
     let admission: AdmissionPhase = { _tag: 'Awaiting' }
     for await (const line of createInterface({ input: worker.stdout })) {
+      // The broker and the stopping Agent share stdout. Drain buffered Agent
+      // output after a host failure so it cannot hide the reason or run callbacks.
+      if (admission._tag === 'HostFailure')
+        continue
       if (Buffer.byteLength(line) > 2_000_000)
         throw new Error('The maintenance worker event exceeds its size limit.')
       const value: unknown = JSON.parse(line)
@@ -136,8 +140,6 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       }
       if (admission._tag === 'AtCapacity')
         throw new Error('The maintenance worker sent a mixed admission response.')
-      if (admission._tag === 'HostFailure')
-        throw new Error('The maintenance worker sent a message after a host failure.')
       admission = { _tag: 'Started' }
       const callback = parseReviewProofCallback(value)
       if (callback !== null) {
