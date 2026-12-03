@@ -69,6 +69,7 @@
     "@opencode/plugin": "catalog:",
     "@types/node": "catalog:",
     "@types/semver": "catalog:",
+    "marked": "catalog:",
     "semver": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:",

@@ -224,6 +224,9 @@ importers:
       '@types/semver':
         specifier: 'catalog:'
         version: 7.8.0
+      marked:
+        specifier: 'catalog:'
+        version: 18.1.1
       semver:
         specifier: 'catalog:'
         version: 7.8.5
