@@ -6,6 +6,7 @@ import type { HandoffPage, HandoffQuery, PostHandoff, RepositoryHandoff } from '
 import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
 import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
+import type { TrustedContributor, TrustedContributorChange } from './trusted-contributors.ts'
 import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, PullRequestApprovalResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
@@ -76,6 +77,8 @@ type ResponseParser<Value> = (value: unknown) => Parsed<Value>
 export interface ControlClient {
   contributorAnalysis: () => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
   changeContributorTrust: (body: ContributorTrustChange) => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
+  trustedContributors: () => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
+  changeTrustedContributor: (body: TrustedContributorChange) => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
   approveIssue: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<IssueApproval, ControlApiError>>
   reviewAndRepair: (repository: string, pullRequestNumber: number, revisionId: string) => Promise<Result<PullRequestApproval, ControlApiError>>
   reviews: (query: ReviewQuery) => Promise<Result<{ runs: ControlReviewRun[] }, ControlApiError>>
@@ -124,6 +127,19 @@ function parseContributorAnalysis(value: unknown): Parsed<ContributorAnalysisSta
     return err('The Service returned invalid contributor analysis.')
   }
   return ok(value as ContributorAnalysisStatus)
+}
+
+function parseTrustedContributors(value: unknown): Parsed<{ contributors: TrustedContributor[] }> {
+  const input = record(value)
+  if (input === undefined || !Array.isArray(input.contributors))
+    return err('The Service returned invalid trusted contributors.')
+  const valid = input.contributors.every((entry) => {
+    const row = record(entry)
+    return row !== undefined && typeof row.login === 'string' && typeof row.enabled === 'boolean' && typeof row.updatedAt === 'string'
+  })
+  return valid
+    ? ok({ contributors: input.contributors as TrustedContributor[] })
+    : err('The Service returned invalid trusted contributors.')
 }
 
 function parseIssueApproval(value: unknown): Parsed<IssueApproval> {
@@ -439,6 +455,8 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
   return ok({
     contributorAnalysis: () => request({ method: 'GET', path: 'api/contributor-analysis', parse: parseContributorAnalysis }),
     changeContributorTrust: body => request({ method: 'POST', path: 'api/contributor-analysis/trust', body, parse: parseContributorAnalysis }),
+    trustedContributors: () => request({ method: 'GET', path: 'api/trusted-contributors', parse: parseTrustedContributors }),
+    changeTrustedContributor: body => request({ method: 'POST', path: 'api/trusted-contributors', body, parse: parseTrustedContributors }),
     approveIssue: (repository, issueNumber, revisionId) => request({ method: 'POST', path: 'api/issues/approve', body: { repository, issueNumber, revisionId }, parse: parseIssueApproval }),
     reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({ method: 'POST', path: 'api/approvals', body: { repository, pullRequestNumber, revisionId, kind: 'review' }, parse: parsePullRequestApproval }),
     handoffs(query) {

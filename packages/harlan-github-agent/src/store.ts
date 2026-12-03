@@ -29,6 +29,7 @@ import type { PullRequestTriageStatsOutcome, StatsFact, StatsRange, StatsSnapsho
 import type { TakeOwnershipStore } from './take-ownership-store.ts'
 import type { TimelineStore } from './timeline-store.ts'
 import type { TrialStore } from './trial-store.ts'
+import type { TrustedContributor } from './trusted-contributors.ts'
 import type {
   AdversarialReviewTask,
   AgentFeedback,
@@ -1371,6 +1372,14 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, LoggedFin
   isRepositoryPaused: (github: string) => boolean
   /** Trusts, or stops trusting, the controller to write to one repository. */
   setRepositoryWritesEnabled: (github: string, writesEnabled: boolean) => boolean
+  /** Outside contributors configured for across-repository Review and Issue triage. */
+  listTrustedContributors: () => TrustedContributor[]
+  /** True when this GitHub login is currently trusted for Review and Issue triage across repositories. */
+  isTrustedContributor: (login: string) => boolean
+  /** Adds or toggles an outside contributor's across-repository Review and Issue triage trust. */
+  setTrustedContributor: (login: string, enabled: boolean, at: string) => { contributors: TrustedContributor[], affectedRepositories: string[] }
+  /** Removes an outside contributor from the across-repository trust list. */
+  removeTrustedContributor: (login: string, at: string) => { contributors: TrustedContributor[], affectedRepositories: string[] }
   /** Records a poll with identity derived from the normalized subject. */
   recordPollObservation: (input: Omit<Parameters<JournalStore['recordObservation']>[0], 'externalId' | 'source'>) => RecordObservationResult
   recordObservation: (input: {
@@ -3130,11 +3139,26 @@ function selectionMode(database: DatabaseSync): SelectionMode {
   return row.selection_mode
 }
 
+function isTrustedContributorRow(database: DatabaseSync, author: string): boolean {
+  return database.prepare(`
+    SELECT 1 FROM trusted_contributors WHERE lower(login) = lower(?) AND enabled = 1
+  `).get(author) !== undefined
+}
+
 /**
  * Manual Selection mode requires Approval for every pull request, whoever
- * opened it. Auto requires it only from an author who cannot write here.
+ * opened it. Auto skips Approval for writable authors and trusted contributors.
  */
 function requiresPullRequestApproval(database: DatabaseSync, mapping: RepositoryMapping, author: string): boolean {
+  return mapping.pullRequestReview
+    && (selectionMode(database) === 'manual' || (!isTrustedAuthor(mapping, author) && !isTrustedContributorRow(database, author)))
+}
+
+/**
+ * Repair writes to pull request branches, so across-repository contributor
+ * trust never waives Repair Approval.
+ */
+function requiresPullRequestRepairApproval(database: DatabaseSync, mapping: RepositoryMapping, author: string): boolean {
   return mapping.pullRequestReview
     && (selectionMode(database) === 'manual' || !isTrustedAuthor(mapping, author))
 }
@@ -3144,8 +3168,13 @@ function isTrustedAuthor(mapping: RepositoryMapping, author: string): boolean {
 }
 
 /** An issue the service filed for a Routine carries no outside text, so it never waits for a person. */
-function requiresIssueApproval(mapping: RepositoryMapping, issue: { author: string, routineFiled: boolean }): boolean {
+function requiresIssueWorkApproval(mapping: RepositoryMapping, issue: { author: string, routineFiled: boolean }): boolean {
   return !issue.routineFiled && !isTrustedAuthor(mapping, issue.author)
+}
+
+/** Trusted contributors get automatic Issue triage while Issue work still requires Approval. */
+function requiresIssueTriageApproval(database: DatabaseSync, mapping: RepositoryMapping, issue: { author: string, routineFiled: boolean }): boolean {
+  return requiresIssueWorkApproval(mapping, issue) && !isTrustedContributorRow(database, issue.author)
 }
 
 /** An Approval names one exact issue state. A new Revision needs a new one. */
@@ -3302,6 +3331,7 @@ function dashboardQueue(
   issueApprovals: Set<string> = new Set(),
   batchReservationReasons: Map<string, string> = new Map(),
   stoppedReviews: Set<string> = new Set(),
+  trustedContributors: ReadonlySet<string> = new Set(),
 ): QueueEntry[] {
   const currentTasks = new Map<string, DashboardTask>()
   tasks.forEach((task) => {
@@ -3390,7 +3420,8 @@ function dashboardQueue(
       switch (task.state._tag) {
         case 'Running': return [{ ...base, kind: 'issue', state: { _tag: 'Active', work: 'issue_triage' } }]
         case 'Queued': {
-          const awaiting = requiresIssueApproval(mapping, subject)
+          const awaiting = requiresIssueWorkApproval(mapping, subject)
+            && !trustedContributors.has(subject.author.toLowerCase())
             && !issueApprovals.has(`${subject.repository}:${subject.number}:${subject.revisionId}`)
           return [{ ...base, kind: 'issue', state: awaiting ? { _tag: 'AwaitingApproval', kind: 'issue_triage' } : { _tag: 'Queued', work: 'issue_triage' } }]
         }
@@ -4489,7 +4520,7 @@ function planReviewFix(
     return refuse(REVIEW_REPAIR_REFUSALS.conflict)
   if (merged ? !canRepairBaseline(mapping) : !canRepairPullRequestHead(mapping, subject))
     return refuse(REVIEW_REPAIR_REFUSALS.branch)
-  const reviewAuthorized = !requiresPullRequestApproval(database, mapping, subject.author) || database.prepare(`
+  const reviewAuthorized = !requiresPullRequestRepairApproval(database, mapping, subject.author) || database.prepare(`
     SELECT 1 FROM pull_request_approvals
     WHERE subject_id = ? AND revision_id = ? AND kind = 'review'
   `).get(subjectId, revisionId) !== undefined
@@ -4902,8 +4933,11 @@ const existingReviewLabelClaimSql = `(review_status_commands.task_kind = 'existi
         EXISTS (SELECT 1 FROM pull_request_approvals
           WHERE subject_id = subjects.id AND revision_id = subjects.current_revision_id AND kind = 'review')
         OR ((SELECT selection_mode FROM agent_control WHERE singleton = 1) = 'auto'
-          AND EXISTS (SELECT 1 FROM json_each(repositories.policy_json, '$.writablePullRequestAuthors')
-            WHERE lower(value) = lower(json_extract(status_revision.payload, '$.author'))))
+          AND (EXISTS (SELECT 1 FROM json_each(repositories.policy_json, '$.writablePullRequestAuthors')
+            WHERE lower(value) = lower(json_extract(status_revision.payload, '$.author')))
+            OR EXISTS (SELECT 1 FROM trusted_contributors
+              WHERE lower(trusted_contributors.login) = lower(json_extract(status_revision.payload, '$.author'))
+                AND trusted_contributors.enabled = 1)))
       ))`
 
 /**
@@ -5540,7 +5574,7 @@ function planIssueTriage(
       && issueTriageState(existing.evidence) === 'READY_TO_IMPLEMENT'
       && subject.kind === 'issue'
       && canWorkIssues(mapping)
-      && (!requiresIssueApproval(mapping, subject) || hasIssueApproval(database, subjectId, revisionId))
+      && (!requiresIssueWorkApproval(mapping, subject) || hasIssueApproval(database, subjectId, revisionId))
     ) {
       queueIssueWork(database, subjectId, revisionId, subject, mapping, observedAt)
     }
@@ -7814,6 +7848,17 @@ function installSchema(database: DatabaseSync): void {
     version = 115
   }
   if (version === 115) {
+    applyMigration(database, `
+      CREATE TABLE IF NOT EXISTS trusted_contributors (
+        login TEXT PRIMARY KEY COLLATE NOCASE,
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        updated_at TEXT NOT NULL
+      ) STRICT;
+      PRAGMA user_version = 116;
+    `)
+    version = 116
+  }
+  if (version === 116) {
     // Store the orthogonal Direction score and verdict on Review runs, and allow
     // WrongDirection Agent feedback so missing project values feed agent-retro.
     const reviewColumns = database.prepare('PRAGMA table_info(review_runs)').all() as Array<{ name: string }>
@@ -7823,24 +7868,24 @@ function installSchema(database: DatabaseSync): void {
     const feedbackSchema = database.prepare('SELECT sql FROM sqlite_master WHERE type = \'table\' AND name = \'agent_feedback\'').get() as { sql: string } | undefined
     if (feedbackSchema !== undefined && !feedbackSchema.sql.includes('\'WrongDirection\'')) {
       const widened = feedbackSchema.sql
-        .replace(/^CREATE TABLE[^(]+/, 'CREATE TABLE agent_feedback_v116 ')
+        .replace(/^CREATE TABLE[^(]+/, 'CREATE TABLE agent_feedback_v117 ')
         .replace('\'Useful\', \'Noisy\', \'Wrong\'', '\'Useful\', \'Noisy\', \'Wrong\', \'WrongDirection\'')
       if (!widened.includes('\'WrongDirection\''))
         throw new Error('The agent_feedback kind constraint could not be widened.')
       applyForeignKeyMigration(database, `${addDirection}
         ${widened};
-        INSERT INTO agent_feedback_v116 SELECT * FROM agent_feedback;
+        INSERT INTO agent_feedback_v117 SELECT * FROM agent_feedback;
         DROP TABLE agent_feedback;
-        ALTER TABLE agent_feedback_v116 RENAME TO agent_feedback;
+        ALTER TABLE agent_feedback_v117 RENAME TO agent_feedback;
         CREATE INDEX IF NOT EXISTS agent_feedback_updated ON agent_feedback(updated_at DESC);
-        PRAGMA user_version = 116;`)
+        PRAGMA user_version = 117;`)
     }
     else {
-      applyMigration(database, `${addDirection} PRAGMA user_version = 116;`)
+      applyMigration(database, `${addDirection} PRAGMA user_version = 117;`)
     }
-    version = 116
+    version = 117
   }
-  if (version === 116)
+  if (version === 117)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
@@ -8590,7 +8635,7 @@ export function openJournalStore(
           return { _tag: 'Dismissed' }
         if (mapping === undefined || !canWorkIssues(mapping) || row.paused === 1 || (mutationsEnabled && row.writes_enabled !== 1))
           return { _tag: 'NotAuthorized' }
-        if (requiresIssueApproval(mapping, issue) && !hasIssueApproval(database, row.subject_id, input.revisionId))
+        if (requiresIssueTriageApproval(database, mapping, issue) && !hasIssueApproval(database, row.subject_id, input.revisionId))
           return { _tag: 'ApprovalRequired' }
         if (database.prepare(`
           SELECT 1 FROM tasks WHERE subject_id = ? AND kind = 'issue_work'
@@ -9020,7 +9065,7 @@ export function openJournalStore(
             'resolve_conflict',
           )
         }
-        if (input.subject.kind === 'pull_request' && requiresPullRequestApproval(database, mapping, input.subject.author)) {
+        if (input.subject.kind === 'pull_request' && requiresPullRequestRepairApproval(database, mapping, input.subject.author)) {
           const approvedRepair = database.prepare(`
             SELECT 1
             FROM publication_commands
@@ -9294,8 +9339,6 @@ export function openJournalStore(
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
     if (!canWorkIssues(mapping))
       return { _tag: 'Rejected', reason: { _tag: 'NotAuthorized' } }
-    if (!requiresIssueApproval(mapping, issue))
-      return { _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } }
 
     // Triage that already said ready continues into work. Triage still waiting
     // becomes claimable. Anything else has nothing an Approval can start, and
@@ -9304,6 +9347,8 @@ export function openJournalStore(
     const triageWaiting = row.triage_id !== null && (row.triage_state === 'Queued' || row.triage_state === 'Running')
     if (!triageReady && !triageWaiting)
       return { _tag: 'Rejected', reason: { _tag: 'NothingToStart' } }
+    if (triageReady ? !requiresIssueWorkApproval(mapping, issue) : !requiresIssueTriageApproval(database, mapping, issue))
+      return { _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } }
 
     database.exec('BEGIN IMMEDIATE')
     try {
@@ -9352,13 +9397,13 @@ export function openJournalStore(
       return false
     const issue = JSON.parse(row.payload) as GitHubItem
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
-    const startable = row.triage_state === 'Queued'
-      || (row.triage_state === 'Completed' && issueTriageState(row.triage_evidence) === 'READY_TO_IMPLEMENT')
-    return issue.kind === 'issue'
-      && issue.state === 'open'
-      && canWorkIssues(mapping)
-      && requiresIssueApproval(mapping, issue)
-      && startable
+    if (issue.kind !== 'issue' || issue.state !== 'open' || !canWorkIssues(mapping))
+      return false
+    const waitingTriage = row.triage_state === 'Queued' && requiresIssueTriageApproval(database, mapping, issue)
+    const waitingWork = row.triage_state === 'Completed'
+      && issueTriageState(row.triage_evidence) === 'READY_TO_IMPLEMENT'
+      && requiresIssueWorkApproval(mapping, issue)
+    return waitingTriage || waitingWork
   }
 
   const hasPullRequestApproval: JournalStore['hasPullRequestApproval'] = (repository, pullRequestNumber, revisionId, kind) => database.prepare(`
@@ -11542,9 +11587,16 @@ export function openJournalStore(
             worker_tasks.kind != 'adversarial_review'
             OR (
               (SELECT selection_mode FROM agent_control WHERE singleton = 1) = 'auto'
-              AND EXISTS (
-                SELECT 1 FROM json_each(repositories.policy_json, '$.writablePullRequestAuthors') AS author
-                WHERE lower(author.value) = lower(json_extract(revisions.payload, '$.author'))
+              AND (
+                EXISTS (
+                  SELECT 1 FROM json_each(repositories.policy_json, '$.writablePullRequestAuthors') AS author
+                  WHERE lower(author.value) = lower(json_extract(revisions.payload, '$.author'))
+                )
+                OR EXISTS (
+                  SELECT 1 FROM trusted_contributors
+                  WHERE lower(trusted_contributors.login) = lower(json_extract(revisions.payload, '$.author'))
+                    AND trusted_contributors.enabled = 1
+                )
               )
             )
             OR EXISTS (
@@ -11559,6 +11611,11 @@ export function openJournalStore(
             OR EXISTS (
               SELECT 1 FROM json_each(repositories.policy_json, '$.writablePullRequestAuthors') AS author
               WHERE lower(author.value) = lower(json_extract(revisions.payload, '$.author'))
+            )
+            OR EXISTS (
+              SELECT 1 FROM trusted_contributors
+              WHERE lower(trusted_contributors.login) = lower(json_extract(revisions.payload, '$.author'))
+                AND trusted_contributors.enabled = 1
             )
             OR EXISTS (
               SELECT 1 FROM issue_approvals
@@ -11837,7 +11894,7 @@ export function openJournalStore(
           if (
             subject.kind === 'issue'
             && canWorkIssues(mapping)
-            && (!requiresIssueApproval(mapping, subject) || hasIssueApproval(database, row.subject_id, row.revision_id))
+            && (!requiresIssueWorkApproval(mapping, subject) || hasIssueApproval(database, row.subject_id, row.revision_id))
             && issueTriageState(input.evidence) === 'READY_TO_IMPLEMENT'
           ) {
             queueIssueWork(database, row.subject_id, row.revision_id, subject, mapping, input.at)
@@ -14623,6 +14680,101 @@ export function openJournalStore(
     return result.changes > 0
   }
 
+  const listTrustedContributors = (): TrustedContributor[] => (database.prepare(`
+    SELECT login, enabled, updated_at
+    FROM trusted_contributors
+    ORDER BY login COLLATE NOCASE
+  `).all() as unknown as Array<{ login: string, enabled: number, updated_at: string }>).map(row => ({
+    login: row.login,
+    enabled: row.enabled === 1,
+    updatedAt: row.updated_at,
+  }))
+
+  const isTrustedContributor = (login: string): boolean => isTrustedContributorRow(database, login)
+
+  const openRepositoriesForAuthor = (login: string): string[] => (database.prepare(`
+    SELECT DISTINCT repositories.github
+    FROM subjects
+    JOIN repositories ON repositories.id = subjects.repository_id
+    JOIN revisions ON revisions.id = subjects.current_revision_id
+    WHERE repositories.enabled = 1
+      AND repositories.ownership != 'external'
+      AND json_extract(revisions.payload, '$.state') = 'open'
+      AND lower(json_extract(revisions.payload, '$.author')) = lower(?)
+    ORDER BY repositories.github
+  `).all(login) as unknown as Array<{ github: string }>).map(row => row.github)
+
+  const supersedeUnapprovedAuthorReviews = (login: string, at: string): void => {
+    const queued = database.prepare(`
+      SELECT worker_tasks.id, worker_tasks.fence, repositories.policy_json
+      FROM worker_tasks
+      JOIN subjects ON subjects.id = worker_tasks.subject_id
+      JOIN repositories ON repositories.id = subjects.repository_id
+      JOIN revisions ON revisions.id = worker_tasks.revision_id
+      WHERE worker_tasks.kind = 'adversarial_review'
+        AND worker_tasks.state_tag = 'Queued'
+        AND lower(json_extract(revisions.payload, '$.author')) = lower(?)
+        AND NOT EXISTS (
+          SELECT 1 FROM pull_request_approvals
+          WHERE pull_request_approvals.subject_id = worker_tasks.subject_id
+            AND pull_request_approvals.revision_id = worker_tasks.revision_id
+            AND pull_request_approvals.kind = 'review'
+        )
+    `).all(login) as unknown as Array<{ id: string, fence: number, policy_json: string }>
+    for (const row of queued) {
+      const mapping = JSON.parse(row.policy_json) as RepositoryMapping
+      if (isTrustedAuthor(mapping, login))
+        continue
+      const updated = database.prepare(`
+        UPDATE worker_tasks
+        SET state_tag = 'Superseded', reason = ?, updated_at = ?
+        WHERE id = ? AND state_tag = 'Queued'
+      `).run(REVIEW_NOT_READY_REASON, at, row.id)
+      if (updated.changes === 1)
+        recordWorkerTransition(database, { taskId: row.id, from: 'Queued', to: 'Superseded', reason: REVIEW_NOT_READY_REASON, fence: row.fence, at })
+    }
+  }
+
+  const setTrustedContributor: JournalStore['setTrustedContributor'] = (login, enabled, at) => {
+    database.exec('BEGIN IMMEDIATE')
+    try {
+      database.prepare(`
+        INSERT INTO trusted_contributors (login, enabled, updated_at)
+        VALUES (?, ?, ?)
+        ON CONFLICT(login) DO UPDATE SET
+          login = excluded.login,
+          enabled = excluded.enabled,
+          updated_at = excluded.updated_at
+      `).run(login, enabled ? 1 : 0, at)
+      if (!enabled)
+        supersedeUnapprovedAuthorReviews(login, at)
+      const affectedRepositories = openRepositoriesForAuthor(login)
+      const contributors = listTrustedContributors()
+      database.exec('COMMIT')
+      return { contributors, affectedRepositories }
+    }
+    catch (error) {
+      database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  const removeTrustedContributor: JournalStore['removeTrustedContributor'] = (login, at) => {
+    database.exec('BEGIN IMMEDIATE')
+    try {
+      database.prepare('DELETE FROM trusted_contributors WHERE lower(login) = lower(?)').run(login)
+      supersedeUnapprovedAuthorReviews(login, at)
+      const affectedRepositories = openRepositoriesForAuthor(login)
+      const contributors = listTrustedContributors()
+      database.exec('COMMIT')
+      return { contributors, affectedRepositories }
+    }
+    catch (error) {
+      database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   const resumeAgents = (at: string): StoredAgentControl => {
     database.prepare(`
       UPDATE agent_control SET state_tag = 'Running', updated_at = ?
@@ -15654,6 +15806,11 @@ export function openJournalStore(
       }
     })
 
+    const trustedContributors = listTrustedContributors()
+    const enabledTrustedContributors = new Set(
+      trustedContributors.filter(contributor => contributor.enabled).map(contributor => contributor.login.toLowerCase()),
+    )
+
     return {
       generatedAt,
       status,
@@ -15702,6 +15859,7 @@ export function openJournalStore(
         issueApprovals,
         batchStore.batchReservationReasons(),
         stoppedReviews,
+        enabledTrustedContributors,
       ),
       repositories,
       items,
@@ -15710,6 +15868,7 @@ export function openJournalStore(
       routines,
       routineRuns,
       batches: batchStore.listBatches(10),
+      trustedContributors,
     }
   }
 
@@ -18336,6 +18495,10 @@ export function openJournalStore(
     mayWriteRepository,
     isRepositoryPaused: github => database.prepare('SELECT 1 FROM repositories WHERE github = ? AND paused = 1').get(github) !== undefined,
     setRepositoryWritesEnabled,
+    listTrustedContributors,
+    isTrustedContributor,
+    setTrustedContributor,
+    removeTrustedContributor,
     recordObservation,
     recordPollObservation,
     recordIncident,

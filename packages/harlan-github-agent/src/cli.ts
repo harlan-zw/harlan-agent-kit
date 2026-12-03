@@ -29,6 +29,7 @@ import { startAgentService } from './service.ts'
 import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
 import { replayStoredIssueTriage, replayStoredTriage } from './triage-evaluation.ts'
+import { parseTrustedContributorChange } from './trusted-contributors.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
 
 function waitForShutdown(): Promise<void> {
@@ -215,6 +216,36 @@ const controlCommand = defineCommand({
     description: 'Read and control one running Harlan GitHub Agent service.',
   },
   subCommands: {
+    'trusted-contributors': defineCommand({
+      meta: { name: 'trusted-contributors', description: 'List contributors trusted for Review and Issue triage across repositories.' },
+      args: controlConnectionArguments,
+      run: ({ args }) => runControl(args, client => client.trustedContributors()),
+    }),
+    'set-trusted-contributor': defineCommand({
+      meta: { name: 'set-trusted-contributor', description: 'Trust, pause trust, or remove a contributor across repositories.' },
+      args: {
+        ...controlConnectionArguments,
+        login: { type: 'string', description: 'GitHub login.', required: true },
+        disable: { type: 'boolean', description: 'Toggle across-repository trust off without removing the entry.' },
+        remove: { type: 'boolean', description: 'Remove the contributor from the across-repository trust list.' },
+      },
+      async run({ args }) {
+        if (args.disable && args.remove) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Use either --disable or --remove, not both.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        const change = parseTrustedContributorChange(args.remove
+          ? { action: 'remove', login: args.login }
+          : { action: 'set', login: args.login, enabled: !args.disable })
+        if (change === undefined) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set a valid non-bot GitHub login.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeTrustedContributor(change))
+      },
+    }),
     'contributor-analysis': defineCommand({
       meta: { name: 'contributor-analysis', description: 'Show the pilot repository, trusted contributors, and recent analysis.' },
       args: controlConnectionArguments,
