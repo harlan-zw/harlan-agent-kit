@@ -18,6 +18,8 @@ export interface KitOctorunOptions {
   stateDir: string
   provider: OperatorConfig['provider']
   presets: { summary: WorkflowDefinition, review: WorkflowDefinition }
+  /** When true, pass the verified repository checkout and node-permission proof mode into Octorun. */
+  enableWorktreeReview?: boolean
 }
 
 const object = (input: unknown): input is Record<string, unknown> => input !== null && typeof input === 'object' && !Array.isArray(input)
@@ -116,7 +118,19 @@ export function buildKitOctorunConfig(options: KitOctorunOptions): Result<Operat
       repositories: [{
         ...repository,
         fullName: KIT_REPOSITORY,
-        policy: { enabled: true, capabilities: ['repository:read', 'agent:invoke', 'github:comment', 'github:review', 'github:check'], maxConcurrency: 1 },
+        policy: {
+          enabled: true,
+          capabilities: options.enableWorktreeReview
+            ? ['repository:read', 'agent:invoke', 'github:comment', 'github:review', 'github:check', 'process:execute']
+            : ['repository:read', 'agent:invoke', 'github:comment', 'github:review', 'github:check'],
+          maxConcurrency: 1,
+        },
+        ...(options.enableWorktreeReview
+          ? {
+              checkout: settings.repository.checkout,
+              execution: { proofMode: 'node-permission' as const, allowWrite: false, maxRepairRounds: 3 },
+            }
+          : {}),
         workflowSource: {
           _tag: 'Inline',
           definitions: [{ ...options.presets.summary, on: [] }, { ...options.presets.review, on: [] }],

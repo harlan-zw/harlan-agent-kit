@@ -1,16 +1,9 @@
+import type { MergeRisk, MergeRiskPolicy } from '@harlan-zw/octorun'
+import { combineMergeRisk, matchesGlob } from '@harlan-zw/octorun'
 import { isInstructionPath, isProtectedPath, protectedPathReason } from './pull-request-triage.ts'
 
-/**
- * How much a wrong merge of this pull request would cost.
- *
- * It routes the merge and never the Review. A Review runs on every tracked
- * pull request whatever this says, because Auto merge has never decided
- * whether a change is read.
- */
-export type MergeRisk
-  = | { _tag: 'Contained' }
-    | { _tag: 'Reviewable', reason: string }
-    | { _tag: 'Sensitive', reason: string }
+export type { MergeRisk, MergeRiskPolicy }
+export { combineMergeRisk, matchesGlob }
 
 /** One changed file, with the numbers GitHub already returns beside its name. */
 export interface PullRequestFile {
@@ -21,58 +14,7 @@ export interface PullRequestFile {
   previousFilename: string | null
 }
 
-export interface MergeRiskPolicy {
-  maximumChangedFiles: number
-  maximumChangedLines: number
-  /** Any match is Sensitive. The instruction-file floor applies whatever this holds. */
-  sensitivePaths: readonly string[]
-  /** When set, a path outside it is Reviewable. Empty allows anything not Sensitive. */
-  containedPaths: readonly string[]
-  /** A Contained verdict needs a changed test file beside the change. */
-  requireTestChange: boolean
-}
-
 const TEST_PATH = /(?:^|\/)(?:tests?|__tests__)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/i
-
-/** Ranks the three values so the more dangerous of two always wins. */
-function severity(risk: MergeRisk): number {
-  return risk._tag === 'Contained' ? 0 : risk._tag === 'Reviewable' ? 1 : 2
-}
-
-/**
- * Compiles one glob.
- *
- * It supports `**` across directories, `*` within one segment, and literal
- * text. It deliberately pulls in no glob dependency: this decides whether code
- * merges without a person reading it, so the matching stays readable here.
- */
-function globToRegExp(pattern: string): RegExp {
-  let expression = ''
-  for (let index = 0; index < pattern.length; index += 1) {
-    const character = pattern[index]!
-    if (character !== '*') {
-      expression += character.replace(/[.+^${}()|[\]\\?]/, '\\$&')
-      continue
-    }
-    if (pattern[index + 1] !== '*') {
-      expression += '[^/]*'
-      continue
-    }
-    if (pattern[index + 2] === '/') {
-      // A leading `**/` must also match a path with no directory at all.
-      expression += '(?:.*/)?'
-      index += 2
-      continue
-    }
-    expression += '.*'
-    index += 1
-  }
-  return new RegExp(`^${expression}$`)
-}
-
-export function matchesGlob(pattern: string, path: string): boolean {
-  return globToRegExp(pattern).test(path)
-}
 
 /** Every path one changed file touches: its name, and the name it had before a rename or copy. */
 function touchedPaths(file: PullRequestFile): string[] {
@@ -82,9 +24,8 @@ function touchedPaths(file: PullRequestFile): string[] {
 /**
  * The deterministic part of the verdict, from paths and counts alone.
  *
- * An Agent cannot argue past this. It is blind to blast radius, so a small
- * change to a widely shared value reads as Contained here. The Agent's claim
- * covers that, and the two combine to the more dangerous answer.
+ * Delegates glob matching and risk combination to `@harlan-zw/octorun` while preserving
+ * Harlan Agent Kit's repository-specific protected-path diagnostics.
  */
 export function mergeRiskFloor(files: readonly PullRequestFile[], policy: MergeRiskPolicy): MergeRisk {
   if (files.length === 0)
@@ -124,15 +65,4 @@ export function mergeRiskFloor(files: readonly PullRequestFile[], policy: MergeR
     return { _tag: 'Reviewable', reason: 'No test changed beside the change.' }
 
   return { _tag: 'Contained' }
-}
-
-/**
- * Takes the more dangerous of the code's floor and the Agent's claim.
- *
- * So Contained needs both to say Contained. A wrong low needs two independent
- * mistakes, while a wrong high costs one look. The asymmetry is the point,
- * because a wrong low merges code nobody read.
- */
-export function combineMergeRisk(floor: MergeRisk, claim: MergeRisk): MergeRisk {
-  return severity(claim) > severity(floor) ? claim : floor
 }

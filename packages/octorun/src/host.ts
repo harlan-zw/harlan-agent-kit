@@ -42,12 +42,19 @@ export async function createKitHost(options: KitHostOptions) {
     return repository
   if (repository.value.archived)
     return err({ _tag: 'Authorization', message: 'The GitHub repository is archived. Octorun cannot start work there.' })
+  const providerKind = (options.env.OCTORUN_KIT_PROVIDER ?? 'claude').trim().toLowerCase()
+  const acpCommand = (options.env.OCTORUN_KIT_ACP_COMMAND ?? '').trim()
+  const selectedProvider = providerKind === 'acp' && acpCommand
+    ? { _tag: 'Acp' as const, command: acpCommand, args: (options.env.OCTORUN_KIT_ACP_ARGS ?? '').trim() ? (options.env.OCTORUN_KIT_ACP_ARGS ?? '').trim().split(/\s+/) : [], model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144, allowTools: true }
+    : { _tag: 'Claude' as const, command: 'claude', model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144 }
+  const enableWorktreeReview = options.env.OCTORUN_KIT_WORKTREE_REVIEW === '1'
   const setup = {
     settings: settings.value,
     repository: repository.value.ref,
     stateDir: options.stateDir,
-    provider: { _tag: 'Claude' as const, command: 'claude', model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144 },
+    provider: selectedProvider,
     presets: { summary: kitSummaryPreset(), review: adversarialReviewPreset() },
+    enableWorktreeReview,
   }
   const candidate = buildKitOctorunConfig(setup)
   if (candidate._tag === 'Err')
