@@ -44,6 +44,8 @@ app/lab/
 
 `@harlan-zw/nuxt-lab` also writes `app/lab/.gitignore` (`*`) automatically in dev as a second safety net so `git status` stays clean.
 
+Because Tailwind CSS v4 skips gitignored folders by default, `@harlan-zw/nuxt-lab` injects `@source` directives for its runtime UI and `app/lab` into `@nuxt/ui`'s `ui.css` template automatically. If the app uses Tailwind CSS v4 without `@nuxt/ui`, add `@source '../lab';` to its Tailwind entry CSS so classes used only in lab variants still emit.
+
 ## 4. Verify the workbench
 
 Start the dev server and open `/_lab` (or curl `/_lab/__meta`). You should see the empty workbench instructions or any discovered experiments.
