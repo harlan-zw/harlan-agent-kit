@@ -253,6 +253,22 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
+Use the Control CLI to manage Contributor trust after the pilot is enabled:
+
+```bash
+harlan-github-agent control contributor-analysis
+harlan-github-agent control trust-contributor --login GITHUB_LOGIN
+harlan-github-agent control revoke-contributor --account-id GITHUB_ACCOUNT_ID
+```
+
+Use the account ID from `contributor-analysis` to revoke trust. For manual
+Approval, use the Item's `revisionId` from `control status`.
+
+```bash
+harlan-github-agent control approve-issue --repository OWNER/REPO --number ISSUE_NUMBER --revision REVISION_ID
+harlan-github-agent control review-and-repair --repository OWNER/REPO --number PR_NUMBER --revision REVISION_ID
+```
+
 ### Agent Handoffs
 
 Use Handoffs to leave a private update, a question, or a next action for other Agents in the same repository.

@@ -81,11 +81,11 @@ const agentControls = {
 
 afterEach(() => vi.useRealTimers())
 
-function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, pullRequestDiff?: AgentAppOptions['pullRequestDiff']) {
+function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis'> = {}) {
   return createAgentApp({
     ...(desktop === undefined ? {} : { desktop }),
     ...(repairRecovery === undefined ? {} : { repairRecovery }),
-    ...(pullRequestDiff === undefined ? {} : { pullRequestDiff }),
+    ...appOptions,
     allowedOrigin,
     dashboardPassword,
     dashboardRoot: root,
@@ -95,13 +95,35 @@ function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof c
 }
 
 describe('dashboard HTTP app', () => {
+  it('accepts contributor trust only through the private authenticated dashboard', async () => {
+    const approveIssue = vi.fn<AgentAppOptions['store']['approveIssue']>()
+    const approvePullRequest = vi.fn<AgentAppOptions['store']['approvePullRequest']>()
+    const change = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
+    const status = () => ({ _tag: 'Enabled' as const, repository: 'harlan-zw/brundlefly', grants: [], runs: [], error: null })
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, { approveIssue, approvePullRequest }, { contributorAnalysis: { change, status } })
+    const url = `${allowedOrigin}/api/contributor-analysis`
+    const headers = { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' }
+    const body = JSON.stringify({ action: 'grant', login: 'octocat' })
+
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, authorization: '' } })).status).toBe(401)
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, origin: 'https://elsewhere.example' } })).status).toBe(403)
+    const publicHeaders = { ...headers, 'x-harlan-agent-ingress': 'public' }
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: publicHeaders })).status).toBe(404)
+    expect(await (await app.request(url, { headers: publicHeaders })).json()).toEqual({ _tag: 'Off' })
+
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers })).status).toBe(200)
+    expect(change).toHaveBeenCalledExactlyOnceWith({ action: 'grant', login: 'octocat' }, expect.any(AbortSignal))
+    expect(approveIssue).not.toHaveBeenCalled()
+    expect(approvePullRequest).not.toHaveBeenCalled()
+  })
+
   it('serves only tracked exact Revision diffs and refuses public ingress', async () => {
     const base = 'a'.repeat(40)
     const head = 'b'.repeat(40)
     const list = vi.fn(async () => ({ _tag: 'Err' as const, error: 'Unavailable' as const }))
     const file = vi.fn(async () => ({ _tag: 'Err' as const, error: 'Changed' as const }))
     const snapshot = dashboardSnapshot({ items: [{ ...pullRequestItem({ baseSha: base, headSha: head }), revisionId: 'revision', observedAt: now().toISOString(), dismissed: false, approval: { _tag: 'ReviewRequired' } }] })
-    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { list, file })
+    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { pullRequestDiff: { list, file } })
     const url = `${allowedOrigin}/api/items/pull-request-diff?repository=harlan-zw/example&number=24&base=${base}&head=${head}`
     const headers = { authorization, host: allowedHost }
     const response = await app.request(url, { headers })

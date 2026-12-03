@@ -222,6 +222,8 @@ export interface AgentConfig {
   webhook: WebhookConfig
   /** The Jev classification service, reached through Cloudflare. Off unless the configuration turns it on. */
   classification: ClassificationConfig
+  /** One owned public repository may opt in to private contributor analysis. */
+  contributorAnalysisRepository?: string
   storage: {
     path: string
   }

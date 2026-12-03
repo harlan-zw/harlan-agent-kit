@@ -203,6 +203,7 @@ useHead({
     </section>
 
     <div class="flex min-w-0 flex-col gap-10">
+      <WatchingContributorAnalysis />
       <section class="min-w-0" aria-label="Open">
         <UiSectionHeader title="Open">
           <template #after-title>
