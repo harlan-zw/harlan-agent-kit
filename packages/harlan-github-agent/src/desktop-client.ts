@@ -11,9 +11,9 @@ import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { checkAgentWorker } from './agent-sandbox.ts'
-import { DESKTOP_AGENT_SLOT_CEILING, DESKTOP_MEMORY_PER_AGENT_GIB, DESKTOP_PROTOCOL, readDesktopResponse } from './desktop-protocol.ts'
+import { DESKTOP_AGENT_SLOT_CEILING, DESKTOP_MEMORY_PER_AGENT_GIB, DESKTOP_PROTOCOL } from './desktop-protocol.ts'
 import { createDesktopSessionClient, createSessionHttpTransport } from './desktop-session-client.ts'
-import { createDesktopTurnLease } from './desktop-turn-client.ts'
+import { createDesktopTurnLease, DesktopControllerRejection, readDesktopControllerResponse } from './desktop-turn-client.ts'
 import { desktopCommand } from './desktop-worktree.ts'
 import { setHostSlotPolicy } from './host-slot-policy.ts'
 import { parseMaintenanceAuthority } from './maintenance-scope.ts'
@@ -40,9 +40,7 @@ async function main(): Promise<void> {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10_000),
     })
-    if (!response.ok)
-      throw new Error(`Controller request failed with status ${response.status}.`)
-    return await readDesktopResponse(response) as T | null
+    return readDesktopControllerResponse<T>(response, path)
   }
 
   async function report(): Promise<boolean> {
@@ -162,6 +160,21 @@ async function main(): Promise<void> {
         ? null
         : setup ?? { _tag: 'AgentFailed', reason: `Desktop Agent stopped with status ${code}. ${stderr}` }
       await lease.request(() => api('/api/desktop/complete', { id: turn.id, result, failure }))
+    }
+    catch (error) {
+      if (error instanceof DesktopControllerRejection && error.path === '/api/desktop/events' && !lease.signal.aborted) {
+        stop()
+        // Report the cause while the lease is valid. If the report fails,
+        // the Controller releases the turn when the lease expires.
+        await api('/api/desktop/complete', {
+          id: turn.id,
+          result: null,
+          failure: { _tag: 'AgentFailed', reason: error.message } satisfies DesktopFailure,
+        }).catch((reportError: unknown) => {
+          console.error('The Controller could not receive the desktop failure.', reportError)
+        })
+      }
+      throw error
     }
     finally {
       heartbeat.abort()
