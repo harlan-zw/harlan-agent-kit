@@ -36,6 +36,7 @@ import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.
 import { registerSessionRoutes } from './session-routes.ts'
 import { parseStatsRange } from './stats.ts'
 import { parseTimelineWindow, timelineWindowMessage } from './timeline.ts'
+import { parseTrustedContributorChange } from './trusted-contributors.ts'
 
 export interface AgentAppOptions {
   emergencyIsolation?: EmergencyProxy
@@ -60,9 +61,11 @@ export interface AgentAppOptions {
   pauseAgents?: (at: string) => ReturnType<JournalStore['pauseAgents']> | Promise<ReturnType<JournalStore['pauseAgents']>>
   resumeAgents?: (at: string) => ReturnType<JournalStore['resumeAgents']> | Promise<ReturnType<JournalStore['resumeAgents']>>
   logAgentControlRequest?: (action: 'pause' | 'resume', source: 'dashboard' | 'tray' | 'cli' | 'helper' | 'unknown') => void
+  /** Wakes repository pollers after a global policy change affects open items. */
+  wakeRepositories?: (repositories: readonly string[]) => void
   /** Dated rates and an hourly value for Payback. Absent leaves every cost unpriced. */
   paybackPricing?: PaybackPricing
-  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident'>
+  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident' | 'listTrustedContributors' | 'setTrustedContributor' | 'removeTrustedContributor'>
   allowedOrigin: string
   /**
    * The service's own listen address, such as `http://127.0.0.1:3210`. The
@@ -943,6 +946,27 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     if (result._tag === 'Err')
       throw createError({ status: 409, statusText: 'Conflict', message: result.error })
     return pilot.status()
+  })
+
+  app.get('/api/trusted-contributors', () => ({
+    contributors: options.store.listTrustedContributors(),
+  }))
+
+  app.post('/api/trusted-contributors', async (event) => {
+    assertBodySize(event, 1024)
+    const change = parseTrustedContributorChange(await event.req.json().catch(() => {
+      // Invalid JSON is handled by the same 400 response as an invalid trust change.
+      return undefined
+    }))
+    if (change === undefined)
+      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid non-bot GitHub login.' })
+    const at = options.now().toISOString()
+    const result = change.action === 'set'
+      ? options.store.setTrustedContributor(change.login, change.enabled, at)
+      : options.store.removeTrustedContributor(change.login, at)
+    if (change.action === 'set' && change.enabled && result.affectedRepositories.length > 0)
+      options.wakeRepositories?.(result.affectedRepositories)
+    return { contributors: result.contributors }
   })
 
   app.post('/api/approvals', async (event) => {

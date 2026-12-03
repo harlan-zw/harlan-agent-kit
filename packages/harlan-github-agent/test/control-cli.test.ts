@@ -366,3 +366,45 @@ it('prints one Review history object filtered to the requested head', async () =
   expect(JSON.parse(result.stdout)).toEqual({ runs: [run] })
   expect(requests).toEqual([{ path: '/api/reviews?repository=harlan-zw%2Fexample&pull_request=12', authorization: `Basic ${Buffer.from('agent:test-password-with-at-least-32-bytes').toString('base64')}` }])
 })
+
+describe('trusted contributors Control CLI', () => {
+  it('lists, toggles, and removes across-repository trusted contributors', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'harlan-trusted-cli-'))
+    temporaryDirectories.push(directory)
+    const passwordFile = join(directory, 'password')
+    await writeFile(passwordFile, 'test-password-with-at-least-32-bytes\n', { mode: 0o600 })
+    const requests: Array<{ method: string | undefined, path: string | undefined, body?: unknown }> = []
+    const server = createServer(async (request, response) => {
+      let body = ''
+      for await (const chunk of request) body += chunk
+      requests.push({ method: request.method, path: request.url, ...(body ? { body: JSON.parse(body) } : {}) })
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify({ contributors: [{ login: 'tberk', enabled: true, updatedAt: '2026-12-03T00:00:00.000Z' }] }))
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as AddressInfo
+    const target = ['--url', `http://127.0.0.1:${address.port}`, '--password-file', passwordFile]
+    try {
+      const enabled = await runControlCli(['control', 'set-trusted-contributor', '--login', '@tberk', ...target])
+      expect(enabled.code).toBe(0)
+      const disabled = await runControlCli(['control', 'set-trusted-contributor', '--login', 'tberk', '--disable', ...target])
+      expect(disabled.code).toBe(0)
+      const removed = await runControlCli(['control', 'set-trusted-contributor', '--login', 'tberk', '--remove', ...target])
+      expect(removed.code).toBe(0)
+      const listed = await runControlCli(['control', 'trusted-contributors', ...target])
+      expect(listed.code).toBe(0)
+      const invalid = await runControlCli(['control', 'set-trusted-contributor', '--login', 'dependabot[bot]', ...target])
+      expect(invalid.code).toBe(1)
+      expect(JSON.parse(invalid.stderr)._tag).toBe('InvalidContributorTrust')
+    }
+    finally {
+      await new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error)))
+    }
+    expect(requests).toEqual([
+      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'set', login: 'tberk', enabled: true } },
+      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'set', login: 'tberk', enabled: false } },
+      { method: 'POST', path: '/api/trusted-contributors', body: { action: 'remove', login: 'tberk' } },
+      { method: 'GET', path: '/api/trusted-contributors' },
+    ])
+  })
+})

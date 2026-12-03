@@ -68,6 +68,9 @@ const agentControls = {
   setSelectionMode: (mode: SelectionMode) => mode,
   dismissItem: () => ({ _tag: 'Dismissed' as const }),
   restoreItem: () => ({ _tag: 'Restored' as const }),
+  listTrustedContributors: () => [],
+  setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
+  removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
   recordAgentFeedback: () => ({ _tag: 'Rejected' as const, reason: { _tag: 'ReviewRunNotFound' as const } }),
   listWorkflowEvents: () => [],
   listAgentTurns: () => [],
@@ -81,7 +84,7 @@ const agentControls = {
 
 afterEach(() => vi.useRealTimers())
 
-function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis'> = {}) {
+function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis' | 'wakeRepositories'> = {}) {
   return createAgentApp({
     ...(desktop === undefined ? {} : { desktop }),
     ...(repairRecovery === undefined ? {} : { repairRecovery }),
@@ -115,6 +118,35 @@ describe('dashboard HTTP app', () => {
     expect(change).toHaveBeenCalledExactlyOnceWith({ action: 'grant', login: 'octocat' }, expect.any(AbortSignal))
     expect(approveIssue).not.toHaveBeenCalled()
     expect(approvePullRequest).not.toHaveBeenCalled()
+  })
+
+  it('toggles across-repository trusted contributors and wakes affected repositories', async () => {
+    const contributors = [{ login: 'tberk', enabled: true, updatedAt: '2026-08-12T00:00:00.000Z' }]
+    const setTrustedContributor = vi.fn(() => ({ contributors, affectedRepositories: ['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'] }))
+    const removeTrustedContributor = vi.fn(() => ({ contributors: [], affectedRepositories: [] }))
+    const wakeRepositories = vi.fn()
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, {
+      listTrustedContributors: () => contributors,
+      setTrustedContributor,
+      removeTrustedContributor,
+    }, { wakeRepositories })
+    const url = `${allowedOrigin}/api/trusted-contributors`
+    const headers = { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' }
+
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }), headers: { ...headers, authorization: '' } })).status).toBe(401)
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }), headers: { ...headers, origin: 'https://elsewhere.example' } })).status).toBe(403)
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'dependabot[bot]', enabled: true }), headers })).status).toBe(400)
+
+    const setResponse = await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: '@tberk', enabled: true }), headers })
+    expect(setResponse.status).toBe(200)
+    expect(await setResponse.json()).toEqual({ contributors })
+    expect(setTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', true, now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledExactlyOnceWith(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
+
+    const removeResponse = await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'remove', login: 'tberk' }), headers })
+    expect(removeResponse.status).toBe(200)
+    expect(removeTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledTimes(1)
   })
 
   it('serves only tracked exact Revision diffs and refuses public ingress', async () => {

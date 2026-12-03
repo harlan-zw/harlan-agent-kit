@@ -125,7 +125,7 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
    */
   changedLines?: ChangedLinesReader
   preflightRepair: (repository: string, signal: AbortSignal) => Promise<Result<void, string>>
-  store: Pick<JournalStore, 'recordExactPullRequestObservation' | 'getRepairedHeadFindings' | 'repairRoundPlan' | 'getRevisionFiles' | 'getWorkerSession' | 'storedReviewForHead' | 'queueReviewFixTaskForReview' | 'recordIncident' | 'recordReviewRun' | 'recordReviewPublication' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal' | 'queueBaselineRepairForReview' | 'retireBaselineRepairForReview' | 'supersedeReviewRun' | 'updateAgentProgress' | 'priorReviewHistory' | 'repairSource' | 'mergedWithFailingChecks'>
+  store: Pick<JournalStore, 'recordExactPullRequestObservation' | 'getRepairedHeadFindings' | 'repairRoundPlan' | 'getRevisionFiles' | 'getWorkerSession' | 'storedReviewForHead' | 'queueReviewFixTaskForReview' | 'recordIncident' | 'recordReviewRun' | 'recordReviewPublication' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal' | 'queueBaselineRepairForReview' | 'retireBaselineRepairForReview' | 'supersedeReviewRun' | 'updateAgentProgress' | 'priorReviewHistory' | 'repairSource' | 'mergedWithFailingChecks'> & Partial<Pick<JournalStore, 'hasPullRequestApproval'>>
   workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'>
 }
 
@@ -1421,7 +1421,13 @@ type RepairPreflight
  * its three rounds, and its canonical comment asked for a green base branch
  * instead, which no CI result could ever answer.
  */
-export function repairPreflight(mapping: RepositoryMapping, snapshot: PullRequestReviewSnapshot, access: Result<void, string>, rounds: RepairRoundPlan): RepairPreflight {
+export function repairPreflight(
+  mapping: RepositoryMapping,
+  snapshot: PullRequestReviewSnapshot,
+  access: Result<void, string>,
+  rounds: RepairRoundPlan,
+  repairApproved = true,
+): RepairPreflight {
   const merged = snapshot.pullRequest.state === 'closed' && snapshot.pullRequest.mergedAt !== null
   if (snapshot.pullRequest.state !== 'open' && !merged)
     return { _tag: 'ActionRequired', reason: REVIEW_REPAIR_REFUSALS.closed }
@@ -1433,6 +1439,8 @@ export function repairPreflight(mapping: RepositoryMapping, snapshot: PullReques
     return { _tag: 'ActionRequired', reason: REVIEW_REPAIR_REFUSALS.conflict }
   if (merged ? !canRepairBaseline(mapping) : !canRepairPullRequestHead(mapping, snapshot.pullRequest))
     return { _tag: 'ActionRequired', reason: 'The controller cannot write this pull request branch.' }
+  if (!repairApproved)
+    return { _tag: 'ActionRequired', reason: REVIEW_REPAIR_REFUSALS.approval }
   if (access._tag === 'Err')
     return { _tag: 'ActionRequired', reason: access.error }
   if (merged)
@@ -1813,7 +1821,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const changedFiles = await reviewChangedFiles(options, task, signal)
       const band = reviewReasoningEffortBand(changedFiles._tag === 'Ok' ? changedFiles.value : null, reviewReasoningEffortPolicy(task))
       const reviewRuntime = bandedReviewRuntime(options.runtime(task.repository), band.effort)
-      const preflight = repairPreflight(task.repositoryMapping, snapshot.value, repairAccess, repairRounds(options, snapshot.value))
+      const isRepairApproved = (author: string): boolean => task.repositoryMapping.writablePullRequestAuthors.some(
+        candidate => candidate.toLowerCase() === author.toLowerCase(),
+      ) || (options.store.hasPullRequestApproval?.(task.repository, task.pullRequestNumber, task.revisionId, 'review') ?? true)
+      const preflight = repairPreflight(task.repositoryMapping, snapshot.value, repairAccess, repairRounds(options, snapshot.value), isRepairApproved(snapshot.value.pullRequest.author))
       const repairedHeadFindings = options.store.getRepairedHeadFindings(task.repository, task.pullRequestNumber, task.pullRequest.headSha)
       // The slug comes from the primary checkout, never from this worktree.
       const memory = options.claudeHome === undefined
@@ -1942,7 +1953,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         notChecked: response.notChecked,
         feedback: null,
         publications: [],
-      }, repairPreflight(task.repositoryMapping, frozen.value, await options.preflightRepair(task.repository, signal), repairRounds(options, frozen.value)), signal)
+      }, repairPreflight(task.repositoryMapping, frozen.value, await options.preflightRepair(task.repository, signal), repairRounds(options, frozen.value), isRepairApproved(frozen.value.pullRequest.author)), signal)
     },
   }
 }

@@ -253,6 +253,15 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
+Use the Control CLI to manage Trusted contributors across repositories (adversarial Review and Issue triage without manual Approval; Issue work and Repair still need Approval):
+
+```bash
+harlan-github-agent control trusted-contributors
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN --disable
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN --remove
+```
+
 Use the Control CLI to manage Contributor trust after the pilot is enabled:
 
 ```bash
