@@ -373,7 +373,7 @@ describe('repairPreflight', () => {
     if (live._tag !== 'Ok')
       throw new Error('Expected a Review snapshot.')
 
-    expect(repairPreflight(repositoryMapping(), live.value, ok(undefined), { _tag: 'Allowed', number: 1, limit: 3 }))
+    expect(repairPreflight(repositoryMapping(), live.value, ok(undefined), { _tag: 'Allowed', number: 1 }))
       .toEqual({ _tag: 'Authorized' })
   })
 })
