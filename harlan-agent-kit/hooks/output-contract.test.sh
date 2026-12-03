@@ -7,6 +7,7 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+export XDG_STATE_HOME="$work/state"
 cd "$work" || exit 1
 
 # Prints hookEventName and additionalContext, or "none" when the hook is silent.

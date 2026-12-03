@@ -199,6 +199,9 @@ jobs:
       - name: Skill doc paths
         run: pnpm test:skill-doc-paths
 
+      - name: Codex Bash Hook registration
+        run: pnpm test:codex-hooks
+
       - name: CI change selection
         run: pnpm test:ci-changes
 
@@ -208,6 +211,8 @@ jobs:
       # These enforce the worktree, pull request, and hook output rules. `pnpm test`
       # does not run them.
       - name: Plugin hooks
+        env:
+          XDG_STATE_HOME: ${{ runner.temp }}/plugin-hook-state
         run: |
           pnpm test:wt-only
           pnpm test:pr-skill-only

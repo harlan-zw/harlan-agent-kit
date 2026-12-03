@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 
@@ -19,6 +19,42 @@ it('resolves every repository path quoted in a skill to a file in this repositor
         continue
       if (!existsSync(join(repoRoot, quotedPath)))
         missing.push(`${quotedPath} in ${skill}/SKILL.md`)
+    }
+  }
+  expect(missing).toEqual([])
+})
+
+it('resolves local Markdown links from Skills and References', () => {
+  const missing: string[] = []
+  for (const directory of [skillsDir, join(repoRoot, 'harlan-agent-kit/references')]) {
+    for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+      const source = join(entry.parentPath, entry.name)
+      const pathInDirectory = relative(directory, source)
+      // Templates link to files in the repository that installs them.
+      if (!entry.isFile() || !entry.name.endsWith('.md') || pathInDirectory.split(sep).includes('templates'))
+        continue
+      let fence: string | undefined
+      for (const line of readFileSync(source, 'utf8').split('\n')) {
+        const marker = line.trimStart().match(/^(?:`{3,}|~{3,})/)?.[0]
+        if (fence !== undefined) {
+          if (marker?.startsWith(fence) && line.trim() === marker)
+            fence = undefined
+          continue
+        }
+        if (marker !== undefined) {
+          fence = marker
+          continue
+        }
+        const prose = line.replace(/(`+)[^`]*\1/g, '')
+        const links = prose.matchAll(/(?:\]\(|^\[[^\]]+\]:\s*)(?:<([^>]+)>|([^#() <>]+))/g)
+        for (const [, bracketed, bare] of links) {
+          const target = (bracketed ?? bare)?.split('#')[0]
+          if (!target || /^(?:[a-z][\w+.-]*:|\/)/i.test(target))
+            continue
+          if (!existsSync(join(dirname(source), decodeURIComponent(target))))
+            missing.push(`${relative(repoRoot, source)}: ${target}`)
+        }
+      }
     }
   }
   expect(missing).toEqual([])
