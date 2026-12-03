@@ -180,10 +180,23 @@ const feedbackTones: Record<FeedbackVerdict, 'success' | 'warning' | 'error'> = 
   Useful: 'success',
   Noisy: 'warning',
   Wrong: 'error',
+  WrongDirection: 'error',
 }
 
 export function feedbackTone(verdict: FeedbackVerdict): 'success' | 'warning' | 'error' {
   return feedbackTones[verdict]
+}
+
+export function feedbackLabel(verdict: FeedbackVerdict): string {
+  return verdict === 'WrongDirection' ? 'Wrong direction' : verdict
+}
+
+export function directionTone(status: 'Aligned' | 'Reconsider' | 'Misaligned'): 'success' | 'warning' | 'error' {
+  switch (status) {
+    case 'Aligned': return 'success'
+    case 'Reconsider': return 'warning'
+    case 'Misaligned': return 'error'
+  }
 }
 
 /**

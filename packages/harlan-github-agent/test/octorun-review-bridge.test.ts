@@ -76,4 +76,76 @@ describe('octorun review bridge', () => {
     expect(rates.value['gpt-6.2-sol']).toEqual({ input: 2, cachedInput: 2, cacheWrite: 2, output: 10 })
     expect(rates.value['unknown-model']).toBeUndefined()
   })
+
+  it('runs gatedReviewPreset via Octorun bridge and propagates Direction + Gate plan', async () => {
+    const headSha = 'c'.repeat(40)
+    const baseSha = 'd'.repeat(40)
+    let turns = 0
+    const serviceProvider: AgentProvider = {
+      name: 'codex',
+      async* runTurn(request) {
+        turns++
+        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 40, cachedInput: 0, cacheWrite: 0, output: 20, reasoning: 0 }, scope: 'Turn' }
+        if (request.prompt.includes('Score direction independently')) {
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              score: 28,
+              verdict: 'misaligned',
+              basis: 'vision',
+              reason: 'Pulls a full DOM library against VISION.md non-goals.',
+              alternative: 'Stream HTML tokens without DOM construction.',
+              citedDoc: 'VISION.md',
+            }),
+          }
+        }
+        else {
+          throw new Error('Stage 2 must short-circuit on Live Misaligned Direction.')
+        }
+        yield { _tag: 'TurnCompleted' }
+      },
+    }
+
+    const adapted = adaptServiceProviderToOctorun({ provider: serviceProvider, model: 'gpt-6.2-sol', workspace: '/tmp' })
+    const result = await runOctorunServiceReview({
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 99,
+      provider: adapted,
+      useGate: true,
+      repoContext: {
+        config: {
+          version: 1,
+          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
+          checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+        },
+        learnings: null,
+        agentsInstructions: null,
+      },
+      projectValues: {
+        valuesSource: 'vision',
+        vision: '# Non-goals\nNever bundle a DOM implementation.',
+        agents: null,
+        glossaryBanned: null,
+        adrTitles: [],
+      },
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'feat(html): add jsdom parser',
+        body: '',
+        files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 40, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
+      },
+    })
+    expect(result._tag).toBe('Ok')
+    if (result._tag !== 'Ok')
+      return
+    expect(turns).toBe(1)
+    expect(result.value.outcome).toBe('actionable')
+    expect(result.value.direction?._tag).toBe('Misaligned')
+    expect(result.value.directionMode).toBe('live')
+    expect(result.value.plan?.shortCircuitedByDirection).toBe(true)
+    expect(result.value.plan?.mergeProofEligible).toBe(false)
+  })
 })

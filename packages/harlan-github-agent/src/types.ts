@@ -1,3 +1,4 @@
+import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from '@harlan-zw/octorun'
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
@@ -498,11 +499,13 @@ export type AgentFeedback
   = | { _tag: 'Useful', reason: string | null, updatedAt: string }
     | { _tag: 'Noisy', reason: string, updatedAt: string }
     | { _tag: 'Wrong', reason: string, updatedAt: string }
+    | { _tag: 'WrongDirection', reason: string, updatedAt: string }
 
 export type AgentFeedbackInput
   = | { _tag: 'Useful', reason: string | null }
     | { _tag: 'Noisy', reason: string }
     | { _tag: 'Wrong', reason: string }
+    | { _tag: 'WrongDirection', reason: string }
 
 /** One Agent feedback signal with the Review evidence needed to improve a skill. */
 export interface AgentFeedbackSignal {
@@ -576,6 +579,12 @@ export interface ReviewRun {
   checked?: string | null
   /** The largest part this Review did not exercise. Null when it skipped nothing. */
   notChecked?: string | null
+  /** Practical direction verdict from Octorun Stage 1, separate from bug findings and Merge risk. */
+  direction?: DirectionAssessment | null
+  /** Whether Direction ran in shadow or live mode for this run. */
+  directionMode?: DirectionMode | null
+  /** Stage 0 pull request gate summary recorded by Octorun. */
+  plan?: ReviewPlanSummary | null
 }
 
 /**

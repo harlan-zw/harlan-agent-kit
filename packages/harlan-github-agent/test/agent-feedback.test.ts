@@ -97,4 +97,59 @@ describe('agent feedback', () => {
     })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ReviewRunNotFound' } })
     store.close()
   })
+
+  it('records WrongDirection feedback and persists Octorun direction + plan on review_runs', () => {
+    expect(parseAgentFeedback({ reviewRunId: 'review-dir', feedback: { _tag: 'WrongDirection', reason: '' } })).toEqual({
+      _tag: 'Err',
+      error: 'WrongDirection Agent feedback needs a reason.',
+    })
+    expect(parseAgentFeedback({ reviewRunId: 'review-dir', feedback: { _tag: 'WrongDirection', reason: 'Duplicated existing helper.' } })).toEqual({
+      _tag: 'Ok',
+      value: { reviewRunId: 'review-dir', feedback: { _tag: 'WrongDirection', reason: 'Duplicated existing helper.' } },
+    })
+
+    const store = openJournalStore(':memory:')
+    store.syncRepositories([repositoryMapping()], '2026-08-29T00:00:00.000Z')
+    const subject = pullRequestItem({ headSha: 'dir123', mergeState: 'clean' })
+    const observed = store.recordObservation({
+      externalId: 'observation-dir',
+      observedAt: '2026-08-29T00:05:00.000Z',
+      source: 'poll',
+      subject,
+    })
+    if (observed._tag !== 'Inserted')
+      throw new Error('Expected inserted pull request.')
+    store.recordReviewRun({
+      id: 'review-dir',
+      repository: 'harlan-zw/example',
+      pullRequestNumber: subject.number,
+      revisionId: observed.revisionId,
+      headSha: subject.headSha,
+      provider: 'codex',
+      sessionId: 'session-dir',
+      model: 'gpt-5.4',
+      agentVersion: '1',
+      skillDigest: 'f'.repeat(64),
+      startedAt: '2026-08-29T00:04:58.000Z',
+      completedAt: '2026-08-29T00:05:00.000Z',
+      usage: { _tag: 'Available', input: 10, cachedInput: 0, cacheWrite: 0, output: 5, reasoning: 0 },
+      gates: passedReviewGates(),
+      findings: [],
+      direction: { _tag: 'Reconsider', score: 65, basis: 'simplicity', reason: 'Adds extra layer.', alternative: 'Inline helper.', citedDoc: 'AGENTS.md', valuesSource: 'agents_only' },
+      directionMode: 'shadow',
+      plan: { checksRun: ['direction', 'adversarial', 'bundle-cpu'], skippedByGate: false, skipReason: null, shortCircuitedByDirection: false, mergeProofEligible: true },
+    })
+    const recorded = store.recordAgentFeedback({
+      reviewRunId: 'review-dir',
+      feedback: { _tag: 'WrongDirection', reason: 'Should reuse existing parser.' },
+      at: '2026-08-29T00:06:00.000Z',
+    })
+    expect(recorded._tag).toBe('Recorded')
+    const stored = store.listReviewRuns('harlan-zw/example', subject.number)[0]
+    expect(stored?.feedback).toEqual({ _tag: 'WrongDirection', reason: 'Should reuse existing parser.', updatedAt: '2026-08-29T00:06:00.000Z' })
+    expect(stored?.direction?._tag).toBe('Reconsider')
+    expect(stored?.directionMode).toBe('shadow')
+    expect(stored?.plan?.checksRun).toEqual(['direction', 'adversarial', 'bundle-cpu'])
+    store.close()
+  })
 })
