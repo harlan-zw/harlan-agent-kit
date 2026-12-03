@@ -12,6 +12,11 @@ The dashboard uses short, direct controls and specific state descriptions.
 Use **Contributor analysis**, **Trust for analysis**, and **Revoke trust**.
 Explain the scope with “Issue work and Repair still need approval.”
 
+## Trusted contributors
+
+Use **Trusted contributors** and **Trust @login across repositories**.
+Explain the scope with “Reviews pull requests and triages issues across repositories. Issue work and Repair still need approval.”
+
 ## Canonical assets
 
 | Asset | String | Where |

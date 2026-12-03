@@ -1953,9 +1953,24 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     }
     return { ...current, agentStart: resolveAgentStartState(current) }
   }
+  // Webhooks and global contributor trust toggles refresh only affected repositories.
+  // Timers still recover missed deliveries. Global maintenance and Routine reads keep their own timer.
+  const reconcileHint = createReconcileHint({
+    onError: error => options.logger.error(error),
+    run: async (repositories) => {
+      await Promise.all(repositories.map(repository => repositoryPollers.get(repository)?.runNow()))
+    },
+  })
   const app = createAgentApp({
     handoffs,
     ...(contributorPilot === undefined ? {} : { contributorAnalysis: contributorPilot.pilot }),
+    wakeRepositories: (repositories) => {
+      repositories.forEach((repository) => {
+        const name = repository.toLowerCase()
+        if (repositoryPollers.has(name))
+          reconcileHint.hint(name)
+      })
+    },
     logAgentControlRequest: (action, source) => options.logger.info(`Agent control: ${action} requested by ${source}.`),
     paybackPricing: config.payback,
     ...(config.mutationsEnabled && config.triggers.includes('github') ? { registerCompletion: store.registerCompletion } : {}),
@@ -2066,6 +2081,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       setSelectionMode: store.setSelectionMode,
       dismissItem: store.dismissItem,
       restoreItem: store.restoreItem,
+      listTrustedContributors: store.listTrustedContributors,
+      setTrustedContributor: store.setTrustedContributor,
+      removeTrustedContributor: store.removeTrustedContributor,
     },
     allowedOrigin: config.server.allowedOrigin,
     listenOrigin: `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
@@ -2125,14 +2143,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       })
   updateScheduler?.start()
   capacity.start()
-  // Webhooks refresh only their repository. Timers still recover missed deliveries.
-  // Global maintenance and Routine reads keep their own timer.
-  const reconcileHint = createReconcileHint({
-    onError: error => options.logger.error(error),
-    run: async (repositories) => {
-      await Promise.all(repositories.map(repository => repositoryPollers.get(repository)?.runNow()))
-    },
-  })
   const webhookServer = config.webhook._tag === 'Disabled' || options.webhookSecret === undefined
     ? null
     : await startAgentServer({

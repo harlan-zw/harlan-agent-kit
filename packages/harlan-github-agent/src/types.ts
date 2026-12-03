@@ -13,6 +13,7 @@ import type { RepairRecoveryCandidate } from './repair-recovery.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
+import type { TrustedContributor } from './trusted-contributors.ts'
 
 export type RepositoryOwnership = 'owned' | 'maintained' | 'external'
 export type AgentSessionsCodexMode = 'restricted' | 'full_access'
@@ -1883,6 +1884,8 @@ export interface DashboardSnapshot {
   routineRuns: DashboardRoutineRun[]
   /** Open Batches first, then the most recent finished ones. */
   batches: Batch[]
+  /** Outside contributors trusted for Review and Issue triage across repositories. */
+  trustedContributors?: TrustedContributor[]
 }
 
 export type StoredAgentControl
