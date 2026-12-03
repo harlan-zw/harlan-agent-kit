@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
+import { missingMarkdownLinks } from './skill-doc-links.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const skillsDir = join(repoRoot, 'harlan-agent-kit', 'skills')
@@ -33,31 +34,40 @@ it('resolves local Markdown links from Skills and References', () => {
       // Templates link to files in the repository that installs them.
       if (!entry.isFile() || !entry.name.endsWith('.md') || pathInDirectory.split(sep).includes('templates'))
         continue
-      let fence: string | undefined
-      for (const line of readFileSync(source, 'utf8').split('\n')) {
-        const marker = line.trimStart().match(/^(?:`{3,}|~{3,})/)?.[0]
-        if (fence !== undefined) {
-          if (marker?.startsWith(fence) && line.trim() === marker)
-            fence = undefined
-          continue
-        }
-        if (marker !== undefined) {
-          fence = marker
-          continue
-        }
-        const prose = line.replace(/(`+)[^`]*\1/g, '')
-        const links = prose.matchAll(/(?:\]\(|^\[[^\]]+\]:\s*)(?:<([^>]+)>|([^#() <>]+))/g)
-        for (const [, bracketed, bare] of links) {
-          const target = (bracketed ?? bare)?.split('#')[0]
-          if (!target || /^(?:[a-z][\w+.-]*:|\/)/i.test(target))
-            continue
-          if (!existsSync(join(dirname(source), decodeURIComponent(target))))
-            missing.push(`${relative(repoRoot, source)}: ${target}`)
-        }
-      }
+      for (const target of missingMarkdownLinks(readFileSync(source, 'utf8'), source, repoRoot, existsSync))
+        missing.push(`${relative(repoRoot, source)}: ${target}`)
     }
   }
   expect(missing).toEqual([])
+})
+
+const nestedSkill = join(repoRoot, 'harlan-agent-kit/skills/example/SKILL.md')
+
+it('accepts link destinations with balanced parentheses', () => {
+  const file = join(repoRoot, 'harlan-agent-kit/skills/example/guide(v2).md')
+
+  expect(missingMarkdownLinks('[Guide](guide(v2).md)', nestedSkill, repoRoot, path => path === file)).toEqual([])
+})
+
+it('checks repository-root links from a nested Skill', () => {
+  const file = join(repoRoot, 'docs/guide.md')
+  const markdown = '[Guide](/docs/guide.md) [Missing](/docs/missing.md) [Remote](//example.com/docs)'
+
+  expect(missingMarkdownLinks(markdown, nestedSkill, repoRoot, path => path === file)).toEqual(['/docs/missing.md'])
+})
+
+it('ignores links in inline and multiline HTML comments', () => {
+  const markdown = [
+    'Text <!-- [Example](inline-placeholder.md) -->',
+    '',
+    '<!--',
+    '[Example](block-placeholder.md)',
+    '-->',
+    '',
+    '[Missing](real-link.md)',
+  ].join('\n')
+
+  expect(missingMarkdownLinks(markdown, nestedSkill, repoRoot, () => false)).toEqual(['real-link.md'])
 })
 
 it('publishes no skill output to the retired scratch notes path', () => {
