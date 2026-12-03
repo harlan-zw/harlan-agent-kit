@@ -84,8 +84,9 @@ Read the `browser` Skill. Start the app's dev server if it is not already runnin
 
 1. Check `/_lab/__meta` and verify `checks.passed` is `true` (zero warnings for `EmptyExperiment`, `MissingBaseline`, `DuplicateVariantId`, `UnscopedStyle`, `MissingVariantMeta`, or `MissingChangedMarker`). Fix any warning before replying.
 2. Open `/_lab/<slug>` in the browser.
-3. Check dark and light themes, console errors, and card or viewport overflow.
-4. In `page` mode, toggle **Changes** (`d` key) to confirm modified sections highlight cleanly, and check desktop (`1280`) and mobile (`390`) viewports.
+3. Confirm `[data-nuxt-lab-toolbar]` renders inside the viewport, switch across variants (`Today`, `A`, `B`, ...), and open **Controls** when the experiment defines `states` or `controls`.
+4. Check dark and light themes, console errors, and card or viewport overflow.
+5. In `page` mode, open **Changes** (or press `d`) to confirm modified sections highlight cleanly, and check desktop (`1280`) and mobile (`390`) viewports.
 
 Reply with:
 
