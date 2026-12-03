@@ -646,35 +646,53 @@ it('reports when the controller last received a desktop report', () => {
   expect(broker.read().seenAt).toBe(200)
 })
 
-it('imports recovery edits alongside the failure after a desktop event is rejected', async (context) => {
-  const f = await fixture()
-  const broker = createDesktopBroker({ now: Date.now })
-  broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
-  const iterator = broker.provider('codex').runTurn({ model: 'test', outputSchema: {}, prompt: '', sessionId: null, signal: context.signal, workspace: f.repository })[Symbol.asyncIterator]()
-  const response = iterator.next()
-  const failure = expect(response).rejects.toThrow('Desktop event is unsupported.')
-  const turn = await queuedTurn(broker, context.signal)
-  const capacity = join(f.root, 'capacity')
-  const executable = fileURLToPath(new URL('./fixtures/desktop-rejected-event.ts', import.meta.url))
-  await writeFile(capacity, `#!/bin/sh\nexec '${process.execPath}' --experimental-strip-types '${executable}' "$7"\n`)
-  await chmod(capacity, 0o700)
-  const shutdown = new AbortController()
-  context.signal.addEventListener('abort', () => shutdown.abort(), { once: true })
-  await expect(runDesktopTurn(turn, {
-    root: join(f.root, 'client'),
-    capacity,
-    shutdown,
-    api: async <T>(path: string, body: unknown): Promise<T | null> => {
-      const input = body as { id: string, result: Parameters<typeof broker.complete>[1], failure: Parameters<typeof broker.complete>[2] }
-      if (path === '/api/desktop/heartbeat')
-        return { active: broker.active(input.id) } as T
-      if (path === '/api/desktop/events')
-        return readDesktopControllerResponse<T>(Response.json({ message: 'Desktop event is unsupported.' }, { status: 400 }), path)
-      if (path === '/api/desktop/complete')
-        return { accepted: broker.complete(input.id, input.result, input.failure) } as T
-      throw new Error(`Unexpected fixture request: ${path}`)
-    },
-  })).rejects.toThrow('Desktop event is unsupported.')
-  await failure
-  expect(await readFile(join(f.repository, 'recovered.txt'), 'utf8')).toBe('recover this edit\n')
-})
+for (const phase of ['provider', 'export']) {
+  it(`imports recovery edits when rejection interrupts the ${phase}`, async (context) => {
+    const f = await fixture()
+    const broker = createDesktopBroker({ now: Date.now })
+    broker.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
+    const iterator = broker.provider('codex').runTurn({ model: 'test', outputSchema: {}, prompt: '', sessionId: null, signal: context.signal, workspace: f.repository })[Symbol.asyncIterator]()
+    const response = iterator.next()
+    const failure = expect(response).rejects.toThrow('Desktop event is unsupported.')
+    const turn = await queuedTurn(broker, context.signal)
+    const capacity = join(f.root, 'capacity')
+    const executable = fileURLToPath(new URL('./fixtures/desktop-rejected-event.ts', import.meta.url))
+    const marker = join(f.root, 'export-started')
+    const arguments_ = phase === 'export' ? `--export '${marker}' ` : ''
+    await writeFile(capacity, `#!/bin/sh\nexec '${process.execPath}' --experimental-strip-types '${executable}' ${arguments_}"$7"\n`)
+    await chmod(capacity, 0o700)
+    const shutdown = new AbortController()
+    context.signal.addEventListener('abort', () => shutdown.abort(), { once: true })
+    await expect(runDesktopTurn(turn, {
+      root: join(f.root, 'client'),
+      capacity,
+      shutdown,
+      api: async <T>(path: string, body: unknown): Promise<T | null> => {
+        const input = body as { id: string, result: Parameters<typeof broker.complete>[1], failure: Parameters<typeof broker.complete>[2] }
+        if (path === '/api/desktop/heartbeat')
+          return { active: broker.active(input.id) } as T
+        if (path === '/api/desktop/events') {
+          if (phase === 'export') {
+            // Reject only after the provider returned and Git started the export.
+            for (;;) {
+              const started = await readFile(marker, 'utf8').then(() => true).catch((error: NodeJS.ErrnoException) => {
+                if (error.code === 'ENOENT')
+                  return false
+                throw error
+              })
+              if (started)
+                break
+              await delay(10, undefined, { signal: context.signal })
+            }
+          }
+          return readDesktopControllerResponse<T>(Response.json({ message: 'Desktop event is unsupported.' }, { status: 400 }), path)
+        }
+        if (path === '/api/desktop/complete')
+          return { accepted: broker.complete(input.id, input.result, input.failure) } as T
+        throw new Error(`Unexpected fixture request: ${path}`)
+      },
+    })).rejects.toThrow('Desktop event is unsupported.')
+    await failure
+    expect(await readFile(join(f.repository, 'recovered.txt'), 'utf8')).toBe('recover this edit\n')
+  })
+}

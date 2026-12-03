@@ -65,9 +65,12 @@ async function runDesktopProvider(options: DesktopTurnOptions, snapshot: Desktop
       const mapped = JSON.parse(JSON.stringify(event).replaceAll(workspace, turn.request.workspace)) as AgentEvent
       options.emit(mapped._tag === 'Failed' && signal.aborted ? { ...mapped, cause: 'host-cancelled' } : mapped)
     }
+    const result = await exportDesktopWorktree(workspace, output, { signal, against: snapshot.head })
+    await options.capture?.(result)
+    return result
   }
   catch (error) {
-    // Keep edits from a failed or interrupted turn available for recovery.
+    // Keep edits when cancellation interrupts the provider, export, or capture.
     await exportDesktopWorktree(workspace, output, { signal: AbortSignal.timeout(30_000), against: snapshot.head })
       .then(result => options.capture?.(result))
       .catch(() => {
@@ -77,9 +80,6 @@ async function runDesktopProvider(options: DesktopTurnOptions, snapshot: Desktop
       })
     throw error
   }
-  const result = await exportDesktopWorktree(workspace, output, { signal, against: snapshot.head })
-  await options.capture?.(result)
-  return result
 }
 
 async function main(): Promise<void> {
