@@ -106,6 +106,15 @@ describe('buildKitOctorunConfig', () => {
     expect(built.value.github.privateKeyEnv).toBe('OCTORUN_KIT_GITHUB_PRIVATE_KEY')
   })
 
+  it('wires checkout and node-permission proof mode when worktree review is enabled', () => {
+    const built = buildKitOctorunConfig({ ...options(), enableWorktreeReview: true })
+    if (built._tag === 'Err')
+      throw new Error(built.error.message)
+    expect(built.value.repositories[0]?.checkout).toBe('/repos/harlan-agent-kit')
+    expect(built.value.repositories[0]?.execution).toEqual({ proofMode: 'node-permission', allowWrite: false, maxRepairRounds: 3 })
+    expect(built.value.repositories[0]?.policy.capabilities).toContain('process:execute')
+  })
+
   it.each(['/state/legacy', '/state/legacy/new', '/state', '/', '/repos/harlan-agent-kit', '/repos'])('rejects overlapping state directory %s', (stateDir) => {
     expect(buildKitOctorunConfig({ ...options(), stateDir })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
   })

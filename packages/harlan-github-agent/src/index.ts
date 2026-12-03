@@ -25,6 +25,8 @@ export { createGitHubAppTokenProvider, createRepositoryTokenProvider } from './g
 export type { GitHubTokenProvider } from './github-auth.ts'
 export { createGitHubSource } from './github.ts'
 export { createIssueTriageWorker, createReviewWorker } from './item-agent.ts'
+export { adaptServiceProviderToOctorun, loadPaybackRatesFromModelsDev, runOctorunServiceReview } from './octorun-review-bridge.ts'
+export type { PaybackRateEntry, RunOctorunServiceReviewOptions, ServiceProviderAdapterOptions } from './octorun-review-bridge.ts'
 export { createOpencodeProvider } from './opencode-provider.ts'
 export { createPoller } from './poller.ts'
 export { AGY_OAUTH_TOKEN_PATH, chooseAgentProvider, createProviderCapacitySource, hasSpendableCapacity, OPENCODE_CONFIG_PATH, readAgyCapacity, readCodexCapacity, readZaiApiKey, readZaiCapacity, WEEKLY_WINDOW_MINUTES, weeklyCodexCapacity, ZAI_QUOTA_URL, zaiPlanCapacity } from './provider-capacity.ts'
