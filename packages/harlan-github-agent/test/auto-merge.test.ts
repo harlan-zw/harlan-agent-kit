@@ -343,4 +343,32 @@ describe('auto merge and Protected paths', () => {
   it('holds when GitHub lists no changed file', () => {
     expect(decide({ changedFiles: headChangedFiles([]) })._tag).toBe('Hold')
   })
+
+  it('holds on Live non-aligned Direction and non-merge-proof gate plans, while allowing Shadow Direction', () => {
+    const liveReconsider = decide({
+      attempts: [{
+        ...attempt(),
+        direction: { _tag: 'Reconsider', score: 62, basis: 'simplicity', reason: 'Unnecessary wrapper.', alternative: 'Inline helper.', citedDoc: null },
+        directionMode: 'live',
+      }],
+    })
+    expect(liveReconsider).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'DirectionHold' }))
+
+    const shadowMisaligned = decide({
+      attempts: [{
+        ...attempt(),
+        direction: { _tag: 'Misaligned', score: 30, basis: 'vision', reason: 'Shadow only.', alternative: null, citedDoc: 'VISION.md' },
+        directionMode: 'shadow',
+      }],
+    })
+    expect(shadowMisaligned._tag).toBe('Merge')
+
+    const sanityOnly = decide({
+      attempts: [{
+        ...attempt(),
+        plan: { checksRun: ['sanity'], skippedByGate: false, skipReason: null, shortCircuitedByDirection: false, mergeProofEligible: false },
+      }],
+    })
+    expect(sanityOnly).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
+  })
 })

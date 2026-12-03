@@ -1,3 +1,4 @@
+import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from '@harlan-zw/octorun'
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AgentTurnStore } from './agent-turn-store.ts'
 import type { AutoMergeHoldRecord } from './auto-merge.ts'
@@ -142,6 +143,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { parseStoredDirection } from '@harlan-zw/octorun'
 import { redactSecrets, truncateOutput } from './agent-activity.ts'
 import { AGENT_MODELS, AGENT_PROVIDER_NAMES, CODEX_AGENT_PROFILE, parseAgentSelection, providerAgentSelection, REASONING_EFFORTS, resolveAgentProfile, resolveAgentSelection } from './agent-profile.ts'
 import { RESULT_PHASE_RANK } from './agent-progress.ts'
@@ -1605,6 +1607,9 @@ interface ReviewRunRow {
   /** Absent from the dashboard selects, which never render the comment. */
   checked?: string | null
   not_checked?: string | null
+  direction_json?: string | null
+  direction_mode?: string | null
+  plan_json?: string | null
 }
 
 interface DashboardReviewRunRow extends ReviewRunRow {
@@ -3033,7 +3038,26 @@ function reviewRunFromRow(row: ReviewRunRow, publications: ReviewPublication[]):
     // Null covers every run recorded before the Review named its coverage.
     checked: row.checked ?? null,
     notChecked: row.not_checked ?? null,
+    direction: directionFromRow(row.direction_json),
+    directionMode: directionModeFromRow(row.direction_mode),
+    plan: row.plan_json === null || row.plan_json === undefined ? null : JSON.parse(row.plan_json) as ReviewPlanSummary,
   }
+}
+
+function directionFromRow(raw: string | null | undefined): DirectionAssessment | null {
+  if (raw === null || raw === undefined)
+    return null
+  try {
+    const parsed = parseStoredDirection(JSON.parse(raw))
+    return parsed._tag === 'Ok' ? parsed.value : null
+  }
+  catch {
+    return null
+  }
+}
+
+function directionModeFromRow(raw: string | null | undefined): DirectionMode | null {
+  return raw === 'off' || raw === 'shadow' || raw === 'live' ? raw : null
 }
 
 function reviewAgentFromRow(row: DashboardReviewRunRow, publications: ReviewPublication[]): Extract<DashboardAgent, { _tag: 'ReviewAgent' }> {
@@ -7851,7 +7875,38 @@ function installSchema(database: DatabaseSync): void {
     `)
     version = 116
   }
-  if (version === 116)
+  if (version === 116) {
+    const columns = database.prepare('PRAGMA table_info(review_runs)').all() as Array<{ name: string }>
+    const addDirection = columns.some(column => column.name === 'direction_json') ? '' : 'ALTER TABLE review_runs ADD COLUMN direction_json TEXT NULL;'
+    const addDirectionMode = columns.some(column => column.name === 'direction_mode') ? '' : 'ALTER TABLE review_runs ADD COLUMN direction_mode TEXT NULL;'
+    const addPlan = columns.some(column => column.name === 'plan_json') ? '' : 'ALTER TABLE review_runs ADD COLUMN plan_json TEXT NULL;'
+    const feedbackSchema = database.prepare('SELECT sql FROM sqlite_master WHERE type = \'table\' AND name = \'agent_feedback\'').get() as { sql: string } | undefined
+    const widenFeedback = feedbackSchema !== undefined && !feedbackSchema.sql.includes('\'WrongDirection\'')
+      ? `
+        CREATE TABLE agent_feedback_v117 (
+          review_run_id TEXT PRIMARY KEY REFERENCES review_runs(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK (kind IN ('Useful', 'Noisy', 'Wrong', 'WrongDirection')),
+          reason TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          CHECK (kind = 'Useful' OR (reason IS NOT NULL AND trim(reason) != ''))
+        );
+        INSERT INTO agent_feedback_v117 SELECT * FROM agent_feedback;
+        DROP TABLE agent_feedback;
+        ALTER TABLE agent_feedback_v117 RENAME TO agent_feedback;
+        CREATE INDEX agent_feedback_updated ON agent_feedback(updated_at DESC);
+      `
+      : ''
+    applyForeignKeyMigration(database, `
+      ${addDirection}
+      ${addDirectionMode}
+      ${addPlan}
+      ${widenFeedback}
+      PRAGMA user_version = 117;
+    `)
+    version = 117
+  }
+  if (version === 117)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
@@ -8067,6 +8122,9 @@ function dashboardReviewAgents(database: DatabaseSync): Array<Extract<DashboardA
       review_runs.findings,
       review_runs.merge_risk,
       review_runs.reasoning_effort,
+      review_runs.direction_json,
+      review_runs.direction_mode,
+      review_runs.plan_json,
       agent_feedback.kind AS feedback_tag,
       agent_feedback.reason AS feedback_reason,
       agent_feedback.updated_at AS feedback_updated_at,
@@ -10073,8 +10131,8 @@ export function openJournalStore(
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
           confidence, findings, content_digest, usage, base_ref, merge_risk, reasoning_effort,
-          checked, not_checked
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          checked, not_checked, direction_json, direction_mode, plan_json
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         revision.subject_id,
@@ -10098,6 +10156,9 @@ export function openJournalStore(
         input.reasoningEffort ?? null,
         input.checked ?? null,
         input.notChecked ?? null,
+        input.direction === undefined || input.direction === null ? null : JSON.stringify(input.direction),
+        input.directionMode ?? null,
+        input.plan === undefined || input.plan === null ? null : JSON.stringify(input.plan),
       )
       database.prepare(`
         INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at)
@@ -10216,7 +10277,7 @@ export function openJournalStore(
       // controller gates and never re-judges the diff, so it inherits the
       // parent's Merge risk verdict and coverage verbatim.
       const parent = database.prepare(`
-        SELECT merge_risk, checked, not_checked FROM review_runs
+        SELECT merge_risk, checked, not_checked, direction_json, direction_mode, plan_json FROM review_runs
         WHERE id = ? AND subject_id = ? AND revision_id = ? AND head_sha = ?
           AND base_ref = ?
           AND NOT EXISTS (
@@ -10229,7 +10290,7 @@ export function openJournalStore(
         revisionId,
         input.headSha,
         pullRequest.baseRef ?? null,
-      ) as { merge_risk: string | null, checked: string | null, not_checked: string | null } | undefined
+      ) as { merge_risk: string | null, checked: string | null, not_checked: string | null, direction_json: string | null, direction_mode: string | null, plan_json: string | null } | undefined
       if (parent === undefined) {
         const orphaned = database.prepare('SELECT 1 FROM review_runs WHERE id = ?').get(input.supersedesReviewRunId)
         database.exec('COMMIT')
@@ -10242,8 +10303,8 @@ export function openJournalStore(
           id, subject_id, revision_id, kind, provider, session_id, model, agent_version,
           skill_digest, head_sha, started_at, completed_at, gates, outcome_tag,
           confidence, findings, content_digest, usage, supersedes_review_run_id, base_ref,
-          merge_risk, reasoning_effort, checked, not_checked
-        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          merge_risk, reasoning_effort, checked, not_checked, direction_json, direction_mode, plan_json
+        ) VALUES (?, ?, ?, 'adversarial_review', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         input.id,
         revision.subject_id,
@@ -10268,6 +10329,9 @@ export function openJournalStore(
         input.reasoningEffort ?? null,
         parent.checked,
         parent.not_checked,
+        parent.direction_json,
+        parent.direction_mode,
+        parent.plan_json,
       )
       database.prepare(`
         INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at)
@@ -10540,7 +10604,10 @@ export function openJournalStore(
         review_runs.merge_risk,
         review_runs.reasoning_effort,
         review_runs.checked,
-        review_runs.not_checked
+        review_runs.not_checked,
+        review_runs.direction_json,
+        review_runs.direction_mode,
+        review_runs.plan_json
       FROM review_runs
       JOIN subjects ON subjects.id = review_runs.subject_id
       JOIN revisions ON revisions.id = review_runs.revision_id

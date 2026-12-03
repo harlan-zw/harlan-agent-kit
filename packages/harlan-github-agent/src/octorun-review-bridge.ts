@@ -1,8 +1,42 @@
-import type { LoadedRepoContext, AgentProvider as OctorunAgentProvider, ProofMode, ReviewReport, ReviewSnapshot } from '@harlan-zw/octorun'
+import type { DirectionAssessment, DirectionMode, LoadedRepoContext, AgentProvider as OctorunAgentProvider, ProjectValuesContext, ProofMode, ReviewPlanSummary, ReviewReport, ReviewSnapshot } from '@harlan-zw/octorun'
 import type { AgentProvider } from './agent-provider.ts'
 import type { Result } from './result.ts'
-import { adversarialReviewPreset, createReviewTaskTypes, createRunner, findModelSpec, loadModelCatalog, err as octorunErr, ok as octorunOk, openStore, parseReviewReport } from '@harlan-zw/octorun'
+import {
+  adversarialReviewPreset,
+  COMPILED_SPECIALIZED_CHECKS,
+  createReviewTaskTypes,
+  createRunner,
+  directionHoldsAutomation,
+  directionShortCircuitsStage2,
+  directionStatusFromScore,
+  findModelSpec,
+  formatDirectionLines,
+  gatedReviewPreset,
+  loadModelCatalog,
+  loadTrustedProjectValues,
+  err as octorunErr,
+  ok as octorunOk,
+  openStore,
+  parseDirectionPayload,
+  parseReviewReport,
+  parseStoredDirection,
+  planPullRequestReview,
+} from '@harlan-zw/octorun'
 import { err, ok } from './result.ts'
+
+export {
+  COMPILED_SPECIALIZED_CHECKS,
+  directionHoldsAutomation,
+  directionShortCircuitsStage2,
+  directionStatusFromScore,
+  formatDirectionLines,
+  gatedReviewPreset,
+  loadTrustedProjectValues,
+  parseDirectionPayload,
+  parseStoredDirection,
+  planPullRequestReview,
+}
+export type { DirectionAssessment, DirectionMode, ProjectValuesContext, ReviewPlanSummary }
 
 export interface ServiceProviderAdapterOptions {
   provider: AgentProvider
@@ -61,12 +95,14 @@ export interface RunOctorunServiceReviewOptions {
   provider: OctorunAgentProvider
   workspace?: { path: string, proofMode: ProofMode }
   repoContext?: LoadedRepoContext
+  projectValues?: ProjectValuesContext
+  useGate?: boolean
   now?: () => Date
 }
 
 /**
- * Runs Octorun's adversarial review chain (snapshot -> adversarial -> verify) in-process
- * and returns the verified `ReviewReport` (including premise, mergeRisk, and proof metadata).
+ * Runs Octorun's review chain in-process and returns the verified `ReviewReport`
+ * (including premise, mergeRisk, proof, direction, and gate plan metadata).
  */
 export async function runOctorunServiceReview(options: RunOctorunServiceReviewOptions): Promise<Result<ReviewReport, string>> {
   const now = options.now ?? (() => new Date())
@@ -87,6 +123,9 @@ export async function runOctorunServiceReview(options: RunOctorunServiceReviewOp
       ...(options.repoContext
         ? { loadRepoContext: async () => octorunOk(options.repoContext!) }
         : {}),
+      ...(options.projectValues
+        ? { loadProjectValues: async () => octorunOk(options.projectValues!) }
+        : {}),
     })
     const runner = createRunner({
       store,
@@ -99,7 +138,10 @@ export async function runOctorunServiceReview(options: RunOctorunServiceReviewOp
       now,
       concurrency: 1,
     })
-    const preset = adversarialReviewPreset()
+    const useGate = options.useGate === true
+      || options.repoContext?.config.gate?.enabled === true
+      || (options.repoContext?.config.checks?.length ?? 0) > 0
+    const preset = useGate ? gatedReviewPreset() : adversarialReviewPreset()
     const started = runner.start({
       event: {
         id: `service:${options.repository}:${options.pullRequestNumber}:${options.snapshot.headSha}`,

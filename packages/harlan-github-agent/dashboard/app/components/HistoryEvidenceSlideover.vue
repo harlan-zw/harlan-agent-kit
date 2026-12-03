@@ -17,7 +17,9 @@ import {
 } from '../utils/dashboard.ts'
 import {
   canRerunReview,
+  directionTone,
   feedbackFormState,
+  feedbackLabel,
   feedbackTone,
   gateRows,
   historyRowBadge,
@@ -251,6 +253,29 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </ul>
         </section>
 
+        <section v-if="review && (review.direction || review.plan)">
+          <p class="field-label mb-2">
+            Direction &amp; gate
+          </p>
+          <div v-if="review.direction" class="flex flex-col gap-1.5 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+              <StateBadge :tone="directionTone(review.direction._tag)" :label="review.direction._tag" />
+              <span class="font-mono text-xs text-muted">{{ review.direction.score }}/100</span>
+              <span v-if="review.directionMode === 'shadow'" class="text-xs text-dimmed">shadow</span>
+              <span v-if="review.direction._tag !== 'Aligned'" class="font-mono text-xs text-muted">{{ review.direction.basis }}</span>
+            </div>
+            <p class="text-default">
+              {{ review.direction.reason }}
+            </p>
+            <p v-if="review.direction._tag !== 'Aligned' && review.direction.alternative" class="text-muted">
+              Alternative: {{ review.direction.alternative }}
+            </p>
+          </div>
+          <p v-if="review.plan" class="mt-2 font-mono text-xs text-muted">
+            Checks: {{ review.plan.checksRun.length > 0 ? review.plan.checksRun.join(', ') : 'skipped by gate' }}
+          </p>
+        </section>
+
         <section v-if="review">
           <p class="field-label mb-2">
             Findings
@@ -280,7 +305,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </p>
           <template v-if="feedback._tag === 'Recorded'">
             <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedback.feedback._tag" />
+              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedbackLabel(feedback.feedback._tag)" />
               <time class="font-mono text-sm text-dimmed" :datetime="feedback.feedback.updatedAt">{{ relativeTime(feedback.feedback.updatedAt) }}</time>
             </div>
             <p v-if="feedback.feedback.reason" class="mt-2 text-sm text-muted">
@@ -293,7 +318,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
               :rows="2"
               autoresize
               class="w-full"
-              placeholder="Reason. Noisy and Wrong require one."
+              placeholder="Reason. Noisy, Wrong, and Wrong direction require one."
               aria-label="Agent feedback reason"
               :disabled="controlsUnavailable || feedback.pending"
             />
@@ -327,6 +352,16 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
                 @click="save('Wrong')"
               >
                 Wrong
+              </UButton>
+              <UButton
+                size="xs"
+                variant="outline"
+                color="neutral"
+                :loading="feedback.pending && chosen === 'WrongDirection'"
+                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
+                @click="save('WrongDirection')"
+              >
+                Wrong direction
               </UButton>
             </div>
             <p v-if="feedback.error" role="alert" class="status-error mt-2 text-sm">
