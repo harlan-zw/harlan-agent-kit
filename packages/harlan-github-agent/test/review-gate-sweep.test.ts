@@ -3,7 +3,7 @@ import type { RepairRoundPlan } from '../src/repair-rounds.ts'
 import type { RecordIncidentInput, ReviewGateRefresh } from '../src/store.ts'
 import type { Incident, ReviewFinding, ReviewGates } from '../src/types.ts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { refreshControllerGates, terminalComment } from '../src/item-agent.ts'
+import { refreshControllerGates, repairPreflight, terminalComment } from '../src/item-agent.ts'
 import { err, ok } from '../src/result.ts'
 import { refreshReviewGates } from '../src/review-gate-sweep.ts'
 import { openJournalStore } from '../src/store.ts'
@@ -364,6 +364,17 @@ describe('refreshControllerGates', () => {
     const refreshed = refreshControllerGates(passedControllerGates(), live.value, repositoryMapping(), refreshClock)
 
     expect(refreshed.ciCause).toEqual({ _tag: 'HeadCheckFailed', check: 'test' })
+  })
+})
+
+describe('repairPreflight', () => {
+  it('allows Repair when a base deployment was cancelled', () => {
+    const live = snapshot([check({ name: 'deploy', conclusion: 'cancelled' })])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+
+    expect(repairPreflight(repositoryMapping(), live.value, ok(undefined), { _tag: 'Allowed', number: 1 }))
+      .toEqual({ _tag: 'Authorized' })
   })
 })
 
