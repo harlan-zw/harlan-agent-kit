@@ -44,12 +44,12 @@ describe('maintenance scope provider', () => {
     expect(calls[0]?.args.slice(0, 3)).toEqual(['run', expect.stringMatching(/^maintenance:/), '3'])
     expect(events).toEqual([{ _tag: 'Message', text: 'done' }, { _tag: 'TurnCompleted' }])
   })
-  it('reports the broker reply after an admitted worker is killed', async () => {
+  it.each(['', '{"_tag":"Message","text":"late output"}\n', 'partial JSON\n'])('reports the broker failure even with trailing output %j', async (trailingOutput) => {
     const worker = child()
     const stdout = worker.stdout as PassThrough
     const provider = createMaintenanceScopeProvider({ name: 'codex', capacityCommand: '/capacity', memoryGiB: 3, status: async () => status, spawn: () => {
       setImmediate(() => {
-        stdout.end('{"_tag":"SessionStarted","sessionId":"session-1"}\n{"_tag":"Unavailable","reason":"The Agent scope owner cannot be verified before Stop."}\n')
+        stdout.end(`{"_tag":"SessionStarted","sessionId":"session-1"}\n{"_tag":"Unavailable","reason":"The Agent scope owner cannot be verified before Stop."}\n${trailingOutput}`)
         worker.emit('close', 69)
       })
       return worker

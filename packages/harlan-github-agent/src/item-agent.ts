@@ -35,7 +35,7 @@ import type {
 import type { RoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
 import type { AgentWorkspaceManager, ConflictMergeWithFailingChecks } from './worktree.ts'
 import { createHash, randomUUID } from 'node:crypto'
-import { findRepositoryMemory, GITHUB_MEDIA_LINES, repositoryMemoryLine, TOOLCHAIN_LINES } from './agent-context.ts'
+import { findRepositoryMemory, GITHUB_EVIDENCE_LINES, GITHUB_MEDIA_LINES, repositoryMemoryLine, TOOLCHAIN_LINES } from './agent-context.ts'
 import { reviewVerdictLabel } from './agent-label.ts'
 import { agentProfile } from './agent-profile.ts'
 import { agentPhase } from './agent-progress.ts'
@@ -178,6 +178,7 @@ Use 91 to 100 for credible data loss, security bypass, or broad outage.
 Use 0 to 80 for limited, recoverable defects.
 Score independently of the effort to fix it. Do not inflate a score to trigger Repair.
 Each finding needs impact, stable identity, exact path and line, proof, summary, and next action. Every field is required, including summary.
+${GITHUB_EVIDENCE_LINES}
 Write the summary as the consequence, in 10 words or fewer, in the present tense. A reader decides from the title alone whether to open the finding.
 Write the proof as the condition, then the effect, in one to three sentences. Name the input that triggers it. Use no hedge such as "might" without a stated condition.
 Write nextAction as one imperative sentence that starts with the verb. Never prefix it with "Optional follow-up" or "As an optional follow-up"; the comment adds the label.

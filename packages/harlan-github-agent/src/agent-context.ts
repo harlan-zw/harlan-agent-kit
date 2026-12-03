@@ -433,6 +433,10 @@ The worker GitHub CLI supports public reads only. Use the supplied snapshot for 
 Do not retry another repository slug or credential after a private read fails.`
 
 /** Toolchain rules for every Agent turn that may run a command. */
+export const GITHUB_EVIDENCE_LINES = `The controller may publish your evidence to GitHub.
+Cite repository-relative paths and public URLs. Describe local paths and private hosts by their purpose.
+When a literal value matters to the proof, use a fictional example with the same relevant structure.`
+
 export const TOOLCHAIN_LINES = `Use pnpm for every package command. Never use npx.
 The worker GitHub CLI supports public reads only. Use the controller snapshot for private repository evidence; if required private evidence is missing, report that limitation instead of requesting credentials or bypassing the CLI.
 Never add debug output to tracked files.
