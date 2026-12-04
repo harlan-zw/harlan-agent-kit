@@ -1887,6 +1887,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         let totalReasoning = 0
         let sawUsage = false
         let hadProviderTurn = false
+        let reviewConfidence: number | undefined
         const adaptedProvider = adaptServiceProviderToOctorun({
           provider: reviewRuntime.provider,
           model: reviewRuntime.profile.roles.adversarial_review.model,
@@ -1906,6 +1907,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
             totalCacheWrite += sample.cacheWrite
             totalOutput += sample.output
             totalReasoning += sample.reasoning
+          },
+          onReviewConfidence(confidence) {
+            reviewConfidence = reviewConfidence === undefined ? confidence : Math.min(reviewConfidence, confidence)
           },
           onTurnCompleted(turnRecord) {
             hadProviderTurn = true
@@ -1944,7 +1948,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         if (octorunResult._tag === 'Err')
           return octorunResult
 
-        const adapted = adaptOctorunReportToReviewResponse(octorunResult.value)
+        const adapted = adaptOctorunReportToReviewResponse(octorunResult.value, {
+          ...(reviewConfidence === undefined ? {} : { confidence: reviewConfidence }),
+        })
         response = {
           checked: adapted.checked,
           notChecked: adapted.notChecked,

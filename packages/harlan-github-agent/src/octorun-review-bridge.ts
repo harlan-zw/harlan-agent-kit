@@ -2,6 +2,7 @@ import type { DirectionAssessment, DirectionMode, LoadedRepoContext, AgentProvid
 import type { AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
+import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
@@ -64,6 +65,7 @@ export interface ServiceProviderAdapterOptions {
   signal?: AbortSignal
   now?: () => Date
   onUsage?: (usage: ServiceProviderUsageSample) => void
+  onReviewConfidence?: (confidence: number) => void
   onTurnCompleted?: (turn: {
     startedAt: string
     completedAt: string
@@ -99,8 +101,9 @@ const OCTORUN_VERIFY_SCHEMA = {
 const OCTORUN_REVIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['premise', 'mergeRisk', 'findings'],
+  required: ['confidence', 'premise', 'mergeRisk', 'findings'],
   properties: {
+    confidence: { type: 'integer' },
     premise: {
       type: ['object', 'null'],
       additionalProperties: false,
@@ -151,22 +154,29 @@ function octorunStageSchema(systemPrompt: string): unknown {
 }
 
 /**
- * Strips `null` optional fields returned by strict closed schemas (Codex) before
- * handing review JSON to Octorun's boundary parsers, which expect omitted optional keys.
+ * Strips `null` optional fields and extracts the Service-level `confidence` score from
+ * strict closed schemas (Codex) before handing review JSON to Octorun's boundary parsers.
  */
-function normalizeReviewJsonForOctorun(raw: string, schema: unknown): string {
+function normalizeReviewJsonForOctorun(raw: string, schema: unknown): { text: string, confidence: number | null } {
   if (schema !== OCTORUN_REVIEW_SCHEMA)
-    return raw
+    return { text: raw, confidence: null }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   }
   catch {
-    return raw
+    return { text: raw, confidence: null }
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    return raw
+    return { text: raw, confidence: null }
   const record = { ...(parsed as Record<string, unknown>) }
+  const confidence = typeof record.confidence === 'number'
+    && Number.isInteger(record.confidence)
+    && record.confidence >= 0
+    && record.confidence <= 100
+    ? record.confidence
+    : null
+  delete record.confidence
   if (record.premise === null)
     delete record.premise
   if (record.mergeRisk === null)
@@ -183,7 +193,7 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): string {
       return finding
     })
   }
-  return JSON.stringify(record)
+  return { text: JSON.stringify(record), confidence }
 }
 
 /**
@@ -203,7 +213,10 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
       const startedAt = now().toISOString()
       const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
       const outputSchema = octorunStageSchema(systemPrompt)
-      const prompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
+      const basePrompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
+      const prompt = outputSchema === OCTORUN_REVIEW_SCHEMA
+        ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review.`
+        : basePrompt
       let lastMessage = ''
       let lastUsage: ServiceProviderUsageSample | null = null
       let lastSessionId: string | null = null
@@ -251,7 +264,10 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
         if (!lastMessage.trim())
           return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
         answered = true
-        return octorunOk({ text: normalizeReviewJsonForOctorun(lastMessage, outputSchema), usage: usagePayload })
+        const normalized = normalizeReviewJsonForOctorun(lastMessage, outputSchema)
+        if (normalized.confidence !== null)
+          options.onReviewConfidence?.(normalized.confidence)
+        return octorunOk({ text: normalized.text, usage: usagePayload })
       }
       finally {
         if (lastUsage !== null)
@@ -428,10 +444,63 @@ export interface AdaptedOctorunReview {
 }
 
 const HEX_SHA_PATTERN = /^[a-f0-9]{40,64}$/i
+const ZERO_GIT_OID = '0'.repeat(40)
+
+const HARDENED_GIT_ENV: NodeJS.ProcessEnv = {
+  PATH: '/usr/bin:/bin',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_NO_REPLACE_OBJECTS: '1',
+  GIT_OPTIONAL_LOCKS: '0',
+}
+
+function hardenedGitArgs(workspacePath: string, args: readonly string[]): string[] {
+  return [
+    '--no-pager',
+    '-C',
+    workspacePath,
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-c',
+    'core.fsmonitor=false',
+    '-c',
+    'core.attributesFile=/dev/null',
+    '-c',
+    'diff.external=',
+    ...args,
+  ]
+}
+
+async function runHardenedGit(
+  workspacePath: string,
+  args: readonly string[],
+  options: { maxBuffer: number, signal?: AbortSignal | undefined },
+): Promise<string> {
+  const { stdout } = await execFileAsync('git', hardenedGitArgs(workspacePath, args), {
+    env: HARDENED_GIT_ENV,
+    maxBuffer: options.maxBuffer,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  })
+  return stdout
+}
+
+async function runHardenedGitBuffer(
+  workspacePath: string,
+  args: readonly string[],
+  options: { maxBuffer: number, signal?: AbortSignal | undefined },
+): Promise<Buffer> {
+  const { stdout } = await execFileAsync('git', hardenedGitArgs(workspacePath, args), {
+    env: HARDENED_GIT_ENV,
+    encoding: 'buffer',
+    maxBuffer: options.maxBuffer,
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+  })
+  return stdout
+}
 
 async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--is-inside-work-tree'], {
+    const stdout = await runHardenedGit(workspacePath, ['rev-parse', '--is-inside-work-tree'], {
       maxBuffer: 4096,
       signal,
     })
@@ -450,7 +519,7 @@ async function resolveTrustedCommit(workspacePath: string, trustedRef: string, s
       ? `${trustedRef}^{commit}`
       : `refs/remotes/origin/${trustedRef}^{commit}`
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--verify', '--quiet', candidate], {
+    const stdout = await runHardenedGit(workspacePath, ['rev-parse', '--verify', '--quiet', candidate], {
       maxBuffer: 4096,
       signal,
     })
@@ -466,7 +535,7 @@ async function resolveTrustedCommit(workspacePath: string, trustedRef: string, s
 
 async function gitPathExistsInTree(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<Result<boolean, string>> {
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', trustedSha, '--', `:(literal)${filePath}`], {
+    const stdout = await runHardenedGit(workspacePath, ['ls-tree', trustedSha, '--', `:(literal)${filePath}`], {
       maxBuffer: 16_384,
       signal,
     })
@@ -484,7 +553,7 @@ async function readTrustedGitFile(workspacePath: string, trustedSha: string, fil
   if (!exists.value)
     return octorunOk(null)
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'show', `${trustedSha}:${filePath}`], {
+    const stdout = await runHardenedGit(workspacePath, ['show', `${trustedSha}:${filePath}`], {
       maxBuffer: 1_048_576,
       signal,
     })
@@ -502,11 +571,11 @@ async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirP
   if (!exists.value)
     return octorunOk([])
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', '--name-only', `${trustedSha}:${dirPath}`], {
+    const stdout = await runHardenedGit(workspacePath, ['ls-tree', '-z', '--name-only', `${trustedSha}:${dirPath}`], {
       maxBuffer: 262_144,
       signal,
     })
-    return octorunOk(stdout.split('\n').map(line => line.trim()).filter(Boolean))
+    return octorunOk(stdout.split('\0').filter(Boolean))
   }
   catch (error) {
     return octorunErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}` })
@@ -580,8 +649,8 @@ function extractUnifiedPatch(rawDiff: string): string | null {
   return rawDiff.slice(hunkStart + 1)
 }
 
-function parseNulSeparatedNumstat(raw: string): Map<string, { additions: number, deletions: number }> {
-  const counts = new Map<string, { additions: number, deletions: number }>()
+function parseNulSeparatedNumstat(raw: string): Map<string, { additions: number, deletions: number, binary: boolean }> {
+  const counts = new Map<string, { additions: number, deletions: number, binary: boolean }>()
   const tokens = raw.split('\0')
   let index = 0
   while (index < tokens.length) {
@@ -591,56 +660,104 @@ function parseNulSeparatedNumstat(raw: string): Map<string, { additions: number,
       continue
     }
     const parts = token.split('\t')
+    const binary = parts[0] === '-' || parts[1] === '-'
     const added = parts[0] === '-' ? 0 : Number.parseInt(parts[0] ?? '0', 10) || 0
     const deleted = parts[1] === '-' ? 0 : Number.parseInt(parts[1] ?? '0', 10) || 0
     const inlinePath = parts.slice(2).join('\t')
     if (inlinePath.length > 0) {
-      counts.set(inlinePath, { additions: added, deletions: deleted })
+      counts.set(inlinePath, { additions: added, deletions: deleted, binary })
       index++
     }
     else {
       // Rename/copy record with `-z`: empty path in header, then oldPath\0newPath\0.
       const newPath = tokens[index + 2] ?? ''
       if (newPath)
-        counts.set(newPath, { additions: added, deletions: deleted })
+        counts.set(newPath, { additions: added, deletions: deleted, binary })
       index += 3
     }
   }
   return counts
 }
 
-function parseNulSeparatedNameStatus(raw: string): Array<{ status: string, path: string, previousPath?: string }> {
-  const entries: Array<{ status: string, path: string, previousPath?: string }> = []
+interface RawGitDiffEntry {
+  status: string
+  path: string
+  previousPath?: string
+  oldMode: string
+  newMode: string
+  oldOid: string
+  newOid: string
+}
+
+function parseNulSeparatedRawDiff(raw: string): RawGitDiffEntry[] {
+  const entries: RawGitDiffEntry[] = []
   const tokens = raw.split('\0')
   let index = 0
   while (index < tokens.length) {
-    const code = tokens[index]
-    if (!code) {
+    const header = tokens[index]
+    if (!header || !header.startsWith(':')) {
       index++
       continue
     }
-    if (code.startsWith('R') || code.startsWith('C')) {
+    const match = /^:(\d{6}) (\d{6}) ([a-f0-9]{40,64}) ([a-f0-9]{40,64}) ([A-Z]\d*)$/.exec(header)
+    if (!match) {
+      index++
+      continue
+    }
+    const [, oldMode, newMode, oldOid, newOid, code] = match
+    if (code!.startsWith('R') || code!.startsWith('C')) {
       const previousPath = tokens[index + 1]
       const path = tokens[index + 2]
       if (previousPath && path)
-        entries.push({ status: mapGitStatus(code), previousPath, path })
+        entries.push({ status: mapGitStatus(code!), previousPath, path, oldMode: oldMode!, newMode: newMode!, oldOid: oldOid!, newOid: newOid! })
       index += 3
     }
     else {
       const path = tokens[index + 1]
       if (path)
-        entries.push({ status: mapGitStatus(code), path })
+        entries.push({ status: mapGitStatus(code!), path, oldMode: oldMode!, newMode: newMode!, oldOid: oldOid!, newOid: newOid! })
       index += 2
     }
   }
   return entries
 }
 
+async function isPinnedTextBlob(
+  workspacePath: string,
+  mode: string,
+  oid: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (mode === '000000' || oid === ZERO_GIT_OID)
+    return true
+  if (mode !== '100644' && mode !== '100755')
+    return false
+  const prefix = await runHardenedGitBuffer(workspacePath, ['cat-file', 'blob', oid], { maxBuffer: 8192, signal }).catch((error: unknown) => {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && 'stdout' in error && Buffer.isBuffer(error.stdout))
+      return error.stdout.subarray(0, 8192)
+    throw error
+  })
+  return !prefix.includes(0)
+}
+
+function countUnifiedPatchLines(patch: string): { additions: number, deletions: number } {
+  let additions = 0
+  let deletions = 0
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++'))
+      additions++
+    else if (line.startsWith('-') && !line.startsWith('---'))
+      deletions++
+  }
+  return { additions, deletions }
+}
+
 /**
  * Builds an Octorun `ReviewSnapshot` from the verified local Git worktree diff (`baseSha...headSha`).
  *
- * Preserves every changed path (up to Octorun's 3000-file snapshot limit) so Stage 0 gate
- * rules never miss protected or specialized paths past file 60, marking omitted patches as truncated.
+ * Uses hardened Git invocations with external diff and text conversion disabled, classifies text
+ * directly from the pinned blobs rather than `.gitattributes`, and preserves every changed path
+ * up to Octorun's 3000-file snapshot limit.
  */
 export async function buildOctorunSnapshotFromGit(
   workspacePath: string,
@@ -649,23 +766,26 @@ export async function buildOctorunSnapshotFromGit(
 ): Promise<Result<ReviewSnapshot, string>> {
   if (!HEX_SHA_PATTERN.test(input.baseSha) || !HEX_SHA_PATTERN.test(input.headSha))
     return err('Octorun review requires full hexadecimal baseSha and headSha commit SHAs.')
-  const range = `${input.baseSha}...${input.headSha}`
-  let nameStatusRaw: string
+  let mergeBaseSha: string
+  let rawDiff: string
   let numstatRaw: string
   try {
-    const [ns, num] = await Promise.all([
-      execFileAsync('git', ['-C', workspacePath, 'diff', '--name-status', '-M', '-z', range], { maxBuffer: 4 * 1024 * 1024, signal }),
-      execFileAsync('git', ['-C', workspacePath, 'diff', '--numstat', '-M', '-z', range], { maxBuffer: 4 * 1024 * 1024, signal }),
+    mergeBaseSha = (await runHardenedGit(workspacePath, ['merge-base', input.baseSha, input.headSha], { maxBuffer: 256, signal })).trim()
+    if (!HEX_SHA_PATTERN.test(mergeBaseSha))
+      return err('Could not determine a valid Git merge base for Octorun review.')
+    const [raw, num] = await Promise.all([
+      runHardenedGit(workspacePath, ['diff', '--raw', '--no-abbrev', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 8 * 1024 * 1024, signal }),
+      runHardenedGit(workspacePath, ['diff', '--numstat', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 4 * 1024 * 1024, signal }),
     ])
-    nameStatusRaw = ns.stdout
-    numstatRaw = num.stdout
+    rawDiff = raw
+    numstatRaw = num
   }
   catch (error) {
     return err(`Could not read Git diff for Octorun review: ${error instanceof Error ? error.message : String(error)}`)
   }
 
   const counts = parseNulSeparatedNumstat(numstatRaw)
-  const entries = parseNulSeparatedNameStatus(nameStatusRaw)
+  const entries = parseNulSeparatedRawDiff(rawDiff)
   if (entries.length > 3000)
     return err(`Pull request changes ${entries.length} files, exceeding Octorun's 3000-file snapshot limit.`)
 
@@ -675,34 +795,75 @@ export async function buildOctorunSnapshotFromGit(
   for (const [index, entry] of entries.entries()) {
     let patch: string | null = null
     let truncated = false
-    if (index < maxPatchedFiles && remainingPatchBytes > 0) {
-      const diffPaths = (entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]).map(path => `:(literal)${path}`)
+    let stat = counts.get(entry.path) ?? { additions: 0, deletions: 0, binary: false }
+    const needsTextCheck = index < maxPatchedFiles || stat.binary
+    let isTextChange = false
+    if (needsTextCheck) {
       try {
-        const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'diff', '-M', '-U3', range, '--', ...diffPaths], {
-          maxBuffer: 1_048_576,
-          signal,
-        })
-        const extracted = extractUnifiedPatch(stdout)
-        if (extracted !== null) {
-          if (extracted.length > remainingPatchBytes) {
-            patch = extracted.slice(0, remainingPatchBytes)
-            truncated = true
-          }
-          else {
-            patch = extracted
-          }
-          remainingPatchBytes -= patch.length
-        }
+        const [oldIsText, newIsText] = await Promise.all([
+          isPinnedTextBlob(workspacePath, entry.oldMode, entry.oldOid, signal),
+          isPinnedTextBlob(workspacePath, entry.newMode, entry.newOid, signal),
+        ])
+        isTextChange = oldIsText && newIsText
       }
       catch {
-        // Binary or unreadable diff hunk falls back to null patch with truncated=true.
+        // Unreadable blob falls back to null patch with truncated=true below.
         truncated = true
       }
     }
+
+    const diffPaths = (entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]).map(path => `:(literal)${path}`)
+    if (index < maxPatchedFiles && remainingPatchBytes > 0) {
+      if (isTextChange) {
+        try {
+          const stdout = await runHardenedGit(
+            workspacePath,
+            ['diff', '--text', '-M', '-U3', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--', ...diffPaths],
+            { maxBuffer: 1_048_576, signal },
+          )
+          const extracted = extractUnifiedPatch(stdout)
+          if (extracted !== null) {
+            if (stat.binary) {
+              const counted = countUnifiedPatchLines(extracted)
+              stat = { ...counted, binary: false }
+            }
+            if (extracted.length > remainingPatchBytes) {
+              patch = extracted.slice(0, remainingPatchBytes)
+              truncated = true
+            }
+            else {
+              patch = extracted
+            }
+            remainingPatchBytes -= patch.length
+          }
+        }
+        catch {
+          // Oversized or unreadable text diff falls back to null patch with truncated=true.
+          truncated = true
+        }
+      }
+    }
     else {
+      if (isTextChange && stat.binary) {
+        try {
+          const stdout = await runHardenedGit(
+            workspacePath,
+            ['diff', '--text', '-M', '-U0', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--', ...diffPaths],
+            { maxBuffer: 1_048_576, signal },
+          )
+          const extracted = extractUnifiedPatch(stdout)
+          if (extracted !== null) {
+            const counted = countUnifiedPatchLines(extracted)
+            stat = { ...counted, binary: false }
+          }
+        }
+        catch {
+          // Preserve zeroed counts if an oversized text diff cannot be counted.
+        }
+      }
       truncated = true
     }
-    const stat = counts.get(entry.path) ?? { additions: 0, deletions: 0 }
+
     files.push({
       path: entry.path,
       ...(entry.previousPath === undefined ? {} : { previousPath: entry.previousPath }),
@@ -736,7 +897,10 @@ function severityImpact(severity: 'critical' | 'high' | 'medium' | 'low'): numbe
  * Converts a verified Octorun `ReviewReport` into the Service's `ReviewResponse`
  * shape plus structured Direction and Gate plan metadata.
  */
-export function adaptOctorunReportToReviewResponse(report: ReviewReport): AdaptedOctorunReview {
+export function adaptOctorunReportToReviewResponse(
+  report: ReviewReport,
+  options?: { confidence?: number | undefined },
+): AdaptedOctorunReview {
   const findings: AdaptedOctorunReview['findings'] = report.findings.map(finding => ({
     identity: `${finding.path}:${finding.fingerprint.slice(0, 12)}`,
     impact: finding.impact ?? severityImpact(finding.severity),
@@ -788,11 +952,19 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
       ? 'diff truncated or omitted files'
       : null
 
+  const assessedConfidence = options?.confidence !== undefined
+    && Number.isInteger(options.confidence)
+    && options.confidence >= 0
+    && options.confidence <= 100
+    && !incompleteCoverage
+    && !report.plan?.skippedByGate
+    ? options.confidence
+    : undefined
+
   return {
     checked,
     notChecked,
-    // ReviewReport carries no overall confidence assessment.
-    confidence: undefined,
+    confidence: assessedConfidence,
     findings,
     premise,
     ...(mergeRisk === undefined ? {} : { mergeRisk }),
