@@ -654,6 +654,9 @@ export interface ReviewGateRefresh {
   /** What the Review exercised, so a restated comment keeps its Checked line. Null before the field existed. */
   checked: string | null
   notChecked: string | null
+  /** Persisted Direction assessment and mode, so restated comments keep Live Direction lines. */
+  direction?: DirectionAssessment | null
+  directionMode?: DirectionMode | null
   commentId: number
   /** What the canonical comment holds now, so the edit can compare and swap. */
   publishedBody: string
@@ -682,6 +685,8 @@ interface ReviewGateRefreshRow {
   merge_risk: string | null
   checked: string | null
   not_checked: string | null
+  direction_json: string | null
+  direction_mode: string | null
   github_comment_id: number
   published_body: string
 }
@@ -16398,6 +16403,8 @@ export function openJournalStore(
       ranked.merge_risk,
       ranked.checked,
       ranked.not_checked,
+      ranked.direction_json,
+      ranked.direction_mode,
       published.github_comment_id,
       CASE WHEN finding_comment.source_body = published.body
         AND finding_comment.comment_id = published.github_comment_id
@@ -16509,6 +16516,8 @@ export function openJournalStore(
     mergeRisk: row.merge_risk === null ? null : JSON.parse(row.merge_risk) as MergeRiskRecord,
     checked: row.checked,
     notChecked: row.not_checked,
+    direction: directionFromRow(row.direction_json),
+    directionMode: directionModeFromRow(row.direction_mode),
     commentId: row.github_comment_id,
     publishedBody: row.published_body,
   }))

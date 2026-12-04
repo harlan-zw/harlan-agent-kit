@@ -128,6 +128,8 @@ export async function refreshReviewGates(
       ciCause,
       checked: review.checked,
       notChecked: review.notChecked,
+      direction: review.direction ?? null,
+      directionMode: review.directionMode ?? null,
       repairedFrom: options.store.repairSource(review.revisionId),
       mergedWithFailingChecks: options.store.mergedWithFailingChecks(review.repository, review.pullRequestNumber, review.headSha),
     })
