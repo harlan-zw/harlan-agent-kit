@@ -204,6 +204,10 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): { text: st
  */
 export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOptions): OctorunAgentProvider {
   const now = options.now ?? (() => new Date())
+  // Service providers (Codex, OpenCode, Agy) hold exclusive per-workspace / per-task
+  // execution locks, whereas Octorun fans out analysis roles in parallel. Serialize
+  // provider turns per review worker so concurrent roles never collide on those locks.
+  let turnQueue: Promise<void> = Promise.resolve()
   return {
     id: `service:${options.provider.name}`,
     inputTokenOverhead: 512,
@@ -212,79 +216,93 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
       if (effectiveSignal.aborted)
         return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
 
-      const startedAt = now().toISOString()
-      const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
-      const outputSchema = octorunStageSchema(systemPrompt)
-      const basePrompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
-      const prompt = outputSchema === OCTORUN_REVIEW_SCHEMA
-        ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review.`
-        : basePrompt
-      let lastMessage = ''
-      let lastUsage: ServiceProviderUsageSample | null = null
-      let lastSessionId: string | null = null
-      let failureReason: string | null = null
-      let answered = false
+      const previousTurn = turnQueue
+      let releaseTurn!: () => void
+      turnQueue = new Promise<void>((resolve) => {
+        releaseTurn = resolve
+      })
       try {
-        for await (const event of options.provider.runTurn({
-          model: options.model,
-          outputSchema,
-          prompt,
-          ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-          ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
-          ...(options.media && options.media.length > 0 ? { media: options.media } : {}),
-          ...(options.taskId ? { taskId: options.taskId } : {}),
-          sessionId: null,
-          signal: effectiveSignal,
-          workspace: request.workspace ?? options.workspace,
-        })) {
-          if (event._tag === 'SessionStarted') {
-            lastSessionId = event.sessionId
-          }
-          else if (event._tag === 'Message') {
-            lastMessage = event.text
-          }
-          else if (event._tag === 'Usage') {
-            if (event.usage._tag === 'Available') {
-              lastUsage = {
-                input: event.usage.input,
-                cachedInput: event.usage.cachedInput,
-                cacheWrite: event.usage.cacheWrite,
-                output: event.usage.output,
-                reasoning: event.usage.reasoning,
+        await previousTurn
+        if (effectiveSignal.aborted)
+          return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled while waiting for its turn.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+
+        const startedAt = now().toISOString()
+        const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
+        const outputSchema = octorunStageSchema(systemPrompt)
+        const basePrompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
+        const prompt = outputSchema === OCTORUN_REVIEW_SCHEMA
+          ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review.`
+          : basePrompt
+        let lastMessage = ''
+        let lastUsage: ServiceProviderUsageSample | null = null
+        let lastSessionId: string | null = null
+        let failureReason: string | null = null
+        let answered = false
+        try {
+          for await (const event of options.provider.runTurn({
+            model: options.model,
+            outputSchema,
+            prompt,
+            ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
+            ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
+            ...(options.media && options.media.length > 0 ? { media: options.media } : {}),
+            ...(options.taskId ? { taskId: options.taskId } : {}),
+            sessionId: null,
+            signal: effectiveSignal,
+            workspace: request.workspace ?? options.workspace,
+          })) {
+            if (event._tag === 'SessionStarted') {
+              lastSessionId = event.sessionId
+            }
+            else if (event._tag === 'Message') {
+              lastMessage = event.text
+            }
+            else if (event._tag === 'Usage') {
+              if (event.usage._tag === 'Available') {
+                lastUsage = {
+                  input: event.usage.input,
+                  cachedInput: event.usage.cachedInput,
+                  cacheWrite: event.usage.cacheWrite,
+                  output: event.usage.output,
+                  reasoning: event.usage.reasoning,
+                }
               }
             }
+            else if (event._tag === 'Failed') {
+              failureReason = event.reason
+            }
           }
-          else if (event._tag === 'Failed') {
-            failureReason = event.reason
-          }
+          // Agentic CLI turns (Codex, OpenCode, Agy) include built-in system prompts and
+          // multi-step tool loops outside Octorun's single-completion byte ceiling. Settle
+          // Octorun's ephemeral in-memory reservation with unknownUsage (matching Octorun's
+          // own CLI providers) while reporting exact real usage via onUsage/onTurnCompleted.
+          const usagePayload = { inputTokens: 0, outputTokens: 0, costUsd: null }
+          if (effectiveSignal.aborted)
+            return octorunErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
+          if (failureReason !== null)
+            return octorunErr({ _tag: 'Transient', message: failureReason, usage: usagePayload })
+          if (!lastMessage.trim())
+            return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
+          answered = true
+          const normalized = normalizeReviewJsonForOctorun(lastMessage, outputSchema)
+          if (normalized.confidence !== null)
+            options.onReviewConfidence?.(normalized.confidence)
+          return octorunOk({ text: normalized.text, usage: usagePayload })
         }
-        // Agentic CLI turns (Codex, OpenCode, Agy) include built-in system prompts and
-        // multi-step tool loops outside Octorun's single-completion byte ceiling. Settle
-        // Octorun's ephemeral in-memory reservation with unknownUsage (matching Octorun's
-        // own CLI providers) while reporting exact real usage via onUsage/onTurnCompleted.
-        const usagePayload = { inputTokens: 0, outputTokens: 0, costUsd: null }
-        if (effectiveSignal.aborted)
-          return octorunErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
-        if (failureReason !== null)
-          return octorunErr({ _tag: 'Transient', message: failureReason, usage: usagePayload })
-        if (!lastMessage.trim())
-          return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
-        answered = true
-        const normalized = normalizeReviewJsonForOctorun(lastMessage, outputSchema)
-        if (normalized.confidence !== null)
-          options.onReviewConfidence?.(normalized.confidence)
-        return octorunOk({ text: normalized.text, usage: usagePayload })
+        finally {
+          if (lastUsage !== null)
+            options.onUsage?.(lastUsage)
+          options.onTurnCompleted?.({
+            startedAt,
+            completedAt: now().toISOString(),
+            outcome: answered ? 'Answered' : 'Failed',
+            usage: lastUsage === null ? { _tag: 'Unavailable' } : { _tag: 'Available', ...lastUsage },
+            sessionId: lastSessionId,
+          })
+        }
       }
       finally {
-        if (lastUsage !== null)
-          options.onUsage?.(lastUsage)
-        options.onTurnCompleted?.({
-          startedAt,
-          completedAt: now().toISOString(),
-          outcome: answered ? 'Answered' : 'Failed',
-          usage: lastUsage === null ? { _tag: 'Unavailable' } : { _tag: 'Available', ...lastUsage },
-          sessionId: lastSessionId,
-        })
+        releaseTurn()
       }
     },
   }
@@ -367,8 +385,14 @@ export async function runOctorunServiceReview(options: RunOctorunServiceReviewOp
       return err(started.error.message)
     await runner.drain()
     const finished = runner.inspect(started.value.id)
-    if (!finished || finished.state._tag !== 'Succeeded')
-      return err(finished?.state._tag === 'Failed' ? finished.state.error.message : `Octorun review ended in state ${finished?.state._tag ?? 'unknown'}.`)
+    if (!finished || finished.state._tag !== 'Succeeded') {
+      const detail = finished?.state._tag === 'Failed'
+        ? finished.state.error.message
+        : finished?.state && 'reason' in finished.state && typeof finished.state.reason === 'string'
+          ? `Octorun review ended in state ${finished.state._tag}: ${finished.state.reason}`
+          : `Octorun review ended in state ${finished?.state._tag ?? 'unknown'}.`
+      return err(detail)
+    }
     const report = parseReviewReport(finished.tasks.find(task => task.definition.uses === 'review.verify')?.output)
     return report._tag === 'Err' ? err(report.error.message) : ok(report.value)
   }
