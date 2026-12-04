@@ -402,7 +402,7 @@ export interface TrustedOctorunGateContext {
 export interface AdaptedOctorunReview {
   checked: string
   notChecked: string | null
-  confidence: number
+  confidence: number | undefined
   findings: Array<{
     identity: string
     impact: number
@@ -788,12 +788,11 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
       ? 'diff truncated or omitted files'
       : null
 
-  const confidence = report.outcome === 'clean' ? 92 : report.outcome === 'actionable' ? 90 : 60
-
   return {
     checked,
     notChecked,
-    confidence,
+    // ReviewReport carries no overall confidence assessment.
+    confidence: undefined,
     findings,
     premise,
     ...(mergeRisk === undefined ? {} : { mergeRisk }),

@@ -1073,7 +1073,7 @@ export interface GitHubPullRequestMerger {
     expectedHeadSha: string
     method: AutoMergeMethod
     /** Synchronous current authority, checked again before a fallback merge. */
-    authorize: (autoMerge: boolean) => Result<void, string>
+    authorize: (autoMerge: boolean, baseSha: string) => Result<void, string>
   }, signal?: AbortSignal) => Promise<Result<MergeHandoff, GitHubReadError>>
 }
 
@@ -1225,7 +1225,10 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
         const refusal = autoMergePullRequestRefusal(input.repository, input.expectedHeadSha, input.repository.defaultBranch, latest.value)
         if (refusal !== null)
           return err({ repository: input.repository.github, message: refusal })
-        const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)))
+        const base = await currentBaseSha(octokit, owner, repo, latest.value.base.ref, signal).then(ok).catch(failure)
+        if (base._tag === 'Err')
+          return base
+        const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)), base.value)
         if (authorization._tag === 'Err')
           return err({ repository: input.repository.github, message: authorization.error })
         return octokit.rest.pulls.merge({
@@ -1255,7 +1258,10 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
       // cancel its own auto-merge when a new commit lands, so a review can never
       // merge a commit it did not read.
       const autoMerge = hasAutoMergeLabel(labelNames(pullRequest.value.labels))
-      const authorization = input.authorize(autoMerge)
+      const base = await currentBaseSha(octokit, owner, repo, pullRequest.value.base.ref, signal).then(ok).catch(failure)
+      if (base._tag === 'Err')
+        return base
+      const authorization = input.authorize(autoMerge, base.value)
       if (authorization._tag === 'Err')
         return err({ repository: input.repository.github, message: authorization.error })
       return octokit.graphql(enableAutoMergeMutation, {

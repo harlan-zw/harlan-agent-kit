@@ -65,7 +65,7 @@ interface ReviewResponse {
   checked: string
   /** The largest part the Review did not exercise, or null when it skipped nothing. */
   notChecked: string | null
-  confidence: number
+  confidence: number | undefined
   findings: Array<{
     identity: string
     impact: number
@@ -2039,7 +2039,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         completedAt,
         usage: turnUsage,
         gates,
-        confidence: response.confidence,
+        ...(response.confidence === undefined ? {} : { confidence: response.confidence }),
         findings: scoped,
         mergeRisk,
         checked: response.checked,

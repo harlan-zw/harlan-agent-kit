@@ -42,6 +42,7 @@ function merger(github: FakeGitHub, recorded: Recorded) {
           : Promise.reject(github.autoMergeError)
       },
       rest: {
+        repos: { getBranch: async () => ({ data: { commit: { sha: 'base123' } } }) },
         pulls: {
           get: () => Promise.resolve({
             data: currentPullRequest(github),
@@ -137,6 +138,8 @@ describe('gitHub auto-merge handoff', () => {
         return json({ message: 'Bad credentials' }, 401)
       if (String(url).endsWith('/graphql'))
         return json({ data: null, errors: [{ message: 'Pull request is in clean status' }] })
+      if (String(url).includes('/branches/'))
+        return json({ commit: { sha: 'base123' } })
       if (String(url).endsWith('/merge')) {
         const permissions = minted[Number(token.split('-').at(-1)) - 1]
         if (permissions?.contents !== 'write')

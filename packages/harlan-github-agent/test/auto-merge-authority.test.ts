@@ -6,6 +6,7 @@ import type { GitHubPullRequestItem, RepositoryMapping, ReviewGates } from '../s
 import { afterEach, describe, expect, it } from 'vitest'
 import { createGitHubPullRequestMerger } from '../src/github.ts'
 import { createAutoMergeController, openJournalStore } from '../src/index.ts'
+import { adaptOctorunReportToReviewResponse } from '../src/octorun-review-bridge.ts'
 import { err, ok } from '../src/result.ts'
 import { comparedFile, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -24,7 +25,7 @@ type Comparison = (baseSha: string, headSha: string) => Result<ChangedLines, str
 
 const ordinaryComparison: Comparison = () => ok({ files: [comparedFile('src/index.ts')], complete: true })
 
-function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, compare: Comparison = ordinaryComparison) {
+function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, compare: Comparison = ordinaryComparison, confidence: { confidence?: number } = { confidence: 95 }) {
   const store = openJournalStore(':memory:', true)
   stores.push(store)
   const repository = repositoryMapping(every ? { autoMerge: { _tag: 'Every', minimumConfidence: 90 } } : {})
@@ -50,7 +51,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     startedAt: started,
     completedAt: at,
     gates,
-    confidence: 95,
+    ...confidence,
     findings: [],
   })
   expect(recordReview('review', started)._tag).toBe('Inserted')
@@ -83,6 +84,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
   let now = new Date(changed)
   let enableError: Error | undefined
   const comparisons: Array<[string, string]> = []
+  const liveBase = { sha: pullRequest.baseSha }
   const current = {
     node_id: 'PR_node_1',
     state: 'open',
@@ -117,7 +119,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
           }
           return {}
         },
-        rest: { pulls: {
+        rest: { repos: { getBranch: async () => ({ data: { commit: { sha: liveBase.sha } } }) }, pulls: {
           get: async () => {
             reads++
             await Promise.resolve()
@@ -152,6 +154,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     pullRequest,
     options,
     current,
+    liveBase,
     mutations,
     events,
     observe,
@@ -174,6 +177,46 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
 }
 
 type Harness = ReturnType<typeof harness>
+
+it.each(['enable', 'fallback'] as const)('refuses %s when the live base moves before the next poll', async (boundary) => {
+  const test = harness(boundary)
+  test.liveBase.sha = 'base-with-new-octorun-check'
+  await test.run()
+  expect(test.mutations).toEqual([])
+})
+
+it('refuses direct merge when the live base moves after auto-merge enablement', async () => {
+  const test = harness('fallback')
+  await test.run(() => {
+    test.liveBase.sha = 'base-with-new-octorun-check'
+  }, true)
+  expect(test.mutations).toEqual(['enable'])
+})
+
+it('holds a clean Octorun report without confidence below the 90/100 merge threshold', async () => {
+  const adapted = adaptOctorunReportToReviewResponse({
+    headSha: 'a'.repeat(40),
+    baseSha: 'b'.repeat(40),
+    scope: { _tag: 'Full', reason: 'initial' },
+    coverage: 'complete',
+    outcome: 'clean',
+    findings: [],
+    fingerprints: [],
+    repeated: 0,
+    rejected: 0,
+    omittedFiles: 0,
+    omittedFindings: 0,
+    previousFingerprints: [],
+    plan: { checksRun: [], skippedByGate: false, skipReason: null, shortCircuitedByDirection: false, mergeProofEligible: true },
+  })
+  const test = harness('enable', true, ordinaryComparison, adapted.confidence === undefined ? {} : { confidence: adapted.confidence })
+  await test.run()
+  expect(test.mutations).toEqual([])
+  expect(test.store.listTrialAutoMergeHolds({ from: started, to: '2026-08-14T00:00:00.000Z' }).holds).toContainEqual(
+    expect.objectContaining({ cause: 'NoConfidence' }),
+  )
+})
+
 const revocations: Array<[string, (test: Harness) => void]> = [
   ['Pause', test => test.store.setRepositoryPaused(test.repository.github, true)],
   ['global Pause', test => test.store.pauseAgents(changed)],
