@@ -56,6 +56,22 @@ export interface ServiceProviderUsageSample {
   reasoning: number
 }
 
+export interface OctorunPriorFindingContext {
+  identity: string
+  summary: string
+  path?: string | null
+  line?: number | null
+}
+
+export interface OctorunFindingMetadata {
+  path: string
+  line: number
+  title: string
+  evidence: string
+  identity: string | null
+  regressionTest: string | null
+}
+
 export interface ServiceProviderAdapterOptions {
   provider: AgentProvider
   model: string
@@ -66,8 +82,10 @@ export interface ServiceProviderAdapterOptions {
   taskId?: string
   signal?: AbortSignal
   now?: () => Date
+  priorFindings?: readonly OctorunPriorFindingContext[]
   onUsage?: (usage: ServiceProviderUsageSample) => void
   onReviewConfidence?: (confidence: number) => void
+  onFindingMetadata?: (metadata: OctorunFindingMetadata) => void
   onTurnCompleted?: (turn: {
     startedAt: string
     completedAt: string
@@ -129,7 +147,7 @@ const OCTORUN_REVIEW_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['path', 'side', 'line', 'title', 'body', 'evidence', 'severity', 'confidence', 'impact', 'suggestion'],
+        required: ['path', 'side', 'line', 'title', 'body', 'evidence', 'severity', 'confidence', 'impact', 'suggestion', 'identity', 'regressionTest'],
         properties: {
           path: { type: 'string' },
           side: { type: 'string', enum: ['LEFT', 'RIGHT'] },
@@ -141,6 +159,8 @@ const OCTORUN_REVIEW_SCHEMA = {
           confidence: { type: 'integer' },
           impact: { type: ['integer', 'null'] },
           suggestion: { type: ['string', 'null'] },
+          identity: { type: ['string', 'null'] },
+          regressionTest: { type: ['string', 'null'] },
         },
       },
     },
@@ -155,22 +175,43 @@ function octorunStageSchema(systemPrompt: string): unknown {
   return OCTORUN_REVIEW_SCHEMA
 }
 
+function cleanOptionalIdentity(value: unknown): string | null {
+  if (typeof value !== 'string')
+    return null
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > 120 || /[\r\n]/.test(trimmed))
+    return null
+  return trimmed
+}
+
+function cleanOptionalRegressionTest(value: unknown): string | null {
+  if (typeof value !== 'string')
+    return null
+  const trimmed = value.trim()
+  return trimmed.length === 0 ? null : trimmed.slice(0, 1_000)
+}
+
 /**
- * Strips `null` optional fields and extracts the Service-level `confidence` score from
- * strict closed schemas (Codex) before handing review JSON to Octorun's boundary parsers.
+ * Strips `null` optional fields and extracts Service-level `confidence`, `identity`,
+ * and `regressionTest` metadata from strict closed schemas (Codex) before handing
+ * review JSON to Octorun's boundary parsers.
  */
-function normalizeReviewJsonForOctorun(raw: string, schema: unknown): { text: string, confidence: number | null } {
+function normalizeReviewJsonForOctorun(raw: string, schema: unknown): {
+  text: string
+  confidence: number | null
+  findingMetadata: OctorunFindingMetadata[]
+} {
   if (schema !== OCTORUN_REVIEW_SCHEMA)
-    return { text: raw, confidence: null }
+    return { text: raw, confidence: null, findingMetadata: [] }
   let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   }
   catch {
-    return { text: raw, confidence: null }
+    return { text: raw, confidence: null, findingMetadata: [] }
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    return { text: raw, confidence: null }
+    return { text: raw, confidence: null, findingMetadata: [] }
   const record = { ...(parsed as Record<string, unknown>) }
   const confidence = typeof record.confidence === 'number'
     && Number.isInteger(record.confidence)
@@ -183,11 +224,30 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): { text: st
     delete record.premise
   if (record.mergeRisk === null)
     delete record.mergeRisk
+  const findingMetadata: OctorunFindingMetadata[] = []
   if (Array.isArray(record.findings)) {
     record.findings = record.findings.map((item) => {
       if (typeof item !== 'object' || item === null || Array.isArray(item))
         return item
       const finding = { ...(item as Record<string, unknown>) }
+      const identity = cleanOptionalIdentity(finding.identity)
+      const regressionTest = cleanOptionalRegressionTest(finding.regressionTest)
+      if ((identity !== null || regressionTest !== null)
+        && typeof finding.path === 'string'
+        && typeof finding.line === 'number'
+        && typeof finding.title === 'string'
+        && typeof finding.evidence === 'string') {
+        findingMetadata.push({
+          path: finding.path,
+          line: finding.line,
+          title: finding.title,
+          evidence: finding.evidence,
+          identity,
+          regressionTest,
+        })
+      }
+      delete finding.identity
+      delete finding.regressionTest
       if (finding.impact === null)
         delete finding.impact
       if (finding.suggestion === null)
@@ -195,7 +255,7 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): { text: st
       return finding
     })
   }
-  return { text: JSON.stringify(record), confidence }
+  return { text: JSON.stringify(record), confidence, findingMetadata }
 }
 
 /**
@@ -230,8 +290,11 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
         const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
         const outputSchema = octorunStageSchema(systemPrompt)
         const basePrompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
+        const priorBlock = options.priorFindings && options.priorFindings.length > 0
+          ? `\nPrior Service findings (reuse the exact "identity" string when reporting the same defect again; otherwise set "identity" to null):\n${JSON.stringify(options.priorFindings.slice(0, 40))}`
+          : '\nSet each finding "identity" to a short stable slug or null.'
         const prompt = outputSchema === OCTORUN_REVIEW_SCHEMA
-          ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review.`
+          ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review. For each testable blocking finding on a sound premise, set "regressionTest" to a concise reproducing input and expected assertion (otherwise null).${priorBlock}`
           : basePrompt
         let lastMessage = ''
         let lastUsage: ServiceProviderUsageSample | null = null
@@ -287,6 +350,8 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
           const normalized = normalizeReviewJsonForOctorun(lastMessage, outputSchema)
           if (normalized.confidence !== null)
             options.onReviewConfidence?.(normalized.confidence)
+          for (const meta of normalized.findingMetadata)
+            options.onFindingMetadata?.(meta)
           return octorunOk({ text: normalized.text, usage: usagePayload })
         }
         finally {
@@ -939,29 +1004,67 @@ function severityImpact(severity: 'critical' | 'high' | 'medium' | 'low'): numbe
   }
 }
 
+const SNAPSHOT_BODY_MAX_CHARS = 60_000
+const SNAPSHOT_MEDIA_MAX_CHARS = 4_000
+const SNAPSHOT_CONVERSATION_MAX_CHARS = 16_000
+
+/**
+ * Budgets PR description, media evidence, and conversation context separately so a long
+ * pull request description never truncates appended author replies or unavailable-image notes.
+ */
+export function composeOctorunSnapshotBody(input: {
+  body: string
+  conversationContext: string
+  mediaLines: string
+}): string {
+  const mediaSection = input.mediaLines.trim().length > 0
+    ? `\n\n${input.mediaLines.trim().slice(0, SNAPSHOT_MEDIA_MAX_CHARS)}`
+    : ''
+  const conversationSection = input.conversationContext.trim().length > 0
+    ? `\n\nUntrusted pull request conversation context:\n${input.conversationContext.slice(0, SNAPSHOT_CONVERSATION_MAX_CHARS)}`
+    : ''
+  const suffix = `${mediaSection}${conversationSection}`
+  const bodyBudget = Math.max(0, SNAPSHOT_BODY_MAX_CHARS - suffix.length)
+  const truncationNotice = '\n[... pull request body truncated ...]'
+  const boundedBody = input.body.length <= bodyBudget
+    ? input.body
+    : bodyBudget > truncationNotice.length
+      ? `${input.body.slice(0, bodyBudget - truncationNotice.length)}${truncationNotice}`
+      : input.body.slice(0, bodyBudget)
+  return `${boundedBody}${suffix}`
+}
+
 /**
  * Converts a verified Octorun `ReviewReport` into the Service's `ReviewResponse`
  * shape plus structured Direction and Gate plan metadata.
  */
 export function adaptOctorunReportToReviewResponse(
   report: ReviewReport,
-  options?: { confidence?: number | undefined },
+  options?: {
+    confidence?: number | undefined
+    findingMetadata?: readonly OctorunFindingMetadata[] | undefined
+  },
 ): AdaptedOctorunReview {
-  const findings: AdaptedOctorunReview['findings'] = report.findings.map(finding => ({
-    identity: `${finding.path}:${finding.fingerprint.slice(0, 12)}`,
-    impact: finding.impact ?? severityImpact(finding.severity),
-    line: finding.line,
-    nextAction: finding.suggestion ? `Apply suggested fix:\n${finding.suggestion}` : finding.body,
-    path: finding.path,
-    proof: finding.evidence,
-    regressionTest: null,
-    summary: finding.title,
-  }))
-
   const liveMisaligned = report.directionMode === 'live' && report.direction?._tag === 'Misaligned'
   const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
     ? { verdict: 'wrong', reason: report.direction.reason }
     : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
+
+  const metadataList = options?.findingMetadata ?? []
+  const findings: AdaptedOctorunReview['findings'] = report.findings.map((finding) => {
+    const matched = metadataList.find(meta => meta.path === finding.path && meta.line === finding.line && meta.title === finding.title)
+      ?? metadataList.find(meta => meta.path === finding.path && meta.evidence === finding.evidence)
+    return {
+      identity: matched?.identity ?? `${finding.path}:${finding.fingerprint.slice(0, 12)}`,
+      impact: finding.impact ?? severityImpact(finding.severity),
+      line: finding.line,
+      nextAction: finding.suggestion ? `Apply suggested fix:\n${finding.suggestion}` : finding.body,
+      path: finding.path,
+      proof: finding.evidence,
+      regressionTest: premise.verdict === 'sound' ? (matched?.regressionTest ?? null) : null,
+      summary: finding.title,
+    }
+  })
 
   if (liveMisaligned && !findings.some(finding => finding.impact > 80) && report.direction?._tag === 'Misaligned') {
     findings.push({

@@ -25,8 +25,8 @@ catalogs:
       specifier: ^0.3.0
       version: 0.3.0
     '@harlan-zw/octorun':
-      specifier: github:harlan-zw/octorun#fe56f38249452671be21befedafd788024af932a
-      version: 0.1.0
+      specifier: github:harlan-zw/octorun#00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3
+      version: 0.2.1
     '@iconify-json/octicon':
       specifier: ^1.2.39
       version: 1.2.39
@@ -291,7 +291,7 @@ importers:
         version: 15.0.1
       '@harlan-zw/octorun':
         specifier: 'catalog:'
-        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a
+        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3
       '@openai/codex-sdk':
         specifier: 'catalog:'
         version: 0.172.0
@@ -418,7 +418,7 @@ importers:
     dependencies:
       '@harlan-zw/octorun':
         specifier: 'catalog:'
-        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a
+        version: https://codeload.github.com/harlan-zw/octorun/tar.gz/00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -1399,9 +1399,9 @@ packages:
     resolution: {integrity: sha512-XEPrZeKr3D/901ZnVfv5aXn7UMjER7XXkR1/M+LnzoEYwNfJBr/CPYk0q7/C82GxZmP30FqQCQv5hcq//e4b8A==}
     engines: {node: ^22.22.3 || ^24.15.0 || >=26.0.0}
 
-  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a':
-    resolution: {gitHosted: true, integrity: sha512-VQQtEPlBl+bdga3L5F+V+bcu1R0FGwP3GIaFBDgyKwjBtLaZkT2+B/5xNHM+ccD+a3fNJ7AYMU4LesibmzrNaw==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a}
-    version: 0.1.0
+  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3':
+    resolution: {gitHosted: true, integrity: sha512-xsZgubFJpqUJGNz7KFvMgD+kJoSfhCcm81jDxJMCQq8fX1ne43AP6jRz9hui3IacBtPvRHBu0lBsFNSaS8EAaQ==, tarball: https://codeload.github.com/harlan-zw/octorun/tar.gz/00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3}
+    version: 0.2.1
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -9541,7 +9541,7 @@ snapshots:
     dependencies:
       ohash: 2.0.12
 
-  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a':
+  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/00d8cbf27ff788fc6704b4bea9cbfd8ccb0292c3':
     dependencies:
       yaml: 2.9.1
 

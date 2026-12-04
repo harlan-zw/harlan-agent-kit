@@ -12,7 +12,7 @@ import type { GitHubMediaSource } from './github-media.ts'
 import type { IssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
 import type { MergeRisk, PullRequestFile } from './merge-risk.ts'
-import type { DirectionAssessment, DirectionMode, ReviewPlanSummary, TrustedOctorunGateContext } from './octorun-review-bridge.ts'
+import type { DirectionAssessment, DirectionMode, OctorunFindingMetadata, OctorunPriorFindingContext, ReviewPlanSummary, TrustedOctorunGateContext } from './octorun-review-bridge.ts'
 import type { RepairRoundPlan } from './repair-rounds.ts'
 import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
@@ -50,7 +50,7 @@ import { currentGitHubChecks } from './github-agent-source.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { combineMergeRisk, mergeRiskFloor } from './merge-risk.ts'
-import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, formatDirectionLines, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from './octorun-review-bridge.ts'
+import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, composeOctorunSnapshotBody, formatDirectionLines, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from './octorun-review-bridge.ts'
 import { queuedReviewHistoryLine } from './queue-position-sweep.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
 import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
@@ -1866,9 +1866,11 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       let octorunIncompleteCoverage = false
 
       if (octorunGate.value !== null) {
-        const conversationSnapshot = JSON.stringify(reviewConversationContext(snapshot.value)).slice(0, 16_000)
-        const mediaLines = mediaEvidenceLines(media)
-        const enrichedBody = `${snapshot.value.body}${mediaLines ? `\n\n${mediaLines}` : ''}\n\nUntrusted pull request conversation context:\n${conversationSnapshot}`.slice(0, 60_000)
+        const enrichedBody = composeOctorunSnapshotBody({
+          body: snapshot.value.body,
+          conversationContext: JSON.stringify(reviewConversationContext(snapshot.value)),
+          mediaLines: mediaEvidenceLines(media),
+        })
 
         const buildSnapshot = options.buildOctorunSnapshot ?? buildOctorunSnapshotFromGit
         const octorunSnapshot = await buildSnapshot(workspace.value.path, {
@@ -1880,6 +1882,34 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         if (octorunSnapshot._tag === 'Err')
           return octorunSnapshot
 
+        const priorFindings: OctorunPriorFindingContext[] = []
+        const seenPriorIdentities = new Set<string>()
+        for (const finding of repairedHeadFindings) {
+          if (finding._tag === 'Fixed')
+            continue
+          const identity = finding.details?.identity
+          if (identity && !seenPriorIdentities.has(identity)) {
+            seenPriorIdentities.add(identity)
+            priorFindings.push({
+              identity,
+              summary: finding.summary,
+              path: finding.details?.location.path ?? null,
+              line: finding.details?.location.line ?? null,
+            })
+          }
+        }
+        for (const discussion of snapshot.value.findingDiscussions) {
+          if (discussion.identity && !seenPriorIdentities.has(discussion.identity)) {
+            seenPriorIdentities.add(discussion.identity)
+            priorFindings.push({
+              identity: discussion.identity,
+              summary: discussion.summary ?? discussion.identity,
+              path: discussion.path,
+              line: discussion.line,
+            })
+          }
+        }
+
         let totalInput = 0
         let totalCachedInput = 0
         let totalCacheWrite = 0
@@ -1888,6 +1918,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         let sawUsage = false
         let hadProviderTurn = false
         let reviewConfidence: number | undefined
+        const findingMetadata: OctorunFindingMetadata[] = []
         const adaptedProvider = adaptServiceProviderToOctorun({
           provider: reviewRuntime.provider,
           model: reviewRuntime.profile.roles.adversarial_review.model,
@@ -1897,6 +1928,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
           taskId: task.id,
           signal,
           now: options.now,
+          ...(priorFindings.length > 0 ? { priorFindings } : {}),
           ...(reviewRuntime.profile.roles.adversarial_review.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort }),
@@ -1910,6 +1942,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
           },
           onReviewConfidence(confidence) {
             reviewConfidence = reviewConfidence === undefined ? confidence : Math.min(reviewConfidence, confidence)
+          },
+          onFindingMetadata(meta) {
+            findingMetadata.push(meta)
           },
           onTurnCompleted(turnRecord) {
             hadProviderTurn = true
@@ -1950,6 +1985,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
 
         const adapted = adaptOctorunReportToReviewResponse(octorunResult.value, {
           ...(reviewConfidence === undefined ? {} : { confidence: reviewConfidence }),
+          ...(findingMetadata.length > 0 ? { findingMetadata } : {}),
         })
         response = {
           checked: adapted.checked,
