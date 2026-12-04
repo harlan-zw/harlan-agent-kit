@@ -43,6 +43,7 @@ function gateRefresh(overrides: Partial<ReviewGateRefresh> = {}): ReviewGateRefr
   return {
     reviewRunId: 'run-1',
     baseRef: 'main',
+    baseSha: 'base123',
     gatePublication: { _tag: 'Published', publicationId: 'published-1' },
     repository: 'harlan-zw/example',
     pullRequestNumber: 24,
@@ -556,6 +557,16 @@ describe('refreshReviewGates', () => {
     if (live._tag !== 'Ok')
       throw new Error('Expected a Review snapshot.')
     live.value.pullRequest.baseRef = 'fix/parent'
+    const { recorded, run } = harness({ live })
+    expect(await run()).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(recorded.staged).toEqual([])
+  })
+
+  it('does not republish a verdict when the live base can enable new checks', async () => {
+    const live = snapshot([check()])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+    live.value.pullRequest.baseSha = 'base-with-new-check'
     const { recorded, run } = harness({ live })
     expect(await run()).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
     expect(recorded.staged).toEqual([])

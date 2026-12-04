@@ -108,7 +108,7 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
       reason: 'GitHub request timed out.',
     })).toBe('Retrying')
     for (const [index, mergeState] of ['conflicting', 'clean'].entries()) {
-      pullRequest = pullRequestItem({ headSha, baseSha: `base-${index}`, mergeState: mergeState as 'conflicting' | 'clean' })
+      pullRequest = pullRequestItem({ headSha, mergeState: mergeState as 'conflicting' | 'clean' })
       store.recordObservation({ externalId: `base-${index}`, observedAt: `2026-08-13T01:02:0${index}.000Z`, source: 'poll', subject: pullRequest })
     }
     const refresh = store.listReviewGateRefreshes().find(candidate => candidate.reviewRunId === run.id)!
@@ -190,7 +190,7 @@ function publicationHarness(test: Pick<TerminalStatus, 'store' | 'pullRequest' |
           checks: { _tag: 'Available' as const, checks: [] },
           comments: [],
           priorAutomatedReview: { _tag: 'None' as const },
-          pullRequest: { ...test.pullRequest, baseSha: 'ordinary-base-movement' },
+          pullRequest: test.pullRequest,
           findingDiscussions: [],
           requiredChecks: { _tag: 'None' as const },
           reviews: [],
@@ -249,6 +249,14 @@ function replaceProjection(test: TerminalStatus) {
 }
 
 describe.each(['current', 'retained'] as const)('%s terminal Review authority', (lineage) => {
+  it('rejects publication when only the live base policy commit moved', async () => {
+    const test = terminalStatus(lineage)
+    const harness = publicationHarness({ ...test, pullRequest: { ...test.pullRequest, baseSha: 'new-policy-commit' } }, 'none')
+    await harness.scheduler.runNow()
+    expect(harness.writes).toEqual([])
+    expect(test.store.listReviewRuns(test.repository.github, test.pullRequest.number)[0]?.gatePublication._tag).toBe('Unpublished')
+  })
+
   it.each(['READY', 'PENDING', 'BLOCKED'] as const)('publishes %s once after the Agent finishes', async (outcome) => {
     const test = terminalStatus(lineage, outcome)
     const harness = publicationHarness(test, 'none')
@@ -537,7 +545,9 @@ describe('retained BLOCKED Review with its queued Repair', () => {
         database.prepare('UPDATE tasks SET updated_at = ? WHERE kind = \'review_fix\'').run('2026-08-13T01:00:00.000Z')
       }
       else if (loss === 'other Revision') {
-        database.prepare('UPDATE tasks SET revision_id = ? WHERE kind = \'review_fix\'').run(test.task.revisionId)
+        database.prepare(`UPDATE tasks SET revision_id = (
+          SELECT id FROM revisions WHERE json_extract(payload, '$.mergeState') = 'conflicting' LIMIT 1
+        ) WHERE kind = 'review_fix'`).run()
       }
       else if (loss === 'READY') {
         database.prepare('UPDATE review_status_commands SET desired_outcome = \'READY\' WHERE id = ?').run(test.commandId)

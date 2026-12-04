@@ -144,6 +144,8 @@ export interface PreparedWorkerWorkspace {
   baseSha: string
   headSha: string
   path: string
+  /** Pinned policy commit for a Review that targets a stack parent. */
+  trustedPolicySha?: string
 }
 
 export type ReleaseNoteWorkspaceTask = ClaimedReleaseNote & { repositoryMapping: RepositoryMapping }
@@ -1183,12 +1185,15 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
     async prepareReview(task, signal) {
       const headRef = `refs/harlan-github-agent/reviews/${task.pullRequestNumber}/head`
       const baseRef = `refs/harlan-github-agent/reviews/${task.pullRequestNumber}/base`
+      const policyRef = `refs/harlan-github-agent/reviews/${task.pullRequestNumber}/policy`
+      const stacked = task.pullRequest.baseRef !== task.repositoryMapping.defaultBranch
       const prepared = await prepareRepository(
         task,
         `review-${task.pullRequestNumber}-${task.revisionId.slice(0, 12)}`,
         [
           `+refs/pull/${task.pullRequestNumber}/head:${headRef}`,
           `+${task.pullRequest.baseSha}:${baseRef}`,
+          ...(stacked ? [`+refs/heads/${task.repositoryMapping.defaultBranch}:${policyRef}`] : []),
         ],
         headRef,
         signal,
@@ -1201,7 +1206,12 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
       const base = await runGitScalar(repository, ['rev-parse', baseRef], signal)
       if (base.exitCode !== 0 || base.stdout !== task.pullRequest.baseSha)
         return err('Fetched base branch no longer matches the claimed review base commit SHA.')
-      return ok({ ...prepared.value, baseSha: base.stdout })
+      if (!stacked)
+        return ok({ ...prepared.value, baseSha: base.stdout })
+      const policy = await runGitScalar(repository, ['rev-parse', `${policyRef}^{commit}`], signal)
+      if (policy.exitCode !== 0)
+        return err('Could not resolve the trusted default branch policy commit.')
+      return ok({ ...prepared.value, baseSha: base.stdout, trustedPolicySha: policy.stdout })
     },
 
     async verifyReview(task, worktree, signal) {

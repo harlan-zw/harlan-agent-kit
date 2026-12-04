@@ -4335,7 +4335,7 @@ describe('journal store', () => {
     expect(override?.state.fence).toBe(2)
   })
 
-  it('reuses the Review when only the base commit changes', () => {
+  it('requires a fresh Review when only the base commit changes', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
     const firstObservation = store.recordObservation({
@@ -4399,8 +4399,9 @@ describe('journal store', () => {
     if (secondObservation._tag !== 'Inserted')
       throw new Error('Expected the new base revision.')
 
-    expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000)).toBeNull()
-    // The run answers the head commit, so it follows the head to the new base.
+    expect(store.storedReviewForHead('harlan-zw/example', 24, first.pullRequest.headSha)._tag).toBe('Stale')
+    expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000)?.pullRequest.baseSha).toBe('new-base')
+    // History follows the head. Its immutable evidence scope still names the old base.
     expect(store.listReviewRuns('harlan-zw/example', 24)).toEqual([expect.objectContaining({
       id: 'old-base-attempt',
       revisionId: secondObservation.revisionId,

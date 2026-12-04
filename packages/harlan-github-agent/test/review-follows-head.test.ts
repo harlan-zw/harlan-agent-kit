@@ -67,8 +67,8 @@ function recordRetryingReview(store: ReturnType<typeof openJournalStore>) {
 }
 
 function retainedGateInput(store: ReturnType<typeof openJournalStore>) {
-  baseMoved(store, '2026-08-13T02:00:00.000Z', { mergeState: 'conflicting' })
-  const revisionId = baseMoved(store, '2026-08-13T02:01:00.000Z', { baseSha: 'base789' })
+  baseMoved(store, '2026-08-13T02:00:00.000Z', { mergeState: 'conflicting', baseSha: 'base123' })
+  const revisionId = baseMoved(store, '2026-08-13T02:01:00.000Z', { baseSha: 'base123' })
   return { reviewRunId: 'retained-review', repository: 'harlan-zw/example', pullRequestNumber: 24, revisionId, expectedHeadSha: 'abc123', gates: passedReviewGates(), body: '### READY', desiredOutcome: 'READY' as const, at: '2026-08-13T02:02:00.000Z' }
 }
 
@@ -146,7 +146,7 @@ describe('review work follows the head commit', () => {
           checks: { _tag: 'Available', checks: [] },
           comments: [],
           priorAutomatedReview: { _tag: 'None' },
-          pullRequest: pullRequestItem({ baseRef, baseSha: 'base-after-claim', mergeState: 'clean' }),
+          pullRequest: pullRequestItem({ baseRef, mergeState: 'clean' }),
           findingDiscussions: [],
           requiredChecks: { _tag: 'None' },
           reviews: [],
@@ -262,7 +262,7 @@ describe('review work follows the head commit', () => {
       github: {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
         getPullRequestStatusIdentity: () => { throw new Error('Unexpected progress identity read.') },
-        getPullRequestReviewSnapshot: () => Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] })),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] })),
         upsertReviewStatus: () => {
           writes.push('comment')
           return Promise.resolve(ok({ commentId: 43, url: 'url' }))
@@ -352,7 +352,7 @@ describe('review work follows the head commit', () => {
     expect(merges).toEqual([])
   })
 
-  it('publishes retained Review gates after a retrying worker is superseded by base changes', () => {
+  it('publishes retained Review gates after mergeability supersedes a retrying worker', () => {
     const directory = mkdtempSync(join(tmpdir(), 'retained-review-publication-'))
     const path = join(directory, 'journal.sqlite')
     const store = openJournalStore(path, true)
@@ -477,7 +477,7 @@ describe('review work follows the head commit', () => {
     })
   })
 
-  it('refreshes retained Review evidence on the current base without changing its provenance', () => {
+  it('expires legacy Review authority when its original base cannot be proved', () => {
     const directory = mkdtempSync(join(tmpdir(), 'review-gate-delivery-'))
     const path = join(directory, 'journal.sqlite')
     const before = openJournalStore(path)
@@ -494,21 +494,19 @@ describe('review work follows the head commit', () => {
     // Historical journals can retain the Review's original Revision after a later base observation.
     const legacy = new DatabaseSync(path)
     legacy.prepare('UPDATE review_runs SET revision_id = ? WHERE id = ?').run(task.revisionId, 'retained-review')
-    legacy.exec('ALTER TABLE review_gate_projections DROP COLUMN command_id; PRAGMA user_version = 69;')
+    legacy.exec('ALTER TABLE review_evidence_scopes DROP COLUMN base_sha; PRAGMA user_version = 117;')
     legacy.close()
     const store = openJournalStore(path)
     try {
       expect(store.listReviewRuns(repository.github, 24)[0]?.gatePublication).toEqual({ _tag: 'Unpublished' })
-      expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({ reviewRunId: 'retained-review', revisionId: currentRevision, baseRef: 'main' })])
+      expect(store.storedReviewForHead(repository.github, 24, 'abc123')._tag).toBe('Stale')
+      expect(store.listReviewGateRefreshes()).toEqual([])
       const staged = store.stageReviewGateStatus({ reviewRunId: 'retained-review', repository: repository.github, pullRequestNumber: 24, revisionId: currentRevision, expectedHeadSha: 'abc123', gates: passedReviewGates(), body: '### READY', desiredOutcome: 'READY', at: '2026-08-13T02:01:00.000Z' })
-      expect(staged._tag).toBe('Staged')
-      const publication = store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:01:00.000Z', 60_000)!
-      expect(publication).not.toBeNull()
-      expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:01:01.000Z', commentId: 42, url: 'url' })).toBe(true)
-      expect(store.listReviewRuns(repository.github, 24)[0]).toMatchObject({ revisionId: task.revisionId, startedAt: reviewRun.startedAt, completedAt: reviewRun.completedAt, gatePublication: { _tag: 'Published', publicationId: publication.id } })
+      expect(staged._tag).toBe('Rejected')
+      expect(store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:01:00.000Z', 60_000)).toBeNull()
       const reopened = openJournalStore(path)
       try {
-        expect(reopened.listReviewRuns(repository.github, 24)[0]?.gatePublication).toEqual({ _tag: 'Published', publicationId: publication.id })
+        expect(reopened.storedReviewForHead(repository.github, 24, 'abc123')._tag).toBe('Stale')
       }
       finally {
         reopened.close()
@@ -577,7 +575,7 @@ describe('review work follows the head commit', () => {
     expect(snapshot.queue).toEqual([])
   })
 
-  it('keeps a READY verdict refreshing after the base branch moves', () => {
+  it('requires a fresh Review after the base branch moves', () => {
     const store = createStore()
     store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
@@ -616,17 +614,11 @@ describe('review work follows the head commit', () => {
     })
     expect(store.listReviewGateRefreshes()).toHaveLength(1)
 
-    const movedRevisionId = baseMoved(store, '2026-08-13T02:00:00.000Z')
+    baseMoved(store, '2026-08-13T02:00:00.000Z')
 
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({
-      reviewRunId: 'ready-run',
-      revisionId: movedRevisionId,
-      headSha: 'abc123',
-      commentId: 42,
-    })])
-    const snapshot = store.getDashboardSnapshot('2026-08-13T02:00:30.000Z')
-    expect(snapshot.tasks.filter(item => item.kind === 'adversarial_review').map(item => item.state._tag)).toEqual(['Completed'])
-    expect(snapshot.queue).toEqual([])
+    expect(store.listReviewGateRefreshes()).toEqual([])
+    expect(store.storedReviewForHead('harlan-zw/example', 24, 'abc123')._tag).toBe('Stale')
+    expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:00:30.000Z', 60_000)?.pullRequest.baseSha).toBe('base456')
   })
 
   it('keeps a Repair and its findings after the base branch moves', () => {
@@ -709,7 +701,7 @@ describe('review work follows the head commit', () => {
     baseMoved(store, '2026-08-13T02:02:00.000Z')
 
     const snapshot = store.getDashboardSnapshot('2026-08-13T02:03:00.000Z')
-    expect(snapshot.tasks.filter(item => item.kind === 'adversarial_review').map(item => item.state._tag)).toEqual(['Completed'])
-    expect(snapshot.queue).toEqual([])
+    expect(snapshot.tasks.filter(item => item.kind === 'adversarial_review').map(item => item.state._tag)).toEqual(['Queued'])
+    expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:03:00.000Z', 60_000)?.pullRequest.baseSha).toBe('base456')
   })
 })

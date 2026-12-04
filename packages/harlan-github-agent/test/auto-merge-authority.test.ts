@@ -349,7 +349,7 @@ describe('comparing the changed files of the reviewed head', () => {
     expect(test.comparisons).toHaveLength(1)
   })
 
-  it.each(['enable', 'fallback'] as const)('compares again on a new base commit and refuses what it reveals before %s', async (boundary) => {
+  it.each(['enable', 'fallback'] as const)('requires a fresh Review after the base moves before %s', async (boundary) => {
     // A base that gains one of the head's own commits moves the merge base.
     // The same head can then revert a Protected path against the new base.
     const test = harness(boundary, false, baseSha => baseSha === 'base-moved'
@@ -361,7 +361,8 @@ describe('comparing the changed files of the reviewed head', () => {
     expect(handedOver).toEqual(boundary === 'fallback' ? ['enable', 'merge'] : ['enable'])
     test.observe({ baseSha: 'base-moved' })
     await controller.reconcile(test.repository, test.pullRequest, new AbortController().signal)
-    expect(test.comparisons).toEqual([[test.pullRequest.baseSha, test.pullRequest.headSha], ['base-moved', test.pullRequest.headSha]])
+    expect(test.store.storedReviewForHead(test.repository.github, test.pullRequest.number, test.pullRequest.headSha)._tag).toBe('Stale')
+    expect(test.comparisons).toEqual([[test.pullRequest.baseSha, test.pullRequest.headSha]])
     expect(test.mutations).toEqual(handedOver)
   })
 

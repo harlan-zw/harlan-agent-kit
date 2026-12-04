@@ -1187,7 +1187,7 @@ describe('subject Workers', () => {
       triageStatus: { publish: () => Promise.reject(new Error('Unexpected issue triage.')) },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
-        prepareReview: () => Promise.resolve(ok({ path: '/tmp/review', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/stacked-review', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha, trustedPolicySha: pullRequest.baseSha })),
         verifyReview: () => Promise.resolve(ok(undefined)),
       },
     })
@@ -1466,10 +1466,11 @@ describe('issue triage snapshot guard', () => {
 })
 
 describe('gated Octorun Service review', () => {
-  it('routes createReviewWorker through gated Octorun when trusted .octorun.yaml enables gate and persists Direction + plan', async () => {
+  it.each(['main', 'fix/parent'])('routes createReviewWorker through pinned Octorun policy for %s and persists Direction + plan', async (baseRef) => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
-    const pullRequest = pullRequestItem({ headSha, baseSha, title: 'feat(html): add jsdom fallback', mergeState: 'clean' })
+    const policySha = baseRef === 'main' ? baseSha : 'c'.repeat(40)
+    const pullRequest = pullRequestItem({ headSha, baseSha, baseRef, title: 'feat(html): add jsdom fallback', mergeState: 'clean' })
     const publishedComments: string[] = []
     let recordedRun: RecordReviewRunInput | undefined
     let trustedRefRequested: string | undefined
@@ -1616,7 +1617,7 @@ describe('gated Octorun Service review', () => {
       },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
-        prepareReview: () => Promise.resolve(ok({ path: '/tmp/octorun-gated-review', baseSha, headSha })),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/octorun-gated-review', baseSha, headSha, trustedPolicySha: policySha })),
         verifyReview: () => Promise.resolve(ok(undefined)),
       },
     })
@@ -1635,7 +1636,7 @@ describe('gated Octorun Service review', () => {
     }, new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
-    expect(trustedRefRequested).toBe(baseSha)
+    expect(trustedRefRequested).toBe(policySha)
     expect(capturedToolPolicy).toEqual({ _tag: 'Review', baseSha, headSha, workerId: 'worker-1', fence: 1 })
     expect(capturedMediaCount).toBe(1)
     expect(recordedTurnCount).toBe(1)

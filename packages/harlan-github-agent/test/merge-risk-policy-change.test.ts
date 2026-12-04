@@ -1,14 +1,23 @@
 import type { AutoMergePolicy } from '../src/auto-merge.ts'
 import type { MergeRiskRecord, RepositoryAutoMergeScope, ReviewGates } from '../src/types.ts'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
+import { loadTrustedOctorunGateContextFromGit } from '../src/octorun-review-bridge.ts'
 import { openJournalStore, reviewPolicyDigest } from '../src/store.ts'
 import { headChangedFiles, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const stores: Array<ReturnType<typeof openJournalStore>> = []
+const directories: string[] = []
 
-afterEach(() => stores.splice(0).forEach(store => store.close()))
+afterEach(() => {
+  stores.splice(0).forEach(store => store.close())
+  directories.splice(0).forEach(path => rmSync(path, { recursive: true, force: true }))
+})
 
 const looseScope: RepositoryAutoMergeScope = {
   _tag: 'Contained',
@@ -38,7 +47,15 @@ const containedRisk: MergeRiskRecord = {
 }
 
 describe('a Contained verdict recorded under one policy', () => {
-  it('stops merging once the repository tightens that policy', () => {
+  it.each(['Service policy', 'trusted base policy'])('stops merging once the repository changes its %s', async (change) => {
+    const checkout = mkdtempSync(join(tmpdir(), 'review-policy-'))
+    directories.push(checkout)
+    const git = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim()
+    git('init', '-b', 'main')
+    git('config', 'user.email', 'agent@example.com')
+    git('config', 'user.name', 'Agent Test')
+    git('commit', '--allow-empty', '-m', 'base without Octorun')
+    let baseSha = git('rev-parse', 'HEAD')
     const store = openJournalStore(':memory:')
     stores.push(store)
     store.syncRepositories([repositoryMapping({ autoMerge: looseScope })], '2026-09-16T00:00:00.000Z')
@@ -47,7 +64,7 @@ describe('a Contained verdict recorded under one policy', () => {
       externalId: 'policy-change-merge-risk',
       observedAt: '2026-09-16T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
+      subject: pullRequestItem({ mergeState: 'clean', baseSha }),
     })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected the pull request revision.')
@@ -107,15 +124,36 @@ describe('a Contained verdict recorded under one policy', () => {
 
     const decide = () => autoMergeDecision({
       attempts: store.listReviewRuns('harlan-zw/example', 24),
-      changedFiles: headChangedFiles(),
+      changedFiles: headChangedFiles(undefined, { baseSha, headSha: 'abc123' }),
       mergedWithFailingChecks: null,
       policy,
-      pullRequest: pullRequestItem({ mergeState: 'clean' }),
+      pullRequest: pullRequestItem({ mergeState: 'clean', baseSha }),
       repository: repositoryMapping({ autoMerge: looseScope }),
     })
     expect(decide()._tag).toBe('Merge')
 
-    store.syncRepositories([repositoryMapping({ autoMerge: tightScope })], '2026-09-16T00:10:00.000Z')
+    if (change === 'Service policy') {
+      store.syncRepositories([repositoryMapping({ autoMerge: tightScope })], '2026-09-16T00:10:00.000Z')
+    }
+    else {
+      // A new base can enable a check without changing the reviewed head.
+      writeFileSync(join(checkout, '.octorun.yaml'), 'version: 1\nchecks:\n  - id: bundle-cpu\n    paths: ["packages/**"]\n')
+      git('add', '.')
+      git('commit', '-m', 'enable Octorun check')
+      baseSha = git('rev-parse', 'HEAD')
+      expect(await loadTrustedOctorunGateContextFromGit(checkout, baseSha)).toMatchObject({
+        _tag: 'Ok',
+        value: { repoContext: { config: { checks: [{ id: 'bundle-cpu' }] } } },
+      })
+      store.recordObservation({
+        externalId: 'enable-octorun-check',
+        observedAt: '2026-09-16T00:10:00.000Z',
+        source: 'poll',
+        subject: pullRequestItem({ mergeState: 'clean', baseSha }),
+      })
+      expect(decide()._tag).toBe('Hold')
+      expect(store.listReviewGateRefreshes()).toEqual([])
+    }
 
     expect(store.storedReviewForHead('harlan-zw/example', 24, 'abc123')._tag).toBe('Stale')
     const decision = decide()

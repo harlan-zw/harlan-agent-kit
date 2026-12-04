@@ -1850,7 +1850,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const loadOctorunGate = options.loadOctorunGateContext ?? loadTrustedOctorunGateContextFromGit
       const trustedGateRef = task.pullRequest.baseRef === task.repositoryMapping.defaultBranch
         ? task.pullRequest.baseSha
-        : `refs/remotes/origin/${task.repositoryMapping.defaultBranch}`
+        : workspace.value.trustedPolicySha
+      if (trustedGateRef === undefined)
+        return err('The stacked Review has no pinned default branch policy commit.')
       const octorunGate = await loadOctorunGate(workspace.value.path, trustedGateRef, signal)
       if (octorunGate._tag === 'Err')
         return octorunGate
