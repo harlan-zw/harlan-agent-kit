@@ -1,4 +1,5 @@
 import type { AgentProvider } from '../src/agent-provider.ts'
+import type { OctorunFindingMetadata } from '../src/octorun-review-bridge.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -8,7 +9,7 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
-import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, loadPaybackRatesFromModelsDev, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from '../src/octorun-review-bridge.ts'
+import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, composeOctorunSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from '../src/octorun-review-bridge.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const execFileAsync = promisify(execFile)
@@ -685,5 +686,93 @@ describe('octorun review bridge', () => {
 
     expect(result._tag).toBe('Ok')
     expect(maxConcurrentTurns).toBe(1)
+  })
+
+  it('preserves prior finding identities and regressionTest cases for Repair handoff', async () => {
+    const headSha = 'a'.repeat(40)
+    const baseSha = 'b'.repeat(40)
+    const metadata: OctorunFindingMetadata[] = []
+    let sawPriorIdentity = false
+    const serviceProvider: AgentProvider = {
+      name: 'codex',
+      async* runTurn(request) {
+        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 500, cachedInput: 0, cacheWrite: 0, output: 100, reasoning: 0 }, scope: 'Turn' }
+        if (request.prompt.includes('Independently challenge')) {
+          yield { _tag: 'Message', text: JSON.stringify({ accepted: ['correctness-0'] }) }
+        }
+        else {
+          if (request.prompt.includes('missing-null-guard'))
+            sawPriorIdentity = true
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              confidence: 93,
+              premise: { verdict: 'sound', reason: 'Targeted parser fix.' },
+              mergeRisk: { verdict: 'reviewable', reason: 'Changes parser input guard.' },
+              findings: [{
+                path: 'src/parse.ts',
+                side: 'RIGHT',
+                line: 2,
+                title: 'Missing null guard',
+                body: 'Calling trim on undefined throws.',
+                evidence: 'return value.trim()',
+                severity: 'high',
+                confidence: 95,
+                impact: 88,
+                suggestion: 'return value?.trim() ?? ""',
+                identity: 'missing-null-guard',
+                regressionTest: 'Call parse(undefined) and assert it returns an empty string instead of throwing TypeError.',
+              }],
+            }),
+          }
+        }
+        yield { _tag: 'TurnCompleted' }
+      },
+    }
+
+    const adaptedProvider = adaptServiceProviderToOctorun({
+      provider: serviceProvider,
+      model: 'gpt-6.2-sol',
+      workspace: '/tmp/octorun-identity',
+      priorFindings: [{ identity: 'missing-null-guard', summary: 'Missing null guard', path: 'src/parse.ts', line: 2 }],
+      onFindingMetadata(meta) {
+        metadata.push(meta)
+      },
+    })
+
+    const result = await runOctorunServiceReview({
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 90,
+      provider: adaptedProvider,
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'fix(parse): trim input',
+        body: '',
+        files: [{ path: 'src/parse.ts', status: 'modified', truncated: false, additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n export function parse(value?: string) {\n+  return value.trim()\n }\n' }],
+      },
+    })
+    expect(result._tag).toBe('Ok')
+    if (result._tag !== 'Ok')
+      return
+    expect(sawPriorIdentity).toBe(true)
+
+    const adapted = adaptOctorunReportToReviewResponse(result.value, { confidence: 93, findingMetadata: metadata })
+    expect(adapted.findings).toHaveLength(1)
+    expect(adapted.findings[0]?.identity).toBe('missing-null-guard')
+    expect(adapted.findings[0]?.regressionTest).toBe('Call parse(undefined) and assert it returns an empty string instead of throwing TypeError.')
+  })
+
+  it('budgets PR body, conversation context, and media evidence separately so long descriptions never strip replies', () => {
+    const hugeBody = 'A'.repeat(80_000)
+    const composed = composeOctorunSnapshotBody({
+      body: hugeBody,
+      conversationContext: JSON.stringify({ comments: [{ author: 'harlan-zw', body: 'Keep streaming parity.' }] }),
+      mediaLines: 'Image unavailable: screenshot-1.png (oversize)',
+    })
+    expect(composed.length).toBeLessThanOrEqual(60_000)
+    expect(composed).toContain('[... pull request body truncated ...]')
+    expect(composed).toContain('Image unavailable: screenshot-1.png (oversize)')
+    expect(composed).toContain('Keep streaming parity.')
   })
 })
