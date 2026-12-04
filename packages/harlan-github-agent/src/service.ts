@@ -8,6 +8,7 @@ import type { GitHubUserAccess } from './github-user-access.ts'
 import type { AgentSlotLimits, HostSharedMemory } from './host-capacity.ts'
 import type { AgentSlotCounts } from './host-memory.ts'
 import type { NativeReviewMirror } from './native-review.ts'
+import type { OctorunBridgeProbe } from './octorun-bridge-status.ts'
 import type { Poller, PollerOptions } from './poller.ts'
 import type { PrivateDetails } from './public-text.ts'
 import type { Result } from './result.ts'
@@ -74,6 +75,7 @@ import { applyLoggedFindingPickup, publishFollowUpIssues, publishLoggedFindingPi
 import { createMaintenanceCheckCommand, createMaintenanceScopeProvider } from './maintenance-scope.ts'
 import { createReservationSource } from './merge-reservation-github.ts'
 import { observeMergeReservation, reservationObservationIntervalMs, reservationPilotRepository, unavailableReservationObservation } from './merge-reservation-observation.ts'
+import { createOctorunBridgeProbe, resolveOctorunRelayUrl } from './octorun-bridge-status.ts'
 import { reconcilePackageReleases } from './package-release-controller.ts'
 import { createPackageReleaseSource } from './package-release-github.ts'
 import { runPassStep, runPassStepResult } from './poll-pass.ts'
@@ -1924,6 +1926,11 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     if (authority !== undefined && !authority.hasPasskeys())
       options.logger.info(`No Passkey is set up for ${authority.origin}. Run \`${pairingCommand(authority.origin, options.configPath)}\` on this host.`)
   }
+  const octorunRelayUrl = config.storage.path === ':memory:' ? null : resolveOctorunRelayUrl()
+  const octorunBridgeProbe: OctorunBridgeProbe | null = octorunRelayUrl === null
+    ? null
+    : createOctorunBridgeProbe({ relayUrl: octorunRelayUrl, now })
+
   // The poll pass and Control API must read the same live provider capacity.
   // Stored snapshots carry no provider readings.
   function getDashboardSnapshot(at: string): DashboardSnapshot {
@@ -1942,6 +1949,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const classification = options.classification === undefined
       ? undefined
       : { model: options.classification.model, gatewayId: options.classification.gatewayId ?? 'default' }
+    const octorunBridge = octorunBridgeProbe?.read()
     const current = {
       ...snapshot,
       ...(reservationPilot === undefined ? {} : { reservationObservations: store.listReservationObservations() }),
@@ -1950,6 +1958,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       agentModelCapacities: { opencodeGo: capacity.read('opencode', 'opencode-go/glm-5.3-flash'), zaiCodingPlan: capacity.read('opencode', 'zai-coding-plan/glm-5.3-flash') },
       githubRateLimits: rateLimits.read(),
       ...(classification === undefined ? {} : { classification }),
+      ...(octorunBridge === undefined ? {} : { octorunBridge }),
     }
     return { ...current, agentStart: resolveAgentStartState(current) }
   }
@@ -2282,6 +2291,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     repositoryPollers.forEach(repositoryPoller => repositoryPoller.start())
   }
   worktreeSweeper.start()
+  octorunBridgeProbe?.start()
   if (answers('github'))
     mutationSchedulers?.tasks.forEach(scheduler => scheduler.start())
   if (answers('github'))
@@ -2310,6 +2320,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     waitForRestart: restartController.waitForRestart,
     stop: async (stages) => {
       clearInterval(localMemoryTimer)
+      octorunBridgeProbe?.stop()
       restartController.stop()
       updateScheduler?.stop()
       // One stage per stoppable part, so an overrun names the part still running.
