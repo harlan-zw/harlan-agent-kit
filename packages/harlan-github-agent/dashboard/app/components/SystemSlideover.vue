@@ -480,7 +480,7 @@ function activityLine(item: AgentActivityItem): string {
                   Connected bridges
                 </dt>
                 <dd class="mt-0.5 font-mono text-highlighted">
-                  {{ octorunBridge.connectedBridges }}
+                  {{ octorunBridge.connectedBridges === null ? 'Unavailable' : octorunBridge.connectedBridges }}
                 </dd>
               </div>
               <div>
@@ -488,10 +488,21 @@ function activityLine(item: AgentActivityItem): string {
                   Active jobs
                 </dt>
                 <dd class="mt-0.5 font-mono text-highlighted">
-                  {{ octorunBridge.activeJobs }}
+                  {{ octorunBridge.activeJobs === null ? 'Unavailable' : octorunBridge.activeJobs }}
                 </dd>
               </div>
             </dl>
+            <div v-if="octorunBridge.providers.length > 0" class="mt-3 border-t border-default pt-3">
+              <h4 class="field-label">
+                Providers
+              </h4>
+              <ul class="mt-2 space-y-1.5 text-sm">
+                <li v-for="provider in octorunBridge.providers" :key="provider.id" class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-highlighted">{{ provider.label }}</span>
+                  <StateBadge :tone="provider.tone" :label="provider.statusLabel" />
+                </li>
+              </ul>
+            </div>
             <p class="mt-3 border-t border-default pt-2.5 text-sm text-muted">
               Last checked {{ relativeTime(octorunBridge.checkedAt) }}.
             </p>

@@ -99,7 +99,7 @@ overrides:
   vitepress>vite: ^6.4.3
 
 allowBuilds:
-  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/633c62f105e71b9e75a934bd5ad03c59ce802be9': true
+  '@harlan-zw/octorun@https://codeload.github.com/harlan-zw/octorun/tar.gz/fe56f38249452671be21befedafd788024af932a': true
   esbuild: false
   node-pty: true
   vue-demi: true
@@ -111,7 +111,7 @@ catalog:
   '@expo-google-fonts/noto-emoji': 0.4.8
   '@fontpkg/unifont': 15.0.1
   '@harlan-zw/jev': ^0.3.0
-  '@harlan-zw/octorun': github:harlan-zw/octorun#633c62f105e71b9e75a934bd5ad03c59ce802be9
+  '@harlan-zw/octorun': github:harlan-zw/octorun#fe56f38249452671be21befedafd788024af932a
   '@iconify-json/octicon': ^1.2.39
   '@iconify-json/simple-icons': ^1.2.100
   '@nuxt/fonts': ^1.0.1

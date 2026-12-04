@@ -383,23 +383,41 @@ describe('host capacity presentation', () => {
   it('formats Octorun Bridge status across Connected, NoWorkers, and Unavailable states', () => {
     const at = '2026-12-04T00:00:00.000Z'
     expect(octorunBridgePresentation(undefined)).toBeNull()
-    expect(octorunBridgePresentation({ _tag: 'Connected', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', connectedWorkers: 1, activeJobs: 2, checkedAt: at })).toEqual({
+    expect(octorunBridgePresentation({
+      _tag: 'Connected',
+      relayUrl: 'https://octorun-relay.harlanzw.workers.dev',
+      connectedWorkers: 1,
+      activeJobs: 2,
+      providers: [
+        { kind: 'claude', id: 'local:claude', ready: true, detail: 'Authenticated.' },
+        { kind: 'agy', id: 'local:agy', ready: false, detail: 'Run agy login.' },
+      ],
+      checkedAt: at,
+    })).toEqual({
       label: 'Connected',
       tone: 'success',
       relayHost: 'octorun-relay.harlanzw.workers.dev',
       connectedBridges: 1,
       activeJobs: 2,
+      providers: [
+        { id: 'local:claude', kind: 'claude', label: 'Claude', ready: true, tone: 'success', statusLabel: 'Ready', detail: 'Authenticated.' },
+        { id: 'local:agy', kind: 'agy', label: 'Antigravity', ready: false, tone: 'warning', statusLabel: 'Login needed', detail: 'Run agy login.' },
+      ],
       detail: null,
       checkedAt: at,
     })
-    expect(octorunBridgePresentation({ _tag: 'NoWorkers', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', activeJobs: 0, checkedAt: at })).toMatchObject({
+    expect(octorunBridgePresentation({ _tag: 'NoWorkers', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', activeJobs: 0, providers: [], checkedAt: at })).toMatchObject({
       label: 'No bridges',
       tone: 'warning',
       connectedBridges: 0,
+      providers: [],
     })
     expect(octorunBridgePresentation({ _tag: 'Unavailable', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', reason: 'Relay health returned HTTP 503.', checkedAt: at })).toMatchObject({
       label: 'Unavailable',
       tone: 'warning',
+      connectedBridges: null,
+      activeJobs: null,
+      providers: [],
       detail: 'Relay health returned HTTP 503.',
     })
   })

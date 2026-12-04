@@ -2,9 +2,16 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+export interface OctorunBridgeProvider {
+  kind: string
+  id: string
+  ready: boolean
+  detail?: string
+}
+
 export type OctorunBridgeStatus
-  = | { _tag: 'Connected', relayUrl: string, connectedWorkers: number, activeJobs: number, checkedAt: string }
-    | { _tag: 'NoWorkers', relayUrl: string, activeJobs: number, checkedAt: string }
+  = | { _tag: 'Connected', relayUrl: string, connectedWorkers: number, activeJobs: number, providers: OctorunBridgeProvider[], checkedAt: string }
+    | { _tag: 'NoWorkers', relayUrl: string, activeJobs: number, providers: OctorunBridgeProvider[], checkedAt: string }
     | { _tag: 'Unavailable', relayUrl: string, reason: string, checkedAt: string }
 
 export interface OctorunBridgeProbeOptions {
@@ -13,6 +20,7 @@ export interface OctorunBridgeProbeOptions {
   now?: () => Date
   intervalMs?: number
   timeoutMs?: number
+  maxBodyBytes?: number
 }
 
 export interface OctorunBridgeProbe {
@@ -24,6 +32,7 @@ export interface OctorunBridgeProbe {
 
 const DEFAULT_INTERVAL_MS = 15_000
 const DEFAULT_TIMEOUT_MS = 3_000
+const DEFAULT_MAX_BODY_BYTES = 32 * 1024
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -31,6 +40,40 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonNegativeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function parseProviders(raw: unknown): OctorunBridgeProvider[] {
+  if (!Array.isArray(raw))
+    return []
+  const items: OctorunBridgeProvider[] = []
+  for (const entry of raw.slice(0, 16)) {
+    if (!isRecord(entry) || typeof entry.kind !== 'string' || !entry.kind.trim() || typeof entry.id !== 'string' || !entry.id.trim() || typeof entry.ready !== 'boolean')
+      continue
+    items.push({
+      kind: entry.kind.trim(),
+      id: entry.id.trim(),
+      ready: entry.ready,
+      ...(typeof entry.detail === 'string' && entry.detail.trim() ? { detail: entry.detail.trim().slice(0, 256) } : {}),
+    })
+  }
+  return items
+}
+
+function sameBridgeState(left: OctorunBridgeStatus, right: OctorunBridgeStatus): boolean {
+  if (left._tag !== right._tag || left.relayUrl !== right.relayUrl)
+    return false
+  if (left._tag === 'Unavailable' && right._tag === 'Unavailable')
+    return left.reason === right.reason
+  if (left._tag === 'Connected' && right._tag === 'Connected') {
+    return left.connectedWorkers === right.connectedWorkers
+      && left.activeJobs === right.activeJobs
+      && JSON.stringify(left.providers) === JSON.stringify(right.providers)
+  }
+  if (left._tag === 'NoWorkers' && right._tag === 'NoWorkers') {
+    return left.activeJobs === right.activeJobs
+      && JSON.stringify(left.providers) === JSON.stringify(right.providers)
+  }
+  return false
 }
 
 export function normalizeOctorunRelayUrl(raw: string): string | null {
@@ -56,7 +99,8 @@ export function normalizeOctorunRelayUrl(raw: string): string | null {
 /**
  * Resolves the public Octorun relay URL from environment or `~/.config/octorun/bridge.env`.
  *
- * Only reads `OCTORUN_RELAY_URL`; never parses or returns secret tokens.
+ * Uses the final assignment in `bridge.env` to match systemd `EnvironmentFile` precedence.
+ * Never reads or exposes secret tokens.
  */
 export function resolveOctorunRelayUrl(
   env: NodeJS.ProcessEnv = process.env,
@@ -72,6 +116,7 @@ export function resolveOctorunRelayUrl(
     return null
   try {
     const content = readFileSync(candidate, 'utf8')
+    let resolved: string | null = null
     for (const rawLine of content.split(/\r?\n/)) {
       const line = rawLine.trim()
       if (!line || line.startsWith('#'))
@@ -80,14 +125,14 @@ export function resolveOctorunRelayUrl(
       if (eq <= 0 || line.slice(0, eq).trim() !== 'OCTORUN_RELAY_URL')
         continue
       const unquoted = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '')
-      return normalizeOctorunRelayUrl(unquoted)
+      resolved = normalizeOctorunRelayUrl(unquoted)
     }
+    return resolved
   }
   catch {
     // Missing or unreadable bridge env leaves the bridge probe unconfigured.
     return null
   }
-  return null
 }
 
 /** Pure parser for `GET /health` responses from an Octorun Bridge Relay. */
@@ -100,11 +145,13 @@ export function parseOctorunRelayHealth(relayUrl: string, body: unknown, checked
       checkedAt,
     }
   }
+  const providers = parseProviders(body.providers)
   if (body.connectedWorkers === 0) {
     return {
       _tag: 'NoWorkers',
       relayUrl,
       activeJobs: body.activeJobs,
+      providers,
       checkedAt,
     }
   }
@@ -113,8 +160,45 @@ export function parseOctorunRelayHealth(relayUrl: string, body: unknown, checked
     relayUrl,
     connectedWorkers: body.connectedWorkers,
     activeJobs: body.activeJobs,
+    providers,
     checkedAt,
   }
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string | null> {
+  const contentLength = Number(response.headers.get('content-length') ?? '')
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    await response.body?.cancel().catch(() => {
+      // Drain oversized body best-effort.
+    })
+    return null
+  }
+  if (!response.body) {
+    const text = await response.text()
+    return Buffer.byteLength(text, 'utf8') <= maxBytes ? text : null
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done)
+        break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {
+          // Cancel oversized stream best-effort.
+        })
+        return null
+      }
+      chunks.push(value)
+    }
+  }
+  finally {
+    reader.releaseLock()
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 /**
@@ -128,6 +212,7 @@ export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): Oc
   const now = options.now ?? (() => new Date())
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
 
   let latest: OctorunBridgeStatus | undefined
   let timer: ReturnType<typeof setInterval> | null = null
@@ -146,6 +231,7 @@ export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): Oc
         const response = await transport(`${relayUrl}/health`, {
           method: 'GET',
           headers: { accept: 'application/json' },
+          redirect: 'error',
           signal: controller.signal,
         })
         if (!response.ok) {
@@ -159,7 +245,22 @@ export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): Oc
             checkedAt,
           }
         }
-        const parsed: unknown = await response.json().catch(() => null)
+        const text = await readBoundedText(response, maxBodyBytes)
+        if (text === null) {
+          return {
+            _tag: 'Unavailable',
+            relayUrl,
+            reason: 'Relay health response exceeded size limit.',
+            checkedAt,
+          }
+        }
+        let parsed: unknown = null
+        try {
+          parsed = JSON.parse(text)
+        }
+        catch {
+          parsed = null
+        }
         return parseOctorunRelayHealth(relayUrl, parsed, checkedAt)
       }
       catch (error: unknown) {
@@ -174,9 +275,11 @@ export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): Oc
         clearTimeout(timeout)
       }
     })().then((status) => {
-      if (!stopped)
-        latest = status
-      return status
+      if (!stopped) {
+        // Preserve previous checkedAt when telemetry is unchanged so dashboard SSE avoids redundant full-state broadcasts.
+        latest = latest !== undefined && sameBridgeState(latest, status) ? latest : status
+      }
+      return latest ?? status
     }).finally(() => {
       inFlight = null
     })
