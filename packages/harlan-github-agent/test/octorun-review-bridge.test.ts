@@ -596,4 +596,94 @@ describe('octorun review bridge', () => {
     expect(recordedUsage.length).toBeGreaterThanOrEqual(2)
     expect(recordedUsage[0]).toEqual({ input: 250_000, output: 5_200 })
   })
+
+  it('serializes parallel Octorun role turns so exclusive Service provider locks never collide', async () => {
+    const headSha = 'a'.repeat(40)
+    const baseSha = 'b'.repeat(40)
+    let activeTurns = 0
+    let maxConcurrentTurns = 0
+    const serviceProvider: AgentProvider = {
+      name: 'codex',
+      async* runTurn(request) {
+        activeTurns++
+        maxConcurrentTurns = Math.max(maxConcurrentTurns, activeTurns)
+        try {
+          if (activeTurns > 1) {
+            yield { _tag: 'Failed', reason: 'Desktop session lock already held by another turn.' }
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, 15))
+          yield { _tag: 'Usage', usage: { _tag: 'Available', input: 15_000, cachedInput: 0, cacheWrite: 0, output: 200, reasoning: 50 }, scope: 'Turn' }
+          if (request.prompt.includes('Score direction independently')) {
+            yield {
+              _tag: 'Message',
+              text: JSON.stringify({
+                score: 94,
+                verdict: 'aligned',
+                basis: null,
+                reason: 'Aligned config change.',
+                alternative: null,
+                citedDoc: 'VISION.md',
+              }),
+            }
+          }
+          else {
+            yield {
+              _tag: 'Message',
+              text: JSON.stringify({
+                confidence: 95,
+                premise: { verdict: 'sound', reason: 'Clean config update.' },
+                mergeRisk: { verdict: 'contained', reason: 'Contained.' },
+                findings: [],
+              }),
+            }
+          }
+          yield { _tag: 'TurnCompleted' }
+        }
+        finally {
+          activeTurns--
+        }
+      },
+    }
+
+    const adaptedProvider = adaptServiceProviderToOctorun({
+      provider: serviceProvider,
+      model: 'gpt-6.2-sol',
+      workspace: '/tmp/octorun-serialized',
+    })
+
+    const result = await runOctorunServiceReview({
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 526,
+      provider: adaptedProvider,
+      useGate: true,
+      repoContext: {
+        config: {
+          version: 1,
+          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
+        },
+        learnings: null,
+        agentsInstructions: null,
+      },
+      projectValues: {
+        valuesSource: 'vision',
+        vision: '# Vision\nFast parser.',
+        agents: null,
+        glossaryBanned: null,
+        adrTitles: [],
+      },
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'chore: promote directionMode to live',
+        body: '',
+        files: [{ path: '.octorun.yaml', status: 'modified', truncated: false, additions: 1, deletions: 1, patch: '@@ -1,1 +1,1 @@\n-  directionMode: shadow\n+  directionMode: live\n' }],
+      },
+    })
+
+    expect(result._tag).toBe('Ok')
+    expect(maxConcurrentTurns).toBe(1)
+  })
 })
