@@ -853,8 +853,6 @@ function repositoryMapping(value: unknown, index: number, issues: ConfigIssue[])
     issues.push({ path: `${path}.writable_pr_head_prefixes`, message: 'Every branch prefix must be safe and end with /.' })
   if (conflictResolution === true && repositoryOwnership === 'external')
     issues.push({ path: `${path}.conflict_resolution`, message: 'Conflict resolution requires an owned or maintained repository.' })
-  if (conflictResolution === true && pullRequestReview !== true)
-    issues.push({ path: `${path}.conflict_resolution`, message: 'Conflict resolution requires pull request review.' })
   if (maxOpenPullRequests === undefined)
     issues.push({ path: `${path}.max_open_pull_requests`, message: 'Expected an integer from 1 to 100.' })
 
