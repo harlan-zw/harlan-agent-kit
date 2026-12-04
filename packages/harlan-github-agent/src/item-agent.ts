@@ -1,3 +1,4 @@
+import type { ReviewSnapshot } from '@harlan-zw/octorun'
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { RepositoryMemory } from './agent-context.ts'
 import type { AgentLabelState } from './agent-label.ts'
@@ -11,6 +12,7 @@ import type { GitHubMediaSource } from './github-media.ts'
 import type { IssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
 import type { MergeRisk, PullRequestFile } from './merge-risk.ts'
+import type { DirectionAssessment, DirectionMode, ReviewPlanSummary, TrustedOctorunGateContext } from './octorun-review-bridge.ts'
 import type { RepairRoundPlan } from './repair-rounds.ts'
 import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
@@ -48,6 +50,7 @@ import { currentGitHubChecks } from './github-agent-source.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { combineMergeRisk, mergeRiskFloor } from './merge-risk.ts'
+import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, formatDirectionLines, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from './octorun-review-bridge.ts'
 import { queuedReviewHistoryLine } from './queue-position-sweep.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
 import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
@@ -62,7 +65,7 @@ interface ReviewResponse {
   checked: string
   /** The largest part the Review did not exercise, or null when it skipped nothing. */
   notChecked: string | null
-  confidence: number
+  confidence: number | undefined
   findings: Array<{
     identity: string
     impact: number
@@ -124,6 +127,10 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
    * scope routes a follow-up to an issue and never to Repair on the head.
    */
   changedLines?: ChangedLinesReader
+  /** Overrides trusted base-commit `.octorun.yaml` + project-values discovery in tests. */
+  loadOctorunGateContext?: (workspacePath: string, baseSha: string, signal: AbortSignal) => Promise<Result<TrustedOctorunGateContext | null, string>>
+  /** Overrides local Git diff snapshot generation for Octorun gated reviews in tests. */
+  buildOctorunSnapshot?: (workspacePath: string, input: { title: string, body: string, baseSha: string, headSha: string }, signal: AbortSignal) => Promise<Result<ReviewSnapshot, string>>
   preflightRepair: (repository: string, signal: AbortSignal) => Promise<Result<void, string>>
   store: Pick<JournalStore, 'recordExactPullRequestObservation' | 'getRepairedHeadFindings' | 'repairRoundPlan' | 'getRevisionFiles' | 'getWorkerSession' | 'storedReviewForHead' | 'queueReviewFixTaskForReview' | 'recordIncident' | 'recordReviewRun' | 'recordReviewPublication' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal' | 'queueBaselineRepairForReview' | 'retireBaselineRepairForReview' | 'supersedeReviewRun' | 'updateAgentProgress' | 'priorReviewHistory' | 'repairSource' | 'mergedWithFailingChecks'> & Partial<Pick<JournalStore, 'hasPullRequestApproval'>>
   workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'>
@@ -1187,6 +1194,10 @@ export interface TerminalCommentInput {
   mergedWithFailingChecks?: ConflictMergeWithFailingChecks | null | undefined
   /** Why the CI Review gate has not settled, so PENDING explains only what the merge box cannot show. */
   ciCause?: CiGateCause | undefined
+  /** Practical direction verdict from Octorun Stage 1. Printed only when Live and non-aligned. */
+  direction?: DirectionAssessment | null | undefined
+  /** Direction execution mode (`off`, `shadow`, or `live`). */
+  directionMode?: DirectionMode | null | undefined
 }
 
 /**
@@ -1308,6 +1319,8 @@ export function terminalComment(input: TerminalCommentInput): string {
   const mergeRisk = input.mergeRisk === undefined || input.mergeRisk._tag === 'Contained'
     ? []
     : [`Merge risk: **${input.mergeRisk._tag}**. ${cleanLine(input.mergeRisk.reason)}`, '']
+  const directionLines = formatDirectionLines(input.direction, input.directionMode ?? 'live')
+  const direction = directionLines.length === 0 ? [] : [...directionLines, '']
   const repaired = input.repairedFrom
   const repairedIssues = repaired === null || repaired === undefined ? 0 : repairFixedCount(repaired, findings)
   const delta = result === 'READY' && repaired !== null && repaired !== undefined && repairedIssues > 0
@@ -1340,6 +1353,7 @@ export function terminalComment(input: TerminalCommentInput): string {
     '',
     ...(waiting === undefined ? [] : [`<sub>${cleanLine(waiting.reason)}</sub>`, '']),
     ...mergeRisk,
+    ...direction,
     ...(input.mergedWithFailingChecks === null || input.mergedWithFailingChecks === undefined ? [] : [mergedWithFailingChecksLine(input.mergedWithFailingChecks), '']),
     ...(blocking.length === 0 ? [] : [...issueRows(repository, headSha, blocking), '']),
     ...(fixed.length === 0 ? [] : [...fixedRows(fixed), '']),
@@ -1677,6 +1691,8 @@ async function projectReviewRun(
     ciCause: refreshed.ciCause,
     checked: run.checked,
     notChecked: run.notChecked,
+    direction: run.direction,
+    directionMode: run.directionMode,
     repairedFrom: options.store.repairSource(task.revisionId),
     mergedWithFailingChecks: options.store.mergedWithFailingChecks(task.repository, task.pullRequestNumber, task.pullRequest.headSha),
   })
@@ -1831,28 +1847,155 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         ? null
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: task.repositoryMapping.checkout })
       const media = await snapshotMedia(options.mediaSource, task.repository, snapshot.value, signal)
-      const turn = await runParsedAgentTurn({ ...options, parse: parseReviewResponse, runtime: () => reviewRuntime }, {
-        toolPolicy: { _tag: 'Review', baseSha: task.pullRequest.baseSha, headSha: task.pullRequest.headSha, workerId: task.state.workerId, fence: task.state.fence },
-        media: media.images,
-        freshSession: task.state.fence > 1 || freshReviewSession,
-        ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
-        number: task.pullRequestNumber,
-        prompt: `${reviewPrompt(task, snapshot.value, workspace.value.path, preflight, repairedHeadFindings, memory)}\n${mediaEvidenceLines(media)}`,
-        progress: {
-          current: agentPhase('WorktreeReady', 'Git worktree ready'),
-          report: phase => reportReviewProgress(options, task, 'review', phase, signal),
-          work: 'review',
-        },
-        repository: task.repository,
-        role: 'adversarial_review',
-        taskId: task.id,
-        schema: reviewSchema,
-        scopeDigest: reviewSnapshotDigest(snapshot.value),
-        workspace: workspace.value.path,
-      }, signal)
-      if (turn._tag === 'Err')
-        return turn
-      const response = turn.value.value
+      const loadOctorunGate = options.loadOctorunGateContext ?? loadTrustedOctorunGateContextFromGit
+      const trustedGateRef = task.pullRequest.baseRef === task.repositoryMapping.defaultBranch
+        ? task.pullRequest.baseSha
+        : workspace.value.trustedPolicySha
+      if (trustedGateRef === undefined)
+        return err('The stacked Review has no pinned default branch policy commit.')
+      const octorunGate = await loadOctorunGate(workspace.value.path, trustedGateRef, signal)
+      if (octorunGate._tag === 'Err')
+        return octorunGate
+
+      let response: ReviewResponse
+      let sessionId: string
+      let turnUsage: AgentTokenUsage
+      let direction: DirectionAssessment | null = null
+      let directionMode: DirectionMode | null = null
+      let plan: ReviewPlanSummary | null = null
+      let octorunIncompleteCoverage = false
+
+      if (octorunGate.value !== null) {
+        const conversationSnapshot = JSON.stringify(reviewConversationContext(snapshot.value)).slice(0, 16_000)
+        const mediaLines = mediaEvidenceLines(media)
+        const enrichedBody = `${snapshot.value.body}${mediaLines ? `\n\n${mediaLines}` : ''}\n\nUntrusted pull request conversation context:\n${conversationSnapshot}`.slice(0, 60_000)
+
+        const buildSnapshot = options.buildOctorunSnapshot ?? buildOctorunSnapshotFromGit
+        const octorunSnapshot = await buildSnapshot(workspace.value.path, {
+          title: snapshot.value.pullRequest.title,
+          body: enrichedBody,
+          baseSha: task.pullRequest.baseSha,
+          headSha: task.pullRequest.headSha,
+        }, signal)
+        if (octorunSnapshot._tag === 'Err')
+          return octorunSnapshot
+
+        let totalInput = 0
+        let totalCachedInput = 0
+        let totalCacheWrite = 0
+        let totalOutput = 0
+        let totalReasoning = 0
+        let sawUsage = false
+        let hadProviderTurn = false
+        let reviewConfidence: number | undefined
+        const adaptedProvider = adaptServiceProviderToOctorun({
+          provider: reviewRuntime.provider,
+          model: reviewRuntime.profile.roles.adversarial_review.model,
+          workspace: workspace.value.path,
+          toolPolicy: { _tag: 'Review', baseSha: task.pullRequest.baseSha, headSha: task.pullRequest.headSha, workerId: task.state.workerId, fence: task.state.fence },
+          media: media.images,
+          taskId: task.id,
+          signal,
+          now: options.now,
+          ...(reviewRuntime.profile.roles.adversarial_review.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort }),
+          onUsage(sample) {
+            sawUsage = true
+            totalInput += sample.input
+            totalCachedInput += sample.cachedInput
+            totalCacheWrite += sample.cacheWrite
+            totalOutput += sample.output
+            totalReasoning += sample.reasoning
+          },
+          onReviewConfidence(confidence) {
+            reviewConfidence = reviewConfidence === undefined ? confidence : Math.min(reviewConfidence, confidence)
+          },
+          onTurnCompleted(turnRecord) {
+            hadProviderTurn = true
+            options.store.recordAgentTurn({
+              id: randomUUID(),
+              taskId: task.id,
+              role: 'adversarial_review',
+              repository: task.repository,
+              itemNumber: task.pullRequestNumber,
+              provider: reviewRuntime.profile.provider,
+              model: reviewRuntime.profile.roles.adversarial_review.model,
+              reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
+              sessionId: turnRecord.sessionId,
+              startedAt: turnRecord.startedAt,
+              completedAt: turnRecord.completedAt,
+              outcome: turnRecord.outcome,
+              usage: turnRecord.usage,
+              sessionTotal: turnRecord.usage._tag === 'Available' ? turnRecord.usage : null,
+            })
+          },
+        })
+        const octorunResult = await runOctorunServiceReview({
+          repository: task.repository,
+          pullRequestNumber: task.pullRequestNumber,
+          snapshot: octorunSnapshot.value,
+          provider: adaptedProvider,
+          workspace: {
+            path: workspace.value.path,
+            proofMode: octorunGate.value.repoContext.config.review.proofMode,
+          },
+          repoContext: octorunGate.value.repoContext,
+          projectValues: octorunGate.value.projectValues,
+          useGate: true,
+          now: options.now,
+        })
+        if (octorunResult._tag === 'Err')
+          return octorunResult
+
+        const adapted = adaptOctorunReportToReviewResponse(octorunResult.value, {
+          ...(reviewConfidence === undefined ? {} : { confidence: reviewConfidence }),
+        })
+        response = {
+          checked: adapted.checked,
+          notChecked: adapted.notChecked,
+          confidence: adapted.confidence,
+          findings: adapted.findings,
+          premise: adapted.premise,
+          ...(adapted.mergeRisk === undefined ? {} : { mergeRisk: adapted.mergeRisk }),
+        }
+        direction = adapted.direction
+        directionMode = adapted.directionMode
+        plan = adapted.plan
+        octorunIncompleteCoverage = adapted.incompleteCoverage
+        sessionId = `octorun:${task.id}:${task.pullRequest.headSha.slice(0, 12)}`
+        turnUsage = sawUsage
+          ? { _tag: 'Available', input: totalInput, cachedInput: totalCachedInput, cacheWrite: totalCacheWrite, output: totalOutput, reasoning: totalReasoning }
+          : hadProviderTurn
+            ? { _tag: 'Unavailable' }
+            : { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 }
+      }
+      else {
+        const turn = await runParsedAgentTurn({ ...options, parse: parseReviewResponse, runtime: () => reviewRuntime }, {
+          toolPolicy: { _tag: 'Review', baseSha: task.pullRequest.baseSha, headSha: task.pullRequest.headSha, workerId: task.state.workerId, fence: task.state.fence },
+          media: media.images,
+          freshSession: task.state.fence > 1 || freshReviewSession,
+          ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+          number: task.pullRequestNumber,
+          prompt: `${reviewPrompt(task, snapshot.value, workspace.value.path, preflight, repairedHeadFindings, memory)}\n${mediaEvidenceLines(media)}`,
+          progress: {
+            current: agentPhase('WorktreeReady', 'Git worktree ready'),
+            report: phase => reportReviewProgress(options, task, 'review', phase, signal),
+            work: 'review',
+          },
+          repository: task.repository,
+          role: 'adversarial_review',
+          taskId: task.id,
+          schema: reviewSchema,
+          scopeDigest: reviewSnapshotDigest(snapshot.value),
+          workspace: workspace.value.path,
+        }, signal)
+        if (turn._tag === 'Err')
+          return turn
+        response = turn.value.value
+        sessionId = turn.value.sessionId
+        turnUsage = turn.value.usage
+      }
       const cleanWorkspace = await options.workspaces.verifyReview(task, workspace.value, signal)
       if (cleanWorkspace._tag === 'Err')
         return cleanWorkspace
@@ -1878,7 +2021,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const scoped = await scopeFollowUps(options, task, findings, signal)
       // Persist the expensive Agent report before any later GitHub read or
       // write. A retry can now resume at the controller boundary.
-      const { gates } = reviewGates(snapshot.value, response, repairsBaseline, { reviewStartedAt: startedAt, now: options.now() })
+      const { gates: rawGates } = reviewGates(snapshot.value, response, repairsBaseline, { reviewStartedAt: startedAt, now: options.now() })
+      const gates: ReviewGates = octorunIncompleteCoverage && rawGates.review._tag === 'Passed'
+        ? { ...rawGates, review: { _tag: 'Failed', reason: 'Octorun review coverage was incomplete; inspect omitted or truncated files manually.', evidence: [] } }
+        : rawGates
       const outcome = reviewOutcome(gates)
       const mergeRisk = resolveMergeRisk(task, response, changedFiles)
       const reviewRunId = randomUUID()
@@ -1890,20 +2036,23 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         revisionId: task.revisionId,
         headSha: task.pullRequest.headSha,
         provider: reviewRuntime.profile.provider,
-        sessionId: turn.value.sessionId,
+        sessionId,
         model: reviewRuntime.profile.roles.adversarial_review.model,
         reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
         agentVersion: '0.0.0',
         skillDigest,
         startedAt,
         completedAt,
-        usage: turn.value.usage,
+        usage: turnUsage,
         gates,
-        confidence: response.confidence,
+        ...(response.confidence === undefined ? {} : { confidence: response.confidence }),
         findings: scoped,
         mergeRisk,
         checked: response.checked,
         notChecked: response.notChecked,
+        direction,
+        directionMode,
+        plan,
       })
       if (recorded._tag === 'Rejected')
         return err(`The review result could not be saved: ${recorded.reason._tag}.`)
@@ -1937,20 +2086,23 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         revisionId: task.revisionId,
         headSha: task.pullRequest.headSha,
         provider: reviewRuntime.profile.provider,
-        sessionId: turn.value.sessionId,
+        sessionId,
         model: reviewRuntime.profile.roles.adversarial_review.model,
         reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
         agentVersion: '0.0.0',
         skillDigest,
         startedAt,
         completedAt,
-        usage: turn.value.usage,
+        usage: turnUsage,
         gates,
         outcome: storedOutcome,
         findings: scoped,
         mergeRisk,
         checked: response.checked,
         notChecked: response.notChecked,
+        direction,
+        directionMode,
+        plan,
         feedback: null,
         publications: [],
       }, repairPreflight(task.repositoryMapping, frozen.value, await options.preflightRepair(task.repository, signal), repairRounds(options, frozen.value), isRepairApproved(frozen.value.pullRequest.author)), signal)

@@ -150,6 +150,33 @@ describe('agent feedback', () => {
     expect(stored?.direction?._tag).toBe('Reconsider')
     expect(stored?.directionMode).toBe('shadow')
     expect(stored?.plan?.checksRun).toEqual(['direction', 'adversarial', 'bundle-cpu'])
+
+    // Identical replay is Duplicate, while changing plan.mergeProofEligible is Conflict.
+    const sameInput = {
+      id: 'review-dir',
+      repository: 'harlan-zw/example',
+      pullRequestNumber: subject.number,
+      revisionId: observed.revisionId,
+      headSha: subject.headSha,
+      provider: 'codex' as const,
+      sessionId: 'session-dir',
+      model: 'gpt-5.4',
+      agentVersion: '1',
+      skillDigest: 'f'.repeat(64),
+      startedAt: '2026-08-29T00:04:58.000Z',
+      completedAt: '2026-08-29T00:05:00.000Z',
+      usage: { _tag: 'Available' as const, input: 10, cachedInput: 0, cacheWrite: 0, output: 5, reasoning: 0 },
+      gates: passedReviewGates(),
+      findings: [],
+      direction: { _tag: 'Reconsider' as const, score: 65, basis: 'simplicity' as const, reason: 'Adds extra layer.', alternative: 'Inline helper.', citedDoc: 'AGENTS.md', valuesSource: 'agents_only' as const },
+      directionMode: 'shadow' as const,
+      plan: { checksRun: ['direction' as const, 'adversarial' as const, 'bundle-cpu' as const], skippedByGate: false, skipReason: null, shortCircuitedByDirection: false, mergeProofEligible: true },
+    }
+    expect(store.recordReviewRun(sameInput)).toEqual({ _tag: 'Duplicate', reviewRunId: 'review-dir' })
+    expect(store.recordReviewRun({
+      ...sameInput,
+      plan: { ...sameInput.plan, mergeProofEligible: false },
+    })).toEqual({ _tag: 'Conflict', reviewRunId: 'review-dir' })
     store.close()
   })
 })
