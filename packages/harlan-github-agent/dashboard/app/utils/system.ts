@@ -1,6 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
-import type { OctorunBridgeStatus } from '../../../src/octorun-bridge-status.ts'
+import type { OctorunBridgeProvider, OctorunBridgeStatus } from '../../../src/octorun-bridge-status.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -391,14 +391,44 @@ export function batchRow(batch: Batch): BatchRow {
   }
 }
 
+export interface OctorunBridgeProviderRow {
+  id: string
+  kind: string
+  label: string
+  ready: boolean
+  tone: 'success' | 'warning'
+  statusLabel: string
+  detail: string | null
+}
+
 export interface OctorunBridgePresentation {
   label: string
   tone: 'success' | 'warning'
   relayHost: string
-  connectedBridges: number
-  activeJobs: number
+  connectedBridges: number | null
+  activeJobs: number | null
+  providers: OctorunBridgeProviderRow[]
   detail: string | null
   checkedAt: string
+}
+
+const bridgeProviderLabels: Record<string, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  agy: 'Antigravity',
+  ollama: 'Ollama',
+}
+
+function formatBridgeProviders(providers: OctorunBridgeProvider[]): OctorunBridgeProviderRow[] {
+  return providers.map(provider => ({
+    id: provider.id,
+    kind: provider.kind,
+    label: bridgeProviderLabels[provider.kind] ?? provider.kind,
+    ready: provider.ready,
+    tone: provider.ready ? 'success' : 'warning',
+    statusLabel: provider.ready ? 'Ready' : 'Login needed',
+    detail: provider.detail ?? null,
+  }))
 }
 
 function relayHostname(relayUrl: string): string {
@@ -421,6 +451,7 @@ export function octorunBridgePresentation(status: OctorunBridgeStatus | undefine
       relayHost,
       connectedBridges: status.connectedWorkers,
       activeJobs: status.activeJobs,
+      providers: formatBridgeProviders(status.providers),
       detail: null,
       checkedAt: status.checkedAt,
     }
@@ -432,6 +463,7 @@ export function octorunBridgePresentation(status: OctorunBridgeStatus | undefine
       relayHost,
       connectedBridges: 0,
       activeJobs: status.activeJobs,
+      providers: formatBridgeProviders(status.providers),
       detail: 'No local bridge is connected to the relay. Check octorun-bridge.service on Hogwild.',
       checkedAt: status.checkedAt,
     }
@@ -440,8 +472,9 @@ export function octorunBridgePresentation(status: OctorunBridgeStatus | undefine
     label: 'Unavailable',
     tone: 'warning',
     relayHost,
-    connectedBridges: 0,
-    activeJobs: 0,
+    connectedBridges: null,
+    activeJobs: null,
+    providers: [],
     detail: status.reason,
     checkedAt: status.checkedAt,
   }
