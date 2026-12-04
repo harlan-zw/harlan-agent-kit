@@ -1472,35 +1472,49 @@ describe('gated Octorun Service review', () => {
     const pullRequest = pullRequestItem({ headSha, baseSha, title: 'feat(html): add jsdom fallback', mergeState: 'clean' })
     const publishedComments: string[] = []
     let recordedRun: RecordReviewRunInput | undefined
+    let trustedRefRequested: string | undefined
+    let capturedToolPolicy: unknown
+    let capturedMediaCount = 0
+    let recordedTurnCount = 0
 
     const worker = createReviewWorker({
-      loadOctorunGateContext: async () => ok({
-        repoContext: {
-          config: {
-            version: 1,
-            review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
-            repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
-            gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
-            checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+      mediaSource: async () => ({
+        images: [{ mime: 'image/png', data: 'iVBORw0KGgo=', label: 'PR screenshot', source: 'https://example.com/a.png' }],
+        unavailable: [],
+      }),
+      loadOctorunGateContext: async (_workspace, trustedRef) => {
+        trustedRefRequested = trustedRef
+        return ok({
+          repoContext: {
+            config: {
+              version: 1,
+              review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+              repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+              gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
+              checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+            },
+            learnings: null,
+            agentsInstructions: null,
           },
-          learnings: null,
-          agentsInstructions: null,
-        },
-        projectValues: {
-          valuesSource: 'vision',
-          vision: '# Non-goals\nNever add a DOM parser.',
-          agents: null,
-          glossaryBanned: null,
-          adrTitles: [],
-        },
-      }),
-      buildOctorunSnapshot: async () => ok({
-        headSha,
-        baseSha,
-        title: pullRequest.title,
-        body: 'Adds jsdom.',
-        files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 30, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
-      }),
+          projectValues: {
+            valuesSource: 'vision',
+            vision: '# Non-goals\nNever add a DOM parser.',
+            agents: null,
+            glossaryBanned: null,
+            adrTitles: [],
+          },
+        })
+      },
+      buildOctorunSnapshot: async (_workspace, input) => {
+        expect(input.body).toContain('PR screenshot')
+        return ok({
+          headSha,
+          baseSha,
+          title: input.title,
+          body: input.body,
+          files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 30, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
+        })
+      },
       runtime: createAgentRuntimeSource({
         configuredProvider: 'codex',
         maximumActiveAgents: 4,
@@ -1508,7 +1522,11 @@ describe('gated Octorun Service review', () => {
           codex: {
             name: 'codex',
             async* runTurn(request) {
+              capturedToolPolicy = request.toolPolicy
+              capturedMediaCount = request.media?.length ?? 0
               expect(request.prompt).toContain('Score direction independently')
+              // Emit cumulative usage updates to verify final turn total is not double-counted.
+              yield { _tag: 'Usage', usage: { _tag: 'Available', input: 10, cachedInput: 0, cacheWrite: 0, output: 5, reasoning: 0 }, scope: 'Turn' }
               yield { _tag: 'Usage', usage: { _tag: 'Available', input: 35, cachedInput: 0, cacheWrite: 0, output: 25, reasoning: 0 }, scope: 'Turn' }
               yield {
                 _tag: 'Message',
@@ -1571,6 +1589,9 @@ describe('gated Octorun Service review', () => {
       },
       store: {
         ...agentTurnLedger,
+        recordAgentTurn: () => {
+          recordedTurnCount++
+        },
         recordExactPullRequestObservation: () => { throw new Error('Unexpected merge observation.') },
         getRepairedHeadFindings: () => [],
         repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
@@ -1614,6 +1635,10 @@ describe('gated Octorun Service review', () => {
     }, new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
+    expect(trustedRefRequested).toBe('main')
+    expect(capturedToolPolicy).toEqual({ _tag: 'Review', baseSha, headSha, workerId: 'worker-1', fence: 1 })
+    expect(capturedMediaCount).toBe(1)
+    expect(recordedTurnCount).toBe(1)
     expect(recordedRun?.direction?._tag).toBe('Misaligned')
     expect(recordedRun?.directionMode).toBe('live')
     expect(recordedRun?.plan?.shortCircuitedByDirection).toBe(true)

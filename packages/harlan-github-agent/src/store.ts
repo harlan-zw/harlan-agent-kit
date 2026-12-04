@@ -10096,9 +10096,12 @@ export function openJournalStore(
     const gates = JSON.stringify(input.gates)
     const findings = JSON.stringify(input.findings)
     const usage = JSON.stringify(runUsage)
+    const directionJson = input.direction === undefined || input.direction === null ? null : JSON.stringify(input.direction)
+    const directionModeValue = input.directionMode ?? null
+    const planJson = input.plan === undefined || input.plan === null ? null : JSON.stringify(input.plan)
     // The digest names the Revision the Agent claimed, so a retry after the
     // base branch moved still reads as the same run.
-    const contentDigest = digest(JSON.stringify({
+    const baseDigestPayload = {
       repository: input.repository,
       pullRequestNumber: input.pullRequestNumber,
       revisionId: input.revisionId,
@@ -10115,17 +10118,31 @@ export function openJournalStore(
       gates: input.gates,
       outcome,
       findings: input.findings,
-      ...(input.direction === undefined || input.direction === null ? {} : { direction: input.direction }),
-      ...(input.directionMode === undefined || input.directionMode === null ? {} : { directionMode: input.directionMode }),
-      ...(input.plan === undefined || input.plan === null ? {} : { plan: input.plan }),
+    }
+    const legacyContentDigest = digest(JSON.stringify(baseDigestPayload))
+    const contentDigest = digest(JSON.stringify({
+      ...baseDigestPayload,
+      ...(directionJson === null ? {} : { direction: input.direction }),
+      ...(directionModeValue === null ? {} : { directionMode: directionModeValue }),
+      ...(planJson === null ? {} : { plan: input.plan }),
     }))
 
     database.exec('BEGIN IMMEDIATE')
     try {
-      const existing = database.prepare('SELECT content_digest FROM review_runs WHERE id = ?').get(input.id) as { content_digest: string } | undefined
+      const existing = database.prepare('SELECT content_digest, direction_json, direction_mode, plan_json FROM review_runs WHERE id = ?').get(input.id) as {
+        content_digest: string
+        direction_json: string | null
+        direction_mode: string | null
+        plan_json: string | null
+      } | undefined
       if (existing !== undefined) {
         database.exec('COMMIT')
-        return existing.content_digest === contentDigest
+        const matchesCurrent = existing.content_digest === contentDigest
+        const matchesLegacy = existing.content_digest === legacyContentDigest
+          && existing.direction_json === directionJson
+          && existing.direction_mode === directionModeValue
+          && existing.plan_json === planJson
+        return matchesCurrent || matchesLegacy
           ? { _tag: 'Duplicate', reviewRunId: input.id }
           : { _tag: 'Conflict', reviewRunId: input.id }
       }

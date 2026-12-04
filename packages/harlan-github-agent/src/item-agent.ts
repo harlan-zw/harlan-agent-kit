@@ -1848,7 +1848,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: task.repositoryMapping.checkout })
       const media = await snapshotMedia(options.mediaSource, task.repository, snapshot.value, signal)
       const loadOctorunGate = options.loadOctorunGateContext ?? loadTrustedOctorunGateContextFromGit
-      const octorunGate = await loadOctorunGate(workspace.value.path, task.pullRequest.baseSha, signal)
+      const octorunGate = await loadOctorunGate(workspace.value.path, task.repositoryMapping.defaultBranch, signal)
       if (octorunGate._tag === 'Err')
         return octorunGate
 
@@ -1860,10 +1860,16 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       let plan: ReviewPlanSummary | null = null
 
       if (octorunGate.value !== null) {
+        const discussionLines = snapshot.value.findingDiscussions.length === 0
+          ? ''
+          : `\n\nPrior finding discussions:\n${JSON.stringify(snapshot.value.findingDiscussions).slice(0, 8_000)}`
+        const mediaLines = mediaEvidenceLines(media)
+        const enrichedBody = `${snapshot.value.body}${mediaLines ? `\n\n${mediaLines}` : ''}${discussionLines}`.slice(0, 60_000)
+
         const buildSnapshot = options.buildOctorunSnapshot ?? buildOctorunSnapshotFromGit
         const octorunSnapshot = await buildSnapshot(workspace.value.path, {
           title: snapshot.value.pullRequest.title,
-          body: snapshot.value.body,
+          body: enrichedBody,
           baseSha: task.pullRequest.baseSha,
           headSha: task.pullRequest.headSha,
         }, signal)
@@ -1880,6 +1886,11 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
           provider: reviewRuntime.provider,
           model: reviewRuntime.profile.roles.adversarial_review.model,
           workspace: workspace.value.path,
+          toolPolicy: { _tag: 'Review', baseSha: task.pullRequest.baseSha, headSha: task.pullRequest.headSha, workerId: task.state.workerId, fence: task.state.fence },
+          media: media.images,
+          taskId: task.id,
+          signal,
+          now: options.now,
           ...(reviewRuntime.profile.roles.adversarial_review.reasoningEffort === undefined
             ? {}
             : { reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort }),
@@ -1890,6 +1901,24 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
             totalCacheWrite += sample.cacheWrite
             totalOutput += sample.output
             totalReasoning += sample.reasoning
+          },
+          onTurnCompleted(turnRecord) {
+            options.store.recordAgentTurn({
+              id: randomUUID(),
+              taskId: task.id,
+              role: 'adversarial_review',
+              repository: task.repository,
+              itemNumber: task.pullRequestNumber,
+              provider: reviewRuntime.profile.provider,
+              model: reviewRuntime.profile.roles.adversarial_review.model,
+              reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
+              sessionId: turnRecord.sessionId,
+              startedAt: turnRecord.startedAt,
+              completedAt: turnRecord.completedAt,
+              outcome: turnRecord.outcome,
+              usage: turnRecord.usage,
+              sessionTotal: turnRecord.usage._tag === 'Available' ? turnRecord.usage : null,
+            })
           },
         })
         const octorunResult = await runOctorunServiceReview({

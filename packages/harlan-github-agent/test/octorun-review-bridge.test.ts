@@ -186,7 +186,7 @@ describe('octorun review bridge', () => {
       await git('commit', '-m', 'pr change')
       const headSha = (await git('rev-parse', 'HEAD')).stdout.trim()
 
-      const loaded = await loadTrustedOctorunGateContextFromGit(dir, baseSha)
+      const loaded = await loadTrustedOctorunGateContextFromGit(dir, 'main')
       expect(loaded._tag).toBe('Ok')
       if (loaded._tag !== 'Ok' || loaded.value === null)
         throw new Error('Expected trusted base gate context.')
@@ -194,6 +194,25 @@ describe('octorun review bridge', () => {
       expect(loaded.value.repoContext.config.gate?.directionMode).toBe('live')
       expect(loaded.value.projectValues.vision).toContain('Zero DOM dependencies.')
       expect(loaded.value.projectValues.vision).not.toContain('Allow everything.')
+
+      // Incomplete Octorun reports must fail the Review gate rather than passing READY.
+      const incompleteAdapted = adaptOctorunReportToReviewResponse({
+        headSha,
+        baseSha,
+        scope: { _tag: 'Full', reason: 'initial' },
+        coverage: 'incomplete',
+        outcome: 'incomplete',
+        findings: [],
+        fingerprints: [],
+        repeated: 0,
+        rejected: 0,
+        omittedFiles: 5,
+        omittedFindings: 0,
+        previousFingerprints: [],
+      })
+      expect(incompleteAdapted.premise.verdict).toBe('wrong')
+      expect(incompleteAdapted.findings).toHaveLength(1)
+      expect(incompleteAdapted.findings[0]?.impact).toBe(90)
 
       const snapshot = await buildOctorunSnapshotFromGit(dir, {
         title: 'feat(core): update index',

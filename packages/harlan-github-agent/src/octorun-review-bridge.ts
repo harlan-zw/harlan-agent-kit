@@ -1,5 +1,6 @@
 import type { DirectionAssessment, DirectionMode, LoadedRepoContext, AgentProvider as OctorunAgentProvider, ProjectValuesContext, ProofMode, ReviewFile, ReviewPlanSummary, ReviewReport, ReviewSnapshot } from '@harlan-zw/octorun'
-import type { AgentProvider } from './agent-provider.ts'
+import type { AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
+import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -57,7 +58,19 @@ export interface ServiceProviderAdapterOptions {
   model: string
   workspace: string
   reasoningEffort?: string
+  toolPolicy?: AgentTurnRequest['toolPolicy']
+  media?: readonly AgentMedia[]
+  taskId?: string
+  signal?: AbortSignal
+  now?: () => Date
   onUsage?: (usage: ServiceProviderUsageSample) => void
+  onTurnCompleted?: (turn: {
+    startedAt: string
+    completedAt: string
+    outcome: 'Answered' | 'Failed'
+    usage: AgentTokenUsage
+    sessionId: string | null
+  }) => void
 }
 
 /**
@@ -65,49 +78,77 @@ export interface ServiceProviderAdapterOptions {
  * `AgentProvider` contract so the Service can run Octorun review workflows directly.
  */
 export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOptions): OctorunAgentProvider {
+  const now = options.now ?? (() => new Date())
   return {
     id: `service:${options.provider.name}`,
     inputTokenOverhead: 512,
     async generate(request) {
+      const effectiveSignal = options.signal ? AbortSignal.any([request.signal, options.signal]) : request.signal
+      if (effectiveSignal.aborted)
+        return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+
+      const startedAt = now().toISOString()
       const prompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
       let lastMessage = ''
-      let inputTokens = 0
-      let outputTokens = 0
+      let lastUsage: ServiceProviderUsageSample | null = null
+      let lastSessionId: string | null = null
       let failureReason: string | null = null
-      for await (const event of options.provider.runTurn({
-        model: options.model,
-        outputSchema: { type: 'object' },
-        prompt,
-        ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-        sessionId: null,
-        signal: request.signal,
-        workspace: request.workspace ?? options.workspace,
-      })) {
-        if (event._tag === 'Message') {
-          lastMessage = event.text
-        }
-        else if (event._tag === 'Usage') {
-          if (event.usage._tag === 'Available') {
-            inputTokens = event.usage.input
-            outputTokens = event.usage.output
-            options.onUsage?.({
-              input: event.usage.input,
-              cachedInput: event.usage.cachedInput,
-              cacheWrite: event.usage.cacheWrite,
-              output: event.usage.output,
-              reasoning: event.usage.reasoning,
-            })
+      let answered = false
+      try {
+        for await (const event of options.provider.runTurn({
+          model: options.model,
+          outputSchema: { type: 'object' },
+          prompt,
+          ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
+          ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
+          ...(options.media && options.media.length > 0 ? { media: options.media } : {}),
+          ...(options.taskId ? { taskId: options.taskId } : {}),
+          sessionId: null,
+          signal: effectiveSignal,
+          workspace: request.workspace ?? options.workspace,
+        })) {
+          if (event._tag === 'SessionStarted') {
+            lastSessionId = event.sessionId
+          }
+          else if (event._tag === 'Message') {
+            lastMessage = event.text
+          }
+          else if (event._tag === 'Usage') {
+            if (event.usage._tag === 'Available') {
+              lastUsage = {
+                input: event.usage.input,
+                cachedInput: event.usage.cachedInput,
+                cacheWrite: event.usage.cacheWrite,
+                output: event.usage.output,
+                reasoning: event.usage.reasoning,
+              }
+            }
+          }
+          else if (event._tag === 'Failed') {
+            failureReason = event.reason
           }
         }
-        else if (event._tag === 'Failed') {
-          failureReason = event.reason
-        }
+        const usagePayload = { inputTokens: lastUsage?.input ?? 0, outputTokens: lastUsage?.output ?? 0, costUsd: null }
+        if (effectiveSignal.aborted)
+          return octorunErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
+        if (failureReason !== null)
+          return octorunErr({ _tag: 'Transient', message: failureReason, usage: usagePayload })
+        if (!lastMessage.trim())
+          return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
+        answered = true
+        return octorunOk({ text: lastMessage, usage: usagePayload })
       }
-      if (failureReason !== null)
-        return octorunErr({ _tag: 'Transient', message: failureReason, usage: { inputTokens, outputTokens, costUsd: null } })
-      if (!lastMessage.trim())
-        return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: { inputTokens, outputTokens, costUsd: null } })
-      return octorunOk({ text: lastMessage, usage: { inputTokens, outputTokens, costUsd: null } })
+      finally {
+        if (lastUsage !== null)
+          options.onUsage?.(lastUsage)
+        options.onTurnCompleted?.({
+          startedAt,
+          completedAt: now().toISOString(),
+          outcome: answered ? 'Answered' : 'Failed',
+          usage: lastUsage === null ? { _tag: 'Unavailable' } : { _tag: 'Available', ...lastUsage },
+          sessionId: lastSessionId,
+        })
+      }
     },
   }
 }
@@ -272,56 +313,111 @@ export interface AdaptedOctorunReview {
 
 const HEX_SHA_PATTERN = /^[a-f0-9]{40,64}$/i
 
-async function readTrustedGitFile(workspacePath: string, baseSha: string, filePath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string | null>>> {
-  if (!HEX_SHA_PATTERN.test(baseSha))
+async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--is-inside-work-tree'], {
+      maxBuffer: 4096,
+      signal,
+    })
+    return stdout.trim() === 'true'
+  }
+  catch {
+    // Non-git test workspace directories cleanly bypass Octorun Git discovery.
+    return false
+  }
+}
+
+async function resolveTrustedCommit(workspacePath: string, trustedRef: string, signal?: AbortSignal): Promise<Result<string, string>> {
+  const candidates = HEX_SHA_PATTERN.test(trustedRef)
+    ? [`${trustedRef}^{commit}`]
+    : [`refs/remotes/origin/${trustedRef}^{commit}`, `refs/heads/${trustedRef}^{commit}`, `${trustedRef}^{commit}`]
+  for (const candidate of candidates) {
+    try {
+      const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--verify', '--quiet', candidate], {
+        maxBuffer: 4096,
+        signal,
+      })
+      const sha = stdout.trim()
+      if (HEX_SHA_PATTERN.test(sha))
+        return ok(sha)
+    }
+    catch {
+      // Try next trusted ref candidate.
+    }
+  }
+  return err(`Could not resolve trusted default branch ref "${trustedRef}" in ${workspacePath}.`)
+}
+
+async function gitObjectExists(workspacePath: string, spec: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    await execFileAsync('git', ['-C', workspacePath, 'cat-file', '-e', spec], { maxBuffer: 4096, signal })
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+async function readTrustedGitFile(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string | null>> | ReturnType<typeof octorunErr>> {
+  const spec = `${trustedSha}:${filePath}`
+  if (!await gitObjectExists(workspacePath, spec, signal))
     return octorunOk(null)
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'show', `${baseSha}:${filePath}`], {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'show', spec], {
       maxBuffer: 1_048_576,
       signal,
     })
     return octorunOk(stdout)
   }
-  catch {
-    // Missing file, uninitialized test workspace, or absent base object reads as null.
-    return octorunOk(null)
+  catch (error) {
+    return octorunErr({ _tag: 'Transient', message: `Could not read trusted base file ${filePath}: ${error instanceof Error ? error.message : String(error)}` })
   }
 }
 
-async function listTrustedGitDir(workspacePath: string, baseSha: string, dirPath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string[]>>> {
-  if (!HEX_SHA_PATTERN.test(baseSha))
+async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirPath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string[]>> | ReturnType<typeof octorunErr>> {
+  const spec = `${trustedSha}:${dirPath}`
+  if (!await gitObjectExists(workspacePath, spec, signal))
     return octorunOk([])
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', '--name-only', `${baseSha}:${dirPath}`], {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', '--name-only', spec], {
       maxBuffer: 262_144,
       signal,
     })
     return octorunOk(stdout.split('\n').map(line => line.trim()).filter(Boolean))
   }
-  catch {
-    // Missing directory at base commit reads as empty.
-    return octorunOk([])
+  catch (error) {
+    return octorunErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}` })
   }
 }
 
 /**
- * Reads trusted default-branch `.octorun.yaml` and repository filter docs strictly from `baseSha`.
+ * Reads trusted default-branch `.octorun.yaml` and repository filter docs strictly from
+ * the repository's default branch ref (or verified commit SHA), never from an unmerged PR
+ * head or stacked parent branch.
  *
- * Returns `ok(null)` when `.octorun.yaml` is absent or neither `gate.enabled` nor `checks`
- * is configured, so repositories without Octorun gate config stay on the existing review path.
+ * Returns `ok(null)` when the workspace is not a Git repository, `.octorun.yaml` is absent
+ * on the trusted ref, or neither `gate.enabled` nor `checks` is configured.
  */
 export async function loadTrustedOctorunGateContextFromGit(
   workspacePath: string,
-  baseSha: string,
+  trustedDefaultRef: string,
   signal?: AbortSignal,
 ): Promise<Result<TrustedOctorunGateContext | null, string>> {
-  const rawConfig = await readTrustedGitFile(workspacePath, baseSha, '.octorun.yaml', signal)
+  if (!await isGitWorktree(workspacePath, signal))
+    return ok(null)
+
+  const resolved = await resolveTrustedCommit(workspacePath, trustedDefaultRef, signal)
+  if (resolved._tag === 'Err')
+    return resolved
+  const trustedSha = resolved.value
+
+  const rawConfig = await readTrustedGitFile(workspacePath, trustedSha, '.octorun.yaml', signal)
   if (rawConfig._tag === 'Err')
     return err(rawConfig.error.message)
   if (rawConfig.value === null)
     return ok(null)
 
-  const repoContext = await loadTrustedRepoContext(path => readTrustedGitFile(workspacePath, baseSha, path, signal))
+  const repoContext = await loadTrustedRepoContext(path => readTrustedGitFile(workspacePath, trustedSha, path, signal))
   if (repoContext._tag === 'Err')
     return err(repoContext.error.message)
 
@@ -331,8 +427,8 @@ export async function loadTrustedOctorunGateContextFromGit(
     return ok(null)
 
   const projectValues = await loadTrustedProjectValues(
-    path => readTrustedGitFile(workspacePath, baseSha, path, signal),
-    dirPath => listTrustedGitDir(workspacePath, baseSha, dirPath, signal),
+    path => readTrustedGitFile(workspacePath, trustedSha, path, signal),
+    dirPath => listTrustedGitDir(workspacePath, trustedSha, dirPath, signal),
   )
   if (projectValues._tag === 'Err')
     return err(projectValues.error.message)
@@ -361,8 +457,67 @@ function extractUnifiedPatch(rawDiff: string): string | null {
   return rawDiff.slice(hunkStart + 1)
 }
 
+function parseNulSeparatedNumstat(raw: string): Map<string, { additions: number, deletions: number }> {
+  const counts = new Map<string, { additions: number, deletions: number }>()
+  const tokens = raw.split('\0')
+  let index = 0
+  while (index < tokens.length) {
+    const token = tokens[index]
+    if (!token) {
+      index++
+      continue
+    }
+    const parts = token.split('\t')
+    const added = parts[0] === '-' ? 0 : Number.parseInt(parts[0] ?? '0', 10) || 0
+    const deleted = parts[1] === '-' ? 0 : Number.parseInt(parts[1] ?? '0', 10) || 0
+    const inlinePath = parts.slice(2).join('\t')
+    if (inlinePath.length > 0) {
+      counts.set(inlinePath, { additions: added, deletions: deleted })
+      index++
+    }
+    else {
+      // Rename/copy record with `-z`: empty path in header, then oldPath\0newPath\0.
+      const newPath = tokens[index + 2] ?? ''
+      if (newPath)
+        counts.set(newPath, { additions: added, deletions: deleted })
+      index += 3
+    }
+  }
+  return counts
+}
+
+function parseNulSeparatedNameStatus(raw: string): Array<{ status: string, path: string, previousPath?: string }> {
+  const entries: Array<{ status: string, path: string, previousPath?: string }> = []
+  const tokens = raw.split('\0')
+  let index = 0
+  while (index < tokens.length) {
+    const code = tokens[index]
+    if (!code) {
+      index++
+      continue
+    }
+    if (code.startsWith('R') || code.startsWith('C')) {
+      const previousPath = tokens[index + 1]
+      const path = tokens[index + 2]
+      if (previousPath && path)
+        entries.push({ status: mapGitStatus(code), previousPath, path })
+      index += 3
+    }
+    else {
+      const path = tokens[index + 1]
+      if (path)
+        entries.push({ status: mapGitStatus(code), path })
+      index += 2
+    }
+  }
+  return entries
+}
+
 /**
  * Builds an Octorun `ReviewSnapshot` from the verified local Git worktree diff (`baseSha...headSha`).
+ *
+ * Preserves every changed path (up to Octorun's 3000-file snapshot limit) so Stage 0 gate
+ * rules never miss protected or specialized paths past file 60, marking omitted patches as truncated.
  */
 export async function buildOctorunSnapshotFromGit(
   workspacePath: string,
@@ -376,8 +531,8 @@ export async function buildOctorunSnapshotFromGit(
   let numstatRaw: string
   try {
     const [ns, num] = await Promise.all([
-      execFileAsync('git', ['-C', workspacePath, 'diff', '--name-status', '-M', range], { maxBuffer: 4 * 1024 * 1024, signal }),
-      execFileAsync('git', ['-C', workspacePath, 'diff', '--numstat', '-M', range], { maxBuffer: 4 * 1024 * 1024, signal }),
+      execFileAsync('git', ['-C', workspacePath, 'diff', '--name-status', '-M', '-z', range], { maxBuffer: 4 * 1024 * 1024, signal }),
+      execFileAsync('git', ['-C', workspacePath, 'diff', '--numstat', '-M', '-z', range], { maxBuffer: 4 * 1024 * 1024, signal }),
     ])
     nameStatusRaw = ns.stdout
     numstatRaw = num.stdout
@@ -386,42 +541,19 @@ export async function buildOctorunSnapshotFromGit(
     return err(`Could not read Git diff for Octorun review: ${error instanceof Error ? error.message : String(error)}`)
   }
 
-  const counts = new Map<string, { additions: number, deletions: number }>()
-  for (const line of numstatRaw.split('\n')) {
-    if (!line.trim())
-      continue
-    const [added, deleted, ...rest] = line.split('\t')
-    const rawPath = rest.join('\t').trim()
-    if (!rawPath)
-      continue
-    counts.set(rawPath, {
-      additions: added === '-' ? 0 : Number.parseInt(added ?? '0', 10) || 0,
-      deletions: deleted === '-' ? 0 : Number.parseInt(deleted ?? '0', 10) || 0,
-    })
-  }
-
-  const entries: Array<{ status: string, path: string, previousPath?: string }> = []
-  for (const line of nameStatusRaw.split('\n')) {
-    if (!line.trim())
-      continue
-    const parts = line.split('\t')
-    const code = parts[0] ?? 'M'
-    if ((code.startsWith('R') || code.startsWith('C')) && parts.length >= 3) {
-      entries.push({ status: mapGitStatus(code), previousPath: parts[1]!, path: parts[2]! })
-    }
-    else if (parts.length >= 2) {
-      entries.push({ status: mapGitStatus(code), path: parts[1]! })
-    }
-  }
+  const counts = parseNulSeparatedNumstat(numstatRaw)
+  const entries = parseNulSeparatedNameStatus(nameStatusRaw)
 
   const files: ReviewFile[] = []
   let remainingPatchBytes = 120_000
-  for (const entry of entries.slice(0, 60)) {
+  const maxPatchedFiles = 60
+  for (const [index, entry] of entries.slice(0, 3000).entries()) {
     let patch: string | null = null
     let truncated = false
-    if (remainingPatchBytes > 0) {
+    if (index < maxPatchedFiles && remainingPatchBytes > 0) {
+      const diffPaths = entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]
       try {
-        const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'diff', '-U3', range, '--', entry.path], {
+        const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'diff', '-M', '-U3', range, '--', ...diffPaths], {
           maxBuffer: 1_048_576,
           signal,
         })
@@ -492,7 +624,7 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
   }))
 
   const liveMisaligned = report.directionMode === 'live' && report.direction?._tag === 'Misaligned'
-  if (liveMisaligned && findings.length === 0 && report.direction?._tag === 'Misaligned') {
+  if (liveMisaligned && !findings.some(finding => finding.impact > 80) && report.direction?._tag === 'Misaligned') {
     findings.push({
       identity: `direction-misaligned:${report.direction.basis}`,
       impact: 95,
@@ -505,9 +637,25 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
     })
   }
 
+  const incompleteCoverage = report.outcome === 'incomplete' || report.coverage === 'incomplete'
+  if (incompleteCoverage && !findings.some(finding => finding.impact > 80)) {
+    findings.push({
+      identity: 'incomplete-review-coverage',
+      impact: 90,
+      line: null,
+      nextAction: 'Inspect the omitted or truncated files manually before merging.',
+      path: '.octorun.yaml',
+      proof: `Octorun finished with incomplete coverage (${report.omittedFiles} omitted files, ${report.omittedFindings} omitted findings).`,
+      regressionTest: null,
+      summary: 'Review coverage was incomplete',
+    })
+  }
+
   const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
     ? { verdict: 'wrong', reason: report.direction.reason }
-    : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
+    : incompleteCoverage && !report.findings.some(finding => (finding.impact ?? severityImpact(finding.severity)) > 80)
+      ? { verdict: 'wrong', reason: 'Incomplete review coverage prevents passing the Review gate.' }
+      : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
 
   const mergeRisk: AdaptedOctorunReview['mergeRisk'] = report.mergeRisk === undefined
     ? undefined
