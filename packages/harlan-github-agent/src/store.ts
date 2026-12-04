@@ -10115,6 +10115,9 @@ export function openJournalStore(
       gates: input.gates,
       outcome,
       findings: input.findings,
+      ...(input.direction === undefined || input.direction === null ? {} : { direction: input.direction }),
+      ...(input.directionMode === undefined || input.directionMode === null ? {} : { directionMode: input.directionMode }),
+      ...(input.plan === undefined || input.plan === null ? {} : { plan: input.plan }),
     }))
 
     database.exec('BEGIN IMMEDIATE')

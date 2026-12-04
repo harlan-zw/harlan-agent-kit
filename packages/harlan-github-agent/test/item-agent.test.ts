@@ -1464,3 +1464,162 @@ describe('issue triage snapshot guard', () => {
     expect(issueMovedUnderTriage(issue, { state: 'open', title: 'Renamed by a person' })).toBe(true)
   })
 })
+
+describe('gated Octorun Service review', () => {
+  it('routes createReviewWorker through gated Octorun when trusted .octorun.yaml enables gate and persists Direction + plan', async () => {
+    const headSha = 'a'.repeat(40)
+    const baseSha = 'b'.repeat(40)
+    const pullRequest = pullRequestItem({ headSha, baseSha, title: 'feat(html): add jsdom fallback', mergeState: 'clean' })
+    const publishedComments: string[] = []
+    let recordedRun: RecordReviewRunInput | undefined
+
+    const worker = createReviewWorker({
+      loadOctorunGateContext: async () => ok({
+        repoContext: {
+          config: {
+            version: 1,
+            review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+            repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+            gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
+            checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+          },
+          learnings: null,
+          agentsInstructions: null,
+        },
+        projectValues: {
+          valuesSource: 'vision',
+          vision: '# Non-goals\nNever add a DOM parser.',
+          agents: null,
+          glossaryBanned: null,
+          adrTitles: [],
+        },
+      }),
+      buildOctorunSnapshot: async () => ok({
+        headSha,
+        baseSha,
+        title: pullRequest.title,
+        body: 'Adds jsdom.',
+        files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 30, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
+      }),
+      runtime: createAgentRuntimeSource({
+        configuredProvider: 'codex',
+        maximumActiveAgents: 4,
+        providers: {
+          codex: {
+            name: 'codex',
+            async* runTurn(request) {
+              expect(request.prompt).toContain('Score direction independently')
+              yield { _tag: 'Usage', usage: { _tag: 'Available', input: 35, cachedInput: 0, cacheWrite: 0, output: 25, reasoning: 0 }, scope: 'Turn' }
+              yield {
+                _tag: 'Message',
+                text: JSON.stringify({
+                  score: 20,
+                  verdict: 'misaligned',
+                  basis: 'vision',
+                  reason: 'Adds jsdom against VISION.md non-goals.',
+                  alternative: 'Parse tags in the streaming tokenizer.',
+                  citedDoc: 'VISION.md',
+                }),
+              }
+              yield { _tag: 'TurnCompleted' }
+            },
+          },
+          opencode: stubProvider([], undefined, 'opencode'),
+          agy: stubProvider([], undefined, 'agy'),
+        },
+        selection: () => ({ _tag: 'FollowsConfiguration' }),
+      }),
+      github: {
+        consumeApprovalLabel: () => Promise.resolve(ok(undefined)),
+        editReviewStatus: () => Promise.reject(new Error('Unexpected edit.')),
+        upsertReviewCheckRun: () => Promise.reject(new Error('Unexpected check run.')),
+        upsertIssueTriageComment: () => Promise.reject(new Error('Unexpected triage comment.')),
+        upsertReviewStatus: () => Promise.reject(new Error('Unexpected review status.')),
+        ensureApprovalLabel: () => Promise.resolve(ok(undefined)),
+        clearAgentLabels: () => Promise.resolve(ok(undefined)),
+        clearRunningLabel: () => Promise.resolve(ok(undefined)),
+        listRunningLabelledItems: () => Promise.resolve(ok([])),
+        stampAgentLabel: () => Promise.resolve(ok(undefined)),
+        findOpenPullRequestForBranch: () => Promise.reject(new Error('Unexpected PR lookup.')),
+        getFailedJobContext: () => Promise.reject(new Error('Unexpected job log.')),
+        getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue read.')),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({
+          baseChecks: { _tag: 'Available', checks: [] },
+          body: 'Adds jsdom.',
+          checks: { _tag: 'Available', checks: [] },
+          comments: [],
+          priorAutomatedReview: { _tag: 'None' },
+          pullRequest,
+          findingDiscussions: [],
+          requiredChecks: { _tag: 'None' },
+          reviews: [],
+        })),
+      },
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+      preflightRepair: () => Promise.resolve(ok(undefined)),
+      status: {
+        publish: (_task, kind, body) => {
+          if (kind === 'terminal')
+            publishedComments.push(body)
+          return Promise.resolve(ok({ commentId: 99, url: 'https://github.com/harlan-zw/mdream/pull/24#issuecomment-99' }))
+        },
+      },
+      triageStatus: {
+        publish: () => Promise.reject(new Error('Unexpected triage publish.')),
+      },
+      store: {
+        ...agentTurnLedger,
+        recordExactPullRequestObservation: () => { throw new Error('Unexpected merge observation.') },
+        getRepairedHeadFindings: () => [],
+        repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
+        getRevisionFiles: () => null,
+        getWorkerSession: () => null,
+        storedReviewForHead: () => ({ _tag: 'None' }),
+        queueReviewFixTaskForReview: () => { throw new Error('Dismissal must not queue Repair.') },
+        recordIncident: () => { throw new Error('Unexpected Incident.') },
+        recordReviewRun: (input) => {
+          recordedRun = input
+          return { _tag: 'Inserted', reviewRunId: input.id }
+        },
+        recordReviewPublication: input => ({ _tag: 'Inserted', publicationId: input.id }),
+        saveWorkerSession: () => undefined,
+        queueBaselineRepairForReview: () => { throw new Error('Healthy base CI must not queue Baseline repair.') },
+        retireBaselineRepairForReview: () => 0,
+        supersedeReviewRun: input => ({ _tag: 'Inserted', reviewRunId: input.id }),
+        updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
+      },
+      workspaces: {
+        prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/octorun-gated-review', baseSha, headSha })),
+        verifyReview: () => Promise.resolve(ok(undefined)),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'review-task-gated',
+      kind: 'adversarial_review',
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 24,
+      revisionId: 'revision-1',
+      rerun: { _tag: 'NotRequested' },
+      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-12-04T01:00:00.000Z' },
+      updatedAt: '2026-12-04T00:00:00.000Z',
+      repositoryMapping: repositoryMapping({ github: 'harlan-zw/mdream' }),
+      pullRequest,
+    }, new AbortController().signal)
+
+    expect(result._tag).toBe('Ok')
+    expect(recordedRun?.direction?._tag).toBe('Misaligned')
+    expect(recordedRun?.directionMode).toBe('live')
+    expect(recordedRun?.plan?.shortCircuitedByDirection).toBe(true)
+    expect(recordedRun?.plan?.mergeProofEligible).toBe(false)
+    expect(recordedRun?.usage).toEqual({ _tag: 'Available', input: 35, cachedInput: 0, cacheWrite: 0, output: 25, reasoning: 0 })
+    expect(publishedComments[0]).toContain('Direction: **Misaligned** `20/100` (`vision` · `VISION.md`).')
+    expect(publishedComments[0]).toContain('Alternative: Parse tags in the streaming tokenizer.')
+  })
+})

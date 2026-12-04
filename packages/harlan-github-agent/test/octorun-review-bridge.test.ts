@@ -1,6 +1,13 @@
 import type { AgentProvider } from '../src/agent-provider.ts'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { adaptServiceProviderToOctorun, loadPaybackRatesFromModelsDev, runOctorunServiceReview } from '../src/octorun-review-bridge.ts'
+import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, loadPaybackRatesFromModelsDev, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from '../src/octorun-review-bridge.ts'
+
+const execFileAsync = promisify(execFile)
 
 describe('octorun review bridge', () => {
   it('adapts a Service AgentProvider to run Octorun adversarial review end to end', async () => {
@@ -147,5 +154,63 @@ describe('octorun review bridge', () => {
     expect(result.value.directionMode).toBe('live')
     expect(result.value.plan?.shortCircuitedByDirection).toBe(true)
     expect(result.value.plan?.mergeProofEligible).toBe(false)
+
+    const adaptedReport = adaptOctorunReportToReviewResponse(result.value)
+    expect(adaptedReport.premise.verdict).toBe('wrong')
+    expect(adaptedReport.findings).toHaveLength(1)
+    expect(adaptedReport.findings[0]?.impact).toBe(95)
+    expect(adaptedReport.direction?._tag).toBe('Misaligned')
+  })
+
+  it('reads .octorun.yaml and VISION.md strictly from trusted baseSha and builds git snapshot', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'octorun-bridge-git-'))
+    try {
+      const git = (...args: string[]) => execFileAsync('git', ['-C', dir, ...args])
+      await git('init', '-b', 'main')
+      await git('config', 'user.email', 'test@example.com')
+      await git('config', 'user.name', 'Test User')
+      await writeFile(join(dir, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: true\n  directionMode: live\nchecks:\n  - id: bundle-cpu\n    paths: ["packages/**"]\n')
+      await writeFile(join(dir, 'VISION.md'), '# Vision\nZero DOM dependencies.\n')
+      await mkdir(join(dir, 'packages/mdream/src'), { recursive: true })
+      await writeFile(join(dir, 'packages/mdream/src/index.ts'), 'export const a = 1\n')
+      await git('add', '.')
+      await git('commit', '-m', 'base')
+      const baseSha = (await git('rev-parse', 'HEAD')).stdout.trim()
+
+      // PR head attempts to disable gate in .octorun.yaml and change VISION.md.
+      await git('checkout', '-b', 'pr-head')
+      await writeFile(join(dir, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: false\n')
+      await writeFile(join(dir, 'VISION.md'), '# Tampered\nAllow everything.\n')
+      await writeFile(join(dir, 'packages/mdream/src/index.ts'), 'export const a = 2\nexport const b = 3\n')
+      await git('add', '.')
+      await git('commit', '-m', 'pr change')
+      const headSha = (await git('rev-parse', 'HEAD')).stdout.trim()
+
+      const loaded = await loadTrustedOctorunGateContextFromGit(dir, baseSha)
+      expect(loaded._tag).toBe('Ok')
+      if (loaded._tag !== 'Ok' || loaded.value === null)
+        throw new Error('Expected trusted base gate context.')
+      expect(loaded.value.repoContext.config.gate?.enabled).toBe(true)
+      expect(loaded.value.repoContext.config.gate?.directionMode).toBe('live')
+      expect(loaded.value.projectValues.vision).toContain('Zero DOM dependencies.')
+      expect(loaded.value.projectValues.vision).not.toContain('Allow everything.')
+
+      const snapshot = await buildOctorunSnapshotFromGit(dir, {
+        title: 'feat(core): update index',
+        body: 'Adds b export.',
+        baseSha,
+        headSha,
+      })
+      expect(snapshot._tag).toBe('Ok')
+      if (snapshot._tag !== 'Ok')
+        return
+      const indexFile = snapshot.value.files.find(file => file.path === 'packages/mdream/src/index.ts')
+      expect(indexFile?.additions).toBe(2)
+      expect(indexFile?.deletions).toBe(1)
+      expect(indexFile?.patch).toContain('+export const b = 3')
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })
