@@ -10137,11 +10137,11 @@ export function openJournalStore(
       } | undefined
       if (existing !== undefined) {
         database.exec('COMMIT')
-        const matchesCurrent = existing.content_digest === contentDigest
-        const matchesLegacy = existing.content_digest === legacyContentDigest
-          && existing.direction_json === directionJson
+        const metadataMatches = existing.direction_json === directionJson
           && existing.direction_mode === directionModeValue
           && existing.plan_json === planJson
+        const matchesCurrent = existing.content_digest === contentDigest && metadataMatches
+        const matchesLegacy = existing.content_digest === legacyContentDigest && metadataMatches
         return matchesCurrent || matchesLegacy
           ? { _tag: 'Duplicate', reviewRunId: input.id }
           : { _tag: 'Conflict', reviewRunId: input.id }

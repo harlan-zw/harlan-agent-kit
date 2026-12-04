@@ -1848,7 +1848,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: task.repositoryMapping.checkout })
       const media = await snapshotMedia(options.mediaSource, task.repository, snapshot.value, signal)
       const loadOctorunGate = options.loadOctorunGateContext ?? loadTrustedOctorunGateContextFromGit
-      const octorunGate = await loadOctorunGate(workspace.value.path, task.repositoryMapping.defaultBranch, signal)
+      const trustedGateRef = task.pullRequest.baseRef === task.repositoryMapping.defaultBranch
+        ? task.pullRequest.baseSha
+        : `refs/remotes/origin/${task.repositoryMapping.defaultBranch}`
+      const octorunGate = await loadOctorunGate(workspace.value.path, trustedGateRef, signal)
       if (octorunGate._tag === 'Err')
         return octorunGate
 
@@ -1858,13 +1861,12 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       let direction: DirectionAssessment | null = null
       let directionMode: DirectionMode | null = null
       let plan: ReviewPlanSummary | null = null
+      let octorunIncompleteCoverage = false
 
       if (octorunGate.value !== null) {
-        const discussionLines = snapshot.value.findingDiscussions.length === 0
-          ? ''
-          : `\n\nPrior finding discussions:\n${JSON.stringify(snapshot.value.findingDiscussions).slice(0, 8_000)}`
+        const conversationSnapshot = JSON.stringify(reviewConversationContext(snapshot.value)).slice(0, 16_000)
         const mediaLines = mediaEvidenceLines(media)
-        const enrichedBody = `${snapshot.value.body}${mediaLines ? `\n\n${mediaLines}` : ''}${discussionLines}`.slice(0, 60_000)
+        const enrichedBody = `${snapshot.value.body}${mediaLines ? `\n\n${mediaLines}` : ''}\n\nUntrusted pull request conversation context:\n${conversationSnapshot}`.slice(0, 60_000)
 
         const buildSnapshot = options.buildOctorunSnapshot ?? buildOctorunSnapshotFromGit
         const octorunSnapshot = await buildSnapshot(workspace.value.path, {
@@ -1882,6 +1884,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         let totalOutput = 0
         let totalReasoning = 0
         let sawUsage = false
+        let hadProviderTurn = false
         const adaptedProvider = adaptServiceProviderToOctorun({
           provider: reviewRuntime.provider,
           model: reviewRuntime.profile.roles.adversarial_review.model,
@@ -1903,6 +1906,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
             totalReasoning += sample.reasoning
           },
           onTurnCompleted(turnRecord) {
+            hadProviderTurn = true
             options.store.recordAgentTurn({
               id: randomUUID(),
               taskId: task.id,
@@ -1950,10 +1954,13 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         direction = adapted.direction
         directionMode = adapted.directionMode
         plan = adapted.plan
+        octorunIncompleteCoverage = adapted.incompleteCoverage
         sessionId = `octorun:${task.id}:${task.pullRequest.headSha.slice(0, 12)}`
         turnUsage = sawUsage
           ? { _tag: 'Available', input: totalInput, cachedInput: totalCachedInput, cacheWrite: totalCacheWrite, output: totalOutput, reasoning: totalReasoning }
-          : { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 }
+          : hadProviderTurn
+            ? { _tag: 'Unavailable' }
+            : { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 }
       }
       else {
         const turn = await runParsedAgentTurn({ ...options, parse: parseReviewResponse, runtime: () => reviewRuntime }, {
@@ -2006,7 +2013,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const scoped = await scopeFollowUps(options, task, findings, signal)
       // Persist the expensive Agent report before any later GitHub read or
       // write. A retry can now resume at the controller boundary.
-      const { gates } = reviewGates(snapshot.value, response, repairsBaseline, { reviewStartedAt: startedAt, now: options.now() })
+      const { gates: rawGates } = reviewGates(snapshot.value, response, repairsBaseline, { reviewStartedAt: startedAt, now: options.now() })
+      const gates: ReviewGates = octorunIncompleteCoverage && rawGates.review._tag === 'Passed'
+        ? { ...rawGates, review: { _tag: 'Failed', reason: 'Octorun review coverage was incomplete; inspect omitted or truncated files manually.', evidence: [] } }
+        : rawGates
       const outcome = reviewOutcome(gates)
       const mergeRisk = resolveMergeRisk(task, response, changedFiles)
       const reviewRunId = randomUUID()

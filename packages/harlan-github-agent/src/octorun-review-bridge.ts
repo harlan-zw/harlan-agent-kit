@@ -73,6 +73,119 @@ export interface ServiceProviderAdapterOptions {
   }) => void
 }
 
+const OCTORUN_DIRECTION_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['score', 'verdict', 'basis', 'reason', 'alternative', 'citedDoc'],
+  properties: {
+    score: { type: 'integer' },
+    verdict: { type: 'string', enum: ['aligned', 'reconsider', 'misaligned'] },
+    basis: { type: ['string', 'null'], enum: ['vision', 'architecture', 'simplicity', null] },
+    reason: { type: 'string' },
+    alternative: { type: ['string', 'null'] },
+    citedDoc: { type: ['string', 'null'] },
+  },
+} as const
+
+const OCTORUN_VERIFY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['accepted'],
+  properties: {
+    accepted: { type: 'array', items: { type: 'string' } },
+  },
+} as const
+
+const OCTORUN_REVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['premise', 'mergeRisk', 'findings'],
+  properties: {
+    premise: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['verdict', 'reason'],
+      properties: {
+        verdict: { type: 'string', enum: ['sound', 'wrong'] },
+        reason: { type: 'string' },
+      },
+    },
+    mergeRisk: {
+      type: ['object', 'null'],
+      additionalProperties: false,
+      required: ['verdict', 'reason'],
+      properties: {
+        verdict: { type: 'string', enum: ['contained', 'reviewable', 'sensitive'] },
+        reason: { type: 'string' },
+      },
+    },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['path', 'side', 'line', 'title', 'body', 'evidence', 'severity', 'confidence', 'impact', 'suggestion'],
+        properties: {
+          path: { type: 'string' },
+          side: { type: 'string', enum: ['LEFT', 'RIGHT'] },
+          line: { type: 'integer' },
+          title: { type: 'string' },
+          body: { type: 'string' },
+          evidence: { type: 'string' },
+          severity: { type: 'string', enum: ['critical', 'high', 'medium', 'low'] },
+          confidence: { type: 'integer' },
+          impact: { type: ['integer', 'null'] },
+          suggestion: { type: ['string', 'null'] },
+        },
+      },
+    },
+  },
+} as const
+
+function octorunStageSchema(systemPrompt: string): unknown {
+  if (systemPrompt.includes('Score direction independently'))
+    return OCTORUN_DIRECTION_SCHEMA
+  if (systemPrompt.includes('Independently challenge'))
+    return OCTORUN_VERIFY_SCHEMA
+  return OCTORUN_REVIEW_SCHEMA
+}
+
+/**
+ * Strips `null` optional fields returned by strict closed schemas (Codex) before
+ * handing review JSON to Octorun's boundary parsers, which expect omitted optional keys.
+ */
+function normalizeReviewJsonForOctorun(raw: string, schema: unknown): string {
+  if (schema !== OCTORUN_REVIEW_SCHEMA)
+    return raw
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  }
+  catch {
+    return raw
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+    return raw
+  const record = { ...(parsed as Record<string, unknown>) }
+  if (record.premise === null)
+    delete record.premise
+  if (record.mergeRisk === null)
+    delete record.mergeRisk
+  if (Array.isArray(record.findings)) {
+    record.findings = record.findings.map((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item))
+        return item
+      const finding = { ...(item as Record<string, unknown>) }
+      if (finding.impact === null)
+        delete finding.impact
+      if (finding.suggestion === null)
+        delete finding.suggestion
+      return finding
+    })
+  }
+  return JSON.stringify(record)
+}
+
 /**
  * Adapts a `harlan-github-agent` provider (Codex, OpenCode, or Agy) to `@harlan-zw/octorun`'s
  * `AgentProvider` contract so the Service can run Octorun review workflows directly.
@@ -88,6 +201,8 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
         return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
 
       const startedAt = now().toISOString()
+      const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
+      const outputSchema = octorunStageSchema(systemPrompt)
       const prompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
       let lastMessage = ''
       let lastUsage: ServiceProviderUsageSample | null = null
@@ -97,7 +212,7 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
       try {
         for await (const event of options.provider.runTurn({
           model: options.model,
-          outputSchema: { type: 'object' },
+          outputSchema,
           prompt,
           ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
           ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
@@ -136,7 +251,7 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
         if (!lastMessage.trim())
           return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
         answered = true
-        return octorunOk({ text: lastMessage, usage: usagePayload })
+        return octorunOk({ text: normalizeReviewJsonForOctorun(lastMessage, outputSchema), usage: usagePayload })
       }
       finally {
         if (lastUsage !== null)
@@ -309,6 +424,7 @@ export interface AdaptedOctorunReview {
   direction: DirectionAssessment | null
   directionMode: DirectionMode | null
   plan: ReviewPlanSummary | null
+  incompleteCoverage: boolean
 }
 
 const HEX_SHA_PATTERN = /^[a-f0-9]{40,64}$/i
@@ -328,42 +444,47 @@ async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promi
 }
 
 async function resolveTrustedCommit(workspacePath: string, trustedRef: string, signal?: AbortSignal): Promise<Result<string, string>> {
-  const candidates = HEX_SHA_PATTERN.test(trustedRef)
-    ? [`${trustedRef}^{commit}`]
-    : [`refs/remotes/origin/${trustedRef}^{commit}`, `refs/heads/${trustedRef}^{commit}`, `${trustedRef}^{commit}`]
-  for (const candidate of candidates) {
-    try {
-      const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--verify', '--quiet', candidate], {
-        maxBuffer: 4096,
-        signal,
-      })
-      const sha = stdout.trim()
-      if (HEX_SHA_PATTERN.test(sha))
-        return ok(sha)
-    }
-    catch {
-      // Try next trusted ref candidate.
-    }
-  }
-  return err(`Could not resolve trusted default branch ref "${trustedRef}" in ${workspacePath}.`)
-}
-
-async function gitObjectExists(workspacePath: string, spec: string, signal?: AbortSignal): Promise<boolean> {
+  const candidate = HEX_SHA_PATTERN.test(trustedRef)
+    ? `${trustedRef}^{commit}`
+    : trustedRef.startsWith('refs/remotes/origin/')
+      ? `${trustedRef}^{commit}`
+      : `refs/remotes/origin/${trustedRef}^{commit}`
   try {
-    await execFileAsync('git', ['-C', workspacePath, 'cat-file', '-e', spec], { maxBuffer: 4096, signal })
-    return true
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'rev-parse', '--verify', '--quiet', candidate], {
+      maxBuffer: 4096,
+      signal,
+    })
+    const sha = stdout.trim()
+    if (HEX_SHA_PATTERN.test(sha))
+      return ok(sha)
   }
   catch {
-    return false
+    // Resolved below as an explicit error; never fall back to a local branch ref.
+  }
+  return err(`Could not resolve trusted remote default branch ref "${candidate}" in ${workspacePath}.`)
+}
+
+async function gitPathExistsInTree(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<Result<boolean, string>> {
+  try {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', trustedSha, '--', `:(literal)${filePath}`], {
+      maxBuffer: 16_384,
+      signal,
+    })
+    return ok(stdout.trim().length > 0)
+  }
+  catch (error) {
+    return err(`Could not inspect trusted tree ${trustedSha} for ${filePath}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
 async function readTrustedGitFile(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string | null>> | ReturnType<typeof octorunErr>> {
-  const spec = `${trustedSha}:${filePath}`
-  if (!await gitObjectExists(workspacePath, spec, signal))
+  const exists = await gitPathExistsInTree(workspacePath, trustedSha, filePath, signal)
+  if (exists._tag === 'Err')
+    return octorunErr({ _tag: 'Transient', message: exists.error })
+  if (!exists.value)
     return octorunOk(null)
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'show', spec], {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'show', `${trustedSha}:${filePath}`], {
       maxBuffer: 1_048_576,
       signal,
     })
@@ -375,11 +496,13 @@ async function readTrustedGitFile(workspacePath: string, trustedSha: string, fil
 }
 
 async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirPath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string[]>> | ReturnType<typeof octorunErr>> {
-  const spec = `${trustedSha}:${dirPath}`
-  if (!await gitObjectExists(workspacePath, spec, signal))
+  const exists = await gitPathExistsInTree(workspacePath, trustedSha, dirPath, signal)
+  if (exists._tag === 'Err')
+    return octorunErr({ _tag: 'Transient', message: exists.error })
+  if (!exists.value)
     return octorunOk([])
   try {
-    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', '--name-only', spec], {
+    const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'ls-tree', '--name-only', `${trustedSha}:${dirPath}`], {
       maxBuffer: 262_144,
       signal,
     })
@@ -543,15 +666,17 @@ export async function buildOctorunSnapshotFromGit(
 
   const counts = parseNulSeparatedNumstat(numstatRaw)
   const entries = parseNulSeparatedNameStatus(nameStatusRaw)
+  if (entries.length > 3000)
+    return err(`Pull request changes ${entries.length} files, exceeding Octorun's 3000-file snapshot limit.`)
 
   const files: ReviewFile[] = []
   let remainingPatchBytes = 120_000
   const maxPatchedFiles = 60
-  for (const [index, entry] of entries.slice(0, 3000).entries()) {
+  for (const [index, entry] of entries.entries()) {
     let patch: string | null = null
     let truncated = false
     if (index < maxPatchedFiles && remainingPatchBytes > 0) {
-      const diffPaths = entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]
+      const diffPaths = (entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]).map(path => `:(literal)${path}`)
       try {
         const { stdout } = await execFileAsync('git', ['-C', workspacePath, 'diff', '-M', '-U3', range, '--', ...diffPaths], {
           maxBuffer: 1_048_576,
@@ -613,7 +738,7 @@ function severityImpact(severity: 'critical' | 'high' | 'medium' | 'low'): numbe
  */
 export function adaptOctorunReportToReviewResponse(report: ReviewReport): AdaptedOctorunReview {
   const findings: AdaptedOctorunReview['findings'] = report.findings.map(finding => ({
-    identity: `${finding.path}:${finding.line}:${finding.fingerprint.slice(0, 12)}`,
+    identity: `${finding.path}:${finding.fingerprint.slice(0, 12)}`,
     impact: finding.impact ?? severityImpact(finding.severity),
     line: finding.line,
     nextAction: finding.suggestion ? `Apply suggested fix:\n${finding.suggestion}` : finding.body,
@@ -638,24 +763,10 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
   }
 
   const incompleteCoverage = report.outcome === 'incomplete' || report.coverage === 'incomplete'
-  if (incompleteCoverage && !findings.some(finding => finding.impact > 80)) {
-    findings.push({
-      identity: 'incomplete-review-coverage',
-      impact: 90,
-      line: null,
-      nextAction: 'Inspect the omitted or truncated files manually before merging.',
-      path: '.octorun.yaml',
-      proof: `Octorun finished with incomplete coverage (${report.omittedFiles} omitted files, ${report.omittedFindings} omitted findings).`,
-      regressionTest: null,
-      summary: 'Review coverage was incomplete',
-    })
-  }
 
   const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
     ? { verdict: 'wrong', reason: report.direction.reason }
-    : incompleteCoverage && !report.findings.some(finding => (finding.impact ?? severityImpact(finding.severity)) > 80)
-      ? { verdict: 'wrong', reason: 'Incomplete review coverage prevents passing the Review gate.' }
-      : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
+    : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
 
   const mergeRisk: AdaptedOctorunReview['mergeRisk'] = report.mergeRisk === undefined
     ? undefined
@@ -689,5 +800,6 @@ export function adaptOctorunReportToReviewResponse(report: ReviewReport): Adapte
     direction: report.direction ?? null,
     directionMode: report.directionMode ?? null,
     plan: report.plan ?? null,
+    incompleteCoverage,
   }
 }

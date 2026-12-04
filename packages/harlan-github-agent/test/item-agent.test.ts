@@ -1635,7 +1635,7 @@ describe('gated Octorun Service review', () => {
     }, new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
-    expect(trustedRefRequested).toBe('main')
+    expect(trustedRefRequested).toBe(baseSha)
     expect(capturedToolPolicy).toEqual({ _tag: 'Review', baseSha, headSha, workerId: 'worker-1', fence: 1 })
     expect(capturedMediaCount).toBe(1)
     expect(recordedTurnCount).toBe(1)
