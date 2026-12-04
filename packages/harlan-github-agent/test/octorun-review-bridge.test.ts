@@ -513,4 +513,87 @@ describe('octorun review bridge', () => {
     expect(adapted.premise.verdict).toBe('wrong')
     expect(adapted.findings.some(finding => finding.impact > 80 && finding.identity === 'wrong-premise')).toBe(true)
   })
+
+  it('does not fail on Octorun per-turn ceiling when agentic CLI turns report multi-step usage', async () => {
+    const headSha = 'a'.repeat(40)
+    const baseSha = 'b'.repeat(40)
+    const recordedUsage: Array<{ input: number, output: number }> = []
+    const serviceProvider: AgentProvider = {
+      name: 'codex',
+      async* runTurn(request) {
+        // Mimic real Codex CLI usage: 15,621 built-in system+tool input tokens on a small prompt
+        // and multi-step tool-calling output exceeding Octorun's single-completion 3072-token cap.
+        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 250_000, cachedInput: 230_000, cacheWrite: 0, output: 5_200, reasoning: 2_100 }, scope: 'Turn' }
+        if (request.prompt.includes('Score direction independently')) {
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              score: 92,
+              verdict: 'aligned',
+              basis: null,
+              reason: 'Matches workflow scope.',
+              alternative: null,
+              citedDoc: 'VISION.md',
+            }),
+          }
+        }
+        else {
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              confidence: 91,
+              premise: { verdict: 'sound', reason: 'Clean workflow change.' },
+              mergeRisk: { verdict: 'contained', reason: 'Contained.' },
+              findings: [],
+            }),
+          }
+        }
+        yield { _tag: 'TurnCompleted' }
+      },
+    }
+
+    const adaptedProvider = adaptServiceProviderToOctorun({
+      provider: serviceProvider,
+      model: 'gpt-6.2-sol',
+      workspace: '/tmp/octorun-usage-ceiling',
+      onUsage(sample) {
+        recordedUsage.push({ input: sample.input, output: sample.output })
+      },
+    })
+
+    const result = await runOctorunServiceReview({
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 525,
+      provider: adaptedProvider,
+      useGate: true,
+      repoContext: {
+        config: {
+          version: 1,
+          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
+        },
+        learnings: null,
+        agentsInstructions: null,
+      },
+      projectValues: {
+        valuesSource: 'vision',
+        vision: '# Vision\nFast parser.',
+        agents: null,
+        glossaryBanned: null,
+        adrTitles: [],
+      },
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'chore(ci): upgrade workflow',
+        body: '',
+        files: [{ path: '.github/workflows/octorun-review.yml', status: 'modified', truncated: false, additions: 4, deletions: 2, patch: '@@ -1,2 +1,4 @@\n+ref: head\n' }],
+      },
+    })
+
+    expect(result._tag).toBe('Ok')
+    expect(recordedUsage.length).toBeGreaterThanOrEqual(2)
+    expect(recordedUsage[0]).toEqual({ input: 250_000, output: 5_200 })
+  })
 })

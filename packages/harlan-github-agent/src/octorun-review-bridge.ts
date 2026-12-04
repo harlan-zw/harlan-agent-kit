@@ -258,7 +258,11 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
             failureReason = event.reason
           }
         }
-        const usagePayload = { inputTokens: lastUsage?.input ?? 0, outputTokens: lastUsage?.output ?? 0, costUsd: null }
+        // Agentic CLI turns (Codex, OpenCode, Agy) include built-in system prompts and
+        // multi-step tool loops outside Octorun's single-completion byte ceiling. Settle
+        // Octorun's ephemeral in-memory reservation with unknownUsage (matching Octorun's
+        // own CLI providers) while reporting exact real usage via onUsage/onTurnCompleted.
+        const usagePayload = { inputTokens: 0, outputTokens: 0, costUsd: null }
         if (effectiveSignal.aborted)
           return octorunErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
         if (failureReason !== null)
