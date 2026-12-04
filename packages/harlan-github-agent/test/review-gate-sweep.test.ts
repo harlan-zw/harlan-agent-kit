@@ -1309,3 +1309,88 @@ it.each(['labels', 'create label', 'add label', 'remove label', 'kept', 'idempot
           : ['create label', 'add label', 'remove label', 'remove label']
   expect(github.writes).toEqual(accepted)
 })
+
+it('preserves Live Direction and its alternative when a gate refresh republishes the terminal comment', async () => {
+  const store = openJournalStore(':memory:', true)
+  stores.push(store)
+  const repository = repositoryMapping()
+  store.syncRepositories([repository], '2026-08-27T08:00:00.000Z')
+  store.setRepositoryWritesEnabled(repository.github, true)
+  const observed = store.recordObservation({
+    externalId: 'direction-refresh-pr',
+    observedAt: '2026-08-27T08:01:00.000Z',
+    source: 'poll',
+    subject: pullRequestItem({ mergeState: 'clean' }),
+  })
+  if (observed._tag !== 'Inserted')
+    throw new Error('Expected a new pull request revision.')
+  const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-27T08:02:00.000Z', 60_000)
+  if (task === null)
+    throw new Error('Expected a Review Task.')
+  store.completeWorkerTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: '2026-08-27T08:02:30.000Z',
+    evidence: 'direction-refresh-review',
+  })
+  const pendingGates = {
+    ...passedControllerGates(),
+    ci: { _tag: 'Pending' as const, reason: 'test is running.', evidence: [] },
+  }
+  expect(store.recordReviewRun({
+    id: 'direction-refresh-review',
+    repository: repository.github,
+    pullRequestNumber: 24,
+    revisionId: observed.revisionId,
+    headSha: 'abc123',
+    provider: 'codex',
+    sessionId: 'session-1',
+    model: 'gpt-5.6-sol',
+    agentVersion: '0.0.0',
+    skillDigest: 'c'.repeat(64),
+    startedAt: '2026-08-27T08:11:00.000Z',
+    completedAt: '2026-08-27T08:20:00.000Z',
+    usage: { _tag: 'Unavailable' },
+    gates: pendingGates,
+    confidence: 92,
+    findings: [],
+    direction: {
+      _tag: 'Reconsider',
+      score: 52,
+      basis: 'architecture',
+      reason: 'Adds a second parser path instead of extending the streaming tokenizer.',
+      alternative: 'Extend the streaming tokenizer with a single hook.',
+      citedDoc: 'VISION.md',
+    },
+    directionMode: 'live',
+  })._tag).toBe('Inserted')
+  expect(store.recordReviewPublication({
+    id: 'direction-refresh-pub-1',
+    reviewRunId: 'direction-refresh-review',
+    body: '### 🤖 PENDING',
+    at: '2026-08-27T08:20:05.000Z',
+    result: { _tag: 'Published', githubCommentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' },
+  })._tag).toBe('Inserted')
+
+  const refreshes = store.listReviewGateRefreshes()
+  expect(refreshes[0]?.direction?._tag).toBe('Reconsider')
+  expect(refreshes[0]?.directionMode).toBe('live')
+
+  const results = await refreshReviewGates({
+    store,
+    repositories: [repository],
+    now: () => new Date('2026-08-27T08:23:00.000Z'),
+    preflightRepair: () => Promise.resolve(ok(undefined)),
+    github: {
+      getPullRequestReviewSnapshot: () => Promise.resolve(snapshot([check()], [check()])),
+      editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
+      stampAgentLabel: () => Promise.resolve(ok(undefined)),
+    },
+  }, new AbortController().signal)
+
+  expect(results[0]).toMatchObject({ _tag: 'Ok', value: { _tag: 'PublicationQueued', outcome: 'READY' } })
+  const publication = store.claimNextTerminalReviewStatus('publisher-1', '2026-08-27T08:23:01.000Z', 60_000)
+  expect(publication?.body).toContain('Direction: **Reconsider** `52/100` (`architecture` · `VISION.md`).')
+  expect(publication?.body).toContain('Alternative: Extend the streaming tokenizer with a single hook.')
+})

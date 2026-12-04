@@ -4,6 +4,8 @@ import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
+import { access } from 'node:fs/promises'
+import process from 'node:process'
 import { promisify } from 'node:util'
 import {
   adversarialReviewPreset,
@@ -446,12 +448,14 @@ export interface AdaptedOctorunReview {
 const HEX_SHA_PATTERN = /^[a-f0-9]{40,64}$/i
 const ZERO_GIT_OID = '0'.repeat(40)
 
-const HARDENED_GIT_ENV: NodeJS.ProcessEnv = {
-  PATH: '/usr/bin:/bin',
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_NO_REPLACE_OBJECTS: '1',
-  GIT_OPTIONAL_LOCKS: '0',
+function hardenedGitEnv(): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH || '/usr/bin:/bin',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_NO_REPLACE_OBJECTS: '1',
+    GIT_OPTIONAL_LOCKS: '0',
+  }
 }
 
 function hardenedGitArgs(workspacePath: string, args: readonly string[]): string[] {
@@ -477,7 +481,7 @@ async function runHardenedGit(
   options: { maxBuffer: number, signal?: AbortSignal | undefined },
 ): Promise<string> {
   const { stdout } = await execFileAsync('git', hardenedGitArgs(workspacePath, args), {
-    env: HARDENED_GIT_ENV,
+    env: hardenedGitEnv(),
     maxBuffer: options.maxBuffer,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
@@ -490,7 +494,7 @@ async function runHardenedGitBuffer(
   options: { maxBuffer: number, signal?: AbortSignal | undefined },
 ): Promise<Buffer> {
   const { stdout } = await execFileAsync('git', hardenedGitArgs(workspacePath, args), {
-    env: HARDENED_GIT_ENV,
+    env: hardenedGitEnv(),
     encoding: 'buffer',
     maxBuffer: options.maxBuffer,
     ...(options.signal === undefined ? {} : { signal: options.signal }),
@@ -498,17 +502,28 @@ async function runHardenedGitBuffer(
   return stdout
 }
 
-async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promise<boolean> {
+async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promise<Result<boolean, string>> {
+  try {
+    await access(workspacePath)
+  }
+  catch {
+    // Non-existent test workspace directories cleanly bypass Octorun Git discovery.
+    return ok(false)
+  }
   try {
     const stdout = await runHardenedGit(workspacePath, ['rev-parse', '--is-inside-work-tree'], {
       maxBuffer: 4096,
       signal,
     })
-    return stdout.trim() === 'true'
+    return ok(stdout.trim() === 'true')
   }
-  catch {
-    // Non-git test workspace directories cleanly bypass Octorun Git discovery.
-    return false
+  catch (error) {
+    const stderr = typeof error === 'object' && error !== null && 'stderr' in error && typeof error.stderr === 'string'
+      ? error.stderr
+      : ''
+    if (stderr.includes('not a git repository'))
+      return ok(false)
+    return err(`Could not probe Git worktree for Octorun policy in ${workspacePath}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -595,7 +610,10 @@ export async function loadTrustedOctorunGateContextFromGit(
   trustedDefaultRef: string,
   signal?: AbortSignal,
 ): Promise<Result<TrustedOctorunGateContext | null, string>> {
-  if (!await isGitWorktree(workspacePath, signal))
+  const insideGit = await isGitWorktree(workspacePath, signal)
+  if (insideGit._tag === 'Err')
+    return insideGit
+  if (!insideGit.value)
     return ok(null)
 
   const resolved = await resolveTrustedCommit(workspacePath, trustedDefaultRef, signal)
@@ -913,6 +931,10 @@ export function adaptOctorunReportToReviewResponse(
   }))
 
   const liveMisaligned = report.directionMode === 'live' && report.direction?._tag === 'Misaligned'
+  const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
+    ? { verdict: 'wrong', reason: report.direction.reason }
+    : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
+
   if (liveMisaligned && !findings.some(finding => finding.impact > 80) && report.direction?._tag === 'Misaligned') {
     findings.push({
       identity: `direction-misaligned:${report.direction.basis}`,
@@ -925,12 +947,20 @@ export function adaptOctorunReportToReviewResponse(
       summary: `Direction is Misaligned (${report.direction.score}/100)`,
     })
   }
+  else if (premise.verdict === 'wrong' && !findings.some(finding => finding.impact > 80)) {
+    findings.push({
+      identity: 'wrong-premise',
+      impact: 95,
+      line: null,
+      nextAction: 'Dismiss or rework this pull request.',
+      path: findings[0]?.path ?? 'README.md',
+      proof: premise.reason,
+      regressionTest: null,
+      summary: 'Pull request premise is wrong',
+    })
+  }
 
   const incompleteCoverage = report.outcome === 'incomplete' || report.coverage === 'incomplete'
-
-  const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
-    ? { verdict: 'wrong', reason: report.direction.reason }
-    : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
 
   const mergeRisk: AdaptedOctorunReview['mergeRisk'] = report.mergeRisk === undefined
     ? undefined

@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
@@ -463,5 +464,53 @@ describe('octorun review bridge', () => {
       repository,
     })
     expect(lowConfidenceDecision).toMatchObject({ _tag: 'Hold', cause: 'BelowConfidence' })
+  })
+
+  it('fails closed when git cannot be spawned during Octorun policy discovery', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'octorun-bridge-no-git-'))
+    const originalPath = process.env.PATH
+    try {
+      process.env.PATH = join(dir, 'empty-bin')
+      const loaded = await loadTrustedOctorunGateContextFromGit(dir, 'a'.repeat(40))
+      expect(loaded._tag).toBe('Err')
+    }
+    finally {
+      process.env.PATH = originalPath
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('synthesizes a blocking Dismissal finding when a wrong-premise Octorun report only emits findings <= 80', () => {
+    const adapted = adaptOctorunReportToReviewResponse({
+      headSha: 'a'.repeat(40),
+      baseSha: 'b'.repeat(40),
+      scope: { _tag: 'Full', reason: 'initial' },
+      coverage: 'complete',
+      outcome: 'actionable',
+      premise: { verdict: 'wrong', reason: 'Reimplements an existing helper.' },
+      findings: [{
+        id: 'finding-1',
+        path: 'src/helper.ts',
+        side: 'RIGHT',
+        line: 4,
+        title: 'Minor naming issue',
+        body: 'Prefer existing naming.',
+        evidence: 'export function foo() {}',
+        evidenceKind: 'static',
+        severity: 'medium',
+        confidence: 85,
+        impact: 75,
+        fingerprint: 'f'.repeat(64),
+      }],
+      fingerprints: ['f'.repeat(64)],
+      repeated: 0,
+      rejected: 0,
+      omittedFiles: 0,
+      omittedFindings: 0,
+      previousFingerprints: [],
+    }, { confidence: 98 })
+
+    expect(adapted.premise.verdict).toBe('wrong')
+    expect(adapted.findings.some(finding => finding.impact > 80 && finding.identity === 'wrong-premise')).toBe(true)
   })
 })
