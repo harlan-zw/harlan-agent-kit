@@ -9027,7 +9027,8 @@ export function openJournalStore(
       const planCurrentWork = (): void => {
         // Bind each observed label application once, including before a conflict appears.
         // The exact Revision includes the head and base branch.
-        if (input.subject.kind === 'pull_request') {
+        // Stripped payloads omit approvalLabels; leave existing bindings untouched until labels are observed.
+        if (input.subject.kind === 'pull_request' && Array.isArray(input.subject.approvalLabels)) {
           if (input.subject.approvalLabels.includes('review')) {
             database.prepare(`INSERT OR IGNORE INTO conflict_approval_labels (subject_id, revision_id)
               VALUES (?, ?)`)
