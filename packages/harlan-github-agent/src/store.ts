@@ -900,6 +900,7 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, LoggedFin
     pullRequestNumber: number
     revisionId: string
     kind: PullRequestApprovalKind
+    source?: 'label' | 'direct'
     at: string
   }) => PullRequestApprovalResult
   authorizePublication: (input: { commandId: string, workerId: string, fence: number, at: string }) => boolean
@@ -7911,7 +7912,21 @@ function installSchema(database: DatabaseSync): void {
     `)
     version = 117
   }
-  if (version === 117)
+  if (version === 117) {
+    applyMigration(database, `
+      CREATE TABLE IF NOT EXISTS conflict_approval_labels (
+        subject_id INTEGER PRIMARY KEY REFERENCES subjects(id),
+        revision_id TEXT REFERENCES revisions(id)
+      );
+      -- Old payloads omit labels. Require an absent observation before binding existing pull requests.
+      INSERT OR IGNORE INTO conflict_approval_labels (subject_id, revision_id)
+        SELECT subjects.id, NULL FROM subjects
+        WHERE subjects.kind = 'pull_request' AND subjects.current_revision_id IS NOT NULL;
+      PRAGMA user_version = 118;
+    `)
+    version = 118
+  }
+  if (version === 118)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
@@ -9010,6 +9025,18 @@ export function openJournalStore(
         }
       }
       const planCurrentWork = (): void => {
+        // Bind each observed label application once, including before a conflict appears.
+        // The exact Revision includes the head and base branch.
+        if (input.subject.kind === 'pull_request') {
+          if (input.subject.approvalLabels.includes('review')) {
+            database.prepare(`INSERT OR IGNORE INTO conflict_approval_labels (subject_id, revision_id)
+              VALUES (?, ?)`)
+              .run(subject.id, revisionId)
+          }
+          else {
+            database.prepare('DELETE FROM conflict_approval_labels WHERE subject_id = ?').run(subject.id)
+          }
+        }
         // Delete pending authority on the first accepted scope change. Returning
         // to an old revision cannot restore it. Confirmed Repair carries it first.
         if (input.subject.kind === 'pull_request') {
@@ -9312,6 +9339,13 @@ export function openJournalStore(
       return { _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
     const conflictApproval = requiresConflictOnlyApproval(mapping, pullRequest)
+    if (conflictApproval && input.source === 'label') {
+      const bound = database.prepare(`SELECT 1 FROM conflict_approval_labels
+        WHERE subject_id = ? AND revision_id = ?`)
+        .get(row.subject_id, input.revisionId)
+      if (bound === undefined)
+        return { _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }
+    }
     if (input.kind === 'review' && !requiresPullRequestApproval(database, mapping, pullRequest.author) && !conflictApproval)
       return { _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } }
 

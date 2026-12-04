@@ -146,10 +146,13 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
         pullRequestNumber: pullRequest.number,
         revisionId,
         kind: 'review',
+        source: checkbox === undefined || checkbox === null ? 'label' : 'direct',
         at: options.now().toISOString(),
       })
-      if (approved._tag === 'Approved' || approved._tag === 'Duplicate' || approved.reason._tag === 'ApprovalNotRequired')
+      if (approved._tag === 'Approved' || approved._tag === 'Duplicate' || approved.reason._tag === 'ApprovalNotRequired'
+        || (conflictApproval && approved.reason._tag === 'RevisionMismatch')) {
         return ok(undefined)
+      }
       return err(`Review label Approval failed: ${approved.reason._tag}.`)
     },
   }

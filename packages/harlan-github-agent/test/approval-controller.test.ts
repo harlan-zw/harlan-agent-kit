@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createApprovalController } from '../src/approval-controller.ts'
 import { err, ok } from '../src/result.ts'
@@ -52,11 +55,54 @@ it.each([
   expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 
   for (const [index, change] of [{ headSha: 'new-head' }, { baseRef: 'other-target' }].entries()) {
-    const changed = store.recordObservation({ externalId: `changed:${index}`, source: 'poll', subject: { ...subject, ...change }, observedAt: at })
+    const changedSubject = { ...approvedSubject, ...change }
+    const changed = store.recordObservation({ externalId: `changed:${index}`, source: 'poll', subject: changedSubject, observedAt: at })
     if (changed._tag !== 'Inserted')
       throw new Error('Expected a changed fork Revision.')
+    expect(await controller.reconcile(mapping, changedSubject, changed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
     expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
     expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+
+  const reapplied = { ...approvedSubject, baseRef: 'other-target' }
+  store.recordObservation({ externalId: 'removed', source: 'poll', subject: { ...reapplied, approvalLabels: [] }, observedAt: at })
+  const fresh = store.recordObservation({ externalId: 'reapplied', source: 'poll', subject: reapplied, observedAt: at })
+  if (fresh._tag !== 'Inserted' && fresh._tag !== 'Duplicate')
+    throw new Error('Expected a recorded fork Revision.')
+  expect(await controller.reconcile(mapping, reapplied, fresh.revisionId, new AbortController().signal)).toEqual(ok(undefined))
+  expect(store.hasPullRequestApproval(mapping.github, subject.number, fresh.revisionId, 'review')).toBe(true)
+  expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(fresh.revisionId)
+  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+})
+
+it('preserves a conflict label binding across restart before reconciliation', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'conflict-label-'))
+  const path = join(directory, 'journal.sqlite')
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ pullRequestReview: false })
+  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', approvalLabels: ['review'] })
+  let store = openJournalStore(path)
+  try {
+    store.syncRepositories([mapping], at)
+    // The label first appears on A. No controller has approved A yet.
+    store.recordPollObservation({ subject, observedAt: at })
+    store.close()
+    store = openJournalStore(path)
+    const changed = store.recordPollObservation({ subject: { ...subject, headSha: 'later-head' }, observedAt: at })
+    if (changed._tag !== 'Inserted')
+      throw new Error('Expected a changed fork Revision.')
+    const request = { repository: mapping.github, pullRequestNumber: subject.number, revisionId: changed.revisionId, kind: 'review' as const, at }
+    expect(store.approvePullRequest({ ...request, source: 'label' })).toMatchObject({ _tag: 'Rejected' })
+    expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
+    expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    expect(store.approvePullRequest({ ...request, source: 'direct' })).toMatchObject({ _tag: 'Approved' })
+    expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(changed.revisionId)
+    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+  finally {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
   }
 })
 

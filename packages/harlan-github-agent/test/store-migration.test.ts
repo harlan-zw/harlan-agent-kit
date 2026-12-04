@@ -18,6 +18,37 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true })
 })
 
+it('requires a fresh conflict label application after upgrading an unbound label', () => {
+  const path = join(directory, 'state.sqlite')
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ pullRequestReview: false })
+  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', approvalLabels: ['review'] })
+  const before = openJournalStore(path)
+  before.syncRepositories([mapping], at)
+  before.recordPollObservation({ subject, observedAt: at })
+  before.close()
+  const legacy = new DatabaseSync(path)
+  legacy.exec('DROP TABLE conflict_approval_labels; PRAGMA user_version = 117;')
+  legacy.close()
+  const migrated = openJournalStore(path)
+  try {
+    const observed = migrated.recordPollObservation({ subject, observedAt: at })
+    if (observed._tag !== 'Duplicate')
+      throw new Error('Expected the existing fork Revision.')
+    const request = { repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review' as const, source: 'label' as const, at }
+    expect(migrated.approvePullRequest(request)).toEqual({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } })
+    expect(migrated.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    migrated.recordPollObservation({ subject: { ...subject, approvalLabels: [] }, observedAt: at })
+    migrated.recordPollObservation({ subject, observedAt: at })
+    expect(migrated.approvePullRequest(request)).toMatchObject({ _tag: 'Approved' })
+    expect(migrated.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
+    expect(migrated.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+  finally {
+    migrated.close()
+  }
+})
+
 it('upgrades version 114 tables so agy selections, turns, circuits, and sessions persist', () => {
   const path = join(directory, 'state.sqlite')
   const before = openJournalStore(path)
