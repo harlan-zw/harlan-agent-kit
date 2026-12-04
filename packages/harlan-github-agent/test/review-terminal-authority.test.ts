@@ -19,11 +19,11 @@ afterEach(() => {
   directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
 })
 
-function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PENDING' | 'BLOCKED' = 'READY', path = ':memory:', headSha = 'abc123', baseRef = 'main') {
+function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PENDING' | 'BLOCKED' = 'READY', path = ':memory:', headSha = 'abc123') {
   const store = openJournalStore(path, true)
   stores.push(store)
   const repository = repositoryMapping()
-  let pullRequest = pullRequestItem({ mergeState: 'clean', headSha, baseRef, trustedPolicySha: baseRef === 'main' ? 'base123' : 'policy-1' })
+  let pullRequest = pullRequestItem({ mergeState: 'clean', headSha })
   store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
   store.recordObservation({ externalId: 'initial', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequest })
@@ -108,7 +108,7 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
       reason: 'GitHub request timed out.',
     })).toBe('Retrying')
     for (const [index, mergeState] of ['conflicting', 'clean'].entries()) {
-      pullRequest = pullRequestItem({ ...pullRequest, headSha, mergeState: mergeState as 'conflicting' | 'clean' })
+      pullRequest = pullRequestItem({ headSha, baseSha: `base-${index}`, mergeState: mergeState as 'conflicting' | 'clean' })
       store.recordObservation({ externalId: `base-${index}`, observedAt: `2026-08-13T01:02:0${index}.000Z`, source: 'poll', subject: pullRequest })
     }
     const refresh = store.listReviewGateRefreshes().find(candidate => candidate.reviewRunId === run.id)!
@@ -190,7 +190,7 @@ function publicationHarness(test: Pick<TerminalStatus, 'store' | 'pullRequest' |
           checks: { _tag: 'Available' as const, checks: [] },
           comments: [],
           priorAutomatedReview: { _tag: 'None' as const },
-          pullRequest: test.pullRequest,
+          pullRequest: { ...test.pullRequest, baseSha: 'ordinary-base-movement' },
           findingDiscussions: [],
           requiredChecks: { _tag: 'None' as const },
           reviews: [],
@@ -249,34 +249,6 @@ function replaceProjection(test: TerminalStatus) {
 }
 
 describe.each(['current', 'retained'] as const)('%s terminal Review authority', (lineage) => {
-  it.each(['policy-2', undefined])('rejects stacked publication with live policy %s before polling', async (trustedPolicySha) => {
-    const test = terminalStatus(lineage, 'READY', ':memory:', 'abc123', 'fix/parent')
-    const live = { ...test.pullRequest }
-    if (trustedPolicySha === undefined)
-      delete live.trustedPolicySha
-    else
-      live.trustedPolicySha = trustedPolicySha
-    const harness = publicationHarness({ ...test, pullRequest: live }, 'none')
-    await harness.scheduler.runNow()
-    expect(harness.writes).toEqual([])
-    expect(test.store.listReviewRuns(test.repository.github, 24)[0]?.gatePublication._tag).toBe('Unpublished')
-  })
-
-  it('publishes a stacked Review under its unchanged trusted policy', async () => {
-    const test = terminalStatus(lineage, 'READY', ':memory:', 'abc123', 'fix/parent')
-    const harness = publicationHarness(test, 'none')
-    await harness.scheduler.runNow()
-    expect(harness.writes).toContain('comment')
-  })
-
-  it('rejects publication when only the live base policy commit moved', async () => {
-    const test = terminalStatus(lineage)
-    const harness = publicationHarness({ ...test, pullRequest: { ...test.pullRequest, baseSha: 'new-policy-commit' } }, 'none')
-    await harness.scheduler.runNow()
-    expect(harness.writes).toEqual([])
-    expect(test.store.listReviewRuns(test.repository.github, test.pullRequest.number)[0]?.gatePublication._tag).toBe('Unpublished')
-  })
-
   it.each(['READY', 'PENDING', 'BLOCKED'] as const)('publishes %s once after the Agent finishes', async (outcome) => {
     const test = terminalStatus(lineage, outcome)
     const harness = publicationHarness(test, 'none')
@@ -565,9 +537,7 @@ describe('retained BLOCKED Review with its queued Repair', () => {
         database.prepare('UPDATE tasks SET updated_at = ? WHERE kind = \'review_fix\'').run('2026-08-13T01:00:00.000Z')
       }
       else if (loss === 'other Revision') {
-        database.prepare(`UPDATE tasks SET revision_id = (
-          SELECT id FROM revisions WHERE json_extract(payload, '$.mergeState') = 'conflicting' LIMIT 1
-        ) WHERE kind = 'review_fix'`).run()
+        database.prepare('UPDATE tasks SET revision_id = ? WHERE kind = \'review_fix\'').run(test.task.revisionId)
       }
       else if (loss === 'READY') {
         database.prepare('UPDATE review_status_commands SET desired_outcome = \'READY\' WHERE id = ?').run(test.commandId)

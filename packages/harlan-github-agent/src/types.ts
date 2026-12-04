@@ -307,8 +307,6 @@ export interface GitHubPullRequestItem extends GitHubItemBase {
   mergeCommitSha?: string | null
   draft: boolean
   baseSha: string
-  /** Default branch commit used for trusted Review policy. */
-  trustedPolicySha?: string
   /**
    * The branch this pull request merges into.
    *
@@ -631,8 +629,6 @@ export interface RecordReviewRunInput extends Omit<ReviewRun, 'baseRef' | 'feedb
   confidence?: number
   /** Trusted repository policy used by this Review. */
   policyDigest?: string
-  /** Immutable policy commit read by the Review worker. */
-  trustedPolicySha?: string
   /** Omitted callers are stored explicitly as unavailable. */
   usage?: AgentTokenUsage
 }

@@ -158,9 +158,9 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
         number: subject.number,
         expectedHeadSha: decision.headSha,
         method: decision.method,
-        authorize: (autoMerge, baseSha) => {
+        authorize: (autoMerge) => {
           const current = currentContext(autoMerge)
-          if (current === null || current.pullRequest.baseSha !== baseSha)
+          if (current === null)
             return err('Auto merge lost its current authority before the GitHub write.')
           const currentAttempts = options.store.listReviewRuns(repository.github, subject.number)
           const currentDecision = autoMergeDecision({

@@ -620,8 +620,6 @@ interface BaselineRepairSubjectRow {
 
 export interface ReviewGateRefresh {
   baseRef: string
-  baseSha: string
-  trustedPolicySha?: string
   gatePublication: ReviewGatePublication
   reviewRunId: string
   repository: string
@@ -662,8 +660,6 @@ export interface ReviewGateRefresh {
 }
 
 interface ReviewGateRefreshRow {
-  trusted_policy_sha: string | null
-  base_sha: string
   base_ref: string
   gate_publication_id: string | null
   review_run_id: string
@@ -1091,7 +1087,7 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, LoggedFin
   completeIssueTriageComment: (input: { commandId: string, workerId: string, fence: number, at: string, commentId: number, url: string }) => boolean
   completeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string, commentId: number, url: string }) => boolean
   /** Authorizes a write, or atomically defers Pause and supersedes revoked authority under the same lease. */
-  authorizeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string, baseSha?: string, trustedPolicySha?: string }) => boolean
+  authorizeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string }) => boolean
   recordReviewStatusReceipt: (input: {
     commandId: string
     workerId: string
@@ -5120,21 +5116,6 @@ function recordAutoMergeHold(database: DatabaseSync, input: AutoMergeHoldRecord)
   })
 }
 
-/** Comparison and trusted policy commits have separate authority in a stack. */
-function reviewBaseAuthoritySql(): string {
-  return `EXISTS (SELECT 1 FROM review_evidence_scopes AS evidence
-    JOIN subjects AS subject ON subject.id = review_runs.subject_id
-    JOIN revisions AS current ON current.id = subject.current_revision_id
-    JOIN repositories AS repository ON repository.id = subject.repository_id
-    WHERE evidence.review_run_id = review_runs.id
-      AND evidence.base_sha = json_extract(current.payload, '$.baseSha')
-      AND COALESCE(evidence.trusted_policy_sha,
-        CASE WHEN review_runs.base_ref = json_extract(repository.policy_json, '$.defaultBranch') THEN evidence.base_sha END)
-        = CASE WHEN review_runs.base_ref = json_extract(repository.policy_json, '$.defaultBranch')
-          THEN json_extract(current.payload, '$.baseSha')
-          ELSE json_extract(current.payload, '$.trustedPolicySha') END)`
-}
-
 function planAdversarialReview(
   database: DatabaseSync,
   subject: GitHubItem,
@@ -5164,7 +5145,6 @@ function planAdversarialReview(
         WHERE review_runs.subject_id = ? AND review_runs.head_sha = ?
           AND review_runs.kind = 'adversarial_review'
           AND review_evidence_scopes.policy_digest = ?
-          AND ${reviewBaseAuthoritySql()}
           AND review_runs.base_ref = ?
         ORDER BY review_runs.completed_at DESC, review_runs.id DESC LIMIT 1) AS head_review_run_id
   `).get(
@@ -7926,20 +7906,7 @@ function installSchema(database: DatabaseSync): void {
     `)
     version = 117
   }
-  if (version === 117) {
-    const columns = database.prepare('PRAGMA table_info(review_evidence_scopes)').all() as Array<{ name: string }>
-    const addBase = columns.some(column => column.name === 'base_sha') ? '' : 'ALTER TABLE review_evidence_scopes ADD COLUMN base_sha TEXT;'
-    // Legacy rows cannot prove their original base after following a moved head.
-    applyMigration(database, `${addBase} PRAGMA user_version = 118;`)
-    version = 118
-  }
-  if (version === 118) {
-    const columns = database.prepare('PRAGMA table_info(review_evidence_scopes)').all() as Array<{ name: string }>
-    const addPolicy = columns.some(column => column.name === 'trusted_policy_sha') ? '' : 'ALTER TABLE review_evidence_scopes ADD COLUMN trusted_policy_sha TEXT;'
-    applyMigration(database, `${addPolicy} PRAGMA user_version = 119;`)
-    version = 119
-  }
-  if (version === 119)
+  if (version === 117)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }
@@ -8148,7 +8115,6 @@ function dashboardReviewAgents(database: DatabaseSync): Array<Extract<DashboardA
           AND published.body_sha256 = command.body_sha256
           AND command.desired_outcome = UPPER(review_gate_projections.outcome_tag)
           AND scope.policy_digest = repositories.policy_digest
-          AND ${reviewBaseAuthoritySql()}
       ) AS gate_publication_id,
       COALESCE(review_gate_projections.gates, review_runs.gates) AS gates,
       COALESCE(review_gate_projections.outcome_tag, review_runs.outcome_tag) AS outcome_tag,
@@ -8260,7 +8226,6 @@ export function openJournalStore(
     AND json_extract(revisions.payload, '$.state') = 'open'
     AND json_extract(revisions.payload, '$.headSha') = review_runs.head_sha
     AND json_extract(revisions.payload, '$.baseRef') = review_runs.base_ref
-    AND ${reviewBaseAuthoritySql()}
     AND review_runs.id = (
       SELECT candidate.id FROM review_runs AS candidate
       WHERE candidate.subject_id = subjects.id
@@ -10147,7 +10112,6 @@ export function openJournalStore(
       agentVersion: input.agentVersion,
       skillDigest: input.skillDigest,
       policyDigest,
-      ...(input.trustedPolicySha === undefined ? {} : { trustedPolicySha: input.trustedPolicySha }),
       startedAt: input.startedAt,
       completedAt: input.completedAt,
       usage: runUsage,
@@ -10217,9 +10181,9 @@ export function openJournalStore(
         input.plan === undefined || input.plan === null ? null : JSON.stringify(input.plan),
       )
       database.prepare(`
-        INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at, base_sha, trusted_policy_sha)
-        VALUES (?, ?, ?, (SELECT json_extract(payload, '$.baseSha') FROM revisions WHERE id = ?), ?)
-      `).run(input.id, policyDigest, input.completedAt, input.revisionId, input.trustedPolicySha ?? pullRequest.trustedPolicySha ?? (pullRequest.baseRef === mapping.defaultBranch ? pullRequest.baseSha : null))
+        INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at)
+        VALUES (?, ?, ?)
+      `).run(input.id, policyDigest, input.completedAt)
       database.prepare(`
         INSERT INTO review_gate_projections (
           review_run_id, gates, outcome_tag, confidence, updated_at
@@ -10309,7 +10273,6 @@ export function openJournalStore(
       agentVersion: input.agentVersion,
       skillDigest: input.skillDigest,
       policyDigest,
-      ...(input.trustedPolicySha === undefined ? {} : { trustedPolicySha: input.trustedPolicySha }),
       startedAt: input.startedAt,
       completedAt: input.completedAt,
       usage: runUsage,
@@ -10391,9 +10354,9 @@ export function openJournalStore(
         parent.plan_json,
       )
       database.prepare(`
-        INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at, base_sha, trusted_policy_sha)
-        SELECT ?, ?, ?, base_sha, trusted_policy_sha FROM review_evidence_scopes WHERE review_run_id = ?
-      `).run(input.id, policyDigest, input.completedAt, input.supersedesReviewRunId)
+        INSERT INTO review_evidence_scopes (review_run_id, policy_digest, created_at)
+        VALUES (?, ?, ?)
+      `).run(input.id, policyDigest, input.completedAt)
       database.prepare(`
         INSERT INTO review_gate_projections (
           review_run_id, gates, outcome_tag, confidence, updated_at
@@ -10599,7 +10562,6 @@ export function openJournalStore(
           WHERE review_evidence_scopes.review_run_id = review_runs.id
             AND review_evidence_scopes.policy_digest = repositories.policy_digest
             AND review_runs.base_ref = json_extract(current.payload, '$.baseRef')
-            AND ${reviewBaseAuthoritySql()}
         ) AS current
       FROM review_runs
       JOIN subjects ON subjects.id = review_runs.subject_id
@@ -13421,15 +13383,7 @@ export function openJournalStore(
     database.exec('BEGIN IMMEDIATE')
     try {
       const row = database.prepare(`
-        SELECT CASE WHEN ? IS NOT NULL AND review_status_commands.review_run_id IS NOT NULL
-          AND NOT EXISTS (SELECT 1 FROM review_evidence_scopes
-            WHERE review_run_id = review_status_commands.review_run_id AND base_sha = ?)
-          THEN 'Revoked'
-          WHEN review_status_commands.review_run_id IS NOT NULL
-            AND (SELECT base_ref FROM review_runs WHERE id = review_status_commands.review_run_id) != json_extract(repositories.policy_json, '$.defaultBranch')
-            AND NOT EXISTS (SELECT 1 FROM review_evidence_scopes
-              WHERE review_run_id = review_status_commands.review_run_id AND trusted_policy_sha = ?)
-          THEN 'Revoked' ELSE (${reviewStatusAuthoritySql}) END AS authority
+        SELECT (${reviewStatusAuthoritySql}) AS authority
         FROM review_status_commands
         LEFT JOIN worker_tasks ON review_status_commands.task_kind = 'adversarial_review'
           AND worker_tasks.id = review_status_commands.task_id
@@ -13442,7 +13396,7 @@ export function openJournalStore(
         WHERE review_status_commands.id = ? AND review_status_commands.state_tag = 'Running'
           AND review_status_commands.worker_id = ? AND review_status_commands.fence = ?
           AND review_status_commands.lease_expires_at > ?
-      `).get(input.baseSha ?? null, input.baseSha ?? null, input.trustedPolicySha ?? null, input.commandId, input.workerId, input.fence, input.at) as { authority: 'Authorized' | 'Paused' | 'Revoked' } | undefined
+      `).get(input.commandId, input.workerId, input.fence, input.at) as { authority: 'Authorized' | 'Paused' | 'Revoked' } | undefined
       if (row !== undefined && row.authority !== 'Authorized') {
         const state = row.authority === 'Paused' ? 'Pending' : 'Superseded'
         const reason = row.authority === 'Paused'
@@ -13584,7 +13538,6 @@ export function openJournalStore(
           AND review_runs.base_ref IS json_extract(revisions.payload, '$.baseRef')
           AND review_evidence_scopes.policy_digest = repositories.policy_digest
           AND NOT EXISTS (SELECT 1 FROM review_runs AS settled WHERE settled.supersedes_review_run_id = review_runs.id)
-          AND ${reviewBaseAuthoritySql()}
         ORDER BY review_runs.completed_at DESC, review_runs.id DESC LIMIT 1) AS review_run_id
     FROM review_resolutions
     JOIN worker_tasks ON worker_tasks.id = review_resolutions.task_id
@@ -16415,7 +16368,6 @@ export function openJournalStore(
           WHERE subjects.id = review_runs.subject_id
             AND json_extract(revisions.payload, '$.headSha') = review_runs.head_sha
             AND json_extract(revisions.payload, '$.baseRef') = review_runs.base_ref
-            AND ${reviewBaseAuthoritySql()}
         )
         AND NOT EXISTS (
           SELECT 1 FROM review_runs AS settled
@@ -16428,8 +16380,6 @@ export function openJournalStore(
       subjects.github_number,
       subjects.current_revision_id AS revision_id,
       ranked.base_ref,
-      (SELECT base_sha FROM review_evidence_scopes WHERE review_run_id = ranked.id) AS base_sha,
-      (SELECT trusted_policy_sha FROM review_evidence_scopes WHERE review_run_id = ranked.id) AS trusted_policy_sha,
       CASE WHEN projection.command_id = published.id AND command.state_tag = 'Published'
         THEN published.id ELSE NULL END AS gate_publication_id,
       ranked.head_sha,
@@ -16540,8 +16490,6 @@ export function openJournalStore(
     reviewRunId: row.review_run_id,
     baseRef: row.base_ref,
     gatePublication: row.gate_publication_id === null ? { _tag: 'Unpublished' } : { _tag: 'Published', publicationId: row.gate_publication_id },
-    baseSha: row.base_sha,
-    ...(row.trusted_policy_sha === null ? {} : { trustedPolicySha: row.trusted_policy_sha }),
     repository: row.repository,
     pullRequestNumber: row.github_number,
     revisionId: row.revision_id,

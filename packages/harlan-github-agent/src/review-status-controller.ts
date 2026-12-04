@@ -40,14 +40,12 @@ export interface ReviewStatusPublicationOptions {
   store: Pick<JournalStore, 'authorizeReviewStatus' | 'completeReviewStatus' | 'deferReviewStatus' | 'recordReviewStatusReceipt' | 'supersedeReviewStatus'>
 }
 
-function authorizeWrite(options: ReviewStatusPublicationOptions, command: ClaimedReviewStatusCommand, baseSha?: string, trustedPolicySha?: string): Result<void, string> {
+function authorizeWrite(options: ReviewStatusPublicationOptions, command: ClaimedReviewStatusCommand): Result<void, string> {
   return options.store.authorizeReviewStatus({
     commandId: command.id,
     workerId: command.workerId,
     fence: command.fence,
     at: options.now().toISOString(),
-    ...(baseSha === undefined ? {} : { baseSha }),
-    ...(trustedPolicySha === undefined ? {} : { trustedPolicySha }),
   })
     ? ok(undefined)
     : err('The Review publication lost its current authority before the GitHub write.')
@@ -166,8 +164,6 @@ export async function publishClaimedReviewStatus(
               state: result.value.pullRequest.state,
               headSha: result.value.pullRequest.headSha,
               baseRef: result.value.pullRequest.baseRef,
-              baseSha: result.value.pullRequest.baseSha,
-              ...(result.value.pullRequest.trustedPolicySha === undefined ? {} : { trustedPolicySha: result.value.pullRequest.trustedPolicySha }),
             }))
     : await options.github.getPullRequestStatusIdentity(command.repositoryMapping, command.pullRequestNumber, signal)
   if (current._tag === 'Err') {
@@ -196,9 +192,7 @@ export async function publishClaimedReviewStatus(
     return err(reason)
   }
 
-  const baseSha = 'baseSha' in current.value && typeof current.value.baseSha === 'string' ? current.value.baseSha : undefined
-  const trustedPolicySha = current.value.trustedPolicySha
-  const authorization = authorizeWrite(options, command, baseSha, trustedPolicySha)
+  const authorization = authorizeWrite(options, command)
   if (authorization._tag === 'Err')
     return authorization
   const published = await options.github.upsertReviewStatus(
@@ -208,7 +202,7 @@ export async function publishClaimedReviewStatus(
     command.body,
     replacePriorReview,
     signal,
-    () => authorizeWrite(options, command, baseSha, trustedPolicySha),
+    () => authorizeWrite(options, command),
   )
   if (published._tag === 'Err') {
     options.store.deferReviewStatus({
@@ -238,7 +232,7 @@ export async function publishClaimedReviewStatus(
       ? reviewVerdictLabel(command.desiredOutcome)
       : null
   if (label !== null) {
-    const labelAuthorization = authorizeWrite(options, command, baseSha, trustedPolicySha)
+    const labelAuthorization = authorizeWrite(options, command)
     if (labelAuthorization._tag === 'Err')
       return labelAuthorization
     const stamped = await options.github.stampAgentLabel(
@@ -246,7 +240,7 @@ export async function publishClaimedReviewStatus(
       command.pullRequestNumber,
       label,
       signal,
-      () => authorizeWrite(options, command, baseSha, trustedPolicySha),
+      () => authorizeWrite(options, command),
     )
     if (stamped._tag === 'Err') {
       options.store.deferReviewStatus({
@@ -273,7 +267,7 @@ export async function publishClaimedReviewStatus(
   // Its failure reaches a person through the mirror's report instead.
   const checkRun = options.checkRuns === undefined ? null : reviewCheckRunUpdate(command, options.now().toISOString())
   if (options.checkRuns !== undefined && checkRun !== null) {
-    const checkRunAuthority = authorizeWrite(options, command, baseSha, trustedPolicySha)
+    const checkRunAuthority = authorizeWrite(options, command)
     if (checkRunAuthority._tag === 'Err')
       return checkRunAuthority
     const mirrored = await mirrorReviewCheckRun(
@@ -282,7 +276,7 @@ export async function publishClaimedReviewStatus(
       command.expectedHeadSha,
       checkRun,
       signal,
-      () => authorizeWrite(options, command, baseSha, trustedPolicySha),
+      () => authorizeWrite(options, command),
     )
     if (mirrored._tag === 'Written') {
       const checkRunConfirmed = options.store.recordReviewStatusReceipt({
@@ -299,7 +293,7 @@ export async function publishClaimedReviewStatus(
   // Completing the Publication atomically queues its finding thread sync.
   if (options.nativeReviews !== undefined && command.phase === 'terminal'
     && command.taskKind === 'adversarial_review' && command.reviewRunId !== null) {
-    const authority = authorizeWrite(options, command, baseSha, trustedPolicySha)
+    const authority = authorizeWrite(options, command)
     if (authority._tag === 'Err')
       return authority
     const result = await options.nativeReviews.publisher.upsertNativeReview(
@@ -313,7 +307,7 @@ export async function publishClaimedReviewStatus(
         findings: options.nativeReviews.readFindings(command.reviewRunId),
       }),
       signal,
-      () => authorizeWrite(options, command, baseSha, trustedPolicySha),
+      () => authorizeWrite(options, command),
     )
     options.nativeReviews.report(command.repository, result)
   }

@@ -63,11 +63,11 @@ describe('live pull request base', () => {
     expect(reads).toBe(1)
   })
 
-  it.each(['main', 'fix/parent'])('observes comparison and policy commits for %s', async (baseRef) => {
+  it('observes the current base branch commit instead of GitHub pull history', async () => {
     const client = {
       rest: {
-        pulls: { get: () => Promise.resolve({ data: { ...pullRequest(), base: { sha: historicBaseSha, ref: baseRef } } }) },
-        repos: { getBranch: ({ branch }: { branch: string }) => Promise.resolve({ data: { commit: { sha: branch === 'main' ? liveBaseSha : historicBaseSha } } }) },
+        pulls: { get: () => Promise.resolve({ data: pullRequest() }) },
+        repos: { getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }) },
       },
     } as unknown as Octokit
     const source = createGitHubSource({
@@ -79,7 +79,7 @@ describe('live pull request base', () => {
 
     const result = await source.getPullRequest(repositoryMapping(), 24)
 
-    expect(result).toEqual(ok(expect.objectContaining({ baseSha: baseRef === 'main' ? liveBaseSha : historicBaseSha, ...(baseRef === 'main' ? {} : { trustedPolicySha: liveBaseSha }) })))
+    expect(result).toEqual(ok(expect.objectContaining({ baseSha: liveBaseSha })))
   })
 
   it('reads a closed pull request after its base branch was deleted', async () => {
@@ -110,7 +110,7 @@ describe('live pull request base', () => {
     })))
   })
 
-  it.each(['main', 'fix/parent'])('reads base checks and policy provenance for %s', async (baseRef) => {
+  it('reads base checks from the current base branch commit', async () => {
     const checkedRefs: string[] = []
     const client = {
       paginate: (_method: unknown, input: { ref?: string }) => {
@@ -123,12 +123,12 @@ describe('live pull request base', () => {
         checks: { listForRef: () => undefined },
         issues: { listComments: () => undefined },
         pulls: {
-          get: () => Promise.resolve({ data: { ...pullRequest(), base: { sha: historicBaseSha, ref: baseRef } } }),
+          get: () => Promise.resolve({ data: pullRequest() }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: ({ branch }: { branch: string }) => Promise.resolve({ data: { commit: { sha: branch === 'main' ? liveBaseSha : headSha } } }),
+          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
           getBranchRules: () => Promise.resolve({ data: [] }),
           getCombinedStatusForRef: (input: { ref: string }) => {
             checkedRefs.push(input.ref)
@@ -149,9 +149,9 @@ describe('live pull request base', () => {
     const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
-      pullRequest: expect.objectContaining({ baseSha: baseRef === 'main' ? liveBaseSha : headSha, ...(baseRef === 'main' ? {} : { trustedPolicySha: liveBaseSha }) }),
+      pullRequest: expect.objectContaining({ baseSha: liveBaseSha }),
     })))
-    expect(checkedRefs).toContain(baseRef === 'main' ? liveBaseSha : headSha)
+    expect(checkedRefs).toContain(liveBaseSha)
     expect(checkedRefs).not.toContain(historicBaseSha)
   })
 
