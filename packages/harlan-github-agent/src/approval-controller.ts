@@ -3,6 +3,7 @@ import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { GitHubItem, GitHubPullRequestItem, RepositoryMapping } from './types.ts'
 import { APPROVAL_LABELS } from './approval-labels.ts'
+import { requiresConflictOnlyApproval } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import { REVIEW_APPROVAL_CONTROL } from './review-approval.ts'
 import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, commitLink, statusLine, workflowStateLine } from './review-comment.ts'
@@ -72,7 +73,12 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
       const pullRequest: GitHubPullRequestItem = subject
       const manualSelection = options.store.getSelectionMode() === 'manual'
       const reviewTrusted = trustedAuthor || options.store.isTrustedContributor?.(subject.author) === true
-      if (!repository.enabled || !repository.pullRequestReview || (reviewTrusted && !manualSelection))
+      const conflictApproval = requiresConflictOnlyApproval(repository, pullRequest)
+      const reviewApproval = repository.pullRequestReview && (!reviewTrusted || manualSelection)
+      if (!repository.enabled || (!conflictApproval && !reviewApproval))
+        return ok(undefined)
+      // The conflict Task already names the Approval label in its stop reason.
+      if (conflictApproval && !pullRequest.approvalLabels.includes('review'))
         return ok(undefined)
       const checkbox = options.checkboxApprovals?.getReviewApprovalLabelIntent(repository.github, pullRequest.number)
       if (checkbox !== undefined && checkbox !== null && pullRequest.approvalLabels.includes('review')) {

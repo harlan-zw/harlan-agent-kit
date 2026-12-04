@@ -165,7 +165,7 @@ import { PULL_REQUEST_TRIAGE_OVERRIDE_REASON, triageDecider } from './pull-reque
 import { repairRecoveryProof } from './repair-recovery.ts'
 import { planRepairRound, REPAIR_ROUND_LIMIT } from './repair-rounds.ts'
 import { createRepositoryHandoffStore, repositoryHandoffSchema } from './repository-handoff-store.ts'
-import { canRepairBaseline, canRepairPullRequestHead, canResolveConflictPullRequestHead, canWorkIssues, conflictWriteBoundary } from './repository-policy.ts'
+import { canRepairBaseline, canRepairPullRequestHead, canResolveConflictPullRequestHead, canWorkIssues, conflictWriteBoundary, requiresConflictOnlyApproval } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import { canonicalCommentOutcome } from './review-comment.ts'
 import { createReviewProofStore } from './review-proof-store.ts'
@@ -9311,7 +9311,8 @@ export function openJournalStore(
     if (pullRequest.kind !== 'pull_request' || pullRequest.state !== 'open')
       return { _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
-    if (input.kind === 'review' && !requiresPullRequestApproval(database, mapping, pullRequest.author))
+    const conflictApproval = requiresConflictOnlyApproval(mapping, pullRequest)
+    if (input.kind === 'review' && !requiresPullRequestApproval(database, mapping, pullRequest.author) && !conflictApproval)
       return { _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } }
 
     database.exec('BEGIN IMMEDIATE')
@@ -9327,6 +9328,8 @@ export function openJournalStore(
         author: pullRequest.author,
       })
       planAdversarialReview(database, pullRequest, row.subject_id, input.revisionId, input.at, mapping, true, true)
+      if (conflictApproval)
+        planConflictResolution(database, pullRequest, row.subject_id, input.revisionId, input.at, mapping, true)
       database.exec('COMMIT')
       return { _tag: inserted.changes === 1 ? 'Approved' : 'Duplicate', approval }
     }
