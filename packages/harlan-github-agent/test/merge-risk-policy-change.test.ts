@@ -47,7 +47,7 @@ const containedRisk: MergeRiskRecord = {
 }
 
 describe('a Contained verdict recorded under one policy', () => {
-  it.each(['Service policy', 'trusted base policy'])('stops merging once the repository changes its %s', async (change) => {
+  it.each(['Service policy', 'trusted base policy', 'stacked trusted policy'])('stops merging once the repository changes its %s', async (change) => {
     const checkout = mkdtempSync(join(tmpdir(), 'review-policy-'))
     directories.push(checkout)
     const git = (...args: string[]) => execFileSync('git', ['-C', checkout, ...args], { encoding: 'utf8' }).trim()
@@ -56,6 +56,10 @@ describe('a Contained verdict recorded under one policy', () => {
     git('config', 'user.name', 'Agent Test')
     git('commit', '--allow-empty', '-m', 'base without Octorun')
     let baseSha = git('rev-parse', 'HEAD')
+    const parentSha = baseSha
+    const identity = () => change === 'stacked trusted policy'
+      ? { baseSha: parentSha, baseRef: 'fix/parent', trustedPolicySha: baseSha }
+      : { baseSha }
     const store = openJournalStore(':memory:')
     stores.push(store)
     store.syncRepositories([repositoryMapping({ autoMerge: looseScope })], '2026-09-16T00:00:00.000Z')
@@ -64,7 +68,7 @@ describe('a Contained verdict recorded under one policy', () => {
       externalId: 'policy-change-merge-risk',
       observedAt: '2026-09-16T00:01:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean', baseSha }),
+      subject: pullRequestItem({ mergeState: 'clean', ...identity() }),
     })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected the pull request revision.')
@@ -127,10 +131,12 @@ describe('a Contained verdict recorded under one policy', () => {
       changedFiles: headChangedFiles(undefined, { baseSha, headSha: 'abc123' }),
       mergedWithFailingChecks: null,
       policy,
-      pullRequest: pullRequestItem({ mergeState: 'clean', baseSha }),
+      pullRequest: pullRequestItem({ mergeState: 'clean', ...identity() }),
       repository: repositoryMapping({ autoMerge: looseScope }),
     })
-    expect(decide()._tag).toBe('Merge')
+    expect(store.storedReviewForHead('harlan-zw/example', 24, 'abc123')._tag).toBe('Current')
+    if (change !== 'stacked trusted policy')
+      expect(decide()._tag).toBe('Merge')
 
     if (change === 'Service policy') {
       store.syncRepositories([repositoryMapping({ autoMerge: tightScope })], '2026-09-16T00:10:00.000Z')
@@ -149,16 +155,19 @@ describe('a Contained verdict recorded under one policy', () => {
         externalId: 'enable-octorun-check',
         observedAt: '2026-09-16T00:10:00.000Z',
         source: 'poll',
-        subject: pullRequestItem({ mergeState: 'clean', baseSha }),
+        subject: pullRequestItem({ mergeState: 'clean', ...identity() }),
       })
-      expect(decide()._tag).toBe('Hold')
+      if (change !== 'stacked trusted policy')
+        expect(decide()._tag).toBe('Hold')
       expect(store.listReviewGateRefreshes()).toEqual([])
     }
 
     expect(store.storedReviewForHead('harlan-zw/example', 24, 'abc123')._tag).toBe('Stale')
+    if (change !== 'Service policy')
+      expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-09-16T00:11:00.000Z', 60_000)).not.toBeNull()
     const decision = decide()
     expect(decision._tag).toBe('Hold')
-    if (decision._tag === 'Hold')
+    if (decision._tag === 'Hold' && change !== 'stacked trusted policy')
       expect(decision.reason).toContain('no published READY review')
   })
 })

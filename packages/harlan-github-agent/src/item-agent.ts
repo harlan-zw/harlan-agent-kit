@@ -2024,6 +2024,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const reviewRunId = randomUUID()
       const completedAt = options.now().toISOString()
       const recorded = options.store.recordReviewRun({
+        trustedPolicySha: trustedGateRef,
         id: reviewRunId,
         repository: task.repository,
         pullRequestNumber: task.pullRequestNumber,

@@ -494,7 +494,7 @@ describe('review work follows the head commit', () => {
     // Historical journals can retain the Review's original Revision after a later base observation.
     const legacy = new DatabaseSync(path)
     legacy.prepare('UPDATE review_runs SET revision_id = ? WHERE id = ?').run(task.revisionId, 'retained-review')
-    legacy.exec('ALTER TABLE review_evidence_scopes DROP COLUMN base_sha; PRAGMA user_version = 117;')
+    legacy.exec('ALTER TABLE review_evidence_scopes DROP COLUMN base_sha; ALTER TABLE review_evidence_scopes DROP COLUMN trusted_policy_sha; PRAGMA user_version = 117;')
     legacy.close()
     const store = openJournalStore(path)
     try {

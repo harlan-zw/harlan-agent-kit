@@ -29,7 +29,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
   const store = openJournalStore(':memory:', true)
   stores.push(store)
   const repository = repositoryMapping(every ? { autoMerge: { _tag: 'Every', minimumConfidence: 90 } } : {})
-  const pullRequest = pullRequestItem({ autoMerge: !every, mergeState: 'clean', baseRef: boundary === 'retarget' ? 'fix/parent' : 'main' })
+  const pullRequest = pullRequestItem({ autoMerge: !every, mergeState: 'clean', trustedPolicySha: 'base123', baseRef: boundary === 'retarget' ? 'fix/parent' : 'main' })
   store.syncRepositories([repository], started)
   store.setRepositoryWritesEnabled(repository.github, true)
   const observation = store.recordObservation({ externalId: 'initial', observedAt: started, source: 'poll', subject: pullRequest })
@@ -84,7 +84,7 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
   let now = new Date(changed)
   let enableError: Error | undefined
   const comparisons: Array<[string, string]> = []
-  const liveBase = { sha: pullRequest.baseSha }
+  const liveBase = { sha: pullRequest.baseSha, duringRead: () => {} }
   const current = {
     node_id: 'PR_node_1',
     state: 'open',
@@ -119,11 +119,15 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
           }
           return {}
         },
-        rest: { repos: { getBranch: async () => ({ data: { commit: { sha: liveBase.sha } } }) }, pulls: {
+        rest: { repos: { getBranch: async () => {
+          await Promise.resolve()
+          liveBase.duringRead()
+          return { data: { commit: { sha: liveBase.sha } } }
+        } }, pulls: {
           get: async () => {
             reads++
             await Promise.resolve()
-            if (boundary === 'enable' || (finalRead && reads === 2))
+            if (boundary === 'enable' || (finalRead && reads === (boundary === 'fallback' ? 3 : 2)))
               duringRead()
             return { data: structuredClone(current) }
           },
@@ -177,6 +181,18 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
 }
 
 type Harness = ReturnType<typeof harness>
+
+it.each(['enable', 'fallback'] as const)('refuses %s when its label is removed during the branch lookup', async (boundary) => {
+  const test = harness(boundary)
+  let lookups = 0
+  test.liveBase.duringRead = () => {
+    lookups++
+    if (lookups === (boundary === 'enable' ? 1 : 2))
+      test.current.labels = []
+  }
+  await test.run()
+  expect(test.mutations).toEqual(boundary === 'enable' ? [] : ['enable'])
+})
 
 it.each(['enable', 'fallback'] as const)('refuses %s when the live base moves before the next poll', async (boundary) => {
   const test = harness(boundary)

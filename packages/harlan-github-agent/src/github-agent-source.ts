@@ -331,7 +331,7 @@ export interface ReviewPublicationSource {
 
 export interface ReviewStatusIdentitySource {
   /** Reads only the fields needed to keep a Review progress write on its current pull request. */
-  getPullRequestStatusIdentity: (repository: RepositoryMapping, pullRequestNumber: number, signal: AbortSignal) => Promise<Result<Pick<GitHubPullRequestItem, 'state' | 'headSha' | 'baseRef'>, string>>
+  getPullRequestStatusIdentity: (repository: RepositoryMapping, pullRequestNumber: number, signal: AbortSignal) => Promise<Result<Pick<GitHubPullRequestItem, 'state' | 'headSha' | 'baseRef' | 'trustedPolicySha'>, string>>
 }
 
 export interface ReviewApprovalSource extends ReviewStatusIdentitySource {
@@ -1114,7 +1114,12 @@ export function createGitHubAgentSource(options: GitHubAgentSourceOptions): GitH
         return octokit
       const { owner, repo } = repositoryParts(repository.github)
       return octokit.value.rest.pulls.get({ owner, repo, pull_number: pullRequestNumber, request: { signal } })
-        .then(({ data }) => ok({ state: data.state, headSha: data.head.sha, baseRef: data.base.ref }))
+        .then(async ({ data }) => ok({
+          state: data.state,
+          headSha: data.head.sha,
+          baseRef: data.base.ref,
+          ...(data.base.ref === repository.defaultBranch ? {} : { trustedPolicySha: await currentBaseSha(octokit.value, owner, repo, repository.defaultBranch, signal) }),
+        }))
         .catch((error: unknown) => err(message(error)))
     },
 
@@ -1218,7 +1223,10 @@ export function createGitHubAgentSource(options: GitHubAgentSourceOptions): GitH
                   url: comment.html_url,
                 }]), pull.data.head.sha, options.actorLogin(repository), liveBaseSha),
           findingDiscussions: discussions,
-          pullRequest: pullRequestItem(repository, pull.data, liveBaseSha, options.actorLogin(repository)),
+          pullRequest: {
+            ...pullRequestItem(repository, pull.data, liveBaseSha, options.actorLogin(repository)),
+            ...(pull.data.base.ref === repository.defaultBranch ? {} : { trustedPolicySha: await currentBaseSha(octokit.value, owner, repo, repository.defaultBranch, signal) }),
+          },
           requiredChecks: { _tag: 'None' as const },
           // An inline comment opens a review with an empty body, which says nothing.
           reviews: chronologicalPullRequestComments(reviews.flatMap(review => review.body === undefined || review.body === null || review.body.trim() === ''

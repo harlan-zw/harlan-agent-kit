@@ -477,7 +477,10 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const baseSha = response.data.state === 'closed'
             ? response.data.base.sha
             : await currentBaseSha(octokit.value, owner, repo, response.data.base.ref, signal)
-          return ok(pullRequestItem(repository, response.data, baseSha, options.actorLogin(repository)))
+          return ok({
+            ...pullRequestItem(repository, response.data, baseSha, options.actorLogin(repository)),
+            ...(response.data.state === 'closed' || response.data.base.ref === repository.defaultBranch ? {} : { trustedPolicySha: await currentBaseSha(octokit.value, owner, repo, repository.defaultBranch, signal) }),
+          })
         })
         .catch((error: unknown): Result<GitHubPullRequestItem, GitHubReadError> => {
           const status = errorStatus(error)
@@ -614,6 +617,7 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const baseSha = await baseShaFor(detail.base.ref)
           return {
             ...pullRequestItem(repository, detail, baseSha, options.actorLogin(repository)),
+            ...(detail.base.ref === repository.defaultBranch ? {} : { trustedPolicySha: await baseShaFor(repository.defaultBranch) }),
             priorAutomatedReview: priorAutomatedReviewForHead(comments.flatMap(comment =>
               comment.body === undefined || comment.body === null || comment.user?.login === undefined
                 ? []
@@ -1208,6 +1212,22 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
         })
       }
 
+      const readAuthority = async () => {
+        const first = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+        const firstRefusal = autoMergePullRequestRefusal(input.repository, input.expectedHeadSha, input.repository.defaultBranch, first.data)
+        if (firstRefusal !== null)
+          return err({ repository: input.repository.github, message: firstRefusal })
+        const baseSha = await currentBaseSha(octokit, owner, repo, first.data.base.ref, signal)
+        const latest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+        const refusal = autoMergePullRequestRefusal(input.repository, input.expectedHeadSha, first.data.base.ref, latest.data)
+        if (refusal !== null)
+          return err({ repository: input.repository.github, message: refusal })
+        const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.data.labels)), baseSha)
+        return authorization._tag === 'Err'
+          ? err({ repository: input.repository.github, message: authorization.error })
+          : ok(latest.data)
+      }
+
       /**
        * Merges in this call, pinned to the reviewed head SHA.
        *
@@ -1217,20 +1237,9 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
        * head that moved after the review can still never be merged here.
        */
       const mergeNow = async (): Promise<Result<MergeHandoff, GitHubReadError>> => {
-        const latest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
-          .then(response => ok(response.data))
-          .catch(failure)
+        const latest = await readAuthority().catch(failure)
         if (latest._tag === 'Err')
           return latest
-        const refusal = autoMergePullRequestRefusal(input.repository, input.expectedHeadSha, input.repository.defaultBranch, latest.value)
-        if (refusal !== null)
-          return err({ repository: input.repository.github, message: refusal })
-        const base = await currentBaseSha(octokit, owner, repo, latest.value.base.ref, signal).then(ok).catch(failure)
-        if (base._tag === 'Err')
-          return base
-        const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)), base.value)
-        if (authorization._tag === 'Err')
-          return err({ repository: input.repository.github, message: authorization.error })
         return octokit.rest.pulls.merge({
           owner,
           repo,
@@ -1245,25 +1254,9 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
           .catch(failure)
       }
 
-      const pullRequest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
-        .then(response => ok(response.data))
-        .catch(failure)
+      const pullRequest = await readAuthority().catch(failure)
       if (pullRequest._tag === 'Err')
         return pullRequest
-      const refusal = autoMergePullRequestRefusal(input.repository, input.expectedHeadSha, input.repository.defaultBranch, pullRequest.value)
-      if (refusal !== null)
-        return err({ repository: input.repository.github, message: refusal })
-
-      // GitHub owns the merge decision from here. `expectedHeadOid` makes GitHub
-      // cancel its own auto-merge when a new commit lands, so a review can never
-      // merge a commit it did not read.
-      const autoMerge = hasAutoMergeLabel(labelNames(pullRequest.value.labels))
-      const base = await currentBaseSha(octokit, owner, repo, pullRequest.value.base.ref, signal).then(ok).catch(failure)
-      if (base._tag === 'Err')
-        return base
-      const authorization = input.authorize(autoMerge, base.value)
-      if (authorization._tag === 'Err')
-        return err({ repository: input.repository.github, message: authorization.error })
       return octokit.graphql(enableAutoMergeMutation, {
         pullRequestId: pullRequest.value.node_id,
         mergeMethod: graphqlMergeMethod(input.method),

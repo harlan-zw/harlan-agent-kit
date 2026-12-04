@@ -19,11 +19,11 @@ afterEach(() => {
   directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
 })
 
-function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PENDING' | 'BLOCKED' = 'READY', path = ':memory:', headSha = 'abc123') {
+function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PENDING' | 'BLOCKED' = 'READY', path = ':memory:', headSha = 'abc123', baseRef = 'main') {
   const store = openJournalStore(path, true)
   stores.push(store)
   const repository = repositoryMapping()
-  let pullRequest = pullRequestItem({ mergeState: 'clean', headSha })
+  let pullRequest = pullRequestItem({ mergeState: 'clean', headSha, baseRef, trustedPolicySha: baseRef === 'main' ? 'base123' : 'policy-1' })
   store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
   store.recordObservation({ externalId: 'initial', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequest })
@@ -108,7 +108,7 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
       reason: 'GitHub request timed out.',
     })).toBe('Retrying')
     for (const [index, mergeState] of ['conflicting', 'clean'].entries()) {
-      pullRequest = pullRequestItem({ headSha, mergeState: mergeState as 'conflicting' | 'clean' })
+      pullRequest = pullRequestItem({ ...pullRequest, headSha, mergeState: mergeState as 'conflicting' | 'clean' })
       store.recordObservation({ externalId: `base-${index}`, observedAt: `2026-08-13T01:02:0${index}.000Z`, source: 'poll', subject: pullRequest })
     }
     const refresh = store.listReviewGateRefreshes().find(candidate => candidate.reviewRunId === run.id)!
@@ -249,6 +249,26 @@ function replaceProjection(test: TerminalStatus) {
 }
 
 describe.each(['current', 'retained'] as const)('%s terminal Review authority', (lineage) => {
+  it.each(['policy-2', undefined])('rejects stacked publication with live policy %s before polling', async (trustedPolicySha) => {
+    const test = terminalStatus(lineage, 'READY', ':memory:', 'abc123', 'fix/parent')
+    const live = { ...test.pullRequest }
+    if (trustedPolicySha === undefined)
+      delete live.trustedPolicySha
+    else
+      live.trustedPolicySha = trustedPolicySha
+    const harness = publicationHarness({ ...test, pullRequest: live }, 'none')
+    await harness.scheduler.runNow()
+    expect(harness.writes).toEqual([])
+    expect(test.store.listReviewRuns(test.repository.github, 24)[0]?.gatePublication._tag).toBe('Unpublished')
+  })
+
+  it('publishes a stacked Review under its unchanged trusted policy', async () => {
+    const test = terminalStatus(lineage, 'READY', ':memory:', 'abc123', 'fix/parent')
+    const harness = publicationHarness(test, 'none')
+    await harness.scheduler.runNow()
+    expect(harness.writes).toContain('comment')
+  })
+
   it('rejects publication when only the live base policy commit moved', async () => {
     const test = terminalStatus(lineage)
     const harness = publicationHarness({ ...test, pullRequest: { ...test.pullRequest, baseSha: 'new-policy-commit' } }, 'none')

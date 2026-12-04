@@ -70,8 +70,10 @@ export async function refreshReviewGates(
     }
     // A moved head commit gets its own Review. Restating this verdict against it
     // would answer for a diff nothing read.
-    if (live.value.pullRequest.state !== 'open' || live.value.pullRequest.headSha !== review.headSha || live.value.pullRequest.baseRef !== review.baseRef || live.value.pullRequest.baseSha !== review.baseSha)
+    if (live.value.pullRequest.state !== 'open' || live.value.pullRequest.headSha !== review.headSha || live.value.pullRequest.baseRef !== review.baseRef || live.value.pullRequest.baseSha !== review.baseSha
+      || (review.baseRef !== mapping.defaultBranch && (review.trustedPolicySha === undefined || review.trustedPolicySha !== live.value.pullRequest.trustedPolicySha))) {
       return ok({ _tag: 'Superseded', repository: review.repository, pullRequestNumber: review.pullRequestNumber })
+    }
 
     const { gates, reportedChecks, ciCause } = refreshControllerGates(review.gates, live.value, mapping, { reviewStartedAt: review.startedAt, now: options.now() })
     const outcome = reviewOutcome(gates)

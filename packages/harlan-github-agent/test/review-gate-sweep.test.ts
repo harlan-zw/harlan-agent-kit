@@ -562,6 +562,18 @@ describe('refreshReviewGates', () => {
     expect(recorded.staged).toEqual([])
   })
 
+  it('does not republish a stacked verdict after only trusted policy moves', async () => {
+    const live = snapshot([check()])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+    live.value.pullRequest.baseRef = 'fix/parent'
+    live.value.pullRequest.trustedPolicySha = 'policy-2'
+    const review = gateRefresh({ baseRef: 'fix/parent', trustedPolicySha: 'policy-1' })
+    const { recorded, run } = harness({ live, review })
+    expect(await run()).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(recorded.staged).toEqual([])
+  })
+
   it('does not republish a verdict when the live base can enable new checks', async () => {
     const live = snapshot([check()])
     if (live._tag !== 'Ok')
