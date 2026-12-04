@@ -28,6 +28,7 @@ import {
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
+  octorunBridgePresentation,
   retryDeadline,
   serviceUpdatePresentation,
 } from '../utils/system.ts'
@@ -53,6 +54,7 @@ const { connection: host, history: hostHistory } = useHogwildStatus()
 const incidentLimit = ref(50)
 const visibleIncidents = computed(() => incidents.value.slice(0, incidentLimit.value))
 const desktopState = computed(() => desktopPresentation(snapshot.value.desktop, !controlsUnavailable.value))
+const octorunBridge = computed(() => octorunBridgePresentation(snapshot.value.octorunBridge))
 const isPaused = computed(() => snapshot.value.agentControl._tag === 'Paused')
 
 const capacity = computed(() => snapshot.value.providerCapacities.map(capacityRow))
@@ -186,6 +188,8 @@ const healthEntries = computed(() => {
     entries.push({ key: 'update', label: 'Service update unavailable', detail: snapshot.value.serviceUpdate.reason, target: 'system-service', tone: 'warning', at: snapshot.value.serviceUpdate.checkedAt })
   if (snapshot.value.desktop?.connected && !snapshot.value.desktop.current)
     entries.push({ key: 'desktop', label: 'Desktop update required', detail: desktopState.value.detail, target: 'system-desktop', tone: 'warning', at: null })
+  if (octorunBridge.value && octorunBridge.value.tone === 'warning')
+    entries.push({ key: 'octorun-bridge', label: `Octorun Bridge: ${octorunBridge.value.label}`, detail: octorunBridge.value.detail ?? 'Check octorun-bridge.service on Hogwild.', target: 'system-octorun-bridge', tone: 'warning', at: octorunBridge.value.checkedAt })
   for (const notice of circuits.value)
     entries.push({ key: notice.text, label: 'Agent provider', detail: notice.text, target: 'system-capacity', tone: 'warning', at: null })
   if (snapshot.value.agentStart._tag !== 'Available')
@@ -455,6 +459,43 @@ function activityLine(item: AgentActivityItem): string {
               </div>
             </article>
           </div>
+        </section>
+
+        <section v-if="octorunBridge" aria-labelledby="system-octorun-bridge">
+          <h3 id="system-octorun-bridge" class="field-label flex items-center gap-2">
+            Octorun Bridge
+            <span class="h-px flex-1 bg-border" aria-hidden="true" />
+          </h3>
+          <article class="mt-3 rounded-md border border-default bg-elevated p-3.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="break-all font-mono text-sm text-highlighted">{{ octorunBridge.relayHost }}</span>
+              <StateBadge :tone="octorunBridge.tone" :label="octorunBridge.label" />
+            </div>
+            <p v-if="octorunBridge.detail" class="mt-2 text-sm status-warning">
+              {{ octorunBridge.detail }}
+            </p>
+            <dl class="mt-3 grid grid-cols-2 gap-3 text-sm">
+              <div>
+                <dt class="text-muted">
+                  Connected bridges
+                </dt>
+                <dd class="mt-0.5 font-mono text-highlighted">
+                  {{ octorunBridge.connectedBridges }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted">
+                  Active jobs
+                </dt>
+                <dd class="mt-0.5 font-mono text-highlighted">
+                  {{ octorunBridge.activeJobs }}
+                </dd>
+              </div>
+            </dl>
+            <p class="mt-3 border-t border-default pt-2.5 text-sm text-muted">
+              Last checked {{ relativeTime(octorunBridge.checkedAt) }}.
+            </p>
+          </article>
         </section>
 
         <section aria-labelledby="system-capacity">

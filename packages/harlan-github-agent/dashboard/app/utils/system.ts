@@ -1,5 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
+import type { OctorunBridgeStatus } from '../../../src/octorun-bridge-status.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -387,6 +388,62 @@ export function batchRow(batch: Batch): BatchRow {
         pullRequestNumber: unit.state._tag === 'Published' ? unit.state.pullRequestNumber : null,
       }
     }),
+  }
+}
+
+export interface OctorunBridgePresentation {
+  label: string
+  tone: 'success' | 'warning'
+  relayHost: string
+  connectedBridges: number
+  activeJobs: number
+  detail: string | null
+  checkedAt: string
+}
+
+function relayHostname(relayUrl: string): string {
+  try {
+    return new URL(relayUrl).host
+  }
+  catch {
+    return relayUrl
+  }
+}
+
+export function octorunBridgePresentation(status: OctorunBridgeStatus | undefined): OctorunBridgePresentation | null {
+  if (status === undefined)
+    return null
+  const relayHost = relayHostname(status.relayUrl)
+  if (status._tag === 'Connected') {
+    return {
+      label: 'Connected',
+      tone: 'success',
+      relayHost,
+      connectedBridges: status.connectedWorkers,
+      activeJobs: status.activeJobs,
+      detail: null,
+      checkedAt: status.checkedAt,
+    }
+  }
+  if (status._tag === 'NoWorkers') {
+    return {
+      label: 'No bridges',
+      tone: 'warning',
+      relayHost,
+      connectedBridges: 0,
+      activeJobs: status.activeJobs,
+      detail: 'No local bridge is connected to the relay. Check octorun-bridge.service on Hogwild.',
+      checkedAt: status.checkedAt,
+    }
+  }
+  return {
+    label: 'Unavailable',
+    tone: 'warning',
+    relayHost,
+    connectedBridges: 0,
+    activeJobs: 0,
+    detail: status.reason,
+    checkedAt: status.checkedAt,
   }
 }
 

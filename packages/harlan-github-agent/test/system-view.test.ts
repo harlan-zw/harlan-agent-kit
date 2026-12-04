@@ -13,6 +13,7 @@ import {
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
+  octorunBridgePresentation,
   restartNotice,
   retryDeadline,
   serviceUpdatePresentation,
@@ -377,5 +378,29 @@ describe('host capacity presentation', () => {
     expect(memoryUtilizationTone(32, 52)).toBe('neutral')
     expect(memoryUtilizationTone(45, 52)).toBe('warning')
     expect(memoryUtilizationTone(0, 0)).toBe('neutral')
+  })
+
+  it('formats Octorun Bridge status across Connected, NoWorkers, and Unavailable states', () => {
+    const at = '2026-12-04T00:00:00.000Z'
+    expect(octorunBridgePresentation(undefined)).toBeNull()
+    expect(octorunBridgePresentation({ _tag: 'Connected', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', connectedWorkers: 1, activeJobs: 2, checkedAt: at })).toEqual({
+      label: 'Connected',
+      tone: 'success',
+      relayHost: 'octorun-relay.harlanzw.workers.dev',
+      connectedBridges: 1,
+      activeJobs: 2,
+      detail: null,
+      checkedAt: at,
+    })
+    expect(octorunBridgePresentation({ _tag: 'NoWorkers', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', activeJobs: 0, checkedAt: at })).toMatchObject({
+      label: 'No bridges',
+      tone: 'warning',
+      connectedBridges: 0,
+    })
+    expect(octorunBridgePresentation({ _tag: 'Unavailable', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', reason: 'Relay health returned HTTP 503.', checkedAt: at })).toMatchObject({
+      label: 'Unavailable',
+      tone: 'warning',
+      detail: 'Relay health returned HTTP 503.',
+    })
   })
 })

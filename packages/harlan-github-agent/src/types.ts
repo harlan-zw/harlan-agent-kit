@@ -8,6 +8,7 @@ import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
+import type { OctorunBridgeStatus } from './octorun-bridge-status.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
 import type { RepairRecoveryCandidate } from './repair-recovery.ts'
@@ -1863,6 +1864,8 @@ export interface DashboardSnapshot {
   maxOpenPullRequests: number
   /** Classification service facts, present when the configuration enables it. */
   classification?: { model: string, gatewayId: string }
+  /** Live Octorun Bridge Relay health, present when a relay URL is configured on this host. */
+  octorunBridge?: OctorunBridgeStatus
   /** Pull request triage decisions over the last 24 hours. */
   triageDecisions: { reviewRequired: number, reviewSkipped: number, couldNotDecide: number }
   /** Pull requests the Agent decided needed no Review, newest first. */
