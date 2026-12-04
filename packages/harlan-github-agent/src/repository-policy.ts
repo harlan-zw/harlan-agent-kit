@@ -110,6 +110,16 @@ export function canResolveConflictPullRequestHead(mapping: RepositoryMapping, pu
   return conflictWriteBoundary(mapping, pullRequest) === null
 }
 
+/** An eligible fork conflict still needs Approval when Review is disabled. */
+export function requiresConflictOnlyApproval(mapping: RepositoryMapping, pullRequest: GitHubPullRequestItem): boolean {
+  return !mapping.pullRequestReview
+    && pullRequest.state === 'open'
+    && !pullRequest.draft
+    && pullRequest.mergeState === 'conflicting'
+    && isForkHead(mapping, pullRequest)
+    && canResolveConflictPullRequestHead(mapping, pullRequest)
+}
+
 /**
  * True when the controller may open a pull request for an issue here.
  *
