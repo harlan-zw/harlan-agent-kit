@@ -186,8 +186,8 @@ export function createPackageReleaseSource(options: {
   const blocked = (reason: string) => ({ _tag: 'Blocked' as const, reason })
   const inspect = async (number: number): Promise<PackageReleaseOffer> => {
     const unavailable = (reason: string): PackageReleaseOffer => ({ _tag: 'Unavailable', reason })
-    if (!repository.pullRequestReview || !repository.writablePullRequestAuthors.some(author => author.toLowerCase() === actor.login.toLowerCase()))
-      return unavailable('Release preparation requires Review and a trusted publishing author.')
+    if (!repository.writablePullRequestAuthors.some(author => author.toLowerCase() === actor.login.toLowerCase()))
+      return unavailable('Release preparation requires a trusted publishing author.')
     const api = await client('read')
     const pull = (await api.rest.pulls.get({ ...scope, pull_number: number })).data
     if (pull.base.ref !== repository.defaultBranch || pull.draft || (!pull.merged && pull.state !== 'open'))
@@ -380,6 +380,8 @@ export function createPackageReleaseSource(options: {
         return blocked('The release pull request was closed without merging.')
       if (await sourceSha() !== record.plan.sourceSha)
         return blocked('The default branch advanced. Request a release from its latest merged pull request.')
+      if (!repository.pullRequestReview)
+        return null
       const review = options.review(pull.number, record.state.headSha)
       if (review._tag !== 'Current' || review.run.outcome._tag !== 'Ready'
         || (review.run.outcome.confidence ?? 0) < 90 || review.run.baseRef !== repository.defaultBranch

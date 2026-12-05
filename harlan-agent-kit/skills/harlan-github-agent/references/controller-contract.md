@@ -425,7 +425,7 @@ A selection made before merge for the default branch still runs after merge and 
 ## Package releases
 
 Use an explicit `repositories[].release` policy for stable patch and minor npm releases.
-Require an owned or opted in maintained repository, enabled writes, signed webhooks, and pull request Review.
+Require an owned or opted in maintained repository, enabled writes, and signed webhooks.
 A maintained repository needs the explicit opt in `release.credential: user`.
 With that opt in, write every release change with Harlan's own token. Never use the GitHub App.
 The configuration refuses a maintained release policy without `credential: user`.
@@ -443,7 +443,7 @@ After merge, recheck the full release range and pin the default branch commit.
 Require passing checks from a default branch push before preparing the release. A skipped check passes.
 Passing pull request checks cannot satisfy that requirement.
 Prepare configured JSON version files through a separate pull request.
-Merge only that exact revision after current Review, required checks, and branch protection pass.
+Auto-merge that exact revision only when pull request Review is enabled and current Review, required checks, and branch protection pass; otherwise wait for a maintainer merge and verify the merged tree before tagging.
 This release authority does not permit merging unrelated pull requests.
 Publish a tag through the controller, then verify the existing GitHub Actions workflow and npm version.
 Keep progress in one self-identified release comment. Resume the same version after failures.
