@@ -831,8 +831,6 @@ function repositoryMapping(value: unknown, index: number, issues: ConfigIssue[])
       ? openPullRequestsValue
       : undefined
   const pullRequestReview = requiredBoolean(value, 'pr_review', path, issues)
-  if (release?._tag === 'Ok' && pullRequestReview !== true)
-    issues.push({ path: `${path}.release`, message: 'Package releases require pull request Review.' })
   const conflictResolution = requiredBoolean(value, 'conflict_resolution', path, issues)
   const ownershipConfig = takeOwnership(value, path, repositoryOwnership, issues)
   const autoMerge = repositoryAutoMergeScope(value, path, repositoryOwnership, pullRequestReview, issues)

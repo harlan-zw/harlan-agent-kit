@@ -141,7 +141,7 @@ export function canWorkIssues(mapping: RepositoryMapping): boolean {
  * uses Harlan's own token and never the App.
  */
 export function canReleasePackages(mapping: RepositoryMapping): boolean {
-  if (!mapping.enabled || !mapping.pullRequestReview || mapping.release === undefined)
+  if (!mapping.enabled || mapping.release === undefined)
     return false
   if (mapping.ownership === 'owned')
     return true

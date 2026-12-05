@@ -330,6 +330,8 @@ function fixture(repository: RepositoryMapping = mapping, files = [{ filename: '
     ready = true
   }, changeMergeTree: () => {
     changedTree = true
+  }, markMerged: () => {
+    merged = true
   }, publish: () => {
     published = true
   }, setLatestVersion: (version: string) => {
@@ -458,6 +460,19 @@ it('waits for Review, then verifies the actual merge before allowing a tag', asy
   expect(await task.source.merge(input)).toBeNull()
   expect(await task.source.merge(input)).toEqual({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) })
   expect(task.writes.filter(write => write.path === '/pulls/25/merge')).toHaveLength(1)
+  task.changeMergeTree()
+  expect(await task.source.merge(input)).toEqual({ _tag: 'Blocked', reason: 'The release merge includes unverified changes.' })
+})
+
+it('offers and prepares releases when pr_review is disabled, waits for a maintainer merge, and verifies the merged tree', async () => {
+  const task = fixture({ ...mapping, pullRequestReview: false })
+  expect(await task.source.inspect(24)).toMatchObject({ _tag: 'Available', version: '1.0.1', bump: 'patch' })
+  const input = { ...record, state: { _tag: 'Prepared' as const, pullRequestNumber: 25, headSha: 'c'.repeat(40), branch: 'release/24-1.0.1' } }
+  task.allowReview()
+  expect(await task.source.merge(input)).toBeNull()
+  expect(task.writes).toEqual([])
+  task.markMerged()
+  expect(await task.source.merge(input)).toEqual({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) })
   task.changeMergeTree()
   expect(await task.source.merge(input)).toEqual({ _tag: 'Blocked', reason: 'The release merge includes unverified changes.' })
 })

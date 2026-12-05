@@ -490,12 +490,15 @@ agent:
   })
 
   it.each([
-    ['owned', ''],
-    ['maintained', '\n      credential: user'],
-    ['owned', '\n      credential: user'],
-  ])('accepts a package release policy on an %s repository', (ownership, credential) => {
+    ['owned', '', 'true'],
+    ['owned', '', 'false'],
+    ['maintained', '\n      credential: user', 'true'],
+    ['maintained', '\n      credential: user', 'false'],
+    ['owned', '\n      credential: user', 'true'],
+  ])('accepts a package release policy on an %s repository (pr_review=%s)', (ownership, credential, prReview) => {
     const parsed = parseConfigText(configText
       .replace('ownership: owned', `ownership: ${ownership}`)
+      .replace('pr_review: true', `pr_review: ${prReview}`)
       .replace('    take_ownership:', `    release:\n      manifest: package.json\n      version_files: [package.json]\n      tag_prefix: v\n      workflow: release.yml\n      checks: [test]${credential}\n    take_ownership:`))
     expect(parsed._tag).toBe('Ok')
   })
