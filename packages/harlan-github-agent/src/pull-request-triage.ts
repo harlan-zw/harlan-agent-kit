@@ -54,14 +54,14 @@ const SKIP_CONFIDENCE_FLOOR = 0.7
 const PROSE_FILE_PATTERN = /(?:^|\/)(?:[^/]+\.(?:md|mdx|txt)|LICENSE[^/]*|CHANGELOG[^/]*)$/i
 const PROSE_DIRECTORY_PATTERN = /^docs\//
 /** Agent instructions are behaviour, so they leave the prose set even when they end in `.md`. */
-const BEHAVIOUR_PATTERN = /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GLOSSARY\.md|REVIEW\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|agent-context)\//
+const BEHAVIOUR_PATTERN = /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GEMINI\.md|VISION\.md|GLOSSARY\.md|COPY\.md|DESIGN\.md|REVIEW\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|\.agents|\.octorun|agent-context)\//
 /**
- * Files GitHub or git read as repository policy. GitHub reads `CODEOWNERS` at
+ * Files GitHub, git, or Octorun read as repository policy. GitHub reads `CODEOWNERS` at
  * the root, in `docs/`, and in `.github/`, which the instruction set already
  * covers. git reads `.gitattributes` in any directory and `.gitmodules` at the
- * root only.
+ * root only. Octorun reads `.octorun.yaml` and `.octorun.yml` at the root only.
  */
-const REPOSITORY_POLICY_PATTERN = /^(?:docs\/)?CODEOWNERS$|(?:^|\/)\.gitattributes$|^\.gitmodules$/
+const REPOSITORY_POLICY_PATTERN = /^(?:docs\/)?CODEOWNERS$|(?:^|\/)\.gitattributes$|^\.gitmodules$|^\.octorun\.ya?ml$/
 
 /**
  * Whether an agent reads this file as instructions.
