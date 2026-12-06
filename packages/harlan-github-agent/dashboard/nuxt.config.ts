@@ -13,7 +13,8 @@ export default defineNuxtConfig({
   },
   fonts: {
     families: [
-      { name: 'Hubot Sans', provider: 'google', weights: [400, 500, 600] },
+      { name: 'Geist', provider: 'google', weights: [400, 500, 600] },
+      { name: 'Geist Mono', provider: 'google', weights: [400, 500] },
       { name: 'JetBrains Mono', provider: 'google', weights: [400, 500] },
     ],
   },

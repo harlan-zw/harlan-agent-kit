@@ -17,7 +17,9 @@ import {
 } from '../utils/dashboard.ts'
 import {
   canRerunReview,
+  directionTone,
   feedbackFormState,
+  feedbackLabel,
   feedbackTone,
   gateRows,
   historyRowBadge,
@@ -25,6 +27,11 @@ import {
   historyRowWork,
   reviewCommentUrl,
 } from '../utils/history.ts'
+import {
+  deriveIssueScoringFace,
+  derivePullRequestScoringFace,
+  resolveRepositoryProfileForName,
+} from '../utils/scoring-face.ts'
 
 /**
  * Everything a History row leaves out. For a Review run: the gates, the
@@ -65,6 +72,38 @@ const review = computed(() => row?._tag === 'Review' ? row.agent : undefined)
 const badge = computed(() => row === undefined ? undefined : historyRowBadge(row))
 const work = computed(() => row === undefined ? undefined : historyRowWork(row))
 const url = computed(() => row === undefined ? undefined : historyRowUrl(row, snapshot.value))
+const scoring = computed(() => {
+  if (row === undefined)
+    return undefined
+  if (row._tag === 'Review') {
+    return derivePullRequestScoringFace({
+      repository: row.agent.repository,
+      number: row.agent.pullRequestNumber,
+      revisionId: row.agent.revisionId,
+      headSha: row.agent.headSha,
+    }, snapshot.value)
+  }
+  if (row._tag === 'Task' && row.task.kind === 'issue_triage') {
+    return deriveIssueScoringFace({
+      repository: row.task.repository,
+      number: row.task.issueNumber,
+      revisionId: row.task.revisionId,
+    }, snapshot.value)
+  }
+  return undefined
+})
+const repositoryProfile = computed(() => {
+  if (row === undefined)
+    return undefined
+  const repository = row._tag === 'Review'
+    ? row.agent.repository
+    : row._tag === 'Task'
+      ? row.task.repository
+      : row._tag === 'TriageSkip'
+        ? row.skip.repository
+        : row.run.repository
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() => {
   if (row === undefined)
@@ -228,6 +267,12 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
         <p v-if="outcome" class="text-sm text-default">
           {{ outcome }}
         </p>
+
+        <ScoringBreakdownSection
+          v-if="repositoryProfile && (review || scoring)"
+          :face="scoring"
+          :profile="repositoryProfile"
+        />
         <div v-if="row?._tag === 'Routine' && row.run.report" class="flex flex-col gap-2">
           <p class="text-sm text-muted">
             {{ row.run.state._tag === 'Completed' ? 'Scan completed' : row.run.state._tag }}
@@ -249,6 +294,29 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
               <span v-if="gate.state._tag !== 'Passed'" class="min-w-0 flex-1 basis-full text-sm text-muted sm:basis-auto">{{ gate.state.reason }}</span>
             </li>
           </ul>
+        </section>
+
+        <section v-if="review && (review.direction || review.plan)">
+          <p class="field-label mb-2">
+            Direction &amp; gate
+          </p>
+          <div v-if="review.direction" class="flex flex-col gap-1.5 text-sm">
+            <div class="flex flex-wrap items-center gap-2">
+              <StateBadge :tone="directionTone(review.direction._tag)" :label="review.direction._tag" />
+              <span class="font-mono text-xs text-muted">{{ review.direction.score }}/100</span>
+              <span v-if="review.directionMode === 'shadow'" class="text-xs text-dimmed">shadow</span>
+              <span v-if="review.direction._tag !== 'Aligned'" class="font-mono text-xs text-muted">{{ review.direction.basis }}</span>
+            </div>
+            <p class="text-default">
+              {{ review.direction.reason }}
+            </p>
+            <p v-if="review.direction._tag !== 'Aligned' && review.direction.alternative" class="text-muted">
+              Alternative: {{ review.direction.alternative }}
+            </p>
+          </div>
+          <p v-if="review.plan" class="mt-2 font-mono text-xs text-muted">
+            Checks: {{ review.plan.checksRun.length > 0 ? review.plan.checksRun.join(', ') : 'skipped by gate' }}
+          </p>
         </section>
 
         <section v-if="review">
@@ -280,7 +348,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </p>
           <template v-if="feedback._tag === 'Recorded'">
             <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedback.feedback._tag" />
+              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedbackLabel(feedback.feedback._tag)" />
               <time class="font-mono text-sm text-dimmed" :datetime="feedback.feedback.updatedAt">{{ relativeTime(feedback.feedback.updatedAt) }}</time>
             </div>
             <p v-if="feedback.feedback.reason" class="mt-2 text-sm text-muted">
@@ -293,7 +361,7 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
               :rows="2"
               autoresize
               class="w-full"
-              placeholder="Reason. Noisy and Wrong require one."
+              placeholder="Reason. Noisy, Wrong, and Wrong direction require one."
               aria-label="Agent feedback reason"
               :disabled="controlsUnavailable || feedback.pending"
             />
@@ -327,6 +395,16 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
                 @click="save('Wrong')"
               >
                 Wrong
+              </UButton>
+              <UButton
+                size="xs"
+                variant="outline"
+                color="neutral"
+                :loading="feedback.pending && chosen === 'WrongDirection'"
+                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
+                @click="save('WrongDirection')"
+              >
+                Wrong direction
               </UButton>
             </div>
             <p v-if="feedback.error" role="alert" class="status-error mt-2 text-sm">

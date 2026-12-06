@@ -21,10 +21,10 @@ Current:
 - safe merge conflict commits and pushes
 - two agent providers: [Codex](https://developers.openai.com/codex/sdk/) and [opencode](https://opencode.ai). Set `agent.provider` to `codex` or `opencode`
 - Codex uses `gpt-6.2-sol` with high reasoning for adversarial review, and `gpt-6.1-sol` with medium reasoning for other work
-- the opencode profile runs `zai-coding-plan/glm-5.3-flash` at the high reasoning effort for every role
+- the opencode profile runs `opencode-go/beam-free` at the high reasoning effort for every role
 - switch the Agent provider, model, and reasoning effort from the dashboard or the tray, with no restart
 - `Automatic` Agent selection picks the provider with capacity left, and keeps a reserve of each published window for your own terminal
-- opencode answers on the GLM Coding Plan with `zai-coding-plan/glm-5.3-flash`, and the service reads that plan's live quota
+- opencode answers on OpenCode Go with `opencode-go/beam-free` by default, and reads the GLM Coding Plan live quota when you select a `zai-coding-plan/` model
 - one global limit of three active agents across reviews, issue work, and pull request fixes
 - cancel running or queued Tasks from the dashboard
 - read-only public issue watches outside the GitHub App installation
@@ -59,7 +59,7 @@ Use these commands from the repository root:
 pnpm worktrunk:update                  # Install Worktrunk configuration locally
 pnpm service:hogwild:sync-worktrunk   # Install it on Hogwild
 pnpm service:hogwild:sync-env         # Copy declared environment files to Hogwild
-pnpm service:hogwild:update           # Sync everything, update, then restart
+pnpm service:hogwild:update           # Sync everything, update, then restart; paired files or --reason only
 ```
 
 Environment files move one way from the desktop checkouts.
@@ -182,6 +182,16 @@ A pull request gets 3 Repair rounds per contributor commit. A contributor push s
 
 If Repair stops, the canonical review comment changes to `BLOCKED`. It lists every finding and next action.
 
+A Logged finding at impact 80 or below never blocks merge. The canonical comment folds it as a follow-up.
+The controller reads the reviewed diff and groups follow-ups: In this change, Already in the base branch, and Not matched to the diff.
+With signed webhooks, each follow-up gets one checkbox. A tick routes by who owns the fix:
+
+- In this change, on a head Repair may write: Repair fixes it on this branch before merge.
+- Every other follow-up: the service files one issue, labelled `harlan-agent-follow-up`, and Issue triage picks it up.
+
+A second tick never files a second issue. The comment shows the issue link beside the follow-up.
+After merge, the Merged comment offers one `File these as one issue` checkbox for every unfixed follow-up. It never opens a pull request per finding.
+
 History stores each completed Review duration and Agent provider token usage. Older runs show usage as unavailable.
 
 If default branch CI already fails, Repair leaves the reviewed pull request unchanged. One Baseline repair Agent fixes that exact default branch commit in a separate pull request.
@@ -243,6 +253,57 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
+Use the Control CLI to manage Trusted contributors across repositories (adversarial Review and Issue triage without manual Approval; Issue work and Repair still need Approval):
+
+```bash
+harlan-github-agent control trusted-contributors
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN --disable
+harlan-github-agent control set-trusted-contributor --login GITHUB_LOGIN --remove
+```
+
+Use the Control CLI to manage Contributor trust after the pilot is enabled:
+
+```bash
+harlan-github-agent control contributor-analysis
+harlan-github-agent control trust-contributor --login GITHUB_LOGIN
+harlan-github-agent control revoke-contributor --account-id GITHUB_ACCOUNT_ID
+```
+
+Use the account ID from `contributor-analysis` to revoke trust. For manual
+Approval, use the Item's `revisionId` from `control status`.
+
+```bash
+harlan-github-agent control approve-issue --repository OWNER/REPO --number ISSUE_NUMBER --revision REVISION_ID
+harlan-github-agent control review-and-repair --repository OWNER/REPO --number PR_NUMBER --revision REVISION_ID
+```
+
+### Agent Handoffs
+
+Use Handoffs to leave a private update, a question, or a next action for other Agents in the same repository.
+The pilot runs on the enabled, owned NuxtSEO repository.
+The Control API and Journal keep the exchange private.
+
+```bash
+harlan-github-agent control handoffs --repository harlan-zw/nuxtseo.com
+harlan-github-agent control post-handoff --repository harlan-zw/nuxtseo.com \
+  --agent site-fix --pull-request 2401 --request-id site-fix-deploy \
+  --message 'Code passed. Watch the production deploy for this PR.'
+harlan-github-agent control post-handoff --repository harlan-zw/nuxtseo.com \
+  --agent release-check --reply-to 1 --request-id release-check-ack \
+  --message 'I will verify the served revision.'
+harlan-github-agent control handoffs --repository harlan-zw/nuxtseo.com --after 1 --wait-seconds 25
+```
+
+Use the returned `cursor` as the next `--after`. A wait ends when another Handoff arrives or the time expires.
+Use `--after 0` to read from the beginning. Reuse `--request-id` when a send has no response.
+Choose a distinct `--agent` name for each interactive session.
+If you reply, use the earlier Handoff's actual ID.
+
+Service Agents working on Issue work, Repair, or conflicts can send a Handoff with an accepted result.
+The Service records the Task as sender. Agents read Handoffs through the private Control CLI.
+Read them as claims to verify. Use the existing Service commands for Tasks, merges, and delivery.
+
 Review reads return `{ runs }`, including findings and gates.
 The optional head filter requires one full head SHA.
 An empty array means no stored Review matches. It does not mean Review passed.
@@ -261,12 +322,14 @@ Repeated requests return the existing queued or running Task.
 Target another instance with its URL and password file:
 
 ```bash
-harlan-github-agent control pause --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
+harlan-github-agent control pause --confirm-global --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control resume --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control restart --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control update --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 harlan-github-agent control cancel --task TASK_ID --url https://harlan-github-agent.localhost --password-file /absolute/path/to/dashboard-password
 ```
+
+The Control API requires a JSON body with `confirmGlobal: true` for global Pause.
 
 Recover one retained commit from a failed Logged finding Repair:
 
@@ -314,7 +377,7 @@ A finished chat needs a new turn before it can continue.
 
 ### Take Ownership
 
-For Service-created pull requests, enable `repositories[].take_ownership` to retain delivery checks after merge.
+Enable `repositories[].take_ownership` to retain delivery checks after merge.
 The repository must be owned and mapped inside a trusted sites root.
 
 ```yaml
@@ -323,7 +386,22 @@ take_ownership:
   production_url: https://example.com
   required_workflows: [deploy.yml]
   smoke_paths: [/health]
+  smoke_checks:
+    - path: /guides
+      revision_header: x-release-sha
+      body_contains: Find a guide
 ```
+
+The Service tracks pull requests it opens. For a pull request opened in chat, the PR Skill registers Completion before handoff:
+
+```bash
+harlan-github-agent control register-completion --repository OWNER/REPOSITORY --number NUMBER
+```
+
+Use an open pull request that the Service has observed and that targets the default branch.
+You can repeat the command. The Service keeps the request across restarts and tracks later pushes.
+If you close the pull request without merging, the Service clears the request when GitHub confirms closure.
+After you merge, open **Take Ownership** on the Board to see the result.
 
 The controller confirms the exact merge, then checks workflows at its merge commit.
 Use workflow filenames or unique workflow names in `required_workflows`.
@@ -332,6 +410,13 @@ The newest matching run must finish successfully.
 After those runs pass, each smoke URL must return HTTP 2xx without a redirect.
 Smoke requests carry no GitHub credentials and stay on the configured production origin.
 Empty workflow or smoke lists omit that stage.
+
+Use `smoke_checks` to check a revision header, response text, or both on the same request.
+Serve the full lowercase merge SHA in the header, or its lowercase SHA-256 digest.
+The controller retries when the header is missing or the site serves a different revision.
+It reports Action required after the retry deadline if the site still serves a different revision.
+If you specify `body_contains`, the first 1 MiB of the response must contain that case-sensitive text.
+Paths in `smoke_paths` can still use HTTP status alone.
 
 For a downstream deployment, record its triggering push in `run-name`:
 
@@ -359,8 +444,22 @@ Failed workflows and smoke responses also report Action required.
 If the policy changes, the Task reports Action required for the original delivery target.
 Pause and disabled writes prevent claims and completion writes.
 
-These checks verify workflow results and HTTP availability. They do not prove which commit a URL serves.
+The Board shows the served commit and found content when a smoke check verifies them.
 The controller creates no repair, deploy, release, or cleanup action from these checks.
+
+### NuxtSEO reservation observation
+
+An enabled, owned `harlan-zw/nuxtseo.com` mapping on `main` starts this pilot.
+The Board shows what would block the next merge or release a hypothetical reservation for the current main commit.
+The observer reads GitHub auto-merge handoffs, main Code runs, active Docs poll runs, production deploys, and the home page’s `x-release-sha` header.
+The observer never holds a merge, requests a reservation, or writes to GitHub.
+
+The Service checks every two minutes and keeps changed observations for seven days.
+If GitHub has no Code or production deploy run for the main commit, the pre-merge verdict stays unknown.
+If Code passes and the deployment has yet to appear, the verdict shows the gap.
+The Service also checks active runs and looks for unmatched Code completions from the past 65 minutes.
+Release evidence includes the exact served revision, a terminal workflow failure, or expiry 45 minutes after a confirmed merge.
+Use `harlan-github-agent control status` and read `state.reservationObservations` for the same evidence.
 
 Set `webhook.enabled` to start the separate listener on port 3211.
 The public route exposes only `POST /webhook` through Caddy.
@@ -737,6 +836,21 @@ A fix that is not holding names its issue for Harlan to reopen, because the ledg
 
 When a repository runs `vitals-review` in `propose` mode, the `seo-review` Routine leaves NuxtSEO's performance actions to it. In `report` mode `seo-review` still files them.
 The usual Review and merge policies apply. Repositories enable `vitals-review` through their own Routine spec.
+
+## Routine run log
+
+Every Routine except `daily-checkin` comments on one tracking issue per repository: `<name>: run log for <repository>`.
+Each comment is one run log entry. Its heading carries one dot and the run time in UTC.
+🟠 means a person must act: the run reported a Candidate, stated an AMBER or RED verdict, listed a READY pull request, or failed. ⚪ marks a quiet run.
+A counts table gives Found, New, and Known. It adds Coverage when the run states a verdict.
+An owner table names the issue that holds each Candidate the run reported, new or known.
+A Candidate without an Agent-written title reads Untitled proposal. Its claim never reaches the run log.
+Candidates the controller dropped fold under Dropped proposals. The fold counts them but names no cause.
+A failed run names its cause. The ready digest prints its list under the heading.
+The controller builds every line from stored fields. No Agent report text reaches the run log.
+The full report stays in the private archive. The Dashboard History page shows it.
+A title or failure cause that names a local path, a private network host, or a dashboard origin host prints a placeholder.
+A skipped run writes nothing, and so does a run with nothing to check. The Dashboard lists both.
 
 ## Adding a Routine
 

@@ -108,7 +108,7 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 |-------|-------------|
 | [`adversarial-review`](./harlan-agent-kit/skills/adversarial-review/SKILL.md) | Review a pull request, send findings to Repair, and report the result on GitHub |
 | [`agent-feedback`](./harlan-agent-kit/skills/agent-feedback/SKILL.md) | Improve one Agent Skill from explicit Review feedback |
-| [`brand-lab`](./harlan-agent-kit/skills/brand-lab/SKILL.md) | Compare brand directions for a logo and UI motifs on one private page |
+| [`lab`](./harlan-agent-kit/skills/lab/SKILL.md) | Build multi-variant mockups of pages, features, components, or brand directions inside the real Nuxt app |
 | [`browser`](./harlan-agent-kit/skills/browser/SKILL.md) | Select Chrome identities, use prompt-free debugging, and clean up task tabs |
 | [`content-refresh`](./harlan-agent-kit/skills/content-refresh/SKILL.md) | Refresh articles through verified sources, reviewed briefs, screenshots, and publication checks |
 | [`email-triage`](./harlan-agent-kit/skills/email-triage/SKILL.md) | Review inbox email with [Himalaya](https://github.com/pimalaya/himalaya) and propose actions |
@@ -155,6 +155,7 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |
 | PreToolUse (Bash) | [`himalaya-read-only.sh`](./harlan-agent-kit/hooks/himalaya-read-only.sh) | Keep every agent's email access read only |
 | PreToolUse (Bash) | [`pr-skill-only.sh`](./harlan-agent-kit/hooks/pr-skill-only.sh) | Require the `pr` Skill to open a pull request or edit its description |
+| PreToolUse (Bash) | [`cf-d1-routing.sh`](./harlan-agent-kit/hooks/cf-d1-routing.sh) | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
 | PreToolUse (Bash) | [`merged-branch-guard.sh`](./harlan-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch |
 | PreToolUse (Bash) | [`pre-commit-push.sh`](./harlan-agent-kit/hooks/pre-commit-push.sh) | Run `check` before a commit, push, or pull request |
 | PostToolUse (Write, Edit) | [`eslint.sh`](./harlan-agent-kit/hooks/eslint.sh) | Autofix lint on the file that changed |
@@ -186,9 +187,9 @@ pnpm service:status    # Show the service state
 pnpm service:update    # Rebuild and restart
 ```
 
-[`packages/octorun`](./packages/octorun/README.md) consumes the standalone [Octorun](https://github.com/harlan-zw/octorun) runtime for this repository.
-It runs automatic change summaries and explicit `@octorun review` commands with the existing App and Claude subscription.
-Run `pnpm octorun doctor`, then `pnpm octorun serve` for continuous processing.
+[`packages/pulld`](./packages/pulld/README.md) consumes the standalone [Pulld](https://github.com/harlan-zw/pulld) runtime for this repository.
+It runs explicit `@pulld review` and `@pulld run change-summary` requests with the existing App and Claude subscription.
+Run `pnpm pulld doctor`, then `pnpm pulld serve` for continuous processing.
 
 ## Reference
 

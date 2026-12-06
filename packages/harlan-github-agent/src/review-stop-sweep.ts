@@ -3,10 +3,11 @@ import type { Result } from './result.ts'
 import type { ReviewCheckRunReport, ReviewCheckRunUpdate } from './review-check-run.ts'
 import type { JournalStore, StoppedReview, StoppedReviewDisposition } from './store.ts'
 import type { RepositoryMapping } from './types.ts'
+import { publicFailureCause, REVIEW_NOT_READY_REASON, REVIEW_REPAIR_REFUSALS } from './failure.ts'
 import { err, ok } from './result.ts'
 import { mirrorReviewCheckRun, reviewCheckRunUpdate } from './review-check-run.ts'
-import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, reviewFindingCodeLink, reviewFindingFollowUp } from './review-comment.ts'
-import { cleanLine, updatedAtLabel } from './text.ts'
+import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, canonicalCommentHead, canonicalCommentOutcome, commitLink, fitFollowUpRows, fitNotes, fixedRows, followUpBudget, followUpSection, issueRows, listedFollowUp, plural, statusLine, withoutCommands, workflowStateLine } from './review-comment.ts'
+import { cleanLine } from './text.ts'
 
 export type StoppedReviewOutcome
   = | { _tag: 'Published', repository: string, pullRequestNumber: number }
@@ -62,8 +63,11 @@ async function completeStoppedReviewCheckRun(
   at: string,
   signal: AbortSignal,
 ): Promise<void> {
+  // A verdict that stands after a close keeps its own conclusion, so a READY
+  // check run that never completed reads READY, not neutral.
+  const mirrored = checkRunBody(review, body, at)
   const update: ReviewCheckRunUpdate | null = reviewCheckRunUpdate(
-    { taskKind: review.taskKind, phase: 'terminal', desiredOutcome: 'SKIPPED', body },
+    { taskKind: review.taskKind, phase: 'terminal', desiredOutcome: canonicalCommentOutcome(mirrored) === 'READY' ? 'READY' : 'SKIPPED', body: mirrored },
     at,
   )
   if (update === null)
@@ -71,11 +75,84 @@ async function completeStoppedReviewCheckRun(
   await mirrorReviewCheckRun({ publisher: options.github, report: options.reportCheckRun }, mapping, review.headSha, update, signal)
 }
 
+/**
+ * Why the Task stopped, as the public comment says it, or null when it recorded nothing.
+ *
+ * A provider error names account state no maintainer can change, so it reads
+ * as its cause. The raw reason stays in the Journal and the Dashboard.
+ */
+function stopCause(review: StoppedReview): string | null {
+  if (review.reason === null)
+    return null
+  const cause = cleanLine(publicFailureCause(review.reason))
+  return cause === '' ? null : cause
+}
+
+/** Reasons the controller itself writes, so their words are fixed and name nothing private. */
+const controllerReasons = new Set<string>([REVIEW_NOT_READY_REASON, ...Object.values(REVIEW_REPAIR_REFUSALS)])
+
+/**
+ * The cause's first sentence as a Status line detail, and the rest of it.
+ *
+ * The first line names the cause, so a notification preview says why. A long
+ * first sentence stays below the Status line instead.
+ *
+ * Only words the controller wrote reach the Status line: its own reasons, and
+ * a provider failure it mapped to a cause. Any other reason is foreign text
+ * that can name a private path or host, and the publish boundary removes each
+ * line that does. A foreign reason therefore goes below the Status line, so a
+ * removal there leaves the state and the check title it feeds readable.
+ */
+function causeDetail(review: StoppedReview): { detail: string | null, rest: string | null } {
+  const cause = stopCause(review)
+  if (cause === null || review.reason === null)
+    return { detail: null, rest: null }
+  if (!controllerReasons.has(review.reason) && publicFailureCause(review.reason) === review.reason)
+    return { detail: null, rest: cause }
+  const [first = '', ...others] = cause.split(/(?<=[.!?])\s+/)
+  if (first.length > 80)
+    return { detail: null, rest: cause }
+  const detail = first.replace(/[.!?]$/, '').replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase())
+  return { detail, rest: others.length === 0 ? null : others.join(' ') }
+}
+
+/** True when the comment shows a Review verdict, which a close leaves standing. */
+function showsVerdict(body: string): boolean {
+  const outcome = canonicalCommentOutcome(body)
+  return outcome === 'READY' || outcome === 'PENDING' || outcome === 'BLOCKED' || outcome === 'SKIPPED'
+}
+
+/**
+ * The body the stopped Task's check run mirrors.
+ *
+ * A close leaves the newest verdict standing, and that verdict can answer an
+ * earlier head than the Task that stopped. The check run belongs to the
+ * stopped Task's head, so it takes a verdict only when the verdict names that
+ * exact head. Any other head reads Closed, and its check run concludes neutral.
+ */
+function checkRunBody(review: StoppedReview, body: string, at: string): string {
+  if (!showsVerdict(body) || canonicalCommentHead(body)?.toLowerCase() === review.headSha.toLowerCase())
+    return body
+  return stoppedReviewComment({ ...review, publishedBody: '' }, at, { _tag: 'Closed' })
+}
+
+/**
+ * The canonical comment once its Task ended without a verdict, or its pull request left.
+ *
+ * A stopped Review reads Stuck, and a stopped Repair reads Blocked: both need
+ * a person. A merge lists only what is left to fix. A merge with nothing left
+ * still writes one line, because the verdict it replaces carries commands
+ * and controls a merged pull request no longer accepts. A close leaves a
+ * verdict standing and replaces only a state that still claims work.
+ */
 export function stoppedReviewComment(
   review: StoppedReview,
   at: string,
   disposition: StoppedReviewDisposition = { _tag: 'Stopped' },
 ): string {
+  const cause = stopCause(review)
+  if (disposition._tag === 'Closed' && showsVerdict(review.publishedBody))
+    return withoutCommands(review.publishedBody)
   if (disposition._tag !== 'Stopped') {
     const workflow = JSON.stringify({
       _tag: disposition._tag === 'Merged' ? 'PullRequestMerged' : 'PullRequestClosed',
@@ -83,47 +160,86 @@ export function stoppedReviewComment(
       headSha: review.currentHeadSha,
       baseSha: review.currentBaseSha,
     })
-    const action = disposition._tag === 'Merged' ? 'merged' : 'closed'
-    return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${review.currentHeadSha} -->
-<!-- workflow-state: ${workflow} -->
-### 🤖 ${disposition._tag.toUpperCase()}
-
-${automatedDisclosure({ kind: 'review', disclaimer: `It is not Harlan's personal review or approval.`, updatedAt: updatedAtLabel(at) })}
-
-GitHub ${action} this pull request.${disposition._tag === 'Merged'
-  ? `
-
-${review.findings.length === 0 ? 'No material findings were recorded.' : review.findings.map(finding => finding._tag === 'Open' ? `- ${cleanLine(finding.summary)}${reviewFindingCodeLink(review.repository, review.headSha, finding)} Next: ${finding.resolution === 'Dismissal' ? 'Decide a safe follow-up for the merged change.' : cleanLine(finding.nextAction)}` : finding._tag === 'Logged' ? `- Logged (${finding.impact}/100): ${cleanLine(finding.summary)}${reviewFindingCodeLink(review.repository, review.headSha, finding)} ${reviewFindingFollowUp(finding)}` : `- Fixed: ${cleanLine(finding.summary)}`).join('\n')}
-
-${cleanLine(review.reason)}`
-  : ' No further automated Review will run.'}`
+    const head = [AUTOMATED_REVIEW_MARKER, `<!-- reviewed-sha: ${review.currentHeadSha} -->`, `<!-- workflow-state: ${workflow} -->`]
+    const footer = automatedDisclosure({ kind: 'review', at })
+    if (disposition._tag === 'Closed')
+      return [...head, statusLine('work', 'Closed', 'no further reviews'), '', footer].join('\n')
+    const open = review.findings.filter(finding => finding._tag === 'Open')
+    const followUps = review.findings.filter(listedFollowUp)
+    const mergedHead = review.currentHeadSha.toLowerCase()
+    if (open.length + followUps.length === 0) {
+      // Only a Review outcome of the merged commit itself may say it was reviewed.
+      // A skipped Review reviewed nothing, and a later commit can merge before
+      // its own Review publishes.
+      const outcome = canonicalCommentOutcome(review.publishedBody)
+      const verdict = outcome === 'READY' || outcome === 'PENDING' || outcome === 'BLOCKED'
+      const detail = !verdict
+        ? 'no further reviews'
+        : canonicalCommentHead(review.publishedBody)?.toLowerCase() === mergedHead
+          ? 'reviewed with no issues'
+          : `the merged commit ${commitLink(review.repository, review.currentHeadSha)} has no review`
+      return [...head, statusLine('done', 'Merged', detail), '', footer].join('\n')
+    }
+    const counted = open.length === 0
+      ? plural(followUps.length, 'follow-up')
+      : plural(open.length + followUps.length, 'issue')
+    // The findings belong to the reviewed commit. A later merged commit may
+    // have fixed them, so say which Review they came from.
+    const left = review.headSha.toLowerCase() === mergedHead
+      ? `${counted} not fixed`
+      : `${counted} from the review of ${commitLink(review.repository, review.headSha)}`
+    // An unfixed issue keeps its fix, as the verdict listed it. After merge this
+    // comment is the only place a finding outside the diff shows one.
+    const above = [...head, statusLine('done', 'Merged', left), '', ...(open.length === 0 ? [] : [...issueRows(review.repository, review.headSha, open), ''])]
+    // The follow-ups take the room the rest leaves, so the comment fits GitHub's limit.
+    const fitted = fitFollowUpRows(review.repository, review.headSha, followUps, followUpBudget([...above, footer]))
+    return [
+      ...above,
+      ...(fitted.rows.length === 0 ? [] : [...fitted.rows.flatMap(({ lines }) => lines), '']),
+      ...fitNotes(fitted),
+      footer,
+    ].join('\n')
   }
+  const { detail, rest } = causeDetail(review)
   if (review.taskKind === 'review_fix') {
-    const findings = review.findings.map(finding => finding._tag === 'Fixed'
-      ? `- **Fixed:** ${cleanLine(finding.summary)}`
-      : finding._tag === 'Logged'
-        ? `- **Logged (${finding.impact}/100):** ${cleanLine(finding.summary)}${reviewFindingCodeLink(review.repository, review.headSha, finding)} ${reviewFindingFollowUp(finding)}`
-        : `- **Open:** ${cleanLine(finding.summary)}${/[.!?]$/.test(cleanLine(finding.summary)) ? '' : '.'}${reviewFindingCodeLink(review.repository, review.headSha, finding)} Next: ${cleanLine(finding.nextAction)}`)
-    return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${review.headSha} -->
-### 🤖 BLOCKED
-
-${automatedDisclosure({ kind: 'review', disclaimer: `It is not Harlan's personal review or approval.`, notes: ['A person still decides the merge.'], updatedAt: updatedAtLabel(at) })}
-
-Repair stopped: ${cleanLine(review.reason)}
-
-${findings.join('\n')}`
+    const open = review.findings.filter(finding => finding._tag === 'Open')
+    const fixed = fixedRows(review.findings)
+    const above = [
+      AUTOMATED_REVIEW_MARKER,
+      `<!-- reviewed-sha: ${review.headSha} -->`,
+      workflowStateLine({ _tag: 'RepairStopped', headSha: review.headSha }),
+      statusLine('act', 'Blocked', 'repair stopped'),
+      '',
+      ...(cause === null ? [] : [cause, '']),
+      ...(open.length === 0 ? [] : [...issueRows(review.repository, review.headSha, open), '']),
+      ...(fixed.length === 0 ? [] : [...fixed, '']),
+    ]
+    const footer = automatedDisclosure({ kind: 'review', at, merge: true })
+    return [...above, ...followUpSection(review.repository, review.headSha, review.findings, review.baseRef ?? undefined, followUpBudget([...above, footer])), footer].join('\n')
   }
-  return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${review.headSha} -->
-### 🤖 STOPPED
-
-${automatedDisclosure({ kind: 'review', disclaimer: `It is not Harlan's personal review or approval.`, notes: ['A person still decides the merge.'], updatedAt: updatedAtLabel(at) })}
-
-The automated review stopped. Reason: ${cleanLine(review.reason)}
-
-Push a new commit to start a new review. To review this commit again, comment \`@harlan-agent rerun\`.`
+  // A draft, or a pull request no longer eligible, needs nobody: it reads as a skip.
+  // The marker stays ReviewStopped, so no reader takes this head as reviewed.
+  if (review.reason === REVIEW_NOT_READY_REASON || review.reason === REVIEW_REPAIR_REFUSALS.draft) {
+    return [
+      AUTOMATED_REVIEW_MARKER,
+      `<!-- reviewed-sha: ${review.headSha} -->`,
+      workflowStateLine({ _tag: 'ReviewStopped', headSha: review.headSha }),
+      statusLine('work', 'Review skipped', detail ?? 'the pull request is not ready for review'),
+      '',
+      automatedDisclosure({ kind: 'review', at }),
+    ].join('\n')
+  }
+  return [
+    AUTOMATED_REVIEW_MARKER,
+    `<!-- reviewed-sha: ${review.headSha} -->`,
+    workflowStateLine({ _tag: 'ReviewStopped', headSha: review.headSha }),
+    statusLine('act', 'Stuck', detail ?? 'the review stopped'),
+    '',
+    ...(rest === null ? [] : [rest, '']),
+    'Push a commit to start a new review, or comment `@harlan-agent rerun` to review this commit again.',
+    '',
+    automatedDisclosure({ kind: 'review', at }),
+  ].join('\n')
 }
 
 /**
@@ -246,6 +362,8 @@ export async function publishStoppedReviews(
     // The comment is closed. Close the check run it mirrored. It gates
     // nothing: a failure reaches a person through the report, and the row
     // still settles, because no later pass can grant a missing permission.
+    // A verdict left standing may have published without its check run, so
+    // settle the check run with the verdict's own conclusion.
     await completeStoppedReviewCheckRun(options, mapping, review, body, at, signal)
     const labels = await options.github.clearAgentLabels(mapping, review.pullRequestNumber, signal)
     if (labels._tag === 'Err')

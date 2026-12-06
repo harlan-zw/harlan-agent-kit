@@ -6,6 +6,9 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TARGET_HOME="${HARLAN_AGENT_CONTEXT_HOME:-$HOME}"
 CLAUDE="$TARGET_HOME/.claude/CLAUDE.md"
 CODEX="$TARGET_HOME/.codex/AGENTS.md"
+GEMINI="$TARGET_HOME/.gemini/GEMINI.md"
+WORKER_SOURCE="$REPO_ROOT/agent-context/worker.md"
+WORKER_INSTALLED="$TARGET_HOME/.local/share/harlan-agent-kit/worker.md"
 COMMIT_HOOK="$TARGET_HOME/.config/git/hooks/commit-msg"
 SOURCE_HOOK="$REPO_ROOT/agent-context/git-hooks/commit-msg"
 PLUGIN_HOOKS_DIR="$REPO_ROOT/harlan-agent-kit/hooks"
@@ -14,6 +17,10 @@ SOURCE_PLUGIN="$REPO_ROOT/harlan-agent-kit/plugins/opencode/harlan-hooks.ts"
 INSTALLED_HOOKS_DIR="$TARGET_HOME/.local/share/harlan-agent-kit/hooks"
 INSTALLED_MANIFEST="$TARGET_HOME/.local/share/harlan-agent-kit/.claude-plugin/plugin.json"
 INSTALLED_PLUGIN="$TARGET_HOME/.config/opencode/plugins/harlan-hooks.ts"
+SOURCE_ANTIGRAVITY="$REPO_ROOT/harlan-agent-kit/plugins/antigravity"
+INSTALLED_ANTIGRAVITY="$TARGET_HOME/.gemini/config/plugins/harlan-agent-kit"
+SKILLD_MANIFEST="$REPO_ROOT/.skills/skilld.json"
+PLUGIN_CHECKOUT="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
 # The manifest owns the hook list, so this check derives it too.
 source "$REPO_ROOT/scripts/agent-context-hooks.sh"
 mapfile -t PLUGIN_HOOKS < <(agent_context_installed_hooks "$PLUGIN_HOOKS_DIR" "$SOURCE_MANIFEST")
@@ -22,12 +29,13 @@ EXPECTED_HOME=$(mktemp -d)
 trap 'rm -rf "$EXPECTED_HOME"' EXIT
 EXPECTED_CLAUDE="$EXPECTED_HOME/.claude/CLAUDE.md"
 EXPECTED_CODEX="$EXPECTED_HOME/.codex/AGENTS.md"
+EXPECTED_GEMINI="$EXPECTED_HOME/.gemini/GEMINI.md"
 
 fail=0
 note() { printf '%s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-for f in "$REPO_ROOT/agent-context/context.md" "$REPO_ROOT/agent-context/CLAUDE.md" "$REPO_ROOT/agent-context/AGENTS.md" "$SOURCE_MANIFEST" "$CLAUDE" "$CODEX" "$SKILL"; do
+for f in "$REPO_ROOT/agent-context/context.md" "$WORKER_SOURCE" "$REPO_ROOT/agent-context/CLAUDE.md" "$REPO_ROOT/agent-context/AGENTS.md" "$REPO_ROOT/agent-context/GEMINI.md" "$SOURCE_MANIFEST" "$CLAUDE" "$CODEX" "$GEMINI" "$WORKER_INSTALLED" "$SKILL"; do
   [ -f "$f" ] || { bad "Missing file: $f"; }
 done
 [ "$fail" -eq 0 ] || exit 1
@@ -41,6 +49,8 @@ HARLAN_AGENT_CONTEXT_HOME="$EXPECTED_HOME" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
 
 cmp -s "$EXPECTED_CLAUDE" "$CLAUDE" || bad "Claude instructions differ. Run pnpm sync:context."
 cmp -s "$EXPECTED_CODEX" "$CODEX" || bad "Codex instructions differ. Run pnpm sync:context."
+cmp -s "$EXPECTED_GEMINI" "$GEMINI" || bad "Gemini instructions differ. Run pnpm sync:context."
+cmp -s "$WORKER_SOURCE" "$WORKER_INSTALLED" || bad "Worker instructions differ. Run pnpm sync:context."
 
 if [ ! -f "$COMMIT_HOOK" ]; then
   bad "The commit-msg hook is not installed. Run pnpm sync:context."
@@ -115,6 +125,34 @@ agent_context_render_codex_hooks "$REPO_ROOT/harlan-agent-kit/hooks/codex.json" 
 cmp -s "$EXPECTED_HOME/codex-hooks.json" "$TARGET_HOME/.codex/hooks.json" \
   || bad "The Codex hooks differ. Run pnpm sync:context."
 
+for agy_file in plugin.json package.json hooks.json scripts/antigravity-hook.ts; do
+  if [ ! -f "$INSTALLED_ANTIGRAVITY/$agy_file" ]; then
+    bad "The Antigravity plugin file is missing: $agy_file. Run pnpm sync:context."
+  else
+    cmp -s "$SOURCE_ANTIGRAVITY/$agy_file" "$INSTALLED_ANTIGRAVITY/$agy_file" \
+      || bad "The Antigravity plugin file differs: $agy_file. Run pnpm sync:context."
+  fi
+done
+if [ -e "$INSTALLED_ANTIGRAVITY/rules/AGENTS.md" ]; then
+  bad "Stale Antigravity plugin rules file exists. Run pnpm sync:context."
+fi
+agent_context_render_antigravity_skills "$SKILLD_MANIFEST" "$PLUGIN_CHECKOUT" \
+  "$TARGET_HOME" "$EXPECTED_HOME/antigravity-skills.json"
+if [ ! -f "$TARGET_HOME/.gemini/config/skills.json" ]; then
+  bad "The Antigravity skills config is missing. Run pnpm sync:context."
+else
+  cmp -s "$EXPECTED_HOME/antigravity-skills.json" "$TARGET_HOME/.gemini/config/skills.json" \
+    || bad "The Antigravity skills config differs. Run pnpm sync:context."
+fi
+agent_context_render_antigravity_plugins "$TARGET_HOME/.gemini/config/plugins" "$EXPECTED_HOME/antigravity-plugins.json"
+for t3_config in "$TARGET_HOME"/.t3/userdata/providers/antigravity/*/config; do
+  [ -d "$t3_config" ] || continue
+  cmp -s "$EXPECTED_HOME/antigravity-skills.json" "$t3_config/skills.json" \
+    || bad "A T3 Antigravity skills config differs: $t3_config/skills.json. Run pnpm sync:context."
+  cmp -s "$EXPECTED_HOME/antigravity-plugins.json" "$t3_config/plugins.json" \
+    || bad "A T3 Antigravity plugins config differs: $t3_config/plugins.json. Run pnpm sync:context."
+done
+
 # The Claude Code and Codex plugins live in the real home, so a sandbox run skips them.
 if [ "$TARGET_HOME" = "$HOME" ]; then
   plugin_checkout="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
@@ -128,10 +166,14 @@ principles() { grep -E '^- \*\*(Make illegal|Errors as|No silent|Parse, don|Expl
 
 c_p=$(principles "$EXPECTED_CLAUDE")
 x_p=$(principles "$EXPECTED_CODEX")
+g_p=$(principles "$EXPECTED_GEMINI")
+w_p=$(principles "$WORKER_SOURCE")
 s_p=$(principles "$SKILL")
 
 [ -n "$c_p" ] || bad "No design principles found in rendered Claude instructions."
 [ "$c_p" = "$x_p" ] || { bad "design principles differ between tracked files"; diff <(echo "$c_p") <(echo "$x_p") | sed 's/^/      /'; }
+[ "$c_p" = "$g_p" ] || { bad "design principles differ between tracked files"; diff <(echo "$c_p") <(echo "$g_p") | sed 's/^/      /'; }
+[ "$w_p" = "$s_p" ] || { bad "worker design principles differ from the skill"; diff <(echo "$w_p") <(echo "$s_p") | sed 's/^/      /'; }
 [ "$c_p" = "$s_p" ] || { bad "design principles differ from the skill"; diff <(echo "$c_p") <(echo "$s_p") | sed 's/^/      /'; }
 
 [ "$fail" -eq 0 ] && note 'ok    Agent instructions match tracked sources'

@@ -111,6 +111,32 @@ refuse_while_restart_pending() {
   esac
 }
 
+# Refuses an Update the nightly Update ships anyway. Each Update drains new
+# Tasks and drops control connections, and the nightly Update moves only the
+# Hogwild checkout. So the helper runs when the range from the deployed commit
+# changes a paired file, or when the caller passes --reason.
+require_update_basis() {
+  local target_commit=$1 state running_commit paths
+  if [ "$update_reason_given" = true ]; then
+    node --experimental-strip-types "$SCRIPT_DIR/hogwild-update-gate.ts" --reason "$update_reason"
+    return
+  fi
+  if ! state=$(controller_request "$HOGWILD_ORIGIN/api/state"); then
+    echo "Hogwild did not answer while checking its deployed commit." >&2
+    exit 1
+  fi
+  running_commit=$(jq --raw-output '.serviceUpdate.deployedCommit // ""' <<< "$state" 2>/dev/null || true)
+  if [[ ! "$running_commit" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Hogwild did not report its deployed commit. If the Update must ship now, add --reason 'WHY'." >&2
+    exit 1
+  fi
+  if ! paths=$(remote_service changed-paths "$running_commit..$target_commit"); then
+    echo "Hogwild could not compare its deployed commit with the target." >&2
+    exit 1
+  fi
+  printf '%s\n' "$paths" | node --experimental-strip-types "$SCRIPT_DIR/hogwild-update-gate.ts"
+}
+
 request_restart() {
   controller_request \
     --header 'Content-Type: application/json' \
@@ -154,7 +180,9 @@ wait_for_restart() {
   local started=$SECONDS last_reported=-30 last_progress=''
   for attempt in $(seq 1 $((MAXIMUM_RESTART_SECONDS / RESTART_POLL_SECONDS))); do
     state=$(controller_request "$HOGWILD_ORIGIN/api/state" 2>/dev/null || true)
-    if [ -z "$state" ]; then
+    # A reply cut off while the Service restarts is no answer. Parsing it under
+    # `set -e` exited the helper before it updated the desktop client.
+    if [ -z "$state" ] || ! jq --exit-status 'type == "object"' >/dev/null 2>&1 <<< "$state"; then
       if [ "$last_progress" != 'Waiting for Service response.' ] || ((SECONDS - last_reported >= 30)); then
         echo "Waiting for Service response. Elapsed: $((SECONDS - started))s."
         last_progress='Waiting for Service response.'
@@ -476,6 +504,41 @@ wait_for_desktop() {
   return 1
 }
 
+update_desktop_indicators() {
+  local ref=$1
+  local checkout=${HARLAN_GITHUB_AGENT_CHECKOUT:-$HOME/.local/share/harlan-github-agent/service}
+  local package_dir="$checkout/packages/harlan-github-agent"
+  local bin_dir=${HARLAN_GITHUB_AGENT_BIN_DIR:-$HOME/.local/bin}
+  local indicators_dir=${HARLAN_GITHUB_AGENT_INDICATORS_DIR:-$HOME/.local/share/harlan-github-agent/indicators}
+  local agent_bin="$package_dir/bin/harlan-github-agent-indicator"
+  local runner_bin="$package_dir/bin/harlan-github-runner-indicator"
+  if [ ! -f "$agent_bin" ] || [ ! -f "$runner_bin" ]; then
+    return 0
+  fi
+  if [ ! -e "$bin_dir/harlan-github-agent-indicator" ] && [ ! -e "$bin_dir/harlan-github-runner-indicator" ]; then
+    return 0
+  fi
+  local target="$indicators_dir/$ref"
+  mkdir -p "$target/bin" "$target/assets" "$bin_dir"
+  install -m 0755 "$agent_bin" "$target/bin/harlan-github-agent-indicator"
+  install -m 0755 "$runner_bin" "$target/bin/harlan-github-runner-indicator"
+  if [ -f "$package_dir/assets/github-app-icon.png" ]; then
+    install -m 0644 "$package_dir/assets/github-app-icon.png" "$target/assets/github-app-icon.png"
+  fi
+  if [ -f "$package_dir/assets/github-runner-icon.svg" ]; then
+    install -m 0644 "$package_dir/assets/github-runner-icon.svg" "$target/assets/github-runner-icon.svg"
+  fi
+  ln -sfn "$target/bin/harlan-github-agent-indicator" "$bin_dir/harlan-github-agent-indicator"
+  ln -sfn "$target/bin/harlan-github-runner-indicator" "$bin_dir/harlan-github-runner-indicator"
+  local unit
+  for unit in harlan-github-agent-indicator.service harlan-github-runner-indicator.service; do
+    if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
+      systemctl --user restart "$unit"
+    fi
+  done
+  echo "Desktop tray indicators: $ref"
+}
+
 update_desktop_client() {
   local ref=$1
   if ! systemctl --user list-unit-files "$DESKTOP_UNIT.service" >/dev/null 2>&1 \
@@ -491,6 +554,7 @@ update_desktop_client() {
   install -Dm644 "$SCRIPT_DIR/desktop-agent.service" "$DESKTOP_UNIT_DIR/$DESKTOP_UNIT.service"
   systemctl --user daemon-reload
   systemctl --user restart "$DESKTOP_UNIT"
+  update_desktop_indicators "$ref"
   wait_for_desktop
   echo "Desktop client: $(git -C "${HARLAN_GITHUB_AGENT_CHECKOUT:-$HOME/.local/share/harlan-github-agent/service}" log --oneline -1)"
 }
@@ -511,7 +575,43 @@ case "$command" in
 esac
 case "$command" in
   update)
-    ref="${2:-origin/main}"
+    # Usage: update [--reason WHY] [REF]
+    ref=''
+    update_reason_given=false
+    update_reason=''
+    if [ $# -gt 0 ]; then shift; fi
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --reason)
+          if [ $# -lt 2 ]; then
+            echo "Add the reason after --reason." >&2
+            exit 1
+          fi
+          update_reason_given=true
+          update_reason=$2
+          shift 2
+          ;;
+        --reason=*)
+          update_reason_given=true
+          update_reason=${1#--reason=}
+          shift
+          ;;
+        --) shift ;;
+        -*)
+          echo "Unknown update option: $1. Use update [--reason WHY] [REF]." >&2
+          exit 1
+          ;;
+        *)
+          if [ -n "$ref" ]; then
+            echo "Name one Git ref. Use update [--reason WHY] [REF]." >&2
+            exit 1
+          fi
+          ref=$1
+          shift
+          ;;
+      esac
+    done
+    ref=${ref:-origin/main}
     if [[ ! "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
       echo "The Git ref contains unsupported characters." >&2
       exit 1
@@ -526,6 +626,7 @@ case "$command" in
       echo "Hogwild did not resolve a full commit SHA." >&2
       exit 1
     fi
+    require_update_basis "$deployed_revision"
     pending_update_id=$(request_update "$deployed_revision")
     restart_id=$pending_update_id
     # Running Agents keep their current tools. Service preparation installs new tools after the drain.

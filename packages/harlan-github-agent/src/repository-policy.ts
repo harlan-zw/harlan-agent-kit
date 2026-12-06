@@ -51,6 +51,17 @@ export function canRepairPullRequestHead(mapping: RepositoryMapping, pullRequest
     && pullRequest.headRef !== mapping.defaultBranch
 }
 
+/**
+ * True when a follow-up tick may file an issue here.
+ *
+ * Filing writes an issue, never a branch, and needs no trusted pull request
+ * author. It keeps the gate every follow-up control had before fix before
+ * merge, so no repository gains controls it never offered.
+ */
+export function canFileFollowUpIssue(mapping: RepositoryMapping): boolean {
+  return canRepairBaseline(mapping)
+}
+
 /** A finding checkbox grants scoped Repair on a trusted author's open branch. */
 export function canRepairSelectedFindingOnHead(mapping: RepositoryMapping, pullRequest: GitHubPullRequestItem): boolean {
   return pullRequest.state === 'open' && !pullRequest.draft && mapping.pullRequestReview
@@ -99,6 +110,16 @@ export function canResolveConflictPullRequestHead(mapping: RepositoryMapping, pu
   return conflictWriteBoundary(mapping, pullRequest) === null
 }
 
+/** An eligible fork conflict still needs Approval when Review is disabled. */
+export function requiresConflictOnlyApproval(mapping: RepositoryMapping, pullRequest: GitHubPullRequestItem): boolean {
+  return !mapping.pullRequestReview
+    && pullRequest.state === 'open'
+    && !pullRequest.draft
+    && pullRequest.mergeState === 'conflicting'
+    && isForkHead(mapping, pullRequest)
+    && canResolveConflictPullRequestHead(mapping, pullRequest)
+}
+
 /**
  * True when the controller may open a pull request for an issue here.
  *
@@ -120,7 +141,7 @@ export function canWorkIssues(mapping: RepositoryMapping): boolean {
  * uses Harlan's own token and never the App.
  */
 export function canReleasePackages(mapping: RepositoryMapping): boolean {
-  if (!mapping.enabled || !mapping.pullRequestReview || mapping.release === undefined)
+  if (!mapping.enabled || mapping.release === undefined)
     return false
   if (mapping.ownership === 'owned')
     return true
@@ -128,7 +149,7 @@ export function canReleasePackages(mapping: RepositoryMapping): boolean {
 }
 
 /** One pull request comment command, tagged as `parsePullRequestCommand` tags it. */
-export type PullRequestCommand = 'Change' | 'Rerun'
+export type PullRequestCommand = 'Change' | 'Rerun' | 'Stop'
 
 /**
  * The comment commands the controller accepts on this pull request.
@@ -136,8 +157,9 @@ export type PullRequestCommand = 'Change' | 'Rerun'
  * Mirrors the command sync and the store, so the canonical comment never offers
  * a command they refuse. An author needs both `allowedAuthors` and a writable
  * author entry. A change also needs the owner of an owned repository and a
- * writable head branch. Mergeability, Approval, Dismissal, and a stopped Review
- * stay with the store, which reads them from the journal.
+ * writable head branch. A stop needs a repository that is not external, as the
+ * Stop Review checkbox does. Mergeability, Approval, Dismissal, and a stopped
+ * Review stay with the store, which reads them from the journal.
  */
 export function acceptedPullRequestCommands(
   mapping: RepositoryMapping,
@@ -151,7 +173,10 @@ export function acceptedPullRequestCommands(
   if (authors.length === 0)
     return []
   const owner = mapping.github.split('/')[0]!.toLowerCase()
-  return mapping.ownership === 'owned' && authors.includes(owner) && canRepairPullRequestHead(mapping, pullRequest)
-    ? ['Change', 'Rerun']
-    : ['Rerun']
+  const change = mapping.ownership === 'owned' && authors.includes(owner) && canRepairPullRequestHead(mapping, pullRequest)
+  return [
+    ...(change ? ['Change' as const] : []),
+    'Rerun',
+    ...(mapping.ownership === 'external' ? [] : ['Stop' as const]),
+  ]
 }

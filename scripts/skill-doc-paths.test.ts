@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
+import { missingMarkdownLinks } from './skill-doc-links.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const skillsDir = join(repoRoot, 'harlan-agent-kit', 'skills')
@@ -22,6 +23,51 @@ it('resolves every repository path quoted in a skill to a file in this repositor
     }
   }
   expect(missing).toEqual([])
+})
+
+it('resolves local Markdown links from Skills and References', () => {
+  const missing: string[] = []
+  for (const directory of [skillsDir, join(repoRoot, 'harlan-agent-kit/references')]) {
+    for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+      const source = join(entry.parentPath, entry.name)
+      const pathInDirectory = relative(directory, source)
+      // Templates link to files in the repository that installs them.
+      if (!entry.isFile() || !entry.name.endsWith('.md') || pathInDirectory.split(sep).includes('templates'))
+        continue
+      for (const target of missingMarkdownLinks(readFileSync(source, 'utf8'), source, repoRoot, existsSync))
+        missing.push(`${relative(repoRoot, source)}: ${target}`)
+    }
+  }
+  expect(missing).toEqual([])
+})
+
+const nestedSkill = join(repoRoot, 'harlan-agent-kit/skills/example/SKILL.md')
+
+it('accepts link destinations with balanced parentheses', () => {
+  const file = join(repoRoot, 'harlan-agent-kit/skills/example/guide(v2).md')
+
+  expect(missingMarkdownLinks('[Guide](guide(v2).md)', nestedSkill, repoRoot, path => path === file)).toEqual([])
+})
+
+it('checks repository-root links from a nested Skill', () => {
+  const file = join(repoRoot, 'docs/guide.md')
+  const markdown = '[Guide](/docs/guide.md) [Missing](/docs/missing.md) [Remote](//example.com/docs)'
+
+  expect(missingMarkdownLinks(markdown, nestedSkill, repoRoot, path => path === file)).toEqual(['/docs/missing.md'])
+})
+
+it('ignores links in inline and multiline HTML comments', () => {
+  const markdown = [
+    'Text <!-- [Example](inline-placeholder.md) -->',
+    '',
+    '<!--',
+    '[Example](block-placeholder.md)',
+    '-->',
+    '',
+    '[Missing](real-link.md)',
+  ].join('\n')
+
+  expect(missingMarkdownLinks(markdown, nestedSkill, repoRoot, () => false)).toEqual(['real-link.md'])
 })
 
 it('publishes no skill output to the retired scratch notes path', () => {

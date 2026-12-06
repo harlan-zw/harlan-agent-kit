@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Create or update a pull request from current work. Use when work should be branched, committed, pushed, submitted, shipped, or landed on an owned repository, and whenever a pull request title or description is written or revised, even if nothing is pushed."
+description: "Create or update a pull request from current work. Use automatically after finishing verified changes on an owned repository, when work should be branched, committed, pushed, submitted, shipped, or landed, and whenever a pull request title or description is written or revised."
 license: MIT
 ---
 
@@ -43,6 +43,8 @@ Running the git and `gh` commands by hand is the failure mode this skill exists 
   Leave human Answered and Follow-up threads open for the reviewer. Keep every Service finding thread open during automatic sweeps.
   Never resolve a Service finding thread above 80/100 yourself. The Service resolves it when a later Review clears it.
   Never resolve a Logged thread whose Repair was selected. Resolving it cancels that Repair.
+- **Public words follow the [comment voice](../../references/comment-voice.md) contract.** Every comment this Skill posts follows all of it, including thread replies and verification comments.
+  The description follows only its Never publish rule: no paths from your own run, raw tool errors, or tokens. `pull-request-summary` still owns the description rubric.
 - **Worktree cleanup** -- if you forget `wt remove`, orphaned worktrees accumulate. Clean up after merge.
 
 ## Data Storage
@@ -305,11 +307,11 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    Read issue comments with `gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate`.
    Match `<!-- harlan-agent-kit:pr-triage -->` and `<!-- reviewed-sha: HEAD_SHA -->`.
    Trust only the GitHub App or a repository owner, member, or collaborator, as the [review contract](../adversarial-review/references/review-contract.md) requires.
-   A `REVIEWING` or `QUEUED` comment means Review has not finished. Older pull requests may still carry `harlan-agent-review-required`, which means the same.
+   A `Reviewing`, `Queued`, or `Repair` Status line means Review has not finished. Comments written before the Status line say `REVIEWING` or `QUEUED`. Older pull requests may still carry `harlan-agent-review-required`, which means the same.
    `harlan-agent-review-skipped` does not satisfy an Agent-submitted pull request. Confirm the Review request was recorded and wait for Review.
    The service may consume the request label before it posts the outcome.
-   If Review is `QUEUED`, or no current-head Task appears, check capacity and elapsed time before waiting again.
-   Respect a trusted `PAUSED`, stopped, or cancelled Review. Do not start another review for that head.
+   If Review is Queued, or no current-head Task appears, check capacity and elapsed time before waiting again.
+   Respect a trusted paused, stopped, or cancelled Review. Do not start another review for that head.
 4. Read every finding in the terminal comment. Then run the [review threads](references/review-threads.md) sweep for the current head.
    It lists every unresolved review thread and every top-level review comment. The REST comment list cannot show which threads are resolved.
    Report Service finding threads for the disposition and Task ownership checks below. The sweep grants no Repair authority.
@@ -320,7 +322,7 @@ The controller owns Review, Repair, and this wait; waiting inside its implementa
    Link unchecked or unknown Repair controls in the hand-back so Harlan can select or explicitly dismiss them.
    A selected Repair stays with the Service. List selected Repairs and fixes awaiting Service verification in the hand-back.
    Keep authorized Repair work moving until fixed or blocked by an exact boundary.
-   If the resolution is `Dismissal`, report the `BLOCKED` outcome and ask Harlan to decide whether to Dismiss the pull request.
+   If the resolution is `Dismissal`, report the BLOCKED outcome and ask Harlan to decide whether to Dismiss the pull request.
    Do not repair or request another Review for a Dismissal finding.
    Act on findings with resolution `Repair`. If the service owns a current-head Repair Task, let it finish before editing.
    This includes `Queued`, `Running`, and `Publishing` Tasks. If its Queue is saturated, hand off to that durable Task.
@@ -375,13 +377,14 @@ If automatic merge cannot progress, report the exact blocker. Preserve the targe
 
 After current-head CI and Review pass, check whether only Harlan's merge decision remains.
 If so, hand the pull request back.
+Register [Completion after manual merge](references/pull-request-watch.md#register-completion-after-manual-merge) before ending the turn.
 Record the repository, number, URL, head SHA, branch, and absolute worktree path in the session scratchpad.
 Retain current-head CI and Review evidence, remaining findings, and required delivery stages with that target.
 List each review thread that stays open, with its link. These are Service findings above 80/100 that wait for verification, human threads that wait for their reviewer, and drafts that wait for Harlan.
 List the Follow-up threads you closed.
 Report readiness and the pull request link, then end the turn.
 Preserve unintegrated work. Release this task's live worktree claim while no mutation is active.
-Ownership of later delivery remains with the submitting Agent.
+The Service runs registered Completion checks. The submitting Agent still owns any later repair or cleanup.
 Do not start a background watch or promise an automatic chat wake-up.
 
 If Harlan requests an active merge wait, use [pull request watching](references/pull-request-watch.md) in the foreground.

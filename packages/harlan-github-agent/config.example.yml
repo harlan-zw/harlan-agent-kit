@@ -1,5 +1,5 @@
 # Agent provider the service starts with. Codex is the default.
-# opencode runs zai-coding-plan/glm-5.3-flash at the high reasoning effort.
+# opencode runs opencode-go/beam-free at the high reasoning effort.
 # The dashboard and the tray switch the Agent selection without a restart.
 # A switch overrides this value and survives a restart.
 agent:
@@ -86,6 +86,8 @@ storage:
 # An always-on second machine runs [routine] while the desktop keeps [github].
 # The two sets never overlap, so neither machine can claim the other's task and
 # they need no lock between them.
+# Optional pilot for one enabled, owned public repository. Requires Classification.
+# contributor_analysis_repository: harlan-zw/brundlefly
 triggers: [github, routine]
 mutations_enabled: false
 # The controller merges a pull request labelled harlan-agent-auto-merge after a

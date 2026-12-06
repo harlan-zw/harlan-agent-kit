@@ -1,30 +1,35 @@
 #!/usr/bin/env node
 import type { ControlClient } from './control-client.ts'
 import type { Result } from './result.ts'
+import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import process from 'node:process'
 import { jev } from 'advocaat'
 import { defineCommand, runMain } from 'citty'
 import { consola } from 'consola'
-import { checkAgentWorker } from './agent-sandbox.ts'
+import { agentWorkerHomes, checkAgentWorker } from './agent-sandbox.ts'
 import { createPairingLink, pairingTarget } from './browser-auth-authorities.ts'
 import { createClassificationSource } from './classification.ts'
 import { forwardLeadingOptions } from './cli-leading-options.ts'
 import { invokesSubCommand } from './cli-subcommand.ts'
-import { loadClassificationToken, loadConfig } from './config.ts'
+import { configuredCheckoutRoots, loadClassificationToken, loadConfig } from './config.ts'
+import { parseContributorTrustChange } from './contributor-analysis.ts'
 import { createControlClient } from './control-client.ts'
 import { loadDashboardPassword } from './dashboard-password.ts'
 import { parseIncidentResolutionRequest } from './incident-resolution.ts'
+import { privateDetailsFor } from './public-text.ts'
 import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
 import { discoverLocalCheckouts } from './repository-discovery.ts'
+import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.ts'
 import { err } from './result.ts'
 import { describePreflightIssues, loadServiceInputs } from './service-preflight.ts'
 import { combineServiceState } from './service-state.ts'
 import { createGitServiceUpdateSource } from './service-update.ts'
 import { startAgentService } from './service.ts'
-import { stopWithin } from './shutdown.ts'
+import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
 import { replayStoredIssueTriage, replayStoredTriage } from './triage-evaluation.ts'
+import { parseTrustedContributorChange } from './trusted-contributors.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
 
 function waitForShutdown(): Promise<void> {
@@ -69,9 +74,14 @@ type ControlCommandError
     | { _tag: 'InvalidStream', message: string }
     | { _tag: 'InvalidIncidentResolution', message: string }
     | { _tag: 'InvalidReviewTarget', message: string }
+    | { _tag: 'InvalidApprovalTarget', message: string }
+    | { _tag: 'InvalidContributorTrust', message: string }
     | { _tag: 'InvalidIssueTarget', message: string }
     | { _tag: 'InvalidWatchTarget', message: string }
+    | { _tag: 'InvalidCompletionTarget', message: string }
+    | { _tag: 'InvalidHandoff', message: string }
     | { _tag: 'InvalidBaseUrl', message: string }
+    | { _tag: 'GlobalPauseConfirmationRequired', message: string }
 
 const workflowEventStreams = [
   'task',
@@ -176,12 +186,99 @@ function controlTaskCommand(input: { name: 'activity' | 'cancel', description: s
   })
 }
 
+function approvalCommand(name: 'approve-issue' | 'review-and-repair', description: string) {
+  return defineCommand({
+    meta: { name, description },
+    args: {
+      ...controlConnectionArguments,
+      repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
+      number: { type: 'string', description: 'Issue or pull request number.', required: true },
+      revision: { type: 'string', description: 'Exact Revision ID from the Service.', required: true },
+    },
+    async run({ args }) {
+      const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+      if (target._tag === 'Err' || !/^[a-f\d]{64}$/.test(args.revision)) {
+        writeJson({ _tag: 'InvalidApprovalTarget', message: 'Set a repository, item number, and exact Revision ID.' } satisfies ControlCommandError, process.stderr)
+        process.exitCode = 1
+        return
+      }
+      if (name === 'approve-issue')
+        await runControl(args, client => client.approveIssue(target.value.repository, target.value.number, args.revision))
+      else
+        await runControl(args, client => client.reviewAndRepair(target.value.repository, target.value.number, args.revision))
+    },
+  })
+}
+
 const controlCommand = defineCommand({
   meta: {
     name: 'control',
     description: 'Read and control one running Harlan GitHub Agent service.',
   },
   subCommands: {
+    'trusted-contributors': defineCommand({
+      meta: { name: 'trusted-contributors', description: 'List contributors trusted for Review and Issue triage across repositories.' },
+      args: controlConnectionArguments,
+      run: ({ args }) => runControl(args, client => client.trustedContributors()),
+    }),
+    'set-trusted-contributor': defineCommand({
+      meta: { name: 'set-trusted-contributor', description: 'Trust, pause trust, or remove a contributor across repositories.' },
+      args: {
+        ...controlConnectionArguments,
+        login: { type: 'string', description: 'GitHub login.', required: true },
+        disable: { type: 'boolean', description: 'Toggle across-repository trust off without removing the entry.' },
+        remove: { type: 'boolean', description: 'Remove the contributor from the across-repository trust list.' },
+      },
+      async run({ args }) {
+        if (args.disable && args.remove) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Use either --disable or --remove, not both.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        const change = parseTrustedContributorChange(args.remove
+          ? { action: 'remove', login: args.login }
+          : { action: 'set', login: args.login, enabled: !args.disable })
+        if (change === undefined) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set a valid non-bot GitHub login.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeTrustedContributor(change))
+      },
+    }),
+    'contributor-analysis': defineCommand({
+      meta: { name: 'contributor-analysis', description: 'Show the pilot repository, trusted contributors, and recent analysis.' },
+      args: controlConnectionArguments,
+      run: ({ args }) => runControl(args, client => client.contributorAnalysis()),
+    }),
+    'trust-contributor': defineCommand({
+      meta: { name: 'trust-contributor', description: 'Trust one GitHub account for analysis in the pilot repository.' },
+      args: { ...controlConnectionArguments, login: { type: 'string', description: 'GitHub login.', required: true } },
+      async run({ args }) {
+        const change = parseContributorTrustChange({ action: 'grant', login: args.login.replace(/^@/, '') })
+        if (change === undefined) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set a valid GitHub login.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeContributorTrust(change))
+      },
+    }),
+    'revoke-contributor': defineCommand({
+      meta: { name: 'revoke-contributor', description: 'Revoke analysis trust for one GitHub account.' },
+      args: { ...controlConnectionArguments, 'account-id': { type: 'string', description: 'GitHub account ID from contributor-analysis.', required: true } },
+      async run({ args }) {
+        const change = parseContributorTrustChange({ action: 'revoke', accountId: Number(args['account-id']) })
+        if (change === undefined || !/^[1-9]\d*$/.test(args['account-id'])) {
+          writeJson({ _tag: 'InvalidContributorTrust', message: 'Set the numeric GitHub account ID.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.changeContributorTrust(change))
+      },
+    }),
+    'approve-issue': approvalCommand('approve-issue', 'Approve work on an exact Issue Revision.'),
+    'review-and-repair': approvalCommand('review-and-repair', 'Approve Review and Repair for an exact pull request Revision.'),
     'reviews': defineCommand({
       meta: { name: 'reviews', description: 'Show automated review runs, findings, and Review gates for one pull request.' },
       args: {
@@ -198,6 +295,23 @@ const controlCommand = defineCommand({
           return
         }
         await runControl(args, client => client.reviews({ ...target.value, ...(args.head === undefined ? {} : { head: args.head }) }))
+      },
+    }),
+    'register-completion': defineCommand({
+      meta: { name: 'register-completion', description: 'Register a pull request for delivery checks after merge.' },
+      args: {
+        ...controlConnectionArguments,
+        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
+        number: { type: 'string', description: 'Pull request number.', required: true },
+      },
+      async run({ args }) {
+        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        if (target._tag === 'Err') {
+          writeJson({ _tag: 'InvalidCompletionTarget', message: target.error } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.registerCompletion(target.value))
       },
     }),
     'watch-pr': defineCommand({
@@ -234,6 +348,7 @@ const controlCommand = defineCommand({
             onUpdate: state => writeJson({ event: 'pull-request', status: state._tag, ...(state._tag === 'NotObserved'
               ? {}
               : { headSha: state.pullRequest.headSha, tasks: state.tasks.map(task => ({ id: task.id, kind: task.kind, state: task.state._tag })), ...(state.agentStart === undefined ? {} : { agentStart: state.agentStart }) }) }, process.stderr),
+            onReconnect: reconnect => writeJson({ event: 'reconnect', attempt: reconnect.attempt, delaySeconds: reconnect.delayMilliseconds / 1_000, error: reconnect.error }, process.stderr),
           }))
         }
         finally {
@@ -251,6 +366,64 @@ const controlCommand = defineCommand({
       meta: { name: 'tasks', description: 'List current Tasks.' },
       args: controlConnectionArguments,
       run: ({ args }) => runControl(args, client => client.tasks()),
+    }),
+    'handoffs': defineCommand({
+      meta: { name: 'handoffs', description: 'Read private Handoffs for one repository.' },
+      args: {
+        ...controlConnectionArguments,
+        'repository': { type: 'string', required: true, description: 'Repository as OWNER/NAME.' },
+        'after': { type: 'string', description: 'Return Handoffs after this cursor. Use 0 to start at the beginning.' },
+        'limit': { type: 'string', description: 'Maximum Handoffs from 1 to 50.' },
+        'wait-seconds': { type: 'string', description: 'With --after, wait up to 25 seconds for a new Handoff.' },
+      },
+      async run({ args }) {
+        const search = new URLSearchParams({ repository: args.repository })
+        for (const key of ['after', 'limit', 'wait-seconds'] as const) {
+          if (args[key] !== undefined)
+            search.set(key, args[key])
+        }
+        const query = parseHandoffQuery(search)
+        if (query._tag === 'Err') {
+          writeJson({ _tag: 'InvalidHandoff', message: query.error } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.handoffs(query.value))
+      },
+    }),
+    'post-handoff': defineCommand({
+      meta: { name: 'post-handoff', description: 'Send a private Handoff to Agents working on one repository.' },
+      args: {
+        ...controlConnectionArguments,
+        'repository': { type: 'string', required: true, description: 'Repository as OWNER/NAME.' },
+        'agent': { type: 'string', required: true, description: 'The name of your Agent session.' },
+        'message': { type: 'string', required: true, description: 'A concise update or a next action for other Agents.' },
+        'issue': { type: 'string', description: 'Optional Issue number.' },
+        'pull-request': { type: 'string', description: 'Optional pull request number.' },
+        'reply-to': { type: 'string', description: 'Optional earlier Handoff ID in the same repository.' },
+        'request-id': { type: 'string', required: true, description: 'Reuse this ID if you retry the same Handoff.' },
+      },
+      async run({ args }) {
+        const item = args.issue !== undefined
+          ? { _tag: 'Issue', number: Number(args.issue) }
+          : args['pull-request'] !== undefined ? { _tag: 'PullRequest', number: Number(args['pull-request']) } : undefined
+        const parsed = args.issue !== undefined && args['pull-request'] !== undefined
+          ? err('Link a Handoff to one Issue or pull request.')
+          : parsePostHandoff({
+              repository: args.repository,
+              agent: args.agent,
+              message: args.message,
+              item,
+              replyTo: args['reply-to'] === undefined ? undefined : Number(args['reply-to']),
+              requestId: args['request-id'],
+            })
+        if (parsed._tag === 'Err') {
+          writeJson({ _tag: 'InvalidHandoff', message: parsed.error } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        await runControl(args, client => client.postHandoff(parsed.value))
+      },
     }),
     'incidents': defineCommand({
       meta: { name: 'incidents', description: 'List unresolved Incidents.' },
@@ -292,9 +465,19 @@ const controlCommand = defineCommand({
       },
     }),
     'pause': defineCommand({
-      meta: { name: 'pause', description: 'Pause new agent Tasks.' },
-      args: controlConnectionArguments,
-      run: ({ args }) => runControl(args, client => client.pause()),
+      meta: { name: 'pause', description: 'Pause new Tasks for every repository.' },
+      args: {
+        ...controlConnectionArguments,
+        'confirm-global': { type: 'boolean', description: 'Confirm Pause for every repository.' },
+      },
+      run: ({ args }) => {
+        if (!args['confirm-global']) {
+          writeJson({ _tag: 'GlobalPauseConfirmationRequired', message: 'Use Watching to pause one repository. To pause every repository, pass --confirm-global.' } satisfies ControlCommandError, process.stderr)
+          process.exitCode = 1
+          return
+        }
+        return runControl(args, client => client.pause())
+      },
     }),
     'resume': defineCommand({
       meta: { name: 'resume', description: 'Resume new agent Tasks.' },
@@ -686,6 +869,14 @@ const command = defineCommand({
     await checkAgentWorker(process.env)
     const classification = config.classification
     const webhook = config.webhook
+    const privateDetails = privateDetailsFor({
+      home: homedir(),
+      storagePath: config.storage.path,
+      // Both spellings: the resolved roots, and the configured ones under the home directory.
+      checkoutRoots: [...config.trustedCheckoutRoots, ...configuredCheckoutRoots(homedir())],
+      workerHomes: await agentWorkerHomes(process.env),
+      serviceOrigins: [config.server.allowedOrigin, ...(config.server.browserOrigins ?? [])],
+    })
 
     const serviceUpdate = createGitServiceUpdateSource({
       repositoryRoot: process.cwd(),
@@ -707,17 +898,19 @@ const command = defineCommand({
       githubPrivateKey,
       ...(webhookSecret === null ? {} : { webhookSecret }),
       logger: consola,
+      privateDetails,
       serviceUpdate,
     })
     consola.success(`Dashboard: ${config.server.allowedOrigin}`)
     if (webhook._tag === 'Enabled')
       consola.success(`Webhooks: http://${webhook.host}:${webhook.port}/webhook`)
     await Promise.race([waitForShutdown(), service.waitForRestart()])
-    const stopped = await stopWithin(service.stop, 10_000)
-    if (!stopped) {
-      consola.warn('An agent ignored shutdown for 10 seconds. The next start will recover its task.')
+    const stopped = await stopWithin(service.stop, { timeoutMilliseconds: 10_000 })
+    if (stopped._tag === 'Overran') {
+      consola.warn(describeStopOutcome(stopped))
       process.exit(0)
     }
+    consola.info(describeStopOutcome(stopped))
   },
 })
 

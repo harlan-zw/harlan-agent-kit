@@ -18,6 +18,83 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true })
 })
 
+it('requires a fresh conflict label application after upgrading an unbound label', () => {
+  const path = join(directory, 'state.sqlite')
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ pullRequestReview: false })
+  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', approvalLabels: ['review'] })
+  const before = openJournalStore(path)
+  before.syncRepositories([mapping], at)
+  before.recordPollObservation({ subject, observedAt: at })
+  before.close()
+  const legacy = new DatabaseSync(path)
+  legacy.exec('DROP TABLE conflict_approval_labels; PRAGMA user_version = 117;')
+  legacy.close()
+  const migrated = openJournalStore(path)
+  try {
+    const observed = migrated.recordPollObservation({ subject, observedAt: at })
+    if (observed._tag !== 'Duplicate')
+      throw new Error('Expected the existing fork Revision.')
+    const request = { repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review' as const, source: 'label' as const, at }
+    expect(migrated.approvePullRequest(request)).toEqual({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } })
+    expect(migrated.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    migrated.recordPollObservation({ subject: { ...subject, approvalLabels: [] }, observedAt: at })
+    migrated.recordPollObservation({ subject, observedAt: at })
+    expect(migrated.approvePullRequest(request)).toMatchObject({ _tag: 'Approved' })
+    expect(migrated.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
+    expect(migrated.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+  finally {
+    migrated.close()
+  }
+})
+
+it('upgrades version 114 tables so agy selections, turns, circuits, and sessions persist', () => {
+  const path = join(directory, 'state.sqlite')
+  const before = openJournalStore(path)
+  before.close()
+  const legacy = new DatabaseSync(path)
+  legacy.exec(`PRAGMA foreign_keys = OFF;
+    CREATE TABLE agent_selection_legacy (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      tag TEXT NOT NULL CHECK (tag IN ('FollowsConfiguration', 'Pinned', 'Automatic')),
+      provider TEXT CHECK (provider IN ('codex', 'opencode')),
+      model TEXT,
+      reasoning_effort TEXT,
+      provider_order TEXT CHECK (provider_order IS NULL OR json_valid(provider_order)),
+      updated_at TEXT NOT NULL,
+      CHECK ((tag = 'Pinned') = (provider IS NOT NULL)),
+      CHECK ((tag = 'Automatic') = (provider_order IS NOT NULL))
+    );
+    INSERT INTO agent_selection_legacy SELECT * FROM agent_selection;
+    DROP TABLE agent_selection;
+    ALTER TABLE agent_selection_legacy RENAME TO agent_selection;
+    PRAGMA user_version = 114;`)
+  legacy.close()
+  const migrated = openJournalStore(path)
+  try {
+    migrated.selectAgent({ _tag: 'Pinned', provider: 'agy', model: 'gemini-3.8-flash-medium', reasoningEffort: null }, '2026-11-25T01:00:00.000Z')
+    expect(migrated.getAgentSelection()).toEqual({ _tag: 'Pinned', provider: 'agy', model: 'gemini-3.8-flash-medium', reasoningEffort: null })
+    migrated.recordProviderFailure({
+      provider: 'agy',
+      credential: 'google-account',
+      model: 'gemini-3.8-flash-medium',
+      failureClass: 'usage_limit',
+      detail: '429 RESOURCE_EXHAUSTED',
+      at: '2026-11-25T01:00:00.000Z',
+    })
+    expect(migrated.providerCanStart({
+      provider: 'agy',
+      credential: 'google-account',
+      model: 'gemini-3.8-flash-medium',
+      at: '2026-11-25T01:00:00.000Z',
+    })).toBe(false)
+  }
+  finally {
+    migrated.close()
+  }
+})
+
 it('upgrades version 96 Routines so a spec can set when', () => {
   const path = join(directory, 'state.sqlite')
   const at = '2026-11-17T01:00:00.000Z'
@@ -1056,6 +1133,7 @@ it('converges a sibling journal that carries no issue triage runs', () => {
           relatedIssues: [],
           duplicateIssue: null,
           relatedPullRequests: [],
+          ask: [],
         },
       },
     })
@@ -1143,4 +1221,71 @@ it('preserves incident resolution evidence and receipts across reopen and schema
   expect(after.listWorkflowEvents().filter(event => event.stream !== 'incident')).toEqual(existingEvents)
   expect(after.listWorkflowEvents({ stream: 'incident' }).map(event => event.reason)).toEqual([request.evidence])
   after.close()
+})
+
+it('upgrades version 111 Implicit signals so a merged revert records one', () => {
+  const path = join(directory, 'state.sqlite')
+  const at = (minute: number) => new Date(Date.parse('2026-11-24T00:00:00.000Z') + minute * 60_000).toISOString()
+  const passed = { _tag: 'Passed' as const, evidence: [] }
+  const kinds = { kinds: ['HumanCommit', 'ClosedUnmerged', 'MergedUntouched', 'LoggedFindingPickedUp', 'Reverted'] as const, limitPerKind: 10, origin: 'Any' as const }
+  type Store = ReturnType<typeof openJournalStore>
+  const observe = (store: Store, minute: number, overrides: Parameters<typeof pullRequestItem>[0]) => {
+    const subject = pullRequestItem({ mergeState: 'clean', updatedAt: at(minute), ...overrides })
+    const write = store.recordPollObservation({ observedAt: at(minute), subject })
+    if (write._tag !== 'Inserted' && write._tag !== 'Duplicate')
+      throw new Error(`Expected a recorded pull request: ${JSON.stringify(write)}`)
+    return { revisionId: write.revisionId, subject }
+  }
+  const review = (store: Store, minute: number, observed: ReturnType<typeof observe>) => {
+    store.recordReviewRun({ id: `review-${observed.subject.number}-${minute}`, repository: observed.subject.repository, pullRequestNumber: observed.subject.number, revisionId: observed.revisionId, headSha: observed.subject.headSha, provider: 'codex', sessionId: `session-${minute}`, model: 'gpt-6.1-sol', agentVersion: '1', skillDigest: 'f'.repeat(64), startedAt: at(minute), completedAt: at(minute), gates: { merge: passed, review: passed, ci: passed }, findings: [] })
+  }
+  const close = (store: Store, minute: number, overrides: Parameters<typeof pullRequestItem>[0]) => {
+    const observed = observe(store, minute, { state: 'closed', ...overrides })
+    return store.recordVerifiedPullRequestClosure({ repository: observed.subject.repository, pullRequestNumber: observed.subject.number, revisionId: observed.revisionId, headSha: observed.subject.headSha, baseSha: observed.subject.baseSha, disposition: observed.subject.mergedAt === null ? { _tag: 'Closed' } : { _tag: 'Merged' }, at: at(minute) })
+  }
+
+  const before = openJournalStore(path)
+  before.syncRepositories([repositoryMapping()], at(0))
+  review(before, 1, observe(before, 1, { number: 24, headSha: 'head-24' }))
+  close(before, 2, { number: 24, headSha: 'head-24', mergedAt: at(2) })
+  review(before, 3, observe(before, 3, { number: 25, headSha: 'head-25' }))
+  observe(before, 4, { number: 25, headSha: 'next-25' })
+  review(before, 5, observe(before, 5, { number: 26, headSha: 'head-26' }))
+  close(before, 6, { number: 26, headSha: 'head-26' })
+  const kept = before.listImplicitSignals(kinds)
+  before.close()
+  expect(kept.map(signal => signal._tag).sort()).toEqual(['ClosedUnmerged', 'HumanCommit', 'MergedUntouched'])
+
+  // The journal as version 111 left it: four kinds and no reverted_by column.
+  const legacy = new DatabaseSync(path)
+  legacy.exec(`PRAGMA foreign_keys = OFF;
+    CREATE TABLE implicit_signals_v111 (
+      id TEXT PRIMARY KEY,
+      subject_id INTEGER NOT NULL REFERENCES subjects(id),
+      kind TEXT NOT NULL CHECK (kind IN ('HumanCommit', 'ClosedUnmerged', 'MergedUntouched', 'LoggedFindingPickedUp')),
+      head_sha TEXT NOT NULL,
+      fingerprint TEXT,
+      review_run_id TEXT REFERENCES review_runs(id),
+      opened_by TEXT CHECK (opened_by IS NULL OR opened_by IN ('issue_work', 'baseline_repair', 'review_fix', 'conflict_resolution')),
+      occurred_at TEXT NOT NULL,
+      recorded_at TEXT NOT NULL,
+      CHECK ((kind = 'LoggedFindingPickedUp') = (fingerprint IS NOT NULL)),
+      CHECK (kind != 'HumanCommit' OR review_run_id IS NOT NULL)
+    );
+    INSERT INTO implicit_signals_v111 SELECT id, subject_id, kind, head_sha, fingerprint, review_run_id, opened_by, occurred_at, recorded_at FROM implicit_signals;
+    DROP TABLE implicit_signals;
+    ALTER TABLE implicit_signals_v111 RENAME TO implicit_signals;
+    PRAGMA user_version = 111;`)
+  legacy.close()
+
+  const migrated = openJournalStore(path)
+  try {
+    expect(migrated.listImplicitSignals(kinds)).toEqual(kept)
+    observe(migrated, 7, { number: 30, headSha: 'head-30', title: 'Revert "Fix the broken thing"', body: 'Reverts harlan-zw/example#24' })
+    expect(close(migrated, 8, { number: 30, headSha: 'head-30', title: 'Revert "Fix the broken thing"', body: 'Reverts harlan-zw/example#24', mergedAt: at(8) })).toBe(true)
+    expect(migrated.listImplicitSignals({ ...kinds, kinds: ['Reverted'] })).toEqual([expect.objectContaining({ pullRequestNumber: 24, revertedBy: 30 })])
+  }
+  finally {
+    migrated.close()
+  }
 })

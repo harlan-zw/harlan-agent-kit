@@ -138,6 +138,7 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
       // re-settle the comment on every poll. The manual Review label is the
       // exception: it carries its own override decision.
       const trustedAuthor = repository.writablePullRequestAuthors.some(author => author.toLowerCase() === subject.author.toLowerCase())
+        || dependencies.store.isTrustedContributor(subject.author)
       const approvalRequired = dependencies.store.getSelectionMode() === 'manual' || !trustedAuthor
       if (approvalRequired && !subject.approvalLabels.includes('review'))
         return null
@@ -355,8 +356,15 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
   })
 }
 
-export function reconcileAllRepositories(repositories: RepositoryMapping[], dependencies: ReconciliationDependencies): Promise<Array<Result<ReconciliationSummary, ReconciliationError>>> {
+export function reconcileAllRepositories(repositories: RepositoryMapping[], dependencies: ReconciliationDependencies & {
+  runCompletion?: (repository: RepositoryMapping) => Promise<void>
+}): Promise<Array<Result<ReconciliationSummary, ReconciliationError>>> {
   return Promise.all(repositories
     .filter(repository => repository.enabled)
-    .map(repository => reconcileRepository(repository, dependencies)))
+    .map(async (repository) => {
+      const result = await reconcileRepository(repository, dependencies)
+      // Completion already has its own confirmed merge evidence.
+      await dependencies.runCompletion?.(repository)
+      return result
+    }))
 }

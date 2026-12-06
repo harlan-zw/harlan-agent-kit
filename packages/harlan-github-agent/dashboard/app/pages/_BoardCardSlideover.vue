@@ -3,6 +3,7 @@ import type { DetailItem } from '../components/DetailList.vue'
 import type { BoardCard, CardAction, CardIdentity } from '../utils/dashboard.ts'
 import type { QueueRecommendation } from '../utils/recommendation.ts'
 import { useClipboard } from '@vueuse/core'
+import { parseTrustedContributorLogin } from '../../../src/trusted-contributors.ts'
 import {
   approvalConsequence,
   boardCardBadge,
@@ -14,6 +15,7 @@ import {
   taskStateDetail,
 } from '../utils/dashboard.ts'
 import { recommendationTask } from '../utils/recommendation.ts'
+import { deriveBoardCardScoringFace, resolveRepositoryProfileForName } from '../utils/scoring-face.ts'
 
 /**
  * Everything a card face leaves out: the full reason, identifiers, the
@@ -42,7 +44,29 @@ const {
 
 const emit = defineEmits<{ act: [action: CardAction], primary: [] }>()
 const open = defineModel<boolean>('open', { default: false })
-const { snapshot, now, relativeTime, duration } = useDashboard()
+const {
+  snapshot,
+  now,
+  relativeTime,
+  duration,
+  controlsUnavailable,
+  isTrustedContributor,
+  trustedContributorPending,
+  trustedContributorError,
+  setTrustedContributor,
+} = useDashboard()
+const trustCandidateLogin = computed(() => {
+  if (card._tag === 'Running' || card._tag === 'Done' || identity === undefined)
+    return undefined
+  if (card.entry.state._tag !== 'AwaitingApproval')
+    return undefined
+  if (card.entry.state.kind !== 'review' && card.entry.state.kind !== 'issue_triage')
+    return undefined
+  if (card.entry.state.kind === 'review' && snapshot.value.selectionMode === 'manual')
+    return undefined
+  return parseTrustedContributorLogin(identity.author)
+})
+const contributorTrusted = computed(() => trustCandidateLogin.value !== undefined && isTrustedContributor(trustCandidateLogin.value))
 const { copy, copied } = useClipboard()
 const copyError = ref<string>()
 const copiedTask = computed(() => recommendation?._tag === 'Inspect' && recommendation.owner === 'Agent'
@@ -61,6 +85,11 @@ async function copyTask(): Promise<void> {
 
 const badge = computed(() => boardCardBadge(card))
 const work = computed(() => boardCardWork(card))
+const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value, { includeDone: true }))
+const repositoryProfile = computed(() => {
+  const repository = identity?.repository ?? (card._tag === 'Done' && card.record._tag === 'Task' ? card.record.task.repository : undefined)
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() => identity === undefined
   ? card._tag === 'Done' && card.record._tag === 'Task' ? card.record.task.repository : 'Details'
@@ -178,7 +207,38 @@ const actionLabels: Record<CardAction, string> = {
           {{ text }}
         </p>
 
+        <ScoringBreakdownSection
+          v-if="repositoryProfile"
+          :face="scoring"
+          :profile="repositoryProfile"
+        />
+
         <DetailList :items="details" />
+
+        <div
+          v-if="trustCandidateLogin"
+          class="rounded-md border border-default bg-muted/50 px-3 py-2.5"
+        >
+          <div class="flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <p class="text-sm font-medium text-default">
+                Trust @{{ trustCandidateLogin }} across repositories
+              </p>
+              <p class="mt-0.5 text-xs text-muted">
+                Reviews pull requests and triages issues without approval. Issue work and Repair still need approval.
+              </p>
+            </div>
+            <USwitch
+              :model-value="contributorTrusted"
+              :disabled="controlsUnavailable || trustedContributorPending !== undefined"
+              :aria-label="`Trust ${trustCandidateLogin} across repositories`"
+              @update:model-value="enabled => setTrustedContributor(trustCandidateLogin!, enabled)"
+            />
+          </div>
+          <p v-if="trustedContributorError" role="alert" class="mt-2 text-xs text-error">
+            {{ trustedContributorError }}
+          </p>
+        </div>
 
         <div v-if="sessionId" class="flex items-center gap-2">
           <UButton

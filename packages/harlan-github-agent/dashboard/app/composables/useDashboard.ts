@@ -36,8 +36,8 @@ function emptySnapshot(): DashboardSnapshot {
     agentProfile: CODEX_AGENT_PROFILE,
     agentSelection: { _tag: 'FollowsConfiguration' },
     agentStart: { _tag: 'WritesDisabled' },
-    agentProviderOrder: ['opencode', 'codex'],
-    agentModels: { codex: [], opencode: [] },
+    agentProviderOrder: ['opencode', 'codex', 'agy'],
+    agentModels: { codex: [], opencode: [], agy: [] },
     reasoningEfforts: [],
     providerCapacities: [],
     githubRateLimits: [],
@@ -52,6 +52,7 @@ function emptySnapshot(): DashboardSnapshot {
     routines: [],
     routineRuns: [],
     batches: [],
+    trustedContributors: [],
   }
 }
 
@@ -83,6 +84,8 @@ function createDashboard() {
   const repositoryPending = ref<string>()
   const dismissPending = ref<string>()
   const dismissErrors = ref<Record<string, string>>({})
+  const trustedContributorPending = ref<string>()
+  const trustedContributorError = ref<string>()
 
   const visibility = useDocumentVisibility()
   const browserNow = useNow({ interval: 1_000 })
@@ -102,6 +105,7 @@ function createDashboard() {
 
   const activeAgents = computed(() => snapshot.value.agents.filter((agent): agent is ActiveAgent => agent._tag === 'ActiveAgent'))
   const reviewAgents = computed(() => snapshot.value.agents.filter((agent): agent is ReviewAgent => agent._tag === 'ReviewAgent'))
+  const trustedContributors = computed(() => snapshot.value.trustedContributors ?? [])
   const agentStart = computed(() => agentStartState(snapshot.value))
   const decisions = computed(() => humanDecisionEntries(snapshot.value))
   /** Errors first, then newest. The chip, the Incident row, and the pane all read this one order. */
@@ -191,7 +195,7 @@ function createDashboard() {
   }
 
   const setAgentControl = (action: 'pause' | 'resume'): Promise<void> =>
-    control(() => $fetch(`/api/agents/${action}`, { method: 'POST' }))
+    control(() => $fetch(`/api/agents/${action}`, { method: 'POST', body: { source: 'dashboard', confirmGlobal: action === 'pause' } }))
 
   const setSelectionMode = (mode: SelectionMode): Promise<void> =>
     control(() => $fetch('/api/agents/selection-mode', { method: 'POST', body: { mode } }))
@@ -380,6 +384,55 @@ function createDashboard() {
     return `${repository}#${itemNumber}`
   }
 
+  function isTrustedContributor(login: string): boolean {
+    const target = login.toLowerCase()
+    return trustedContributors.value.some(contributor => contributor.enabled && contributor.login.toLowerCase() === target)
+  }
+
+  async function setTrustedContributor(login: string, enabled: boolean): Promise<boolean> {
+    if (refuseUnavailableControl())
+      return false
+    trustedContributorPending.value = login.toLowerCase()
+    trustedContributorError.value = undefined
+    return $fetch('/api/trusted-contributors', {
+      method: 'POST',
+      body: { action: 'set', login, enabled },
+    })
+      .then(async () => {
+        await loadState()
+        return true
+      })
+      .catch((error: unknown) => {
+        trustedContributorError.value = failed(error)
+        return false
+      })
+      .finally(() => {
+        trustedContributorPending.value = undefined
+      })
+  }
+
+  async function removeTrustedContributor(login: string): Promise<boolean> {
+    if (refuseUnavailableControl())
+      return false
+    trustedContributorPending.value = login.toLowerCase()
+    trustedContributorError.value = undefined
+    return $fetch('/api/trusted-contributors', {
+      method: 'POST',
+      body: { action: 'remove', login },
+    })
+      .then(async () => {
+        await loadState()
+        return true
+      })
+      .catch((error: unknown) => {
+        trustedContributorError.value = failed(error)
+        return false
+      })
+      .finally(() => {
+        trustedContributorPending.value = undefined
+      })
+  }
+
   function pullRequestFor(entry: QueueEntry) {
     if (entry.kind !== 'pull_request')
       return undefined
@@ -510,6 +563,12 @@ function createDashboard() {
     canRunReview,
     isCurrentRevision,
     itemKey,
+    trustedContributors,
+    trustedContributorPending,
+    trustedContributorError,
+    isTrustedContributor,
+    setTrustedContributor,
+    removeTrustedContributor,
   }
 }
 

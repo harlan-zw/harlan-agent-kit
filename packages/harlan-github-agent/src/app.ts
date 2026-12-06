@@ -1,5 +1,6 @@
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { BrowserAuth } from './browser-auth.ts'
+import type { createContributorAnalysis } from './contributor-analysis.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
 import type { EmergencyProxy } from './emergency-isolation.ts'
 import type { AgentHost, AgentSlotLimits, HostAgentPool, HostCapacity } from './host-capacity.ts'
@@ -7,6 +8,7 @@ import type { PaybackPricing } from './payback.ts'
 import type { createPullRequestDiffSource } from './pull-request-diff.ts'
 import type { PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
 import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
+import type { HandoffController } from './repository-handoffs.ts'
 import type { Result } from './result.ts'
 import type { SessionController } from './session-controller.ts'
 import type { StatsRangeError } from './stats.ts'
@@ -18,9 +20,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, extname, join, relative } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { createError, createEventStream, H3, setResponseStatus } from 'h3'
+import { assertBodySize, createError, createEventStream, H3, setResponseStatus } from 'h3'
 import { parseAgentFeedback } from './agent-feedback.ts'
 import { parseAgentSelection } from './agent-profile.ts'
+import { parseContributorTrustChange } from './contributor-analysis.ts'
 import { parseDesktopEvents, parseDesktopFailure, parseDesktopReport, parseDesktopWorktree } from './desktop-protocol.ts'
 import { registerEmergencyRoutes } from './emergency-routes.ts'
 import { parseAgentSlots } from './host-capacity.ts'
@@ -29,19 +32,24 @@ import { latestDelivery } from './latest-delivery.ts'
 import { buildPayback } from './payback.ts'
 import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
 import { parseRepairRecoveryRequest } from './repair-recovery.ts'
+import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.ts'
 import { registerSessionRoutes } from './session-routes.ts'
 import { parseStatsRange } from './stats.ts'
 import { parseTimelineWindow, timelineWindowMessage } from './timeline.ts'
+import { parseTrustedContributorChange } from './trusted-contributors.ts'
 
 export interface AgentAppOptions {
   emergencyIsolation?: EmergencyProxy
+  contributorAnalysis?: Pick<ReturnType<typeof createContributorAnalysis>, 'change' | 'status'>
   pullRequestDiff?: ReturnType<typeof createPullRequestDiffSource>
   repairRecovery?: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, string>>
+  registerCompletion?: JournalStore['registerCompletion']
   pullRequestWatch?: {
     state: (repository: string, number: number) => PullRequestWatchState | null
     observe: (target: PullRequestWatchTarget, signal: AbortSignal) => Promise<Result<void, string>>
   }
   reloadExternalWatches?: () => Promise<Result<{ repositories: number, issues: number }, string>>
+  handoffs?: HandoffController
   sessions?: SessionController
   desktop?: DesktopBroker
   hostCapacity?: () => HostCapacity
@@ -49,10 +57,15 @@ export interface AgentAppOptions {
   /** The bounds of the Agent slot control. Absent means the control is unavailable. */
   agentSlots?: AgentSlotLimits
   setAgentSlots?: (host: AgentHost, slots: number) => HostCapacity | Promise<HostCapacity>
-  hostSlotPolicy?: () => { hogwild: number, desktop: number }
+  hostSlotPolicy?: () => { hogwild: number, desktop: number, desktopMaintenanceReserve?: number }
+  pauseAgents?: (at: string) => ReturnType<JournalStore['pauseAgents']> | Promise<ReturnType<JournalStore['pauseAgents']>>
+  resumeAgents?: (at: string) => ReturnType<JournalStore['resumeAgents']> | Promise<ReturnType<JournalStore['resumeAgents']>>
+  logAgentControlRequest?: (action: 'pause' | 'resume', source: 'dashboard' | 'tray' | 'cli' | 'helper' | 'unknown') => void
+  /** Wakes repository pollers after a global policy change affects open items. */
+  wakeRepositories?: (repositories: readonly string[]) => void
   /** Dated rates and an hourly value for Payback. Absent leaves every cost unpriced. */
   paybackPricing?: PaybackPricing
-  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident'>
+  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident' | 'listTrustedContributors' | 'setTrustedContributor' | 'removeTrustedContributor'>
   allowedOrigin: string
   /**
    * The service's own listen address, such as `http://127.0.0.1:3210`. The
@@ -114,14 +127,14 @@ function dashboardSnapshot(options: AgentAppOptions): DashboardSnapshot {
   const activityLog = options.activityLog
   if (options.hostTasks !== undefined)
     snapshot.hostTasks = options.hostTasks()
-  if (activityLog === undefined)
-    return snapshot
+  // A resumed Task can quote any earlier Handoff. Keep its whole activity private.
+  const privateActivity = (repository: string) => options.handoffs?.allows(repository.toLowerCase()) === true
   return {
     ...snapshot,
     agents: snapshot.agents.map(agent => agent._tag === 'ActiveAgent'
-      ? { ...agent, activity: activityLog.read(agent.id) }
+      ? { ...agent, activity: privateActivity(agent.repository) ? [] : activityLog?.read(agent.id) ?? agent.activity }
       : agent),
-    routineRuns: snapshot.routineRuns.map(run => ({ ...run, activity: activityLog.read(run.id) })),
+    routineRuns: snapshot.routineRuns.map(run => ({ ...run, activity: activityLog?.read(run.id) ?? run.activity })),
   }
 }
 
@@ -433,6 +446,11 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           ...(options.browserAuth ? {} : { headers: { 'www-authenticate': 'Basic realm="harlan-github-agent", charset="UTF-8"' } }),
         })
       }
+      // Desktop turns carry private prompts and Worktrees. Browser sessions cannot own them.
+      if ((path === '/api/desktop' || path.startsWith('/api/desktop/'))
+        && (publicIngress || !machineDashboardAccess(event.req))) {
+        throw createError({ status: 401, statusText: 'Unauthorized', message: 'Dashboard credentials are required.' })
+      }
     },
     onResponse(response, event) {
       Object.entries(framing.securityHeaders).forEach(([name, value]) => response.headers.set(name, value))
@@ -447,6 +465,47 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return authority?.handle(event.req, publicIngress ? options.allowedOrigin : undefined)
       ?? new Response(JSON.stringify({ _tag: 'Err', reason: 'AuthenticationRequired' }), { status: 401 })
   })
+
+  const handoffs = options.handoffs
+  if (handoffs !== undefined) {
+    function requireHandoffAccess(request: Request): void {
+      if (request.headers.get('x-harlan-agent-ingress') === 'public' || !machineDashboardAccess(request))
+        throw createError({ status: 401, message: 'Use a Control credential to access Handoffs.' })
+    }
+    app.get('/api/handoffs', async (event) => {
+      requireHandoffAccess(event.req)
+      const query = parseHandoffQuery(new URL(event.req.url).searchParams)
+      if (query._tag === 'Err')
+        throw createError({ status: 400, message: query.error })
+      const signal = options.shutdownSignal === undefined
+        ? event.req.signal
+        : AbortSignal.any([event.req.signal, options.shutdownSignal])
+      const result = await handoffs.list(query.value, signal)
+      if (result._tag === 'Err')
+        throw createError({ status: 404, message: result.error.message })
+      return result.value
+    })
+    app.post('/api/handoffs', async (event) => {
+      requireHandoffAccess(event.req)
+      // H3 checks Content-Length and limits the stream before the body read.
+      assertBodySize(event, 12_000)
+      const body = await event.req.text()
+      let input: unknown
+      try {
+        input = JSON.parse(body)
+      }
+      catch {
+        throw createError({ status: 400, message: 'The Handoff request must contain JSON.' })
+      }
+      const command = parsePostHandoff(input)
+      if (command._tag === 'Err')
+        throw createError({ status: 400, message: command.error })
+      const result = handoffs.postControl(command.value)
+      if (result._tag === 'Err')
+        throw createError({ status: result.error._tag === 'RequestConflict' ? 409 : 404, message: result.error.message })
+      return result.value
+    })
+  }
 
   if (options.emergencyIsolation) {
     registerEmergencyRoutes(app, options.emergencyIsolation, (headers) => {
@@ -492,6 +551,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const task = options.store.getTask(taskId)
     if (task === null)
       return { _tag: 'Err', error: { _tag: 'TaskNotFound', taskId, message: 'The Service has no record of this Task.' } }
+    if (options.handoffs?.allows(task.repository.toLowerCase())
+      && (event.req.headers.get('x-harlan-agent-ingress') === 'public' || !machineDashboardAccess(event.req))) {
+      throw createError({ status: 401, statusText: 'Unauthorized' })
+    }
     if (task.state._tag !== 'Running' && task.state._tag !== 'Publishing')
       return { _tag: 'Err', error: { _tag: 'TaskActivityUnavailable', taskId, state: task.state._tag, message: `This Task is ${task.state._tag}. Live activity is available while a Task runs.` } }
     if (options.activityLog === undefined)
@@ -556,8 +619,14 @@ export function createAgentApp(options: AgentAppOptions): H3 {
   app.post('/api/desktop/report', async (event) => {
     if (options.desktop === undefined)
       throw createError({ statusCode: 503, message: 'Desktop execution is unavailable.' })
+    const report = desktopInput(parseDesktopReport, await desktopBody(event))
     const policy = options.hostSlotPolicy?.()
-    return { ...options.desktop.report(desktopInput(parseDesktopReport, await desktopBody(event))), ...(policy === undefined ? {} : { agentSlots: policy.desktop, maintenanceReserve: Math.min(1, policy.desktop) }) }
+    const maintenanceReserve = policy === undefined
+      ? undefined
+      : report.protocol >= 16
+        ? (policy.desktopMaintenanceReserve ?? Math.min(1, policy.desktop))
+        : Math.min(1, policy.desktop)
+    return { ...options.desktop.report(report), ...(policy === undefined ? {} : { agentSlots: policy.desktop, maintenanceReserve }) }
   })
   app.post('/api/desktop/claim', () => options.desktop?.claim() ?? null)
   app.post('/api/desktop/defer', async (event) => {
@@ -603,9 +672,27 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return write(request.host, request.slots)
   })
 
-  app.post('/api/agents/pause', () => options.store.pauseAgents(options.now().toISOString()))
-
-  app.post('/api/agents/resume', () => options.store.resumeAgents(options.now().toISOString()))
+  for (const action of ['pause', 'resume'] as const) {
+    app.post(`/api/agents/${action}`, async (event) => {
+      const at = options.now().toISOString()
+      assertBodySize(event, 1024)
+      const body = await event.req.text()
+      let value: unknown
+      try {
+        value = JSON.parse(body)
+      }
+      catch {
+        // Resume still accepts an empty body from older clients.
+      }
+      const input = value !== null && typeof value === 'object' ? value as { source?: unknown, confirmGlobal?: unknown } : undefined
+      if (action === 'pause' && input?.confirmGlobal !== true)
+        throw createError({ status: 400, message: 'Use the current CLI, dashboard or tray to confirm global Pause.' })
+      const source = input?.source
+      options.logAgentControlRequest?.(action, source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper' ? source : 'unknown')
+      const control = action === 'pause' ? options.pauseAgents ?? options.store.pauseAgents : options.resumeAgents ?? options.store.resumeAgents
+      return control(at)
+    })
+  }
 
   app.post('/api/service/restart', async (event) => {
     const body = await event.req.json().catch(() => {
@@ -838,6 +925,50 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }
   })
 
+  app.get('/api/contributor-analysis', (event) => {
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    return pilot?.status() ?? { _tag: 'Off' }
+  })
+
+  app.post('/api/contributor-analysis/trust', async (event) => {
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    if (pilot === undefined)
+      throw createError({ status: 404, statusText: 'Not Found', message: 'Contributor analysis is unavailable.' })
+    assertBodySize(event, 1024)
+    const change = parseContributorTrustChange(await event.req.json().catch(() => {
+      // Invalid JSON is handled by the same 400 response as an invalid trust request.
+      return undefined
+    }))
+    if (change === undefined)
+      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid GitHub account for contributor trust.' })
+    const signal = AbortSignal.any([event.req.signal, AbortSignal.timeout(15_000), ...(options.shutdownSignal ? [options.shutdownSignal] : [])])
+    const result = await pilot.change(change, signal)
+    if (result._tag === 'Err')
+      throw createError({ status: 409, statusText: 'Conflict', message: result.error })
+    return pilot.status()
+  })
+
+  app.get('/api/trusted-contributors', () => ({
+    contributors: options.store.listTrustedContributors(),
+  }))
+
+  app.post('/api/trusted-contributors', async (event) => {
+    assertBodySize(event, 1024)
+    const change = parseTrustedContributorChange(await event.req.json().catch(() => {
+      // Invalid JSON is handled by the same 400 response as an invalid trust change.
+      return undefined
+    }))
+    if (change === undefined)
+      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid non-bot GitHub login.' })
+    const at = options.now().toISOString()
+    const result = change.action === 'set'
+      ? options.store.setTrustedContributor(change.login, change.enabled, at)
+      : options.store.removeTrustedContributor(change.login, at)
+    if (change.action === 'set' && change.enabled && result.affectedRepositories.length > 0)
+      options.wakeRepositories?.(result.affectedRepositories)
+    return { contributors: result.contributors }
+  })
+
   app.post('/api/approvals', async (event) => {
     const body = approvalRequest(await event.req.json().catch(() => {
       // Approval validation below reports malformed JSON as a bad request.
@@ -942,6 +1073,21 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         ? 'The owning Task is active. Wait for it to finish.'
         : 'The incident changed. Read it again before resolving it.'
     throw createError({ status: result.error._tag === 'NotFound' ? 404 : 409, message })
+  })
+
+  app.post('/api/tasks/register-completion', async (event) => {
+    const target = parsePullRequestWatchTarget(await event.req.json().catch(() => {
+      // The parser reports malformed JSON as a bad request.
+      return undefined
+    }))
+    if (target._tag === 'Err')
+      throw createError({ status: 400, message: target.error })
+    if (options.registerCompletion === undefined)
+      throw createError({ status: 409, message: 'Completion registration is unavailable on this Service.' })
+    const result = options.registerCompletion(target.value)
+    if (result._tag === 'Unavailable')
+      throw createError({ status: 409, message: 'Completion needs a writable repository and an observed open pull request targeting the default branch.' })
+    return result
   })
 
   app.post('/api/reviews/stop', async (event) => {

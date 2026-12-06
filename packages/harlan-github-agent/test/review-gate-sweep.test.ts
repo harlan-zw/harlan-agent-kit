@@ -3,7 +3,7 @@ import type { RepairRoundPlan } from '../src/repair-rounds.ts'
 import type { RecordIncidentInput, ReviewGateRefresh } from '../src/store.ts'
 import type { Incident, ReviewFinding, ReviewGates } from '../src/types.ts'
 import { afterEach, describe, expect, it } from 'vitest'
-import { refreshControllerGates, terminalComment } from '../src/item-agent.ts'
+import { refreshControllerGates, repairPreflight, terminalComment } from '../src/item-agent.ts'
 import { err, ok } from '../src/result.ts'
 import { refreshReviewGates } from '../src/review-gate-sweep.ts'
 import { openJournalStore } from '../src/store.ts'
@@ -60,6 +60,8 @@ function gateRefresh(overrides: Partial<ReviewGateRefresh> = {}): ReviewGateRefr
     findings: [],
     confidence: 88,
     mergeRisk: null,
+    checked: null,
+    notChecked: null,
     gatesUpdatedAt: '2026-08-27T08:20:00.000Z',
     commentId: 42,
     publishedBody: '### 🤖 PENDING',
@@ -149,7 +151,7 @@ function recordPublishedRefreshReview(store: ReturnType<typeof openJournalStore>
     at: '2026-08-27T08:21:00.000Z',
     result: { _tag: 'Published', githubCommentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' },
   })).toEqual({ _tag: 'Inserted', publicationId: 'published-refresh-publication' })
-  const body = terminalComment('abc123', 'base123', gates, [], 88, refreshed.reportedChecks)
+  const body = terminalComment({ headSha: 'abc123', baseSha: 'base123', gates, findings: [], confidence: 88, reportedChecks: refreshed.reportedChecks })
   expect(store.stageReviewGateStatus({
     reviewRunId: 'published-refresh-review',
     repository: repository.github,
@@ -235,6 +237,8 @@ function harness(options: {
     repositories: [repositoryMapping()],
     store: {
       listReviewGateRefreshes: () => [options.review ?? gateRefresh()],
+      repairSource: () => null,
+      mergedWithFailingChecks: () => null,
       repairRoundPlan: () => options.rounds ?? { _tag: 'Allowed', number: 1 },
       queueReviewFixForGate: ({ at: _at, ...input }) => {
         recorded.fixQueued.push(input)
@@ -315,6 +319,17 @@ describe('refreshControllerGates', () => {
     expect(refreshed.gates.merge).toEqual(passedControllerGates().merge)
   })
 
+  it('uses passing head checks when a base deployment was cancelled', () => {
+    const live = snapshot([check({ name: 'deploy', conclusion: 'cancelled' })], [check({ name: 'test', conclusion: 'success' })])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+
+    const refreshed = refreshControllerGates(pendingControllerGates(), live.value, repositoryMapping(), refreshClock)
+
+    expect(refreshed.gates.ci._tag).toBe('Passed')
+    expect(refreshed.ciCause).toEqual({ _tag: 'Settled' })
+  })
+
   it('takes a red base branch over the settled gate', () => {
     const live = snapshot([check({ name: 'test', conclusion: 'failure' })])
     if (live._tag !== 'Ok')
@@ -349,6 +364,17 @@ describe('refreshControllerGates', () => {
     const refreshed = refreshControllerGates(passedControllerGates(), live.value, repositoryMapping(), refreshClock)
 
     expect(refreshed.ciCause).toEqual({ _tag: 'HeadCheckFailed', check: 'test' })
+  })
+})
+
+describe('repairPreflight', () => {
+  it('allows Repair when a base deployment was cancelled', () => {
+    const live = snapshot([check({ name: 'deploy', conclusion: 'cancelled' })])
+    if (live._tag !== 'Ok')
+      throw new Error('Expected a Review snapshot.')
+
+    expect(repairPreflight(repositoryMapping(), live.value, ok(undefined), { _tag: 'Allowed', number: 1 }))
+      .toEqual({ _tag: 'Authorized' })
   })
 })
 
@@ -611,7 +637,7 @@ describe('refreshReviewGates', () => {
       outcome: 'READY',
     })])
     expect(recorded.edited).toBeUndefined()
-    expect(recorded.staged[0]?.body).toContain('### 🤖 READY · 88/100')
+    expect(recorded.staged[0]?.body).toContain('🟢 **Ready** · `88/100`')
     expect(recorded.staged[0]?.body).not.toContain('Waiting:')
     expect(recorded.stamped).toEqual([])
   })
@@ -624,7 +650,7 @@ describe('refreshReviewGates', () => {
     await unconfigured.run()
 
     expect(owned.recorded.staged[0]?.body.split('\n').at(-1))
-      .toBe('Comment `@harlan-agent <change to make>` to request a change, or `@harlan-agent rerun` to review this commit again.')
+      .toMatch(/ · `@harlan-agent rerun` · `@harlan-agent stop` · `@harlan-agent <change>`<\/sub>$/)
     expect(unconfigured.recorded.staged[0]?.body).not.toContain('@harlan-agent')
   })
 
@@ -637,7 +663,7 @@ describe('refreshReviewGates', () => {
       reviewRunId: 'run-1',
       outcome: 'READY',
       ci: 'Passed',
-      body: expect.stringContaining('### 🤖 READY'),
+      body: expect.stringContaining('🟢 **Ready**'),
     }])
   })
 
@@ -700,7 +726,7 @@ describe('refreshReviewGates', () => {
       pullRequestNumber: 24,
       outcome: 'BLOCKED',
     })])
-    expect(recorded.staged[0]?.body).toContain('### 🤖 BLOCKED')
+    expect(recorded.staged[0]?.body).toContain('🟠 **Blocked**')
     // The score belongs to a passing verdict, so a blocked one never names it.
     expect(recorded.staged[0]?.body).not.toContain('88/100')
     expect(recorded.stamped).toEqual([])
@@ -741,7 +767,7 @@ describe('refreshReviewGates', () => {
       pullRequestNumber: 24,
       outcome: 'BLOCKED',
     })])
-    expect(recorded.staged[0]?.body).toContain('**Merge gate:** BLOCKED. The pull request has merge conflicts.')
+    expect(recorded.staged[0]?.body).toContain('🟠 **Blocked** · merge conflict; the review itself passed')
     expect(recorded.staged).toHaveLength(1)
     expect(recorded.stamped).toEqual([])
   })
@@ -902,6 +928,8 @@ describe('refreshReviewGates against the journal store', () => {
       gates,
       confidence: 88,
       findings: [],
+      checked: 'the parser against split chunks',
+      notChecked: 'Windows line endings',
     })).toEqual({ _tag: 'Inserted', reviewRunId: 'run-pending' })
     expect(store.recordReviewPublication({
       id: 'publication-pending',
@@ -965,8 +993,11 @@ describe('refreshReviewGates against the journal store', () => {
     expect(publication).toMatchObject({
       reviewRunId: 'run-pending',
       desiredOutcome: 'READY',
-      body: expect.stringContaining('### 🤖 READY'),
+      body: expect.stringContaining('🟢 **Ready**'),
     })
+    // The restated comment keeps what the Review checked, read back from the Journal.
+    expect(publication?.body).toContain('Checked: the parser against split chunks. Not checked: Windows line endings.')
+    expect(store.listReviewRuns('harlan-zw/example', 24).every(run => run.checked === 'the parser against split chunks')).toBe(true)
   })
 
   it.each(['Dismissal', 'Pause', 'writes', 'policy'] as const)('does not stamp an unchanged Review label when %s revokes authority during the snapshot read', async (change) => {
@@ -1277,4 +1308,89 @@ it.each(['labels', 'create label', 'add label', 'remove label', 'kept', 'idempot
           ? ['create label', 'add label', 'remove label']
           : ['create label', 'add label', 'remove label', 'remove label']
   expect(github.writes).toEqual(accepted)
+})
+
+it('preserves Live Direction and its alternative when a gate refresh republishes the terminal comment', async () => {
+  const store = openJournalStore(':memory:', true)
+  stores.push(store)
+  const repository = repositoryMapping()
+  store.syncRepositories([repository], '2026-08-27T08:00:00.000Z')
+  store.setRepositoryWritesEnabled(repository.github, true)
+  const observed = store.recordObservation({
+    externalId: 'direction-refresh-pr',
+    observedAt: '2026-08-27T08:01:00.000Z',
+    source: 'poll',
+    subject: pullRequestItem({ mergeState: 'clean' }),
+  })
+  if (observed._tag !== 'Inserted')
+    throw new Error('Expected a new pull request revision.')
+  const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-27T08:02:00.000Z', 60_000)
+  if (task === null)
+    throw new Error('Expected a Review Task.')
+  store.completeWorkerTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: '2026-08-27T08:02:30.000Z',
+    evidence: 'direction-refresh-review',
+  })
+  const pendingGates = {
+    ...passedControllerGates(),
+    ci: { _tag: 'Pending' as const, reason: 'test is running.', evidence: [] },
+  }
+  expect(store.recordReviewRun({
+    id: 'direction-refresh-review',
+    repository: repository.github,
+    pullRequestNumber: 24,
+    revisionId: observed.revisionId,
+    headSha: 'abc123',
+    provider: 'codex',
+    sessionId: 'session-1',
+    model: 'gpt-5.6-sol',
+    agentVersion: '0.0.0',
+    skillDigest: 'c'.repeat(64),
+    startedAt: '2026-08-27T08:11:00.000Z',
+    completedAt: '2026-08-27T08:20:00.000Z',
+    usage: { _tag: 'Unavailable' },
+    gates: pendingGates,
+    confidence: 92,
+    findings: [],
+    direction: {
+      _tag: 'Reconsider',
+      score: 52,
+      basis: 'architecture',
+      reason: 'Adds a second parser path instead of extending the streaming tokenizer.',
+      alternative: 'Extend the streaming tokenizer with a single hook.',
+      citedDoc: 'VISION.md',
+    },
+    directionMode: 'live',
+  })._tag).toBe('Inserted')
+  expect(store.recordReviewPublication({
+    id: 'direction-refresh-pub-1',
+    reviewRunId: 'direction-refresh-review',
+    body: '### 🤖 PENDING',
+    at: '2026-08-27T08:20:05.000Z',
+    result: { _tag: 'Published', githubCommentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' },
+  })._tag).toBe('Inserted')
+
+  const refreshes = store.listReviewGateRefreshes()
+  expect(refreshes[0]?.direction?._tag).toBe('Reconsider')
+  expect(refreshes[0]?.directionMode).toBe('live')
+
+  const results = await refreshReviewGates({
+    store,
+    repositories: [repository],
+    now: () => new Date('2026-08-27T08:23:00.000Z'),
+    preflightRepair: () => Promise.resolve(ok(undefined)),
+    github: {
+      getPullRequestReviewSnapshot: () => Promise.resolve(snapshot([check()], [check()])),
+      editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
+      stampAgentLabel: () => Promise.resolve(ok(undefined)),
+    },
+  }, new AbortController().signal)
+
+  expect(results[0]).toMatchObject({ _tag: 'Ok', value: { _tag: 'PublicationQueued', outcome: 'READY' } })
+  const publication = store.claimNextTerminalReviewStatus('publisher-1', '2026-08-27T08:23:01.000Z', 60_000)
+  expect(publication?.body).toContain('Direction: **Reconsider** `52/100` (`architecture` · `VISION.md`).')
+  expect(publication?.body).toContain('Alternative: Extend the streaming tokenizer with a single hook.')
 })

@@ -1,20 +1,24 @@
 import type { ConsolaInstance } from 'consola'
-import type { Server } from 'srvx'
-import type { AgentProviderName } from './agent-provider.ts'
+import type { AgentProvider, AgentProviderName } from './agent-provider.ts'
 import type { ReloadableExternalWatchController } from './external-watch.ts'
 import type { GitIdentity } from './git-identity.ts'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { GitHubQuota } from './github-rate-limit.ts'
 import type { GitHubUserAccess } from './github-user-access.ts'
-import type { AgentSlotLimits } from './host-capacity.ts'
+import type { AgentSlotLimits, HostSharedMemory } from './host-capacity.ts'
 import type { AgentSlotCounts } from './host-memory.ts'
 import type { NativeReviewMirror } from './native-review.ts'
+import type { Poller, PollerOptions } from './poller.ts'
+import type { PrivateDetails } from './public-text.ts'
+import type { PulldBridgeProbe } from './pulld-bridge-status.ts'
 import type { Result } from './result.ts'
 import type { ReviewCheckRunReport } from './review-check-run.ts'
 import type { ReviewFindingThreadMirror } from './review-finding-threads.ts'
 import type { RoutineSyncOutcome } from './routine-controller.ts'
+import type { AgentServer } from './server.ts'
 import type { ServiceUpdateSource } from './service-update.ts'
 import type { SessionController } from './session-controller.ts'
+import type { ShutdownStages } from './shutdown.ts'
 import type { JournalStore } from './store.ts'
 import type { ClaimedAgentTask, DashboardSnapshot, IncidentScope, RepositoryMapping, ServiceTrigger, ValidatedAgentConfig } from './types.ts'
 import { randomUUID } from 'node:crypto'
@@ -39,6 +43,8 @@ import { agentStartBlockedReason, hasSpendableCapacity, resolveAgentStartState }
 import { createClassificationSource } from './classification.ts'
 import { loadConfig, validateRepositoryMappings } from './config.ts'
 import { createConflictWorker } from './conflict-worker.ts'
+import { createContributorAnalysis, createContributorAnalysisModel, openContributorAnalysisStore } from './contributor-analysis.ts'
+import { createPublicContributorSource } from './contributor-snapshots.ts'
 import { createDesktopBroker } from './desktop-broker.ts'
 import { DESKTOP_AGENT_SLOT_CEILING } from './desktop-protocol.ts'
 import { emergencyIsolationRequest } from './emergency-isolation.ts'
@@ -48,6 +54,7 @@ import { createFindingThreadSyncController } from './finding-thread-sync.ts'
 import { createGitHubAccountTokenProvider, readGitHubAccountLogin, readGitHubAccountToken } from './github-account.ts'
 import { createGitHubAgentSource } from './github-agent-source.ts'
 import { createGitHubAppTokenProvider, createRoutedTokenProvider, createUserTokenProvider } from './github-auth.ts'
+import { createGitHubChangedLines } from './github-changed-lines.ts'
 import { createGitHubMediaSource } from './github-media.ts'
 import { createGitHubPullRequestDiff } from './github-pull-request-diff.ts'
 import { createGitHubRateLimitGate, readAfterGitHubRateLimit } from './github-rate-limit.ts'
@@ -59,28 +66,33 @@ import { createGitHubWriteGate, isRepositoryWriteQuarantineReason, preflightGitH
 import { createGitHubIssuePublisher, createGitHubPullRequestMerger, createGitHubPullRequestPublisher, createGitHubSource } from './github.ts'
 import { createHostAgentPool } from './host-capacity.ts'
 import { agentSlotLine, agentSlotSizing, localAgentMemoryBytes } from './host-memory.ts'
-import { setHostSlotPolicy } from './host-slot-policy.ts'
+import { effectiveMaintenanceReserve, readHostSharedMemory, setHostSlotPolicy } from './host-slot-policy.ts'
 import { createIssueClassificationController } from './issue-classification.ts'
 import { createIssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import { createIssueWorkWorker, pullRequestTemplateBody } from './issue-work-worker.ts'
 import { createIssueTriageWorker, createReviewWorker } from './item-agent.ts'
-import { publishLoggedFindingPickups, refreshLoggedFindingThreads } from './logged-finding-sweep.ts'
+import { applyLoggedFindingPickup, publishFollowUpIssues, publishLoggedFindingPickups, refreshLoggedFindingThreads } from './logged-finding-sweep.ts'
 import { createMaintenanceCheckCommand, createMaintenanceScopeProvider } from './maintenance-scope.ts'
+import { createReservationSource } from './merge-reservation-github.ts'
+import { observeMergeReservation, reservationObservationIntervalMs, reservationPilotRepository, unavailableReservationObservation } from './merge-reservation-observation.ts'
 import { reconcilePackageReleases } from './package-release-controller.ts'
 import { createPackageReleaseSource } from './package-release-github.ts'
 import { runPassStep, runPassStepResult } from './poll-pass.ts'
 import { createIndependentPollers, createPoller } from './poller.ts'
 import { chooseAgentProvider, createProviderCapacitySource } from './provider-capacity.ts'
 import { createCircuitProtectedProvider } from './provider-circuit.ts'
+import { createPublicTextGuard } from './public-text.ts'
 import { createPublicationScheduler } from './publication-scheduler.ts'
 import { findPullRequestDiagramReference } from './pull-request-diagram.ts'
 import { createPullRequestStatusController } from './pull-request-status-controller.ts'
 import { createPullRequestTriageController } from './pull-request-triage.ts'
+import { createPulldBridgeProbe, resolvePulldRelayUrl } from './pulld-bridge-status.ts'
 import { publishQueuePositions } from './queue-position-sweep.ts'
 import { reconcileAllRepositories } from './reconcile.ts'
 import { createReleaseNoteWorker } from './release-note-worker.ts'
 import { createRepairRecoveryController } from './repair-recovery.ts'
 import { buildRepositoryMappings, discoverGitHubAppRepositories, discoverLocalCheckouts, discoverUserRepositories, installedWithoutCheckout } from './repository-discovery.ts'
+import { createHandoffController, withRepositoryHandoffs } from './repository-handoffs.ts'
 import { canReleasePackages } from './repository-policy.ts'
 import { createRestartController, restartAllowsTaskClaims } from './restart-request.ts'
 import { err, ok } from './result.ts'
@@ -109,15 +121,15 @@ import { runCompletionTask } from './take-ownership-completion.ts'
 import { createCompletionSource } from './take-ownership-github.ts'
 import { createTaskScheduler } from './task-scheduler.ts'
 import { createControllerTerminals } from './terminal-controller.ts'
-import { createWebhookControls } from './webhook-controls.ts'
+import { COMMENT_DELIVERY_PROOF_DAYS, createWebhookControls } from './webhook-controls.ts'
 import { createReconcileHint, createWebhookApp } from './webhook.ts'
 import { createRoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
 import { createWorkerTaskScheduler } from './worker-task-scheduler.ts'
 import { agentWorktreeLeaseKey, confirmRepairRecoveryRegression, createAgentWorkspaceManager, createBaselineRepairWorktreeManager, createConflictWorktreeManager, createGitPublicationRemote, createIssueWorktreeManager, createRepairRecoveryWorktreeManager, createReviewFixWorktreeManager, runRepairRecoveryChecks, sweepAgentWorktrees } from './worktree.ts'
 
 export interface RunningAgentService {
-  server: Server
-  stop: () => Promise<void>
+  server: AgentServer
+  stop: (stages: ShutdownStages) => Promise<void>
   waitForRestart: () => Promise<void>
 }
 
@@ -135,6 +147,8 @@ export interface StartAgentServiceOptions {
   githubPrivateKey: string
   gitIdentity: GitIdentity
   logger: Pick<ConsolaInstance, 'error' | 'info'>
+  /** The paths and hosts no body this service writes to GitHub may carry. */
+  privateDetails: PrivateDetails
   serviceUpdate: ServiceUpdateSource
   now?: () => Date
 }
@@ -405,6 +419,26 @@ export function serviceNeedsUserLogin(
     || (config.mutationsEnabled && config.webhook._tag !== 'Disabled' && webhookSecret !== undefined)
 }
 
+export function createRepositoryPoller(observation: PollerOptions, completion: (signal: AbortSignal) => Promise<void>): Poller {
+  const observationPoller = createPoller(observation)
+  const completionPoller = createPoller({
+    intervalMilliseconds: 60_000,
+    // Allow the worker's 60 second evidence deadline to settle a Pending result.
+    timeoutMilliseconds: 120_000,
+    poll: completion,
+    onError: observation.onError,
+  })
+  return {
+    start: () => {
+      observationPoller.start()
+      completionPoller.start()
+    },
+    stop: async () => { await Promise.all([observationPoller.stop(), completionPoller.stop()]) },
+    // Pull request watches and webhook hints only need fresh GitHub observations.
+    runNow: observationPoller.runNow,
+  }
+}
+
 export async function startAgentService(options: StartAgentServiceOptions): Promise<RunningAgentService> {
   const now = options.now ?? (() => new Date())
   const agentContext = await loadAgentContext(defaultAgentContextPaths())
@@ -484,9 +518,26 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     maximumActiveAgents: config.agent.maximumActiveAgents ?? providerProfile.maximumActiveAgents,
   }
   const store = openJournalStore(config.storage.path, config.mutationsEnabled, configuredProfile, config.maxOpenPullRequests, options.serviceUpdate.read, config.agent.reasoningEffort)
+  const handoffs = createHandoffController({
+    store,
+    repositories: config.triggers.includes('github')
+      ? config.repositories.filter(repository => repository.enabled && repository.ownership === 'owned'
+        && repository.github.toLowerCase() === 'harlan-zw/nuxtseo.com').map(repository => repository.github)
+      : [],
+    now,
+  })
+  const handoffProvider = (provider: AgentProvider) => withRepositoryHandoffs(provider, {
+    handoffs,
+    readTask: store.getTask,
+    now,
+    log: message => options.logger.error(message),
+  })
+  // Every GitHub writer below takes this guard, so no body reaches GitHub unredacted.
+  const publicText = createPublicTextGuard({ details: options.privateDetails, store, now, log: message => options.logger.error(message) })
   let releaseWebhookReady = false
   const webhookControls = createWebhookControls({
     ready: () => releaseWebhookReady && userLoginKnown && config.triggers.includes('github'),
+    covered: store.recentDeliveryRepositories('issue_comment', now().getTime() - COMMENT_DELIVERY_PROOF_DAYS * 24 * 60 * 60_000),
   })
   const processId = randomUUID()
   let sessions: SessionController | undefined
@@ -533,7 +584,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const defaultModel = profile.roles.routine_scan.model
     const canStart = (model: string): boolean => hasSpendableCapacity(capacity.read(provider, model), config.agent.reservePercent[provider])
       && store.providerCanStart({ provider, credential: profile.authentication, model, at: now().toISOString() })
-    return { provider, model: provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/glm-5.3-flash') ? 'opencode-go/glm-5.3-flash' as const : null, reasoningEffort: null }
+    return { provider, model: provider === 'opencode' && !canStart(defaultModel) && canStart('opencode-go/beam-free') ? 'opencode-go/beam-free' as const : null, reasoningEffort: null }
   }
   const chooseProvider = (order: readonly AgentProviderName[]): AgentProviderName | null => chooseAgentProvider({
     capacity: provider => capacity.read(provider, automaticSelection(provider).model ?? agentProfile(provider).roles.routine_scan.model),
@@ -574,11 +625,59 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       desktop: Math.min(setting.desktop ?? 2, slotLimits.desktopCeiling),
     }
   }
+  const maintenancePaused = (): boolean => store.getAgentControl()._tag === 'Paused'
+  const hostSlotPolicy = () => {
+    const slots = agentSlots()
+    const paused = maintenancePaused()
+    return {
+      ...slots,
+      desktopMaintenanceReserve: effectiveMaintenanceReserve(slots.desktop, paused),
+    }
+  }
+  let localSharedMemory: HostSharedMemory | undefined
+  let localMemoryInFlight = false
+  const refreshLocalSharedMemory = async (): Promise<void> => {
+    if (localMemoryInFlight)
+      return
+    localMemoryInFlight = true
+    try {
+      localSharedMemory = await readHostSharedMemory(maintenanceAdmission.capacityCommand)
+    }
+    catch {
+      // Transient broker restart or unavailable authority; clear stale memory reading without interrupting Agent control.
+      localSharedMemory = undefined
+    }
+    finally {
+      localMemoryInFlight = false
+    }
+  }
+  const syncHogwildSlotPolicy = async (slots: number, paused: boolean): Promise<void> => {
+    const reserve = effectiveMaintenanceReserve(slots, paused)
+    try {
+      await setHostSlotPolicy(maintenanceAdmission.capacityCommand, slots, reserve)
+      await refreshLocalSharedMemory()
+    }
+    catch (cause) {
+      // Older brokers reject maintenanceReserve=0 while agentSlots > 0. Fall back to the active
+      // reserve instead of blocking startup or Pause until the root host-capacity broker is updated.
+      if (paused && reserve === 0 && slots > 0) {
+        options.logger.error(`Host capacity authority refused paused maintenanceReserve=0 (${cause instanceof Error ? cause.message : String(cause)}); keeping active reserve until broker update.`)
+        await setHostSlotPolicy(maintenanceAdmission.capacityCommand, slots, Math.min(1, slots))
+        await refreshLocalSharedMemory()
+        return
+      }
+      throw cause
+    }
+  }
   options.logger.info(agentSlotLine(agentSlots(), sizing))
-  await setHostSlotPolicy(maintenanceAdmission.capacityCommand, agentSlots().hogwild).catch((cause: unknown) => {
+  await syncHogwildSlotPolicy(agentSlots().hogwild, maintenancePaused()).catch((cause: unknown) => {
     store.close()
     throw cause
   })
+  const localMemoryTimer = setInterval(() => {
+    void refreshLocalSharedMemory()
+  }, 10_000)
+  localMemoryTimer.unref()
   const hosts = createHostAgentPool({
     localMaximum: () => agentSlots().hogwild,
     desktopMaximum: () => agentSlots().desktop,
@@ -598,13 +697,19 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       codex: createCircuitProtectedProvider({
         credential: agentProfile('codex').authentication,
         now,
-        provider: hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'codex', reviewProofAuthority }), desktop.provider('codex')),
+        provider: handoffProvider(hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'codex', reviewProofAuthority }), desktop.provider('codex'))),
         store,
       }),
       opencode: createCircuitProtectedProvider({
         credential: agentProfile('opencode').authentication,
         now,
-        provider: hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'opencode', reviewProofAuthority, environment: opencodeEnvironment.value }), desktop.provider('opencode')),
+        provider: handoffProvider(hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'opencode', reviewProofAuthority, environment: opencodeEnvironment.value }), desktop.provider('opencode'))),
+        store,
+      }),
+      agy: createCircuitProtectedProvider({
+        credential: agentProfile('agy').authentication,
+        now,
+        provider: handoffProvider(hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'agy', reviewProofAuthority }), desktop.provider('agy'))),
         store,
       }),
     },
@@ -688,7 +793,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const tokens = gatedTokens(routedTokens)
   const mediaSource = createGitHubMediaSource({ tokens: routedTokens, fetch: globalThis.fetch })
   const legacyUserTokens = gatedTokens(userTokens)
-  const github = createGitHubSource({ actorLogin, tokens, issueCutoff: config.issueCutoff })
+  const github = createGitHubSource({ actorLogin, tokens, issueCutoff: config.issueCutoff, isPublishedFollowUpIssue: store.isPublishedFollowUpIssue })
   const pullRequestStatuses = createPullRequestStatusController({
     github,
     now,
@@ -714,6 +819,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     actorLogin,
     legacyActor: { login: userLogin, tokens: legacyUserTokens },
     ownAppId: config.github.appId,
+    publicText,
     tokens,
   })
   const workerGitHubEvidence = createRoutineGitHubEvidenceSource({ tokens: routedTokens, now, jobs: workerGithub })
@@ -731,6 +837,37 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           model: options.classification.model,
         }),
       })
+  const contributorPilot = (() => {
+    if (config.contributorAnalysisRepository === undefined)
+      return undefined
+    const repository = config.repositories.find(entry => entry.github.toLowerCase() === config.contributorAnalysisRepository?.toLowerCase())
+    if (classification === null || repository?.ownership !== 'owned' || !repository.enabled
+      || !config.triggers.includes('github') || config.storage.path === ':memory:') {
+      options.logger.error('Contributor analysis needs durable storage, Classification, and an enabled owned GitHub repository.')
+      return undefined
+    }
+    const pilot = createContributorAnalysis({
+      repository: repository.github,
+      storage: openContributorAnalysisStore(join(dirname(config.storage.path), 'contributor-analysis.sqlite')),
+      source: createPublicContributorSource({ repository: repository.github, fetch: globalThis.fetch }),
+      analyze: createContributorAnalysisModel(classification),
+      mayRun: () => store.getAgentControl()._tag === 'Running'
+        && restartAllowsTaskClaims(store.getRestartRequest()) && !store.isRepositoryPaused(repository.github),
+      eligible: candidate => (candidate.kind === 'issue'
+        ? repository.issueWork
+        : repository.pullRequestReview && store.getSelectionMode() === 'auto')
+      && !repository.writablePullRequestAuthors.some(login => login.toLowerCase() === candidate.account.login.toLowerCase())
+      && !store.isItemDismissed(repository.github, candidate.kind, candidate.number),
+      now,
+    })
+    const poller = createPoller({
+      intervalMilliseconds: 10 * 60_000,
+      timeoutMilliseconds: 60_000,
+      poll: pilot.poll,
+      onError: error => options.logger.error('Contributor analysis', error),
+    })
+    return { pilot, poller }
+  })()
   const reportCheckRun = createReviewCheckRunReport(store, now)
   const findingThreads: ReviewFindingThreadMirror = {
     source: workerGithub,
@@ -772,7 +909,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const publicationRemote = createGitPublicationRemote({
       github,
       forkWorkflowTokens: gatedTokens(userTokens),
-      pullRequests: createGitHubPullRequestPublisher({ tokens, uploadAsset: createUserAssetUploader({ token: signal => userAccess.token(signal) }) }),
+      pullRequests: createGitHubPullRequestPublisher({ publicText, tokens, uploadAsset: createUserAssetUploader({ token: signal => userAccess.token(signal) }) }),
       root: controllerRoot,
       routineIssueSource: store.getRoutineIssueSource,
       tokens,
@@ -990,7 +1127,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         store,
       }),
       autoMerge: createAutoMergeController({
+        changedLines: createGitHubChangedLines({ tokens: routedTokens }),
         merger: createGitHubPullRequestMerger({ tokens }),
+        now,
         policy: config.autoMerge,
         report: (event) => {
           if (event._tag === 'Retargeted') {
@@ -1221,7 +1360,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         worker: withGitHubWritePreflight({
           accesses: ['item_write'],
           source: tokens,
-          worker: createReviewWorker(subjectWorkerOptions),
+          worker: createReviewWorker({ ...subjectWorkerOptions, changedLines: createGitHubChangedLines({ tokens: routedTokens }) }),
         }),
         workerId: randomUUID(),
       })),
@@ -1296,16 +1435,20 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     store.close()
     throw error
   })
+  const followUpIssuePublisher = createGitHubIssuePublisher({ publicText, tokens: routedTokens })
   const candidateIssues = createCandidateIssueController({
-    github: createGitHubIssuePublisher({ tokens: routedTokens }),
+    github: createGitHubIssuePublisher({ publicText, tokens: routedTokens }),
     now,
     store,
     workerId: randomUUID(),
   })
   const routineReports = createRoutineReportController({
     canPublish: () => rateLimits.read().length === 0,
-    github: createGitHubIssuePublisher({ tokens: routedTokens }),
+    github: createGitHubIssuePublisher({ publicText, tokens: routedTokens }),
     now,
+    // The dashboard origins name the Service's own hosts. A run log never links them.
+    privateHosts: [config.server.allowedOrigin, ...config.server.browserOrigins ?? []]
+      .flatMap(origin => URL.canParse(origin) ? [new URL(origin).hostname] : []),
     store,
     workerId: randomUUID(),
   })
@@ -1357,6 +1500,29 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     store.resolveIncidents(scope, at, 'review_gate_refresh', messages)
     return messages.length === 0 ? ok(undefined) : err(messages.join('\n'))
   }
+  const reservationPilot = config.triggers.includes('github')
+    ? config.repositories.find(repository => repository.github.toLowerCase() === reservationPilotRepository
+      && repository.enabled && repository.ownership === 'owned' && repository.defaultBranch === 'main')
+    : undefined
+  const readReservationEvidence = createReservationSource({ tokens: routedTokens, fetch: globalThis.fetch })
+  const reservationPoll: PollerOptions[] = reservationPilot === undefined
+    ? []
+    : [{
+        intervalMilliseconds: reservationObservationIntervalMs,
+        timeoutMilliseconds: 35_000,
+        async poll(signal) {
+          const observation = await readReservationEvidence(reservationPilot, signal)
+            .then(evidence => observeMergeReservation(evidence, now()))
+            .catch((error: unknown) => {
+              if (!signal.aborted)
+                options.logger.error(`NuxtSEO reservation observation: ${error instanceof Error ? error.message : 'The observation failed.'}`)
+              return unavailableReservationObservation(now())
+            })
+          if (!signal.aborted)
+            store.recordReservationObservation(observation)
+        },
+        onError: error => options.logger.error(error),
+      }]
   const poller = createIndependentPollers([{
     intervalMilliseconds: config.pollIntervalSeconds * 1_000,
     timeoutMilliseconds: Math.max(5 * 60_000, config.pollIntervalSeconds * 4_000),
@@ -1465,8 +1631,13 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         if (result._tag === 'Err') {
           options.logger.error(`Review rerun command: ${result.error}`)
         }
-        else if (result.value.results.some(item => item._tag === 'Queued')) {
-          options.logger.info(`${result.value.repository}: queued work from a pull request command.`)
+        else {
+          if (result.value.results.some(item => item._tag === 'Queued'))
+            options.logger.info(`${result.value.repository}: queued work from a pull request command.`)
+          result.value.results.forEach((item) => {
+            if (item._tag === 'Stopped')
+              options.logger.info(`${result.value.repository}#${item.pullRequestNumber}: stopped Review and follow-up Repair for ${item.headSha.slice(0, 7)} from a pull request command.`)
+          })
         }
       })
       recordPassIncidents('review_rerun', reruns.flatMap(result => result._tag === 'Err' ? [result.error] : []))
@@ -1507,6 +1678,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                     repository: { login: actorLogin(repository), tokens },
                     user: { login: userLogin, tokens: legacyUserTokens },
                   },
+                  publicText,
                   signal,
                   now,
                   template: async () => {
@@ -1555,6 +1727,21 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           }
         })
         recordPassIncidents('stopped_review_comment', stopped.results.flatMap(result => result._tag === 'Err' ? [result.error] : []))
+        // File ticked follow-ups first, so the status pass below shows their issue links in the same pass.
+        const followUpIssues = await guarded('Follow-up issues', () => publishFollowUpIssues({
+          github: followUpIssuePublisher,
+          store,
+          now,
+          workerId: 'follow-up-issue',
+          actorLogin,
+        }, signal), [])
+        followUpIssues.forEach((result) => {
+          if (result._tag === 'Ok')
+            options.logger.info(`${result.value.repository}#${result.value.issueNumber}: filed a follow-up issue.`)
+          else
+            options.logger.error(`Follow-up issue: ${result.error}`)
+        })
+        recordPassIncidents('follow_up_issue', followUpIssues.flatMap(result => result._tag === 'Err' ? [result.error] : []))
         const findingErrors = await guarded('Logged finding status', () => publishLoggedFindingPickups({
           github: workerGithub,
           store,
@@ -1621,12 +1808,12 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       recordPassIncidents('routine_report', reported.flatMap(result => result._tag === 'Err' ? [result.error] : []))
     },
     onError: error => options.logger.error(error),
-  }])
+  }, ...reservationPoll])
   // Timer and webhook reads share one poller per repository, so they cannot overlap.
   // Each repository backs off independently when its reads fail.
   const repositoryPollers = new Map(config.repositories
     .filter(repository => repository.enabled && config.triggers.includes('github'))
-    .map(repository => [repository.github.toLowerCase(), createPoller({
+    .map(repository => [repository.github.toLowerCase(), createRepositoryPoller({
       intervalMilliseconds: (repository.pollIntervalSeconds ?? config.pollIntervalSeconds) * 1_000,
       timeoutMilliseconds: repository.pollIntervalSeconds === undefined
         ? Math.max(5 * 60_000, config.pollIntervalSeconds * 4_000)
@@ -1661,12 +1848,13 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           options.logger.info(`${result.value.repository}: observed ${result.value.subjects} open pull requests and issues.`)
         }
         store.reconcileRoutineCandidates(now().toISOString(), repository.github)
-        if (config.mutationsEnabled && store.getAgentControl()._tag === 'Running'
-          && restartAllowsTaskClaims(store.getRestartRequest())) {
-          await runCompletionTask({ repository, store, now, workerId: 'take-ownership', source: createCompletionSource({ tokens, fetch: globalThis.fetch }) }, signal)
-        }
       },
       onError: error => options.logger.error(error),
+    }, async (signal) => {
+      if (config.mutationsEnabled && store.getAgentControl()._tag === 'Running'
+        && restartAllowsTaskClaims(store.getRestartRequest())) {
+        await runCompletionTask({ repository, store, now, workerId: 'take-ownership', source: createCompletionSource({ tokens, fetch: globalThis.fetch }) }, signal)
+      }
     })] as const))
   const externalPoller = createPoller({
     intervalMilliseconds: 5 * 60_000,
@@ -1738,6 +1926,11 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     if (authority !== undefined && !authority.hasPasskeys())
       options.logger.info(`No Passkey is set up for ${authority.origin}. Run \`${pairingCommand(authority.origin, options.configPath)}\` on this host.`)
   }
+  const pulldRelayUrl = config.storage.path === ':memory:' ? null : resolvePulldRelayUrl()
+  const pulldBridgeProbe: PulldBridgeProbe | null = pulldRelayUrl === null
+    ? null
+    : createPulldBridgeProbe({ relayUrl: pulldRelayUrl, now })
+
   // The poll pass and Control API must read the same live provider capacity.
   // Stored snapshots carry no provider readings.
   function getDashboardSnapshot(at: string): DashboardSnapshot {
@@ -1756,18 +1949,40 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const classification = options.classification === undefined
       ? undefined
       : { model: options.classification.model, gatewayId: options.classification.gatewayId ?? 'default' }
+    const pulldBridge = pulldBridgeProbe?.read()
     const current = {
       ...snapshot,
+      ...(reservationPilot === undefined ? {} : { reservationObservations: store.listReservationObservations() }),
       agentProviderOrder: config.agent.order,
       providerCapacities,
       agentModelCapacities: { opencodeGo: capacity.read('opencode', 'opencode-go/glm-5.3-flash'), zaiCodingPlan: capacity.read('opencode', 'zai-coding-plan/glm-5.3-flash') },
       githubRateLimits: rateLimits.read(),
       ...(classification === undefined ? {} : { classification }),
+      ...(pulldBridge === undefined ? {} : { pulldBridge }),
     }
     return { ...current, agentStart: resolveAgentStartState(current) }
   }
+  // Webhooks and global contributor trust toggles refresh only affected repositories.
+  // Timers still recover missed deliveries. Global maintenance and Routine reads keep their own timer.
+  const reconcileHint = createReconcileHint({
+    onError: error => options.logger.error(error),
+    run: async (repositories) => {
+      await Promise.all(repositories.map(repository => repositoryPollers.get(repository)?.runNow()))
+    },
+  })
   const app = createAgentApp({
+    handoffs,
+    ...(contributorPilot === undefined ? {} : { contributorAnalysis: contributorPilot.pilot }),
+    wakeRepositories: (repositories) => {
+      repositories.forEach((repository) => {
+        const name = repository.toLowerCase()
+        if (repositoryPollers.has(name))
+          reconcileHint.hint(name)
+      })
+    },
+    logAgentControlRequest: (action, source) => options.logger.info(`Agent control: ${action} requested by ${source}.`),
     paybackPricing: config.payback,
+    ...(config.mutationsEnabled && config.triggers.includes('github') ? { registerCompletion: store.registerCompletion } : {}),
     ...(browserAuth ? { browserAuth } : {}),
     ...(browserAuth?.public?.bootstrapKind === 'passkey' ? { emergencyIsolation: emergencyIsolationRequest } : {}),
     pullRequestDiff: createGitHubPullRequestDiff({ tokens: routedTokens, now: () => now().getTime(), log: message => options.logger.error(message) }),
@@ -1810,15 +2025,32 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       : {}),
     ...(reloadExternalWatches === undefined ? {} : { reloadExternalWatches }),
     desktop,
-    hostCapacity: hosts.read,
+    hostCapacity: () => ({
+      ...hosts.read(),
+      ...(localSharedMemory === undefined ? {} : { localMemory: localSharedMemory }),
+    }),
     hostTasks: hosts.tasks,
     agentSlots: slotLimits,
-    hostSlotPolicy: agentSlots,
+    hostSlotPolicy,
     setAgentSlots: async (host, slots) => {
       if (host === 'hogwild')
-        await setHostSlotPolicy(maintenanceAdmission.capacityCommand, slots)
+        await syncHogwildSlotPolicy(slots, maintenancePaused())
       store.setAgentSlots({ host, slots, at: now().toISOString() })
       return hosts.read()
+    },
+    pauseAgents: async (at) => {
+      const control = store.pauseAgents(at)
+      await syncHogwildSlotPolicy(agentSlots().hogwild, true).catch((cause: unknown) => {
+        options.logger.error(`Could not release host maintenance Reserve on Pause: ${cause instanceof Error ? cause.message : String(cause)}`)
+      })
+      return control
+    },
+    resumeAgents: async (at) => {
+      const control = store.resumeAgents(at)
+      await syncHogwildSlotPolicy(agentSlots().hogwild, false).catch((cause: unknown) => {
+        options.logger.error(`Could not restore host maintenance Reserve on Resume: ${cause instanceof Error ? cause.message : String(cause)}`)
+      })
+      return control
     },
     activityLog,
     store: {
@@ -1858,6 +2090,9 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       setSelectionMode: store.setSelectionMode,
       dismissItem: store.dismissItem,
       restoreItem: store.restoreItem,
+      listTrustedContributors: store.listTrustedContributors,
+      setTrustedContributor: store.setTrustedContributor,
+      removeTrustedContributor: store.removeTrustedContributor,
     },
     allowedOrigin: config.server.allowedOrigin,
     listenOrigin: `http://${config.server.host.includes(':') ? `[${config.server.host}]` : config.server.host}:${config.server.port}`,
@@ -1917,14 +2152,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       })
   updateScheduler?.start()
   capacity.start()
-  // Webhooks refresh only their repository. Timers still recover missed deliveries.
-  // Global maintenance and Routine reads keep their own timer.
-  const reconcileHint = createReconcileHint({
-    onError: error => options.logger.error(error),
-    run: async (repositories) => {
-      await Promise.all(repositories.map(repository => repositoryPollers.get(repository)?.runNow()))
-    },
-  })
   const webhookServer = config.webhook._tag === 'Disabled' || options.webhookSecret === undefined
     ? null
     : await startAgentServer({
@@ -1963,21 +2190,17 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
               const repository = config.repositories.find(mapping => mapping.github.toLowerCase() === request.repository.toLowerCase())
               if (repository === undefined)
                 return ok(undefined)
-              const signal = AbortSignal.timeout(25_000)
-              const observed = store.getOpenPullRequest(repository.github, request.pullRequestNumber)
-              const live = await github.getPullRequest(repository, request.pullRequestNumber, signal)
-              if (live._tag === 'Err')
-                return err(live.error.message)
-              if (live.value.headSha !== request.headSha || (live.value.state === 'open' && observed?.baseRef !== live.value.baseRef))
-                return ok(undefined)
-              if (request.inline) {
-                const threads = await workerGithub.listReviewFindingThreads(repository, request.pullRequestNumber, signal)
-                if (threads._tag === 'Err')
-                  return threads
-                if (!threads.value.some(thread => !thread.resolved && thread.comment?.id === request.commentId))
-                  return ok(undefined)
-              }
-              if (store.requestLoggedFindingPickup({ ...request, at: now().toISOString() }) && config.triggers.includes('github')) {
+              const applied = await applyLoggedFindingPickup({
+                github: {
+                  getPullRequest: (mapping, number, signal) => github.getPullRequest(mapping, number, signal),
+                  listReviewFindingThreads: (mapping, number, signal) => workerGithub.listReviewFindingThreads(mapping, number, signal),
+                },
+                store,
+                now,
+              }, repository, request, AbortSignal.timeout(25_000))
+              if (applied._tag === 'Err')
+                return applied
+              if (applied.value && config.triggers.includes('github')) {
                 for (const scheduler of mutationSchedulers?.repairs ?? [])
                   void scheduler.runNow().catch(error => options.logger.error(error))
               }
@@ -2064,9 +2287,11 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     poller.start()
   if (answers('github')) {
     externalPoller.start()
+    contributorPilot?.poller.start()
     repositoryPollers.forEach(repositoryPoller => repositoryPoller.start())
   }
   worktreeSweeper.start()
+  pulldBridgeProbe?.start()
   if (answers('github'))
     mutationSchedulers?.tasks.forEach(scheduler => scheduler.start())
   if (answers('github'))
@@ -2093,36 +2318,50 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   return {
     server,
     waitForRestart: restartController.waitForRestart,
-    stop: async () => {
+    stop: async (stages) => {
+      clearInterval(localMemoryTimer)
+      pulldBridgeProbe?.stop()
       restartController.stop()
       updateScheduler?.stop()
+      // One stage per stoppable part, so an overrun names the part still running.
+      const schedulerStages = (kind: string, schedulers: ReadonlyArray<{ stop: () => Promise<void> }> = []) =>
+        schedulers.map((scheduler, index) => stages.run(
+          schedulers.length === 1 ? `${kind} scheduler` : `${kind} scheduler ${index + 1}`,
+          () => scheduler.stop(),
+        ))
       await Promise.all([
-        capacity.stop(),
-        options.serviceUpdate.stop(),
-        reconcileHint.stop(),
-        poller.stop(),
-        externalPoller.stop(),
-        ...[...repositoryPollers.values()].map(repositoryPoller => repositoryPoller.stop()),
-        worktreeSweeper.stop(),
-        ...(mutationSchedulers?.tasks.map(scheduler => scheduler.stop()) ?? []),
-        ...(mutationSchedulers?.baselineRepairs.map(scheduler => scheduler.stop()) ?? []),
-        ...(mutationSchedulers?.issueWork.map(scheduler => scheduler.stop()) ?? []),
-        ...(mutationSchedulers?.batches.map(scheduler => scheduler.stop()) ?? []),
-        mutationSchedulers?.publications.stop() ?? Promise.resolve(),
-        mutationSchedulers?.repairRecovery.stop() ?? Promise.resolve(),
-        mutationSchedulers?.reviewStatuses.stop() ?? Promise.resolve(),
-        ...(mutationSchedulers?.repairs.map(scheduler => scheduler.stop()) ?? []),
-        ...(mutationSchedulers?.reviews.map(scheduler => scheduler.stop()) ?? []),
-        ...(mutationSchedulers?.issues.map(scheduler => scheduler.stop()) ?? []),
-        mutationSchedulers?.routines.stop() ?? Promise.resolve(),
-        mutationSchedulers?.releaseNotes.stop() ?? Promise.resolve(),
+        stages.run('Capacity reading', () => capacity.stop()),
+        stages.run('Service update check', () => options.serviceUpdate.stop()),
+        stages.run('delivery polls', () => reconcileHint.stop()),
+        stages.run('maintenance polls', () => poller.stop()),
+        stages.run('external watch poll', () => externalPoller.stop()),
+        ...(contributorPilot === undefined ? [] : [stages.run('Contributor analysis poll', () => contributorPilot.poller.stop())]),
+        ...[...repositoryPollers].map(([repository, repositoryPoller]) => stages.run(`${repository} poll`, () => repositoryPoller.stop())),
+        stages.run('Agent worktree sweep', () => worktreeSweeper.stop()),
+        ...schedulerStages('Task', mutationSchedulers?.tasks),
+        ...schedulerStages('Baseline repair', mutationSchedulers?.baselineRepairs),
+        ...schedulerStages('Issue work', mutationSchedulers?.issueWork),
+        ...schedulerStages('Batch', mutationSchedulers?.batches),
+        ...schedulerStages('Publication command', mutationSchedulers && [mutationSchedulers.publications]),
+        ...schedulerStages('Repair recovery', mutationSchedulers && [mutationSchedulers.repairRecovery]),
+        ...schedulerStages('Review status', mutationSchedulers && [mutationSchedulers.reviewStatuses]),
+        ...schedulerStages('Repair', mutationSchedulers?.repairs),
+        ...schedulerStages('Review', mutationSchedulers?.reviews),
+        ...schedulerStages('Issue triage', mutationSchedulers?.issues),
+        ...schedulerStages('Routine', mutationSchedulers && [mutationSchedulers.routines]),
+        ...schedulerStages('release notes', mutationSchedulers && [mutationSchedulers.releaseNotes]),
       ])
       dashboardShutdown.abort()
-      await terminals?.close()
-      await Promise.all([server.close(), webhookServer?.close() ?? Promise.resolve()])
+      if (terminals !== undefined)
+        await stages.run('Agent sessions', () => terminals.close())
+      await Promise.all([
+        stages.run('Control API listener', () => server.close()),
+        ...(webhookServer === null ? [] : [stages.run('webhook listener', () => webhookServer.close())]),
+      ])
       browserAuth?.close()
+      contributorPilot?.pilot.close()
       requestCounts.stop()
-      store.close()
+      await stages.run('Journal', () => store.close())
     },
   }
 }

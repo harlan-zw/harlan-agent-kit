@@ -19,10 +19,10 @@ const { label, count, tone = 'default', live = false, rule = false, level = 2 } 
 <template>
   <div class="flex min-h-6 items-center gap-2">
     <LiveDot v-if="tone !== 'default'" :tone="tone" :live="live" />
-    <component :is="`h${level}`" class="text-sm font-medium text-highlighted">
+    <component :is="`h${level}`" class="text-sm font-medium tracking-tight text-highlighted">
       {{ label }}
     </component>
-    <span v-if="count !== undefined" class="font-mono text-sm text-muted">{{ count }}</span>
+    <span v-if="count !== undefined" class="rounded-full bg-elevated px-1.5 py-0.5 font-mono text-xs leading-none text-muted ring-1 ring-inset ring-default">{{ count }}</span>
     <span v-if="rule" class="h-px flex-1 bg-border" aria-hidden="true" />
   </div>
 </template>

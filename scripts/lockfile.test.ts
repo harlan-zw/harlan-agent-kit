@@ -19,7 +19,7 @@ function bareVersion(version: string): string {
 function snapshotKey(name: string, version: string): string | null {
   if (version.startsWith('link:') || version.startsWith('file:'))
     return null
-  return /^\d/.test(version) ? `${name}@${version}` : version
+  return /^\d/.test(version) || /^https?:\/\//.test(version) ? `${name}@${version}` : version
 }
 
 function resolvedViteVersions(importerName: string): string[] {

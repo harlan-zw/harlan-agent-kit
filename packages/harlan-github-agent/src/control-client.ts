@@ -1,13 +1,18 @@
+import type { ContributorAnalysisStatus, ContributorTrustChange } from './contributor-analysis.ts'
 import type { IncidentResolutionReceipt, IncidentResolutionRequest } from './incident-resolution.ts'
 import type { PullRequestWatchOptions, PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
 import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
+import type { HandoffPage, HandoffQuery, PostHandoff, RepositoryHandoff } from './repository-handoff-types.ts'
 import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
-import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueTriageRerunResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
+import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
+import type { TrustedContributor, TrustedContributorChange } from './trusted-contributors.ts'
+import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, PullRequestApprovalResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { parsePullRequestWatchTarget, watchPullRequestStream } from './pull-request-watch.ts'
 import { parseRepairRecoveryCandidate, parseRepairRecoveryResponse } from './repair-recovery.ts'
+import { parseHandoffPage, parseHandoffReceipt } from './repository-handoff-types.ts'
 import { err, ok } from './result.ts'
 
 export interface ControlHealth {
@@ -64,13 +69,24 @@ export interface ReviewQuery {
 }
 
 type TaskCancellation = Extract<CancelTaskResult, { _tag: 'Cancelled' | 'AlreadyCancelled' }>
+type IssueApproval = Exclude<IssueApprovalResult, { _tag: 'Rejected' }>
+type PullRequestApproval = Exclude<PullRequestApprovalResult, { _tag: 'Rejected' }>
 type Parsed<Value> = Result<Value, string>
 type ResponseParser<Value> = (value: unknown) => Parsed<Value>
 
 export interface ControlClient {
+  contributorAnalysis: () => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
+  changeContributorTrust: (body: ContributorTrustChange) => Promise<Result<ContributorAnalysisStatus, ControlApiError>>
+  trustedContributors: () => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
+  changeTrustedContributor: (body: TrustedContributorChange) => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
+  approveIssue: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<IssueApproval, ControlApiError>>
+  reviewAndRepair: (repository: string, pullRequestNumber: number, revisionId: string) => Promise<Result<PullRequestApproval, ControlApiError>>
   reviews: (query: ReviewQuery) => Promise<Result<{ runs: ControlReviewRun[] }, ControlApiError>>
   recoverRepair: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, ControlApiError>>
   watchPullRequest: (target: PullRequestWatchTarget, options?: PullRequestWatchOptions) => Promise<Result<PullRequestWatchState, ControlApiError>>
+  registerCompletion: (target: PullRequestWatchTarget) => Promise<Result<CompletionRegistrationReceipt, ControlApiError>>
+  handoffs: (query: HandoffQuery) => Promise<Result<HandoffPage, ControlApiError>>
+  postHandoff: (input: PostHandoff) => Promise<Result<RepositoryHandoff, ControlApiError>>
   health: () => Promise<Result<ControlHealth, ControlApiError>>
   state: () => Promise<Result<DashboardSnapshot, ControlApiError>>
   status: () => Promise<Result<ControlStatus, ControlApiError>>
@@ -100,6 +116,52 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function integer(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0
+}
+
+function parseContributorAnalysis(value: unknown): Parsed<ContributorAnalysisStatus> {
+  const input = record(value)
+  if (input?._tag === 'Off')
+    return ok({ _tag: 'Off' })
+  if (input?._tag !== 'Enabled' || typeof input.repository !== 'string' || !Array.isArray(input.grants) || !Array.isArray(input.runs)
+    || (input.error !== null && typeof input.error !== 'string')) {
+    return err('The Service returned invalid contributor analysis.')
+  }
+  return ok(value as ContributorAnalysisStatus)
+}
+
+function parseTrustedContributors(value: unknown): Parsed<{ contributors: TrustedContributor[] }> {
+  const input = record(value)
+  if (input === undefined || !Array.isArray(input.contributors))
+    return err('The Service returned invalid trusted contributors.')
+  const valid = input.contributors.every((entry) => {
+    const row = record(entry)
+    return row !== undefined && typeof row.login === 'string' && typeof row.enabled === 'boolean' && typeof row.updatedAt === 'string'
+  })
+  return valid
+    ? ok({ contributors: input.contributors as TrustedContributor[] })
+    : err('The Service returned invalid trusted contributors.')
+}
+
+function parseIssueApproval(value: unknown): Parsed<IssueApproval> {
+  const input = record(value)
+  if ((input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
+    || (input.work !== 'issue_work' && input.work !== 'issue_triage')
+    || typeof input.taskId !== 'string' || input.taskId.length === 0) {
+    return err('The Service returned an invalid Issue Approval.')
+  }
+  return ok({ _tag: input._tag, work: input.work, taskId: input.taskId })
+}
+
+function parsePullRequestApproval(value: unknown): Parsed<PullRequestApproval> {
+  const input = record(value)
+  const approval = record(input?.approval)
+  if (input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
+    return err('The Service returned an invalid pull request Approval.')
+  if (approval?._tag === 'ReviewApproved' && typeof approval.approvedAt === 'string')
+    return ok({ _tag: input._tag, approval: { _tag: approval._tag, approvedAt: approval.approvedAt } })
+  if (approval?._tag === 'ReviewRequired' || approval?._tag === 'NotRequired')
+    return ok({ _tag: input._tag, approval: { _tag: approval._tag } })
+  return err('The Service returned an invalid pull request Approval.')
 }
 
 function validActivityItem(value: unknown): value is AgentActivityItem {
@@ -294,6 +356,13 @@ function parseStoppedReview(value: unknown): Parsed<{ _tag: 'Stopped' | 'Already
   return err('The service returned an invalid stopped Review result.')
 }
 
+function parseCompletionRegistration(value: unknown): Parsed<CompletionRegistrationReceipt> {
+  const tag = record(value)?._tag
+  return tag === 'Registered' || tag === 'NotEnabled'
+    ? ok({ _tag: tag })
+    : err('The Service returned an invalid Completion registration.')
+}
+
 function parseWorkflowEvents(value: unknown): Parsed<WorkflowEvent[]> {
   const input = record(value)
   return Array.isArray(input?.events)
@@ -384,6 +453,21 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
   const state = () => request({ method: 'GET', path: 'api/state', parse: parseState })
 
   return ok({
+    contributorAnalysis: () => request({ method: 'GET', path: 'api/contributor-analysis', parse: parseContributorAnalysis }),
+    changeContributorTrust: body => request({ method: 'POST', path: 'api/contributor-analysis/trust', body, parse: parseContributorAnalysis }),
+    trustedContributors: () => request({ method: 'GET', path: 'api/trusted-contributors', parse: parseTrustedContributors }),
+    changeTrustedContributor: body => request({ method: 'POST', path: 'api/trusted-contributors', body, parse: parseTrustedContributors }),
+    approveIssue: (repository, issueNumber, revisionId) => request({ method: 'POST', path: 'api/issues/approve', body: { repository, issueNumber, revisionId }, parse: parseIssueApproval }),
+    reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({ method: 'POST', path: 'api/approvals', body: { repository, pullRequestNumber, revisionId, kind: 'review' }, parse: parsePullRequestApproval }),
+    handoffs(query) {
+      const search = new URLSearchParams({ repository: query.repository })
+      for (const [key, value] of [['after', query.after], ['limit', query.limit], ['wait-seconds', query.waitSeconds]] as const) {
+        if (value !== undefined)
+          search.set(key, String(value))
+      }
+      return request({ method: 'GET', path: `api/handoffs?${search}`, parse: parseHandoffPage })
+    },
+    postHandoff: input => request({ method: 'POST', path: 'api/handoffs', body: input, parse: parseHandoffReceipt }),
     async reviews(query) {
       const target = parsePullRequestWatchTarget(query)
       if (target._tag === 'Err' || (query.head !== undefined && !/^[a-f\d]{40}$/.test(query.head)))
@@ -393,6 +477,7 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       return result._tag === 'Err' ? result : ok({ runs: result.value.runs.filter(run => query.head === undefined || run.headSha === query.head) })
     },
     recoverRepair: body => request({ method: 'POST', path: 'api/tasks/recover-repair', body, acceptedStatuses: [200, 202], parse: parseRepairRecoveryResponse }),
+    registerCompletion: body => request({ method: 'POST', path: 'api/tasks/register-completion', body, parse: parseCompletionRegistration }),
     watchPullRequest(target, watchOptions = {}) {
       const parsed = parsePullRequestWatchTarget(target)
       if (parsed._tag === 'Err')
@@ -433,8 +518,8 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       const suffix = search.size === 0 ? '' : `?${search.toString()}`
       return request({ method: 'GET', path: `api/workflow-events${suffix}`, parse: parseWorkflowEvents })
     },
-    pause: () => request({ method: 'POST', path: 'api/agents/pause', parse: parseAgentControl }),
-    resume: () => request({ method: 'POST', path: 'api/agents/resume', parse: parseAgentControl }),
+    pause: () => request({ method: 'POST', path: 'api/agents/pause', body: { source: 'cli', confirmGlobal: true }, parse: parseAgentControl }),
+    resume: () => request({ method: 'POST', path: 'api/agents/resume', body: { source: 'cli' }, parse: parseAgentControl }),
     restart: () => request({ method: 'POST', path: 'api/service/restart', body: { source: 'helper' }, parse: parseRestartRequest, acceptedStatuses: [202] }),
     reloadExternalWatches: () => request({ method: 'POST', path: 'api/external-watches/reload', parse: parseExternalWatchReload }),
     update: targetCommit => request({ method: 'POST', path: 'api/service/update', body: { source: 'helper', ...(targetCommit === undefined ? {} : { targetCommit }) }, parse: parseRestartRequest, acceptedStatuses: [202] }),

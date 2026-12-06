@@ -60,7 +60,11 @@ async function proofAnswer(authority: ReviewProofAuthority | undefined, action: 
   return { _tag: 'Recorded' }
 }
 
-type AdmissionPhase = { _tag: 'Awaiting' } | { _tag: 'Started' } | { _tag: 'AtCapacity' }
+type AdmissionPhase
+  = | { _tag: 'Awaiting' }
+    | { _tag: 'Started' }
+    | { _tag: 'AtCapacity' }
+    | { _tag: 'HostFailure', reason: string }
 async function* executeAttempt(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal, authority?: ReviewProofAuthority): AsyncGenerator<unknown, { _tag: 'Completed' } | { _tag: 'AtCapacity' }> {
   if (signal.aborted)
     throw new Error('The maintenance Task was cancelled.')
@@ -111,6 +115,10 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       stop()
     let admission: AdmissionPhase = { _tag: 'Awaiting' }
     for await (const line of createInterface({ input: worker.stdout })) {
+      // The broker and the stopping Agent share stdout. Drain buffered Agent
+      // output after a host failure so it cannot hide the reason or run callbacks.
+      if (admission._tag === 'HostFailure')
+        continue
       if (Buffer.byteLength(line) > 2_000_000)
         throw new Error('The maintenance worker event exceeds its size limit.')
       const value: unknown = JSON.parse(line)
@@ -121,6 +129,13 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
           throw new Error('The maintenance admission response is invalid.')
         }
         admission = { _tag: 'AtCapacity' }
+        continue
+      }
+      // The broker can report a failure on stdout before launch or after the worker exits.
+      if (typeof value === 'object' && value !== null && '_tag' in value && (value._tag === 'Unavailable' || value._tag === 'Unknown')) {
+        if (admission._tag === 'AtCapacity' || !('reason' in value) || typeof value.reason !== 'string' || value.reason.trim() === '')
+          throw new Error('The maintenance host failure response is invalid.')
+        admission = { _tag: 'HostFailure', reason: value.reason }
         continue
       }
       if (admission._tag === 'AtCapacity')
@@ -142,6 +157,11 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       return { _tag: 'AtCapacity' }
     if (admission._tag === 'AtCapacity')
       throw new Error('The maintenance admission exit code is invalid.')
+    if (admission._tag === 'HostFailure') {
+      if (code !== 69)
+        throw new Error('The maintenance host failure exit code is invalid.')
+      throw new Error(`The maintenance host reported a failure. ${admission.reason}`)
+    }
     if (code !== 0)
       throw new Error(`The admitted maintenance worker exited with code ${code}. ${stderr.trim()}`)
     return { _tag: 'Completed' }

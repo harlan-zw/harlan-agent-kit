@@ -5,7 +5,7 @@ import type { ReviewCheckRunOutcome } from '../src/review-check-run.ts'
 import type { LatestPullRequestTriageRun } from '../src/store.ts'
 import type { GitHubPullRequestItem, ReviewRun } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
-import { classifyPullRequestPaths, createPullRequestTriageController, proseOnlyQuestions, triageDecider } from '../src/pull-request-triage.ts'
+import { classifyPullRequestPaths, createPullRequestTriageController, isProtectedPath, proseOnlyQuestions, triageDecider } from '../src/pull-request-triage.ts'
 import { err, ok } from '../src/result.ts'
 import { updatedAtLabel } from '../src/text.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -143,6 +143,10 @@ describe('classifyPullRequestPaths', () => {
     ['a Claude command', ['CHANGELOG.md', '.claude/commands/ship.md'], '.claude/commands/ship.md'],
     ['a Codex prompt', ['LICENSE', '.codex/prompts/review.md'], '.codex/prompts/review.md'],
     ['a Markdown file under .github', ['.github/PULL_REQUEST_TEMPLATE.md'], '.github/PULL_REQUEST_TEMPLATE.md'],
+    ['Review instructions', ['README.md', 'REVIEW.md'], 'REVIEW.md'],
+    ['project vision filter', ['README.md', 'VISION.md'], 'VISION.md'],
+    ['Pulld repository policy', ['README.md', '.pulld.yaml'], '.pulld.yaml'],
+    ['code owners under docs', ['docs/guide.md', 'docs/CODEOWNERS'], 'docs/CODEOWNERS'],
     ['a code file under a nested docs directory', ['src/docs/parser.ts'], 'src/docs/parser.ts'],
     ['a fixture under a nested docs directory', ['test/docs/fixture.json'], 'test/docs/fixture.json'],
     ['no changed files', [], undefined],
@@ -165,6 +169,47 @@ describe('classifyPullRequestPaths', () => {
       'notes/todo.txt',
       'docs/assets/diagram.svg',
     ])).toEqual({ _tag: 'ProseOnly' })
+  })
+})
+
+describe('isProtectedPath', () => {
+  it.each([
+    '.github/workflows/ci.yml',
+    '.github/CODEOWNERS',
+    'CODEOWNERS',
+    'docs/CODEOWNERS',
+    '.gitattributes',
+    'packages/engine/.gitattributes',
+    '.gitmodules',
+    'REVIEW.md',
+    'packages/engine/REVIEW.md',
+    'CLAUDE.md',
+    'packages/engine/AGENTS.md',
+    'skills/pr/SKILL.md',
+    'GLOSSARY.md',
+    'VISION.md',
+    'COPY.md',
+    'DESIGN.md',
+    '.pulld.yaml',
+    '.pulld.yml',
+    '.pulld/learnings.md',
+    '.claude/settings.json',
+    '.codex/config.toml',
+    'agent-context/repository.md',
+  ])('protects %s', (path) => {
+    expect(isProtectedPath(path)).toBe(true)
+  })
+
+  it.each([
+    'src/index.ts',
+    'README.md',
+    'docs/guide.md',
+    'src/codeowners.ts',
+    'packages/engine/CODEOWNERS',
+    'vendor/library/.gitmodules',
+    'docs/REVIEW-GUIDE.md',
+  ])('leaves %s unprotected', (path) => {
+    expect(isProtectedPath(path)).toBe(false)
   })
 })
 
@@ -405,7 +450,7 @@ describe('pull request triage controller', () => {
 
     await expect(harness.settle({ _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' })).resolves.toEqual(ok(undefined))
     expect(harness.comments).toHaveLength(1)
-    expect(harness.comments[0]).toContain('REVIEW SKIPPED')
+    expect(harness.comments[0]).toContain('⚪ **Review skipped** · prose-only change')
     expect(harness.comments[0]).toContain(`<!-- reviewed-sha: ${subject.headSha} -->`)
     expect(harness.comments[0]).toContain('harlan-agent-review')
     expect(harness.stamped).toEqual(['ADVERSARIAL_REVIEW_SKIPPED'])
@@ -425,8 +470,8 @@ describe('pull request triage controller', () => {
     expect(harness.comments).toHaveLength(2)
     expect(harness.comments[0]).toBe(harness.comments[1])
     expect(harness.checkRuns).toEqual([
-      { headSha: subject.headSha, update: { _tag: 'Completed', title: '🤖 REVIEW SKIPPED', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
-      { headSha: subject.headSha, update: { _tag: 'Completed', title: '🤖 REVIEW SKIPPED', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
+      { headSha: subject.headSha, update: { _tag: 'Completed', title: '⚪ Review skipped · prose-only change', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
+      { headSha: subject.headSha, update: { _tag: 'Completed', title: '⚪ Review skipped · prose-only change', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
     ])
   })
 

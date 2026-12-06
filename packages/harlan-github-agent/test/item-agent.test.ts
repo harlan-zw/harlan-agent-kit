@@ -74,6 +74,8 @@ describe('subject Workers', () => {
                   pending.push(object.items)
               }
               yield* stubProvider(turnEvents({
+                checked: 'the changed files',
+                notChecked: null,
                 premise: { verdict: 'sound', reason: 'The change can be repaired without replacing its intent.' },
                 findings: [],
                 confidence: 96,
@@ -82,6 +84,7 @@ describe('subject Workers', () => {
             },
           },
           opencode: stubProvider([], undefined, 'opencode'),
+          agy: stubProvider([], undefined, 'agy'),
         },
         repositoryReasoningEfforts: new Map([['harlan-zw/example', { codex: { adversarial_review: 'medium' } }]]),
         selection: () => ({ _tag: 'FollowsConfiguration' }),
@@ -140,6 +143,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
         recordReviewRun: (input) => {
           attempt = input
           return { _tag: 'Inserted', reviewRunId: input.id }
@@ -179,14 +184,16 @@ describe('subject Workers', () => {
     expect(comments).toHaveLength(5)
     // Every phase publishes one body, so GitHub records one edit for the whole Review.
     expect(new Set(comments.slice(0, 4)).size).toBe(1)
-    expect(comments[0]).toContain('### 🤖 REVIEWING\n')
-    expect(comments[4]).toContain('READY · 96/100')
+    expect(comments[0]).toContain('⚪ **Reviewing** ')
+    expect(comments[4]).toContain('🟢 **Ready** · `96/100`')
     expect(comments.join('\n')).not.toContain('Head commit and CI checked')
     expect(stamped).toEqual(['READY'])
     expect(attempt).toEqual(expect.objectContaining({ model: 'gpt-6.2-sol', confidence: 96 }))
     expect(capture.requests).toEqual([expect.objectContaining({ model: 'gpt-6.2-sol', reasoningEffort: 'medium' })])
     expect(capture.requests[0]?.prompt).toContain('Never run a repository-wide test suite, typecheck, build, dev server, site crawl, or Lighthouse audit')
     expect(capture.requests[0]?.prompt).toContain('Read only the changed hunks plus the symbols they call.')
+    expect(capture.requests[0]?.prompt).toContain('Return checked: one clause that names what this Review exercised.')
+    expect(capture.requests[0]?.prompt).toContain('Never prefix it with "Optional follow-up"')
     expect(capture.requests[0]?.prompt).toContain('Visually inspect every image embedded in the pull request description')
     expect(capture.requests[0]?.prompt).toContain('stays inaccessible after authenticated retrieval')
     expect(capture.requests[0]?.media).toEqual([image])
@@ -255,6 +262,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
         recordReviewRun: () => { throw new Error('A second review must not be recorded.') },
         recordReviewPublication: () => { throw new Error('A second comment must not be recorded.') },
       },
@@ -309,6 +318,8 @@ describe('subject Workers', () => {
     let worktreeVerified = false
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
         findings: [{
           identity: 'buffered-byte-loss',
@@ -376,6 +387,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -425,12 +438,13 @@ describe('subject Workers', () => {
       expect(terminal).toBe('')
     }
     else {
-      expect(terminal).toContain(impact > 80 ? '### 🤖 BLOCKED' : '### 🤖 READY')
+      expect(terminal).toContain(impact > 80 ? '🟠 **Blocked** · 1 issue to fix before merge' : '🟢 **Ready**')
       expect(terminal).toContain('The parser drops data.')
       if (impact <= 80)
-        expect(terminal).toContain('Optional follow-up: Preserve the buffered bytes.')
+        expect(terminal).toContain(`- \`${impact}\` The parser drops data.`)
       else
-        expect(terminal).not.toContain('Optional follow-up')
+        expect(terminal).toContain('Preserve the buffered bytes.')
+      expect(terminal).not.toContain('Optional follow-up')
     }
     expect(worktreeVerified).toBe(true)
   })
@@ -445,6 +459,8 @@ describe('subject Workers', () => {
     let queued = false
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
         findings: [{
           identity: 'buffered-byte-loss',
@@ -512,6 +528,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: () => Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
@@ -550,6 +568,113 @@ describe('subject Workers', () => {
     expect(queued).toBe(true)
   })
 
+  it.each(['read', 'unreadable'] as const)('stores the Finding scope the exact reviewed diff gives each follow-up: %s', async (diff) => {
+    const repository = repositoryMapping({ ownership: 'maintained' })
+    const pullRequest = pullRequestItem({ mergeState: 'clean' })
+    let attempt: RecordReviewRunInput | undefined
+    const compared: string[] = []
+    const incidents: string[] = []
+    const logged = (identity: string, line: number) => ({ identity, impact: 50, path: 'src/parser.ts', line, proof: 'A split loses bytes.', regressionTest: null, summary: `Bytes drop at ${line}.`, nextAction: 'Keep them.' })
+    const worker = createReviewWorker({
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the parser',
+        notChecked: null,
+        premise: { verdict: 'sound', reason: 'The change is sound.' },
+        findings: [logged('added', 42), logged('context', 41)],
+        confidence: 90,
+      }))),
+      changedLines: async (_repository, baseSha, headSha) => {
+        compared.push(`${baseSha}...${headSha}`)
+        return diff === 'read'
+          ? ok({ complete: true, files: [{ _tag: 'Changed', path: 'src/parser.ts', previousPath: null, added: new Set([42]) }] })
+          : err('GitHub refused the comparison.')
+      },
+      github: {
+        consumeApprovalLabel: () => Promise.reject(new Error('Unexpected label mutation.')),
+        editReviewStatus: () => Promise.reject(new Error('Unexpected comment edit.')),
+        upsertReviewCheckRun: () => Promise.reject(new Error('Unexpected Review check run write.')),
+        ensureApprovalLabel: () => Promise.reject(new Error('Unexpected label mutation.')),
+        clearAgentLabels: () => Promise.reject(new Error('Unexpected label clear.')),
+        clearRunningLabel: () => Promise.reject(new Error('Unexpected Running label clear.')),
+        listRunningLabelledItems: () => Promise.reject(new Error('Unexpected Running label read.')),
+        findOpenPullRequestForBranch: () => Promise.reject(new Error('Unexpected pull request lookup.')),
+        getFailedJobContext: () => Promise.reject(new Error('Unexpected job log read.')),
+        stampAgentLabel: () => Promise.resolve(ok(undefined)),
+        getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue request.')),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({
+          baseChecks: { _tag: 'Available', checks: [] },
+          body: 'Fixes the parser.',
+          checks: { _tag: 'Available', checks: [] },
+          comments: [],
+          priorAutomatedReview: { _tag: 'None' },
+          pullRequest,
+          findingDiscussions: [],
+          requiredChecks: { _tag: 'None' as const },
+          reviews: [],
+        })),
+        upsertIssueTriageComment: () => Promise.reject(new Error('Unexpected issue comment.')),
+        upsertReviewStatus: () => Promise.reject(new Error('The status controller owns comments.')),
+      },
+      now: () => new Date('2026-08-13T01:00:00.000Z'),
+      preflightRepair: () => Promise.resolve(ok(undefined)),
+      store: {
+        recordExactPullRequestObservation: () => { throw new Error('Unexpected merge observation.') },
+        queueReviewFixTaskForReview: () => { throw new Error('A follow-up never queues Repair.') },
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
+        getRepairedHeadFindings: () => [],
+        repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
+        getWorkerSession: () => null,
+        storedReviewForHead: () => ({ _tag: 'None' }),
+        getRevisionFiles: () => null,
+        supersedeReviewRun: input => ({ _tag: 'Inserted', reviewRunId: input.id }),
+        recordIncident: (input) => {
+          incidents.push(input.message)
+          return {} as never
+        },
+        queueBaselineRepairForReview: () => { throw new Error('Healthy base CI must not queue Baseline repair.') },
+        retireBaselineRepairForReview: () => 0,
+        recordReviewRun: (input) => {
+          attempt = input
+          return { _tag: 'Inserted', reviewRunId: input.id }
+        },
+        recordReviewPublication: () => { throw new Error('The status controller records publications.') },
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+      },
+      status: {
+        publish: () => Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
+      },
+      triageStatus: { publish: () => Promise.reject(new Error('Unexpected issue triage.')) },
+      workspaces: {
+        prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/review-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
+        verifyReview: () => Promise.resolve(ok(undefined)),
+      },
+    })
+
+    await worker.run({
+      id: 'review-task',
+      kind: 'adversarial_review',
+      repository: repository.github,
+      pullRequestNumber: pullRequest.number,
+      revisionId: 'revision-1',
+      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      pullRequest,
+      rerun: { _tag: 'NotRequested' },
+    }, new AbortController().signal)
+
+    expect(compared).toEqual([`${pullRequest.baseSha}...${pullRequest.headSha}`])
+    expect(attempt?.findings.map(finding => finding._tag === 'Logged' ? finding.details.scope : null)).toEqual(diff === 'read' ? ['change', 'existing'] : [undefined, undefined])
+    expect(incidents).toEqual(diff === 'read' ? [] : [expect.stringContaining('every follow-up files an issue')])
+  })
+
   it('stamps a wrong premise for Dismissal without queuing Repair', async () => {
     const repository = repositoryMapping({ ownership: 'maintained' })
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
@@ -557,6 +682,8 @@ describe('subject Workers', () => {
     let attempt: RecordReviewRunInput | undefined
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: {
           verdict: 'wrong',
           reason: 'Safe worktree cleanup requires controller state shared across processes and restarts.',
@@ -624,6 +751,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, _phase, body) => {
@@ -667,6 +796,8 @@ describe('subject Workers', () => {
     let askedForHeadSha: string | undefined
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The parser change remains valid after a focused fix.' },
         findings: [{
           identity: 'buffered-byte-loss',
@@ -749,6 +880,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: () => Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
@@ -839,6 +972,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -873,7 +1008,7 @@ describe('subject Workers', () => {
       resolution: { _tag: 'WaitingForBaselineRepair', taskId: 'baseline-task' },
     }))
     expect(baselineQueued).toBe(true)
-    expect(published).toContain('### 🤖 WAITING')
+    expect(published).toContain('🟠 **Stuck** · the default branch fails CI at ')
     expect(published).toContain('WaitingForBaselineRepair')
     expect(published).toContain(pullRequest.baseSha)
   })
@@ -887,6 +1022,8 @@ describe('subject Workers', () => {
     let published = ''
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The change can remain intact.' },
         findings: [],
         confidence: 91,
@@ -939,6 +1076,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -980,6 +1119,8 @@ describe('subject Workers', () => {
     let published = ''
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The change can remain intact.' },
         findings: [],
         confidence: 90,
@@ -1033,6 +1174,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1044,7 +1187,7 @@ describe('subject Workers', () => {
       triageStatus: { publish: () => Promise.reject(new Error('Unexpected issue triage.')) },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
-        prepareReview: () => Promise.resolve(ok({ path: '/tmp/review', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/stacked-review', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha, trustedPolicySha: pullRequest.baseSha })),
         verifyReview: () => Promise.resolve(ok(undefined)),
       },
     })
@@ -1073,6 +1216,8 @@ describe('subject Workers', () => {
     let published = ''
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        checked: 'the changed files',
+        notChecked: null,
         premise: { verdict: 'sound', reason: 'The change can remain intact.' },
         findings: [],
         confidence: 88,
@@ -1126,6 +1271,8 @@ describe('subject Workers', () => {
         ...agentTurnLedger,
         updateAgentProgress: () => true,
         priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
       },
       status: {
         publish: (_task, phase, body) => {
@@ -1157,7 +1304,7 @@ describe('subject Workers', () => {
 
     expect(result).toEqual(ok({ evidence: expect.any(String), resolution: { _tag: 'Reviewed', reviewRunId: expect.any(String) } }))
     expect(capture.requests).toHaveLength(1)
-    expect(published).toContain('READY · 88/100')
+    expect(published).toContain('🟢 **Ready** · `88/100`')
   })
 
   it.each([
@@ -1269,6 +1416,7 @@ describe('subject Workers', () => {
           relatedIssues: [],
           duplicateIssue: null,
           relatedPullRequests: [],
+          ask: [],
         }),
         usage: { _tag: 'Unavailable' },
       },
@@ -1299,6 +1447,7 @@ describe('subject Workers', () => {
       relatedIssues: [],
       duplicateIssue: null,
       relatedPullRequests: [],
+      ask: [],
     })
   })
 })
@@ -1313,5 +1462,190 @@ describe('issue triage snapshot guard', () => {
   it('stops triage when the issue closed or the title changed', () => {
     expect(issueMovedUnderTriage(issue, { state: 'closed', title: 'Broken thing' })).toBe(true)
     expect(issueMovedUnderTriage(issue, { state: 'open', title: 'Renamed by a person' })).toBe(true)
+  })
+})
+
+describe('gated Pulld Service review', () => {
+  it.each(['main', 'fix/parent'])('routes createReviewWorker through pinned Pulld policy for %s and persists Direction + plan', async (baseRef) => {
+    const headSha = 'a'.repeat(40)
+    const baseSha = 'b'.repeat(40)
+    const policySha = baseRef === 'main' ? baseSha : 'c'.repeat(40)
+    const pullRequest = pullRequestItem({ headSha, baseSha, baseRef, title: 'feat(html): add jsdom fallback', mergeState: 'clean' })
+    const publishedComments: string[] = []
+    let recordedRun: RecordReviewRunInput | undefined
+    let trustedRefRequested: string | undefined
+    let capturedToolPolicy: unknown
+    let capturedMediaCount = 0
+    let recordedTurnCount = 0
+
+    const worker = createReviewWorker({
+      mediaSource: async () => ({
+        images: [{ mime: 'image/png', data: 'iVBORw0KGgo=', label: 'PR screenshot', source: 'https://example.com/a.png' }],
+        unavailable: [],
+      }),
+      loadPulldGateContext: async (_workspace, trustedRef) => {
+        trustedRefRequested = trustedRef
+        return ok({
+          repoContext: {
+            config: {
+              version: 1,
+              review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
+              repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
+              gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
+              checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+            },
+            learnings: null,
+            agentsInstructions: null,
+          },
+          projectValues: {
+            valuesSource: 'vision',
+            vision: '# Non-goals\nNever add a DOM parser.',
+            agents: null,
+            glossaryBanned: null,
+            adrTitles: [],
+          },
+        })
+      },
+      buildPulldSnapshot: async (_workspace, input) => {
+        expect(input.body).toContain('PR screenshot')
+        return ok({
+          headSha,
+          baseSha,
+          title: input.title,
+          body: input.body,
+          files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 30, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
+        })
+      },
+      runtime: createAgentRuntimeSource({
+        configuredProvider: 'codex',
+        maximumActiveAgents: 4,
+        providers: {
+          codex: {
+            name: 'codex',
+            async* runTurn(request) {
+              capturedToolPolicy = request.toolPolicy
+              capturedMediaCount = request.media?.length ?? 0
+              expect(request.prompt).toContain('Score direction independently')
+              // Emit cumulative usage updates to verify final turn total is not double-counted.
+              yield { _tag: 'Usage', usage: { _tag: 'Available', input: 10, cachedInput: 0, cacheWrite: 0, output: 5, reasoning: 0 }, scope: 'Turn' }
+              yield { _tag: 'Usage', usage: { _tag: 'Available', input: 35, cachedInput: 0, cacheWrite: 0, output: 25, reasoning: 0 }, scope: 'Turn' }
+              yield {
+                _tag: 'Message',
+                text: JSON.stringify({
+                  score: 20,
+                  verdict: 'misaligned',
+                  basis: 'vision',
+                  reason: 'Adds jsdom against VISION.md non-goals.',
+                  alternative: 'Parse tags in the streaming tokenizer.',
+                  citedDoc: 'VISION.md',
+                }),
+              }
+              yield { _tag: 'TurnCompleted' }
+            },
+          },
+          opencode: stubProvider([], undefined, 'opencode'),
+          agy: stubProvider([], undefined, 'agy'),
+        },
+        selection: () => ({ _tag: 'FollowsConfiguration' }),
+      }),
+      github: {
+        consumeApprovalLabel: () => Promise.resolve(ok(undefined)),
+        editReviewStatus: () => Promise.reject(new Error('Unexpected edit.')),
+        upsertReviewCheckRun: () => Promise.reject(new Error('Unexpected check run.')),
+        upsertIssueTriageComment: () => Promise.reject(new Error('Unexpected triage comment.')),
+        upsertReviewStatus: () => Promise.reject(new Error('Unexpected review status.')),
+        ensureApprovalLabel: () => Promise.resolve(ok(undefined)),
+        clearAgentLabels: () => Promise.resolve(ok(undefined)),
+        clearRunningLabel: () => Promise.resolve(ok(undefined)),
+        listRunningLabelledItems: () => Promise.resolve(ok([])),
+        stampAgentLabel: () => Promise.resolve(ok(undefined)),
+        findOpenPullRequestForBranch: () => Promise.reject(new Error('Unexpected PR lookup.')),
+        getFailedJobContext: () => Promise.reject(new Error('Unexpected job log.')),
+        getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue read.')),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({
+          baseChecks: { _tag: 'Available', checks: [] },
+          body: 'Adds jsdom.',
+          checks: { _tag: 'Available', checks: [] },
+          comments: [],
+          priorAutomatedReview: { _tag: 'None' },
+          pullRequest,
+          findingDiscussions: [],
+          requiredChecks: { _tag: 'None' },
+          reviews: [],
+        })),
+      },
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+      preflightRepair: () => Promise.resolve(ok(undefined)),
+      status: {
+        publish: (_task, kind, body) => {
+          if (kind === 'terminal')
+            publishedComments.push(body)
+          return Promise.resolve(ok({ commentId: 99, url: 'https://github.com/harlan-zw/mdream/pull/24#issuecomment-99' }))
+        },
+      },
+      triageStatus: {
+        publish: () => Promise.reject(new Error('Unexpected triage publish.')),
+      },
+      store: {
+        ...agentTurnLedger,
+        recordAgentTurn: () => {
+          recordedTurnCount++
+        },
+        recordExactPullRequestObservation: () => { throw new Error('Unexpected merge observation.') },
+        getRepairedHeadFindings: () => [],
+        repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
+        getRevisionFiles: () => null,
+        getWorkerSession: () => null,
+        storedReviewForHead: () => ({ _tag: 'None' }),
+        queueReviewFixTaskForReview: () => { throw new Error('Dismissal must not queue Repair.') },
+        recordIncident: () => { throw new Error('Unexpected Incident.') },
+        recordReviewRun: (input) => {
+          recordedRun = input
+          return { _tag: 'Inserted', reviewRunId: input.id }
+        },
+        recordReviewPublication: input => ({ _tag: 'Inserted', publicationId: input.id }),
+        saveWorkerSession: () => undefined,
+        queueBaselineRepairForReview: () => { throw new Error('Healthy base CI must not queue Baseline repair.') },
+        retireBaselineRepairForReview: () => 0,
+        supersedeReviewRun: input => ({ _tag: 'Inserted', reviewRunId: input.id }),
+        updateAgentProgress: () => true,
+        priorReviewHistory: () => ({ _tag: 'FirstReview' as const }),
+        repairSource: () => null,
+        mergedWithFailingChecks: () => null,
+      },
+      workspaces: {
+        prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/pulld-gated-review', baseSha, headSha, trustedPolicySha: policySha })),
+        verifyReview: () => Promise.resolve(ok(undefined)),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'review-task-gated',
+      kind: 'adversarial_review',
+      repository: 'harlan-zw/mdream',
+      pullRequestNumber: 24,
+      revisionId: 'revision-1',
+      rerun: { _tag: 'NotRequested' },
+      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-12-04T01:00:00.000Z' },
+      updatedAt: '2026-12-04T00:00:00.000Z',
+      repositoryMapping: repositoryMapping({ github: 'harlan-zw/mdream' }),
+      pullRequest,
+    }, new AbortController().signal)
+
+    expect(result._tag).toBe('Ok')
+    expect(trustedRefRequested).toBe(policySha)
+    expect(capturedToolPolicy).toEqual({ _tag: 'Review', baseSha, headSha, workerId: 'worker-1', fence: 1 })
+    expect(capturedMediaCount).toBe(1)
+    expect(recordedTurnCount).toBe(1)
+    expect(recordedRun?.direction?._tag).toBe('Misaligned')
+    expect(recordedRun?.directionMode).toBe('live')
+    expect(recordedRun?.plan?.shortCircuitedByDirection).toBe(true)
+    expect(recordedRun?.plan?.mergeProofEligible).toBe(false)
+    expect(recordedRun?.usage).toEqual({ _tag: 'Available', input: 35, cachedInput: 0, cacheWrite: 0, output: 25, reasoning: 0 })
+    expect(publishedComments[0]).toContain('Direction: **Misaligned** `20/100` (`vision` · `VISION.md`).')
+    expect(publishedComments[0]).toContain('Alternative: Parse tags in the streaming tokenizer.')
   })
 })

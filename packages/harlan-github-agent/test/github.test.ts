@@ -7,7 +7,8 @@ import { createGitHubIssuePublisher, createGitHubSource, isAutomatedGitHubActor,
 import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage-comment.ts'
 import { ok } from '../src/result.ts'
 import { trackingIssueBody } from '../src/routine-report-controller.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { openJournalStore } from '../src/store.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 describe('gitHub subjects', () => {
   it('reads owner change requests alongside exact rerun commands', async () => {
@@ -18,6 +19,7 @@ describe('gitHub subjects', () => {
           { id: 6072523996, body: '@harlan-github-agent can we just changing trailingSlash to false ', user: { login: 'harlan-zw' }, issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/109', updated_at: '2026-10-09T01:41:51Z' },
           { id: 2, body: '@harlan-agent rerun', user: { login: 'harlan-zw' }, issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/109', updated_at: '2026-10-09T01:42:00Z' },
           { id: 3, body: 'Mentioned @harlan-agent fix this', user: { login: 'harlan-zw' }, issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/109', updated_at: '2026-10-09T01:43:00Z' },
+          { id: 4, body: '@harlan-agent stop', user: { login: 'harlan-zw' }, issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/109', updated_at: '2026-10-09T01:44:00Z' },
         ] }) },
         pulls: { listReviewCommentsForRepo: async () => ({ data: [] }) },
       } }) as unknown as Octokit,
@@ -30,6 +32,7 @@ describe('gitHub subjects', () => {
     expect(await source.listReviewRerunRequests(repositoryMapping())).toEqual(ok([
       { author: 'harlan-zw', commentId: 6072523996, origin: 'ChangeRequest', instruction: 'can we just changing trailingSlash to false', pullRequestNumber: 109, updatedAt: '2026-10-09T01:41:51Z' },
       { author: 'harlan-zw', commentId: 2, origin: 'Command', pullRequestNumber: 109, updatedAt: '2026-10-09T01:42:00Z' },
+      { author: 'harlan-zw', commentId: 4, origin: 'Stop', pullRequestNumber: 109, updatedAt: '2026-10-09T01:44:00Z' },
     ]))
   })
 
@@ -163,6 +166,92 @@ describe('gitHub subjects', () => {
     expect(await source.listOpenItems(repositoryMapping())).toEqual(ok([
       expect.objectContaining({ number: 23, routineFiled: true, routineTracking: true }),
     ]))
+  })
+
+  it.each([
+    [['harlan-agent-follow-up'], []],
+    [[], []],
+  ])('excludes an App issue without a verified follow-up receipt: %j', async (labels, expected) => {
+    const listIssues = () => undefined
+    const listPulls = () => undefined
+    const client = {
+      paginate: (method: unknown) => Promise.resolve(method === listIssues
+        ? [{
+            number: 31,
+            state: 'open',
+            title: 'Finished bars disappear at a viewport boundary',
+            body: '<!-- follow-up-finding: ffff -->',
+            user: { login: 'harlan-github-agent[bot]', type: 'Bot' },
+            html_url: 'https://github.com/harlan-zw/example/issues/31',
+            created_at: '2026-08-01T00:00:00.000Z',
+            updated_at: '2026-08-13T00:00:00.000Z',
+            labels: labels.map(name => ({ name })),
+          }]
+        : []),
+      rest: {
+        issues: { listForRepo: listIssues },
+        pulls: { list: listPulls },
+      },
+    } as unknown as Octokit
+    const source = createGitHubSource({
+      actorLogin: () => 'harlan-github-agent[bot]',
+      createClient: () => client,
+      issueCutoff: '2026-07-01',
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'token', expiresAt: '2026-08-14T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
+    })
+
+    expect(await source.listOpenItems(repositoryMapping())).toEqual(ok(expected))
+  })
+
+  it.each(['getIssue', 'listOpenItems'] as const)('requires Approval for an outside follow-up-labelled issue without a receipt through %s', async (reader) => {
+    const row = {
+      number: 31,
+      state: 'open',
+      title: 'Fix the parser',
+      body: '<!-- follow-up-finding: ffff -->',
+      user: { login: 'outside-contributor', type: 'User' },
+      html_url: 'https://github.com/harlan-zw/example/issues/31',
+      created_at: '2026-08-01T00:00:00.000Z',
+      updated_at: '2026-08-13T00:00:00.000Z',
+      labels: [{ name: 'harlan-agent-follow-up' }],
+    }
+    const listIssues = () => undefined
+    const source = createGitHubSource({
+      actorLogin: () => 'harlan-github-agent[bot]',
+      issueCutoff: '2026-07-01',
+      tokens: { getToken: async () => ok({ token: 'fixture', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => {} },
+      createClient: () => ({
+        paginate: async (method: unknown) => method === listIssues ? [row] : [],
+        rest: { issues: { get: async () => ({ data: row }), listForRepo: listIssues }, pulls: { list: () => undefined } },
+      }) as unknown as Octokit,
+    })
+    const mapping = repositoryMapping()
+    const result = reader === 'getIssue' ? await source.getIssue(mapping, 31) : await source.listOpenItems(mapping)
+    if (result._tag !== 'Ok')
+      throw new Error('Expected an issue observation.')
+    const issue = Array.isArray(result.value) ? result.value[0] : result.value
+    if (issue?.kind !== 'issue')
+      throw new Error('Expected the outside issue to stay observable.')
+    const store = openJournalStore(':memory:')
+    try {
+      store.syncRepositories([mapping], '2026-08-13T01:00:00.000Z')
+      const observed = store.recordObservation({ subject: issue, source: 'poll', externalId: 'outside-follow-up', observedAt: '2026-08-13T01:00:00.000Z' })
+      if (observed._tag !== 'Inserted')
+        throw new Error('Expected an issue Revision.')
+      // Exercise the unsafe path too: a READY answer must never authorize work.
+      const triage = store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 60_000)
+      if (triage !== null)
+        store.completeWorkerTask({ taskId: triage.id, workerId: triage.state.workerId, fence: triage.state.fence, at: '2026-08-13T01:00:02.000Z', evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }) })
+      expect(store.claimNextIssueWorkTask('work', '2026-08-13T01:00:03.000Z', 60_000)).toBeNull()
+      expect(store.isIssueApprovalPending(mapping.github, 31, observed.revisionId)).toBe(true)
+      expect(triage).toBeNull()
+    }
+    finally {
+      store.close()
+    }
   })
 
   it('keeps unmarked user-token comments and ignores marked controller comments', async () => {
@@ -314,6 +403,7 @@ describe('open Candidate issue lookup', () => {
       ],
     } as unknown as Octokit
     const publisher = createGitHubIssuePublisher({
+      publicText: testPublicText,
       createClient: () => client,
       tokens: {
         getToken: async () => ok({ token: 'token', expiresAt: '2026-09-16T00:00:00.000Z' }),
@@ -322,5 +412,33 @@ describe('open Candidate issue lookup', () => {
     })
     expect(await publisher.findOpenIssueByFingerprint({ repository: repositoryMapping(), fingerprint: 'dependency-updates' }))
       .toEqual(ok(includeOpen ? { number: 2, url: 'https://github.com/example/issues/2' } : null))
+  })
+})
+
+describe('follow-up issue lookup', () => {
+  it('reads only labelled issues, and returns each marked one with who filed it', async () => {
+    const marker = `<!-- follow-up-finding: 24 ${'e'.repeat(64)} -->`
+    const requests: Array<Record<string, unknown>> = []
+    const listForRepo = () => undefined
+    const publisher = createGitHubIssuePublisher({
+      createClient: () => ({
+        paginate: async (_method: unknown, parameters: Record<string, unknown>) => {
+          requests.push(parameters)
+          return [
+            { number: 1, state: 'open', title: 'Copied', body: `Please do this.\n${marker}`, user: { login: 'outside-contributor' }, labels: ['harlan-agent-follow-up'], html_url: 'https://github.com/example/issues/1' },
+            { number: 2, state: 'open', title: 'Unrelated', body: 'No marker.', user: { login: 'harlan-github-agent[bot]' }, labels: [{ name: 'harlan-agent-follow-up' }], html_url: 'https://github.com/example/issues/2' },
+            { number: 3, state: 'open', title: 'A pull request', body: marker, user: { login: 'harlan-github-agent[bot]' }, labels: [], pull_request: {}, html_url: 'https://github.com/example/pull/3' },
+          ]
+        },
+        rest: { issues: { listForRepo } },
+      }) as unknown as Octokit,
+      publicText: testPublicText,
+      tokens: { getToken: async () => ok({ token: 'fixture', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+    })
+
+    expect(await publisher.findFollowUpIssues({ repository: repositoryMapping(), marker })).toEqual(ok([
+      { number: 1, url: 'https://github.com/example/issues/1', title: 'Copied', body: `Please do this.\n${marker}`, authorLogin: 'outside-contributor', labels: ['harlan-agent-follow-up'] },
+    ]))
+    expect(requests).toEqual([expect.objectContaining({ state: 'open', labels: 'harlan-agent-follow-up' })])
   })
 })

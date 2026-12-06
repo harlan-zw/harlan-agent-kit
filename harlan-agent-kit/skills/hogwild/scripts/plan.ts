@@ -44,6 +44,7 @@ const SYSTEM_UNITS = [
 
 const UNIT_ALIASES: Record<string, string> = {
   agent: 'harlan-github-agent',
+  bridge: 'pulld-bridge',
   runner: 'hogwild-github-runner',
   runners: 'hogwild-github-runner',
   status: 'hogwild-status',
@@ -54,8 +55,8 @@ const UNIT_ALIASES: Record<string, string> = {
 
 export const USAGE = `hw <command>
 
-  status                    Host, services, containers, Agent unit, on one screen.
-  logs <unit> [-n LINES]    Journal for one unit. Units: agent, runner, caddy, tunnel,
+  status                    Host, services, containers, Agent and bridge units, on one screen.
+  logs <unit> [-n LINES]    Journal for one unit. Units: agent, bridge, runner, caddy, tunnel,
                             adguard, jellyfin, docker, status, dragon, tailscaled, ssh.
   install <apt-package> [--link NAME=SOURCE]
                             apt as admin, then link SOURCE into the Agent's ~/.local/bin.
@@ -101,6 +102,11 @@ export function plan(argv: string[]): Plan {
             title: 'agent',
             command: 'systemctl --user is-active harlan-github-agent; systemctl --user show harlan-github-agent -p ActiveEnterTimestamp --value',
           },
+          {
+            host: 'agent',
+            title: 'bridge',
+            command: 'systemctl --user is-active pulld-bridge; systemctl --user show pulld-bridge -p ActiveEnterTimestamp --value',
+          },
         ],
       }
     case 'logs': {
@@ -112,8 +118,8 @@ export function plan(argv: string[]): Plan {
       if (!requested)
         return { _tag: 'Err', message: 'Name a unit. See hw --help.' }
       const unit = UNIT_ALIASES[requested] ?? requested
-      if (unit === 'harlan-github-agent')
-        return { _tag: 'Ok', steps: [{ host: 'agent', command: `journalctl --user -u harlan-github-agent -n ${lines} --no-pager` }] }
+      if (unit === 'harlan-github-agent' || unit === 'pulld-bridge')
+        return { _tag: 'Ok', steps: [{ host: 'agent', command: `journalctl --user -u ${unit} -n ${lines} --no-pager` }] }
       if (!(SYSTEM_UNITS as readonly string[]).includes(unit))
         return { _tag: 'Err', message: `Unknown unit ${requested}. See hw --help.` }
       return { _tag: 'Ok', steps: [{ host: 'admin', command: `sudo journalctl -u ${unit} -n ${lines} --no-pager` }] }

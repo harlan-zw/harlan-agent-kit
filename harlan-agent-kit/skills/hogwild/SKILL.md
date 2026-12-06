@@ -45,6 +45,7 @@ The desktop zsh aliases `hogwild`, `hogwild-lan`, `hogwild-admin`, `hogwild-admi
 | Service | Unit | Account | Listens | Source |
 | --- | --- | --- | --- | --- |
 | Harlan GitHub Agent | `harlan-github-agent.service` (user unit, linger) | `harlan` | `127.0.0.1:3210` dashboard, `:3211` webhook | `~/.local/share/harlan-github-agent/service` |
+| Pulld Local Agent Bridge | `pulld-bridge.service` (user unit, linger) | `harlan` | outbound WebSocket to Cloudflare relay | `~/.local/share/pulld-bridge` |
 | GitHub runner supervisor | `hogwild-github-runner.service` | `github-runner` | none; one Docker container per job | `/var/lib/github-runner` |
 | Status site | `hogwild-status.service` | `hogwild-status` | `127.0.0.1:9100` | `/opt/hogwild-status/current` |
 | Dragon deck | `chasing-the-ai-dragon.service` | `dragon-deck` | `127.0.0.1:3031` | `/opt/chasing-the-ai-dragon/current` |
@@ -64,7 +65,7 @@ Public routes go internet, Cloudflare tunnel, Caddy `:8080`, then the loopback p
 
 | Part | Repo | Local checkout | Deploy |
 | --- | --- | --- | --- |
-| Agent service code | `harlan-zw/harlan-agent-kit` `packages/harlan-github-agent` | `~/pkg/harlan-agent-kit` | `pnpm service:hogwild:update` from the repo root |
+| Agent service code | `harlan-zw/harlan-agent-kit` `packages/harlan-github-agent` | `~/pkg/harlan-agent-kit` | the nightly scheduled Update; `pnpm service:hogwild:update` from the repo root only for paired files or with `--reason 'WHY'` |
 | Agent context, worktrunk, env files | same repo, `scripts/` | same | `pnpm sync:context:hogwild`, `pnpm service:hogwild:sync-env`, `pnpm service:hogwild:sync-worktrunk` |
 | Agent config | not in git | `hogwild:~/.config/harlan-github-agent/config.yml` | edit, then request durable Restart |
 | Agent state | not in git | `hogwild:~/.local/share/harlan-github-agent/state.sqlite`, `journal.sqlite`, `worktrees/` | back up before a migration |
@@ -107,7 +108,7 @@ Prefer the control CLI from the desktop over raw `systemctl`:
 
 ```bash
 harlan-github-agent control status
-harlan-github-agent control pause
+harlan-github-agent control pause --confirm-global
 harlan-github-agent control restart
 ```
 

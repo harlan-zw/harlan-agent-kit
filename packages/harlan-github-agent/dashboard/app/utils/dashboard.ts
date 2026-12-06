@@ -22,6 +22,7 @@ import type {
 } from '../../../src/types.ts'
 import { hasSpendableCapacity } from '../../../src/capacity.ts'
 import { queueAttention } from './attention.ts'
+import { deriveQueueEntryScoringFace, sortByScoringKey } from './scoring-face.ts'
 
 /** A progress label older than this means the agent may be wedged, not working. */
 export const stalledProgressSeconds = 120
@@ -124,14 +125,16 @@ export function routineTrackingUrl(routine: Routine): string | undefined {
 /**
  * Whether a finished Routine run still owes its tracking-issue report.
  *
- * The report command, not the writes flag alone, says what happened: a run
- * whose report already published must not read as pending, whatever the
- * repository writes do now.
+ * The report command, not the writes flag alone, says what happened. Only a
+ * Pending report can still publish, so only it reads as pending: enabling
+ * writes sends it. A report that used up its attempts stays Failed and never
+ * retries, so the System pane names it separately. A run that staged no
+ * report owes none.
  */
-export function routineReportPending(latestRun: RoutineRun, writesEnabled: boolean, reportPublished: boolean): boolean {
-  if (reportPublished || writesEnabled)
+export function routineReportPending(latestRun: Pick<DashboardRoutineRun, 'state' | 'reportState'>, writesEnabled: boolean): boolean {
+  if (writesEnabled || latestRun.reportState !== 'Pending')
     return false
-  return latestRun.state._tag === 'Completed' || latestRun.state._tag === 'Skipped'
+  return latestRun.state._tag !== 'Queued' && latestRun.state._tag !== 'Running'
 }
 
 /**
@@ -152,7 +155,7 @@ export function repositoryWritesControl(repository: RepositoryStatus): Repositor
 
 /** Human-readable live limit state for the System pane. */
 export function providerCapacityPresentation(entry: ProviderCapacityStatus): ProviderCapacityPresentation {
-  const label = entry.provider === 'codex' ? 'Weekly Codex limit' : 'opencode'
+  const label = entry.provider === 'codex' ? 'Weekly Codex limit' : entry.provider === 'agy' ? 'Antigravity' : 'opencode'
   if (entry.capacity._tag === 'Unavailable') {
     return { label, value: 'Unavailable', detail: entry.capacity.reason, tone: 'warning' }
   }
@@ -524,6 +527,7 @@ const incidentKindLabels: Record<IncidentKind, string> = {
   installation_access: 'Installation access',
   network: 'Network',
   policy: 'Repository policy',
+  private_detail: 'Private detail',
   provider_config: 'Provider config',
   rate_limit: 'Rate limit',
   resource_limit: 'Memory limit',
@@ -903,7 +907,10 @@ export function boardColumns(snapshot: DashboardSnapshot, filter: AgentRole | 'a
   const finished = finishedRecords(snapshot)
   const done = finished.map((record): BoardCard => ({ _tag: 'Done', key: record.key, record })).filter(keep)
   return {
-    needsYou: humanDecisionEntries(snapshot).map((entry): BoardCard => ({ _tag: 'NeedsYou', key: entryKey(entry), entry })).filter(keep),
+    needsYou: sortByScoringKey(
+      humanDecisionEntries(snapshot),
+      entry => deriveQueueEntryScoringFace(entry, snapshot)?.sortKey,
+    ).map((entry): BoardCard => ({ _tag: 'NeedsYou', key: entryKey(entry), entry })).filter(keep),
     agentTasks: decisionEntries(snapshot.queue).flatMap((entry): BoardCard[] => {
       const attention = queueAttention(entry, snapshot)
       if (attention?.owner !== 'Agent')

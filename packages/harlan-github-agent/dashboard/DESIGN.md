@@ -1,25 +1,25 @@
 ---
 name: Harlan GitHub Agent
-description: Cursor-inspired Agent panel. Neutral surfaces, compact navigation, real terminal input, colour only for state.
+description: Vercel Geist-inspired Agent panel. High-contrast monochrome surfaces, crisp hairlines, geometric brand mark, colour only for state.
 colors:
-  primary: "#1F1E1B"
-  neutral: "#78746D"
-  success: "#1A7F37"
-  warning: "#9A6700"
-  error: "#CF222E"
+  primary: "#171717"
+  neutral: "#71717A"
+  success: "#16803C"
+  warning: "#A16207"
+  error: "#CB2431"
 typography:
   display:
-    fontFamily: Hubot Sans
+    fontFamily: Geist
     fontSize: 1.125rem
     fontWeight: 600
     lineHeight: 1.3
   body:
-    fontFamily: Hubot Sans
+    fontFamily: Geist
     fontSize: 0.875rem
     fontWeight: 400
     lineHeight: 1.5
   mono:
-    fontFamily: JetBrains Mono
+    fontFamily: Geist Mono
     fontSize: 0.875rem
 rounded:
   sm: 4px
@@ -46,10 +46,10 @@ Vocabulary is `../GLOSSARY.md`. GitHub's word wins where GitHub has one.
 
 ## Aesthetic Direction
 
-- **Theme**: Cursor-inspired developer tool. Neutral surfaces, compact tabs, hairline borders, no ornament.
+- **Theme**: Vercel Geist-inspired developer console. True monochrome surfaces, crisp 1px hairlines, geometric `BrandMark`, no ornament.
 - **Mode**: Dark first. Preserve light mode and the saved theme preference.
-- **Vibe**: Quiet, exact, calm.
-- **Influences**: GitHub Primer for entities, Cursor for persistent navigation and terminal views, Linear for density, Scandinavian print for restraint.
+- **Vibe**: Quiet, exact, high-contrast.
+- **Influences**: Vercel Geist for surface contrast, typography, and hairline framing; GitHub Primer for entities; Linear for density.
 - **Design principle**: We prioritise the exception over the inventory. The screen shows what changed or what needs a decision; everything else waits one click away.
 - **Personality of motion**: Nearly none. 120ms to 160ms ease-out on colour and opacity. Overlays slide 200ms. The live dot is the only looping animation.
 
@@ -119,12 +119,12 @@ An incompatible desktop shows Update required and takes no new work.
 The API returns every open Incident. The pane shows 50 rows, with errors first, and offers Show more.
 Recovery shows a retry deadline or names the next operation. A due deadline never claims execution.
 
-1. **Hosts**: Hogwild and the desktop, each with its running Agents, its Agent slot control, and the memory it holds. The slot buttons run from zero to the ceiling the controller allows. Host memory sits under them as advice, in amber when the count passes it.
-2. **Service**: Service update state, deployed and latest commits, last check time. The update control appears only when available.
-3. **Capacity**: each Agent provider, percent left, Reserve, reset countdown. Circuit state when open or half open.
-4. **Incidents**: kind, scope link, message, Recovery, occurrence count, age. No dismiss control.
-5. **Routines**: name, schedule, latest run state. Candidates and terminal behind disclosures. Only when the host answers the Routine trigger.
-6. **Host**: temperatures, load, services, only on the Tailscale host.
+1. **Hosts**: Hogwild and the desktop in symmetric cards with running Agents, GitHub Actions, shared memory and CPU progress bars, pause-time Actions expansion when active, held runner pools when any are held, live job elapsed times, and the Agent slot control. Empty task and job lists stay silent.
+2. **Capacity**: each Agent provider, percent left with progress bar, Reserve, reset countdown. Circuit state when open or half open.
+3. **Incidents**: kind, scope link, message, Recovery, occurrence count, age. No dismiss control.
+4. **Service**: Service update state, deployed and latest commits, last check time, and Classification summary. The update control appears only when available.
+5. **Routines**: folded when clear with a link to Routines; expanded when any Routine needs attention.
+6. **Host**: temperatures, load, services, only on the Tailscale host. Emergency isolation and power off sit behind a disclosure at the foot.
 
 An unresolved Incident also renders as one compact error row above the board columns. It is the one System item that must be seen now.
 
@@ -222,8 +222,8 @@ Hide on demand: terminal, evidence, candidates, per-repository controls, host me
 
 | Role | Font | Why |
 | --- | --- | --- |
-| Body and display (`--font-sans`) | Hubot Sans, 400 to 600 | Requested UI face. One family for every panel |
-| Mono (`--font-mono`) | JetBrains Mono 400 | SHAs, positions, elapsed time, terminal. Distinct from the sans at a glance |
+| Body and display (`--font-sans`) | Geist, 400 to 600 | Crisp technical UI face with tight tracking. One family for every panel |
+| Mono (`--font-mono`) | Geist Mono 400 | SHAs, positions, elapsed time, counts. Pairs natively with Geist; JetBrains Mono stays on the terminal canvas |
 
 - **Type system**: fixed rem scale. 0.75rem labels, 0.875rem body, 1rem card titles, 1.125rem page titles. Nothing larger anywhere in the app.
 - **Weights**: 400 body, 500 titles and buttons, 600 counts. Hierarchy comes from weight and colour, never size jumps.

@@ -27,14 +27,14 @@ Where the two files disagree about a service word, the package glossary wins.
 | Reference | `skills/<name>/references/`, `harlan-agent-kit/references/` | one Skill, mid-task | N to 1 Skill, or shared across Skills | "reference" |
 | Hook | `harlan-agent-kit/hooks/*.sh` | Claude Code, Codex, per event | N per event, disabled by `.claude/hooks.json` | "hook" |
 | Git hook | `agent-context/git-hooks/commit-msg` | git, for every Agent provider | 1 per commit, under `~/pkg` and `~/sites` | "commit hook" |
-| Agent instructions | `agent-context/CLAUDE.md`, `AGENTS.md`, `context.md` | Claude Code, Codex, at session start | 1 tracked source, 2 installed copies | "Agent instructions" |
+| Agent instructions | `agent-context/CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `context.md` | Claude Code, Codex, Antigravity, at session start | 1 tracked source, 3 installed copies | "Agent instructions" |
 | Root docs | every repository root, `references/root-docs.md` | every Agent, on demand | 1 set per repository | "root docs" |
 | Brief | `docs/work/EXECUTE-<topic>.md` | every Agent, Harlan | 1 per open initiative | "brief" |
 | Check | `bin/check`, `harlan-agent-kit/hooks/check.sh` | `pre-commit-push.sh`, Harlan | 1 per commit or push | "`check`" |
 | Worktree | `<parent>/<repo>.<branch-slug>` | `wt`, `scripts/worktree-sweep.sh` | 1 per task-owned branch | "worktree" |
 | Commit scope | the `type(scope):` subject prefix | `agent-context/git-hooks/commit-msg` | 1 per commit, retired spellings in `## Scopes` | "scope" |
 | Service | `packages/harlan-github-agent`, systemd `harlan-github-agent` | Harlan, GitHub | 1 Dashboard, 1 Control API | "GitHub agent" |
-| Octorun | standalone `harlan-zw/octorun`; consumer in `packages/octorun` | this repository's GitHub App and Claude provider | independent workflow runtime; uses its [own vocabulary](https://github.com/harlan-zw/octorun/blob/main/GLOSSARY.md) | "Octorun" |
+| Pulld | standalone `harlan-zw/pulld`; consumer in `packages/pulld` | this repository's GitHub App and Claude provider | independent workflow runtime; uses its [own vocabulary](https://github.com/harlan-zw/pulld/blob/main/GLOSSARY.md) | "Pulld" |
 | Dashboard | `packages/harlan-github-agent/dashboard/` | a browser | 1 per Service | "dashboard" |
 | Agent, Task, Routine, Review run, Incident | `packages/harlan-github-agent/GLOSSARY.md` | the Service | the package glossary defines these and other Service terms | see that file |
 

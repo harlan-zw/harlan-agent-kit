@@ -7,6 +7,16 @@ owns: words; DESIGN.md owns pixels; ../GLOSSARY.md owns concepts
 
 The dashboard uses short, direct controls and specific state descriptions.
 
+## Contributor analysis
+
+Use **Contributor analysis**, **Trust for analysis**, and **Revoke trust**.
+Explain the scope with “Issue work and Repair still need approval.”
+
+## Trusted contributors
+
+Use **Trusted contributors** and **Trust @login across repositories**.
+Explain the scope with “Reviews pull requests and triages issues across repositories. Issue work and Repair still need approval.”
+
 ## Canonical assets
 
 | Asset | String | Where |
@@ -165,11 +175,29 @@ The dashboard uses short, direct controls and specific state descriptions.
 | Service read only | Read-only Service connection. | Remote Service badge and refused controls |
 | Service state missing | The Service returned no state. | State request error |
 | Service data label | Unavailable | System chip after its last update expires |
+| Take Ownership section | Take Ownership | Board section for delivery checks |
+| Reservation observation | NuxtSEO reservation | Board section for the NuxtSEO pilot |
+| Reservation mode | Observation only | Badge for decisions that have no effect on merges |
+| Reservation phase | Before merge / After merge | Hypothetical decisions for the last observation |
+| Reservation verdict | Would block / Would allow / Would wait / Would release / Unknown | Observation decisions and their evidence |
+| Reservation evidence | View evidence | Link to a workflow run or another pull request |
+| Reservation empty state | Waiting for the first observation. | Board section before the first pilot sample |
+| Reservation stale | Observation is stale. | The last sample cannot support a current verdict |
+| Reservation history | Recent changes | Earlier observations with changed evidence |
+| Completion pending | Waiting for delivery checks | Completion Task queued or waiting to retry |
+| Completion running | Checking delivery | Completion Task running |
+| Completion passed | Completed | Completion Task with passing checks |
+| Completion failed | Action required | Completion Task with a failed check |
+| Completion failed workflow | GitHub reported {result} for {workflow}. | Completion Task detail when a workflow fails |
+| Completion workflow | View workflow run | Link to the failed workflow run |
+| Completion served revision | Served commit {commit} | Smoke check confirmed the merged revision |
+| Completion response text | Expected content found | Smoke check found the configured text |
 | Routine incomplete coverage | Blocked | Routine result badge |
 | Routine passing checks | Clear | Routine result badge |
 | Routine warning or failure | Action required | Routine result badge |
 | Routine execution | Scan completed | Routine report evidence |
 | Routine coverage detail | Coverage incomplete. | Routine result detail |
+| Routine report failed | Report failed after every attempt. | System pane Routine row, when the run log comment used up its attempts |
 | Routine collapsed attention | More | Shows the remaining Routine actions |
 | Routine expanded attention | Show less | Returns to the first six Routine actions |
 | Timeline name | Timeline | Navigation and document title |

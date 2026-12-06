@@ -21,32 +21,50 @@ export const CODEX_AGENT_PROFILE = {
 } as const satisfies AgentProfile
 
 /**
- * GLM 5.3 Flash on the GLM Coding Plan answers every role at its highest
- * reasoning effort unless `agent.reasoning_effort.opencode` lowers one role.
+ * Beam Free on OpenCode Go answers every role at the high reasoning effort
+ * unless `agent.reasoning_effort.opencode` lowers one role.
  */
 export const OPENCODE_AGENT_PROFILE = {
   provider: 'opencode',
   authentication: 'opencode-go',
   maximumActiveAgents: 4,
   roles: {
-    adversarial_review: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    baseline_repair: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    conflict_resolution: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    issue_triage: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    issue_work: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    batch_plan: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    review_fix: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    routine_scan: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
-    routine_fix: { model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' },
+    adversarial_review: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    baseline_repair: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    conflict_resolution: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    issue_triage: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    issue_work: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    batch_plan: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    review_fix: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    routine_scan: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
+    routine_fix: { model: 'opencode-go/beam-free', reasoningEffort: 'high' },
   },
 } as const satisfies AgentProfile
+
+export const AGY_AGENT_PROFILE: AgentProfile = {
+  provider: 'agy',
+  authentication: 'google-account',
+  maximumActiveAgents: 1,
+  roles: {
+    adversarial_review: { model: 'gemini-4-hydrogen-high', reasoningEffort: 'high' },
+    baseline_repair: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    conflict_resolution: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    issue_triage: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    issue_work: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    batch_plan: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    review_fix: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    routine_scan: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+    routine_fix: { model: 'gemini-3.8-flash-medium', reasoningEffort: 'medium' },
+  },
+}
 
 const profiles: Record<AgentProviderName, AgentProfile> = {
   codex: CODEX_AGENT_PROFILE,
   opencode: OPENCODE_AGENT_PROFILE,
+  agy: AGY_AGENT_PROFILE,
 }
 
-export const AGENT_PROVIDER_NAMES = ['codex', 'opencode'] as const satisfies readonly AgentProviderName[]
+export const AGENT_PROVIDER_NAMES = ['codex', 'opencode', 'agy'] as const satisfies readonly AgentProviderName[]
 
 export const AGENT_ROLES = [
   'adversarial_review',
@@ -64,6 +82,36 @@ export const AGENT_ROLES = [
 export const AGENT_MODELS = {
   codex: ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
   opencode: [
+    'opencode-go/beam-free',
+    'opencode-go/claude-haiku-5-5',
+    'opencode-go/deepseek-v4-flash',
+    'opencode-go/deepseek-v4-pro',
+    'opencode-go/deepseek-v4.1-flash',
+    'opencode-go/gemini-4-argon',
+    'opencode-go/glm-5.1',
+    'opencode-go/glm-5.2',
+    'opencode-go/glm-5.3',
+    'opencode-go/glm-5.3-flash',
+    'opencode-go/gpt-5.6-luna',
+    'opencode-go/gpt-6-luna',
+    'opencode-go/grok-4.5',
+    'opencode-go/hungerg-free',
+    'opencode-go/hy3',
+    'opencode-go/hy4-flash-free',
+    'opencode-go/kimi-k2.6',
+    'opencode-go/kimi-k2.7-code',
+    'opencode-go/kimi-k3',
+    'opencode-go/kimi-k3.1-pro',
+    'opencode-go/mimo-v2.5',
+    'opencode-go/mimo-v2.5-pro',
+    'opencode-go/mimo-v2.6-flash',
+    'opencode-go/minimax-m2.7',
+    'opencode-go/minimax-m3',
+    'opencode-go/muse-spark-1.3-contributor',
+    'opencode-go/qwen3.6-plus',
+    'opencode-go/qwen3.7-max',
+    'opencode-go/qwen3.7-plus',
+    'opencode-go/qwen3.8-flash',
     'zai-coding-plan/glm-5.3-flash',
     'zai-coding-plan/glm-5.3',
     'zai-coding-plan/glm-5.3-highspeed',
@@ -78,25 +126,25 @@ export const AGENT_MODELS = {
     'opencode/mimo-v2.5-free',
     'opencode/nemotron-3-ultra-free',
     'opencode/nemotron-3.5-lightning-free',
-    'opencode-go/deepseek-v4-flash',
-    'opencode-go/deepseek-v4-pro',
-    'opencode-go/glm-5.1',
-    'opencode-go/glm-5.2',
-    'opencode-go/glm-5.3',
-    'opencode-go/glm-5.3-flash',
-    'opencode-go/gpt-5.6-luna',
-    'opencode-go/grok-4.5',
-    'opencode-go/hy3',
-    'opencode-go/kimi-k2.6',
-    'opencode-go/kimi-k2.7-code',
-    'opencode-go/kimi-k3',
-    'opencode-go/mimo-v2.5',
-    'opencode-go/mimo-v2.5-pro',
-    'opencode-go/minimax-m2.7',
-    'opencode-go/minimax-m3',
-    'opencode-go/qwen3.6-plus',
-    'opencode-go/qwen3.7-max',
-    'opencode-go/qwen3.7-plus',
+  ],
+  agy: [
+    'gemini-3.8-flash-medium',
+    'gemini-3.8-flash-low',
+    'gemini-3.8-flash-high',
+    'gemini-4-hydrogen-high',
+    'gemini-4-hydrogen-medium',
+    'gemini-4-hydrogen-low',
+    'gemini-4-hydrogen-xhigh',
+    'gemini-4-argon-medium',
+    'gemini-4-argon-low',
+    'gemini-4-argon-high',
+    'gemini-4-carbon-medium',
+    'gemini-4-carbon-low',
+    'gemini-4-carbon-high',
+    'gemini-4-neon-medium',
+    'gemini-4-neon-low',
+    'gemini-4-neon-high',
+    'gemini-4-neon-xhigh',
   ],
 } as const satisfies Record<AgentProviderName, readonly AgentModel[]>
 
@@ -164,7 +212,7 @@ function parseProviderOrder(value: unknown): Result<readonly AgentProviderName[]
   for (const candidate of value) {
     const provider = AGENT_PROVIDER_NAMES.find(name => name === candidate)
     if (provider === undefined)
-      return err('Select codex or opencode as the Agent provider.')
+      return err('Select codex, opencode, or agy as the Agent provider.')
     if (order.includes(provider))
       return err('List every Agent provider once.')
     order.push(provider)
@@ -192,7 +240,7 @@ export function parseAgentSelection(value: unknown): Result<AgentSelection, stri
     return err('Pin an Agent provider, select automatic, or follow the configuration.')
   const provider = AGENT_PROVIDER_NAMES.find(candidate => candidate === body.provider)
   if (provider === undefined)
-    return err('Select codex or opencode as the Agent provider.')
+    return err('Select codex, opencode, or agy as the Agent provider.')
 
   const models: readonly AgentModel[] = AGENT_MODELS[provider]
   const requestedModel = body.model ?? null

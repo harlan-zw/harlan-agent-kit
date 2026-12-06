@@ -68,6 +68,9 @@ const agentControls = {
   setSelectionMode: (mode: SelectionMode) => mode,
   dismissItem: () => ({ _tag: 'Dismissed' as const }),
   restoreItem: () => ({ _tag: 'Restored' as const }),
+  listTrustedContributors: () => [],
+  setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
+  removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
   recordAgentFeedback: () => ({ _tag: 'Rejected' as const, reason: { _tag: 'ReviewRunNotFound' as const } }),
   listWorkflowEvents: () => [],
   listAgentTurns: () => [],
@@ -81,11 +84,11 @@ const agentControls = {
 
 afterEach(() => vi.useRealTimers())
 
-function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, pullRequestDiff?: AgentAppOptions['pullRequestDiff']) {
+function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis' | 'wakeRepositories'> = {}) {
   return createAgentApp({
     ...(desktop === undefined ? {} : { desktop }),
     ...(repairRecovery === undefined ? {} : { repairRecovery }),
-    ...(pullRequestDiff === undefined ? {} : { pullRequestDiff }),
+    ...appOptions,
     allowedOrigin,
     dashboardPassword,
     dashboardRoot: root,
@@ -95,13 +98,64 @@ function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof c
 }
 
 describe('dashboard HTTP app', () => {
+  it('accepts contributor trust only through the private authenticated dashboard', async () => {
+    const approveIssue = vi.fn<AgentAppOptions['store']['approveIssue']>()
+    const approvePullRequest = vi.fn<AgentAppOptions['store']['approvePullRequest']>()
+    const change = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
+    const status = () => ({ _tag: 'Enabled' as const, repository: 'harlan-zw/brundlefly', grants: [], runs: [], error: null })
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, { approveIssue, approvePullRequest }, { contributorAnalysis: { change, status } })
+    const url = `${allowedOrigin}/api/contributor-analysis`
+    const headers = { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' }
+    const body = JSON.stringify({ action: 'grant', login: 'octocat' })
+
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, authorization: '' } })).status).toBe(401)
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: { ...headers, origin: 'https://elsewhere.example' } })).status).toBe(403)
+    const publicHeaders = { ...headers, 'x-harlan-agent-ingress': 'public' }
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers: publicHeaders })).status).toBe(404)
+    expect(await (await app.request(url, { headers: publicHeaders })).json()).toEqual({ _tag: 'Off' })
+
+    expect((await app.request(`${url}/trust`, { method: 'POST', body, headers })).status).toBe(200)
+    expect(change).toHaveBeenCalledExactlyOnceWith({ action: 'grant', login: 'octocat' }, expect.any(AbortSignal))
+    expect(approveIssue).not.toHaveBeenCalled()
+    expect(approvePullRequest).not.toHaveBeenCalled()
+  })
+
+  it('toggles across-repository trusted contributors and wakes affected repositories', async () => {
+    const contributors = [{ login: 'tberk', enabled: true, updatedAt: '2026-08-12T00:00:00.000Z' }]
+    const setTrustedContributor = vi.fn(() => ({ contributors, affectedRepositories: ['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'] }))
+    const removeTrustedContributor = vi.fn(() => ({ contributors: [], affectedRepositories: [] }))
+    const wakeRepositories = vi.fn()
+    const app = createApp(undefined, undefined, undefined, dashboardRoot, {
+      listTrustedContributors: () => contributors,
+      setTrustedContributor,
+      removeTrustedContributor,
+    }, { wakeRepositories })
+    const url = `${allowedOrigin}/api/trusted-contributors`
+    const headers = { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' }
+
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }), headers: { ...headers, authorization: '' } })).status).toBe(401)
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'tberk', enabled: true }), headers: { ...headers, origin: 'https://elsewhere.example' } })).status).toBe(403)
+    expect((await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: 'dependabot[bot]', enabled: true }), headers })).status).toBe(400)
+
+    const setResponse = await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'set', login: '@tberk', enabled: true }), headers })
+    expect(setResponse.status).toBe(200)
+    expect(await setResponse.json()).toEqual({ contributors })
+    expect(setTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', true, now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledExactlyOnceWith(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
+
+    const removeResponse = await app.request(url, { method: 'POST', body: JSON.stringify({ action: 'remove', login: 'tberk' }), headers })
+    expect(removeResponse.status).toBe(200)
+    expect(removeTrustedContributor).toHaveBeenCalledExactlyOnceWith('tberk', now().toISOString())
+    expect(wakeRepositories).toHaveBeenCalledTimes(1)
+  })
+
   it('serves only tracked exact Revision diffs and refuses public ingress', async () => {
     const base = 'a'.repeat(40)
     const head = 'b'.repeat(40)
     const list = vi.fn(async () => ({ _tag: 'Err' as const, error: 'Unavailable' as const }))
     const file = vi.fn(async () => ({ _tag: 'Err' as const, error: 'Changed' as const }))
     const snapshot = dashboardSnapshot({ items: [{ ...pullRequestItem({ baseSha: base, headSha: head }), revisionId: 'revision', observedAt: now().toISOString(), dismissed: false, approval: { _tag: 'ReviewRequired' } }] })
-    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { list, file })
+    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, { pullRequestDiff: { list, file } })
     const url = `${allowedOrigin}/api/items/pull-request-diff?repository=harlan-zw/example&number=24&base=${base}&head=${head}`
     const headers = { authorization, host: allowedHost }
     const response = await app.request(url, { headers })
@@ -592,11 +646,13 @@ describe('dashboard HTTP app', () => {
 
   it('pauses and resumes new agent work', async () => {
     const controls: unknown[] = []
+    const logAgentControlRequest = vi.fn()
     const app = createAgentApp({
       allowedOrigin,
       dashboardPassword,
       dashboardRoot,
       now,
+      logAgentControlRequest,
       store: {
         ...agentControls,
         approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
@@ -617,12 +673,56 @@ describe('dashboard HTTP app', () => {
     })
     const headers = { authorization, host: allowedHost, origin: allowedOrigin }
 
-    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
+    const unconfirmed = await app.request(`http://${allowedHost}/api/agents/pause`, { method: 'POST', headers })
+    const paused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'tray', confirmGlobal: true }),
+    })
     const resumed = await app.request(`http://${allowedHost}/api/agents/resume`, { method: 'POST', headers })
+    const refused = await app.request(`http://${allowedHost}/api/agents/pause`, {
+      method: 'POST',
+      headers: { ...headers, origin: 'http://evil.local' },
+    })
 
+    expect(unconfirmed.status).toBe(400)
     expect(await paused.json()).toEqual({ _tag: 'Paused', pausedAt: now().toISOString() })
     expect(await resumed.json()).toEqual({ _tag: 'Running' })
     expect(controls).toEqual([{ _tag: 'Pause', at: now().toISOString() }, { _tag: 'Resume', at: now().toISOString() }])
+    expect(refused.status).toBe(403)
+    expect(logAgentControlRequest.mock.calls).toEqual([['pause', 'tray'], ['resume', 'unknown']])
+  })
+
+  it('sends desktopMaintenanceReserve=0 to protocol 16 desktop clients and keeps active reserve for protocol 15', async () => {
+    const reports: unknown[] = []
+    const app = createAgentApp({
+      allowedOrigin,
+      dashboardPassword,
+      dashboardRoot,
+      now,
+      hostSlotPolicy: () => ({ hogwild: 4, desktop: 2, desktopMaintenanceReserve: 0 }),
+      desktop: {
+        report: (value: { memoryGiB: number }) => {
+          reports.push(value)
+          return { memoryGiB: value.memoryGiB }
+        },
+      } as never,
+      store: { ...agentControls } as never,
+    })
+    const headers = { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' }
+    const v16 = await app.request(`http://${allowedHost}/api/desktop/report`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ protocol: 16, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }),
+    })
+    const v15 = await app.request(`http://${allowedHost}/api/desktop/report`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ protocol: 15, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 }),
+    })
+    expect(await v16.json()).toEqual({ memoryGiB: 16, agentSlots: 2, maintenanceReserve: 0 })
+    expect(await v15.json()).toEqual({ memoryGiB: 16, agentSlots: 2, maintenanceReserve: 1 })
+    expect(reports).toHaveLength(2)
   })
 
   it('opens a Routine run for the current minute on request', async () => {
@@ -922,7 +1022,8 @@ describe('dashboard HTTP app', () => {
     const app = createAgentApp({ allowedOrigin, listenOrigin, dashboardPassword, dashboardRoot, now, store: { ...agentControls } as never })
     const response = await app.request(`${listenOrigin}/api/agents/pause`, {
       method: 'POST',
-      headers: { authorization, host: '127.0.0.1:3210', origin: listenOrigin },
+      headers: { authorization, 'host': '127.0.0.1:3210', 'origin': listenOrigin, 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'cli', confirmGlobal: true }),
     })
 
     expect(response.status).toBe(200)

@@ -5,13 +5,17 @@ set -euo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 shared_context="$repo_root/agent-context/context.md"
+worker_context="$repo_root/agent-context/worker.md"
 template_claude="$repo_root/agent-context/CLAUDE.md"
 template_codex="$repo_root/agent-context/AGENTS.md"
+template_gemini="$repo_root/agent-context/GEMINI.md"
 commit_hook="$repo_root/agent-context/git-hooks/commit-msg"
 plugin_hooks_dir="$repo_root/harlan-agent-kit/hooks"
 plugin_manifest="$repo_root/harlan-agent-kit/.claude-plugin/plugin.json"
 opencode_plugin="$repo_root/harlan-agent-kit/plugins/opencode/harlan-hooks.ts"
+antigravity_plugin_dir="$repo_root/harlan-agent-kit/plugins/antigravity"
 codex_hooks_source="$repo_root/harlan-agent-kit/hooks/codex.json"
+skilld_manifest="$repo_root/.skills/skilld.json"
 # The manifest registers every hook, so the list below is derived, never typed.
 if [ ! -f "$script_dir/agent-context-hooks.sh" ]; then
   printf '%s\n' "The hook list library is missing: $script_dir/agent-context-hooks.sh" >&2
@@ -22,7 +26,10 @@ installed_hook_files=()
 # The stable paths the opencode plugin resolves the hooks and the manifest from.
 hooks_install_suffix='.local/share/harlan-agent-kit/hooks'
 manifest_install_suffix='.local/share/harlan-agent-kit/.claude-plugin/plugin.json'
+worker_context_install_suffix='.local/share/harlan-agent-kit/worker.md'
 plugin_install_suffix='.config/opencode/plugins/harlan-hooks.ts'
+antigravity_install_suffix='.gemini/config/plugins/harlan-agent-kit'
+antigravity_skills_suffix='.gemini/config/skills.json'
 github_wrapper="$script_dir/github-public.sh"
 github_install_suffix='.local/share/harlan-agent-kit/github-bin/gh'
 github_cli_suffix='.local/bin/agent-gh'
@@ -30,6 +37,11 @@ tools_sync="$script_dir/agent-tools.ts"
 tools_sync_suffix='.local/share/harlan-agent-kit/agent-tools.ts'
 plugins_sync="$script_dir/agent-plugins.ts"
 plugins_sync_suffix='.local/share/harlan-agent-kit/agent-plugins.ts'
+# dev-browser 0.2 ships idle cleanup disabled, so each task browser lives until
+# the daemon dies. The leak used every inotify instance on the desktop.
+# The daemon reads this file on each request, so no restart is needed.
+dev_browser_config="$script_dir/dev-browser-config.json"
+dev_browser_config_suffix='.dev-browser/config.json'
 # Plugins read one fixed checkout on every host. A run from a worktree or the service clone
 # must not move them, because wt removes worktrees and the service clone moves on deploy.
 plugin_checkout="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
@@ -84,19 +96,30 @@ fail() {
 
 require_sources() {
   [ -f "$shared_context" ] || fail "Shared Agent instructions are missing: $shared_context"
+  [ -f "$worker_context" ] || fail "Worker Agent instructions are missing: $worker_context"
   [ -f "$template_claude" ] || fail "Claude template is missing: $template_claude"
   [ -f "$template_codex" ] || fail "Codex template is missing: $template_codex"
+  [ -f "$template_gemini" ] || fail "Gemini template is missing: $template_gemini"
   [ -f "$commit_hook" ] || fail "The commit-msg hook is missing: $commit_hook"
   [ -f "$github_wrapper" ] || fail "The public GitHub CLI is missing: $github_wrapper"
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
   [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
   [ -f "$plugins_sync" ] || fail "The plugin sync is missing: $plugins_sync"
+  [ -f "$dev_browser_config" ] || fail "The dev-browser config is missing: $dev_browser_config"
   [ -f "$check_runner" ] || fail "The check command is missing: $check_runner"
   [ -f "$shared_check" ] || fail "Check is missing: $shared_check"
   for source in "$agent_cli" "$agent_cli_plan" "$hogwild_scripts/hw.ts" "$hogwild_scripts/plan.ts"; do
     [ -f "$source" ] || fail "An Agent command source is missing: $source"
   done
   [ -f "$opencode_plugin" ] || fail "The opencode plugin is missing: $opencode_plugin"
+  for source in \
+    "$antigravity_plugin_dir/plugin.json" \
+    "$antigravity_plugin_dir/package.json" \
+    "$antigravity_plugin_dir/hooks.json" \
+    "$antigravity_plugin_dir/scripts/antigravity-hook.ts"; do
+    [ -f "$source" ] || fail "An Antigravity plugin source is missing: $source"
+  done
+  [ -f "$skilld_manifest" ] || fail "The skilld manifest is missing: $skilld_manifest"
   [ -f "$plugin_manifest" ] || fail "The plugin manifest is missing: $plugin_manifest"
   mapfile -t installed_hook_files < <(agent_context_installed_hooks "$plugin_hooks_dir" "$plugin_manifest")
   [ "${#installed_hook_files[@]}" -gt 0 ] || fail "The plugin manifest registers no hooks: $plugin_manifest"
@@ -126,6 +149,7 @@ render_sources() {
   local staging=$1
   render_template "$template_claude" "$staging/CLAUDE.md"
   render_template "$template_codex" "$staging/AGENTS.md"
+  render_template "$template_gemini" "$staging/GEMINI.md"
 }
 
 validate_local_home() {
@@ -139,12 +163,13 @@ validate_hogwild() {
 
 sync_local() {
   validate_local_home
-  mkdir -p "$target_home/.claude" "$target_home/.codex"
+  mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini"
   local_staging=$(mktemp -d "$target_home/.agent-context.XXXXXX")
   render_sources "$local_staging"
-  chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md"
+  chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md"
   mv "$local_staging/CLAUDE.md" "$target_home/.claude/CLAUDE.md"
   mv "$local_staging/AGENTS.md" "$target_home/.codex/AGENTS.md"
+  mv "$local_staging/GEMINI.md" "$target_home/.gemini/GEMINI.md"
   rmdir "$local_staging"
   local_staging=''
   mkdir -p "$target_home/.config/git/hooks"
@@ -165,7 +190,28 @@ sync_local() {
     install -m 755 "$plugin_hooks_dir/$hook_file" "$target_home/$hooks_install_suffix/$hook_file"
   done
   install -m 644 "$plugin_manifest" "$target_home/$manifest_install_suffix"
+  install -m 644 "$worker_context" "$target_home/$worker_context_install_suffix"
   install -m 644 "$opencode_plugin" "$target_home/$plugin_install_suffix"
+  # Antigravity reads global rules from ~/.gemini/GEMINI.md, plugins and skills from
+  # ~/.gemini/config, plus per-instance config under ~/.t3/userdata/providers/antigravity/*/config.
+  mkdir -p "$target_home/$antigravity_install_suffix/scripts"
+  install -m 644 "$antigravity_plugin_dir/plugin.json" "$target_home/$antigravity_install_suffix/plugin.json"
+  install -m 644 "$antigravity_plugin_dir/package.json" "$target_home/$antigravity_install_suffix/package.json"
+  install -m 644 "$antigravity_plugin_dir/hooks.json" "$target_home/$antigravity_install_suffix/hooks.json"
+  install -m 644 "$antigravity_plugin_dir/scripts/antigravity-hook.ts" "$target_home/$antigravity_install_suffix/scripts/antigravity-hook.ts"
+  # Remove the legacy plugin rules copy so Antigravity does not inject context.md twice.
+  rm -f "$target_home/$antigravity_install_suffix/rules/AGENTS.md"
+  rmdir "$target_home/$antigravity_install_suffix/rules" 2>/dev/null || true
+  agent_context_render_antigravity_skills "$skilld_manifest" "$plugin_checkout" "$target_home" "$target_home/$antigravity_skills_suffix.next"
+  chmod 644 "$target_home/$antigravity_skills_suffix.next"
+  mv "$target_home/$antigravity_skills_suffix.next" "$target_home/$antigravity_skills_suffix"
+  for t3_config in "$target_home"/.t3/userdata/providers/antigravity/*/config; do
+    [ -d "$t3_config" ] || continue
+    install -m 644 "$target_home/$antigravity_skills_suffix" "$t3_config/skills.json"
+    agent_context_render_antigravity_plugins "$target_home/.gemini/config/plugins" "$t3_config/plugins.json.next"
+    chmod 644 "$t3_config/plugins.json.next"
+    mv "$t3_config/plugins.json.next" "$t3_config/plugins.json"
+  done
   # Codex runs the same installed scripts as user hooks, which keep their trust across kit updates.
   agent_context_codex_hooks_owned "$target_home/.codex/hooks.json" \
     || fail "$target_home/.codex/hooks.json holds hooks this sync does not manage. Move them into harlan-agent-kit/hooks/codex.json, then delete the file."
@@ -177,6 +223,8 @@ sync_local() {
   install -m 755 "$github_wrapper" "$target_home/$github_cli_suffix"
   install -m 644 "$tools_sync" "$target_home/$tools_sync_suffix"
   install -m 644 "$plugins_sync" "$target_home/$plugins_sync_suffix"
+  mkdir -p "$target_home/$(dirname "$dev_browser_config_suffix")"
+  install -m 644 "$dev_browser_config" "$target_home/$dev_browser_config_suffix"
   install -m 755 "$check_runner" "$target_home/$check_install_suffix"
   install -m 755 "$check_runner" "$target_home/$check_cli_suffix"
   install -m 755 "$shared_check" "$target_home/$shared_check_install_suffix"
@@ -217,11 +265,13 @@ opencode_remote_targets() {
     printf '%s\n' "$hogwild_home/$hooks_install_suffix/$hook_file"
   done
   printf '%s\n' "$hogwild_home/$manifest_install_suffix"
+  printf '%s\n' "$hogwild_home/$worker_context_install_suffix"
   printf '%s\n' "$hogwild_home/$plugin_install_suffix"
   printf '%s\n' "$hogwild_home/$github_install_suffix"
   printf '%s\n' "$hogwild_home/$github_cli_suffix"
   printf '%s\n' "$hogwild_home/$tools_sync_suffix"
   printf '%s\n' "$hogwild_home/$plugins_sync_suffix"
+  printf '%s\n' "$hogwild_home/$dev_browser_config_suffix"
   printf '%s\n' "$hogwild_home/$check_install_suffix"
   printf '%s\n' "$hogwild_home/$check_cli_suffix"
   printf '%s\n' "$hogwild_home/$shared_check_install_suffix"
@@ -237,11 +287,13 @@ opencode_local_sources() {
     printf '%s\n' "$plugin_hooks_dir/$hook_file"
   done
   printf '%s\n' "$plugin_manifest"
+  printf '%s\n' "$worker_context"
   printf '%s\n' "$opencode_plugin"
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$tools_sync"
   printf '%s\n' "$plugins_sync"
+  printf '%s\n' "$dev_browser_config"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$shared_check"
@@ -263,7 +315,7 @@ sync_hogwild() {
   codex_hooks_hash=$(sha256sum "$local_staging/hooks.json" | cut -d' ' -f1)
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts'"
+    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts' '$hogwild_home/$(dirname "$dev_browser_config_suffix")'"
   record_staged "$hogwild_home/.claude/CLAUDE.md.$stage_token"
   if ! scp "$local_staging/CLAUDE.md" "$hogwild_host:$hogwild_home/.claude/CLAUDE.md.$stage_token"; then
     fail 'Hogwild did not receive Claude instructions.'
@@ -292,7 +344,7 @@ sync_hogwild() {
       fail "Hogwild did not receive $(basename "$source")."
     fi
     case "$target" in
-      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
+      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$worker_context_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/$dev_browser_config_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
       *) mode=755 ;;
     esac
     staged_list="$staged_list '$target.$stage_token'"

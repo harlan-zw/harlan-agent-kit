@@ -2,6 +2,7 @@ import type { Octokit } from 'octokit'
 import type { AutoMergeMethod } from './auto-merge.ts'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { UploadUserAsset } from './github-user-assets.ts'
+import type { PublicTextGuard, PublicTextTarget } from './public-text.ts'
 import type { Result } from './result.ts'
 import type { GitHubIssueItem, GitHubItem, GitHubPullRequestItem, PullRequestDiagram, RepositoryMapping, RoutineName } from './types.ts'
 import { Buffer } from 'node:buffer'
@@ -10,11 +11,13 @@ import { approvalLabels } from './approval-labels.ts'
 import { hasAutoMergeLabel } from './auto-merge.ts'
 import { isControllerOwned, pullRequestPurpose } from './baseline-repair-state.ts'
 import { candidateFingerprintMarker, hasRoutineIssueLabel } from './candidate-issue-controller.ts'
+import { FOLLOW_UP_ISSUE_LABEL, hasFollowUpIssueLabel } from './follow-up-issue.ts'
 import { githubAccountBody } from './github-account.ts'
 import { createAuthenticatedClient } from './github-auth.ts'
 import { currentBaseSha } from './github-base.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
 import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage-comment.ts'
+import { publicBody, publicFields } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { priorAutomatedReviewForHead } from './review-comment.ts'
 import { findingDiscussions, inlineReviewComment } from './review-finding-threads.ts'
@@ -26,6 +29,19 @@ export interface GitHubReadError {
   repository: string
   message: string
   status?: number
+}
+
+/**
+ * Guards a title and a body in one write, so an accepted item reports its hits once.
+ *
+ * GitHub renders the title apart from the body, so each is guarded alone. A
+ * withheld body keeps its own marker lines, and the title stays the title.
+ * `itemNumber` reads the number GitHub gave a new issue or pull request, so
+ * its Incident names it.
+ */
+function publicTitledBody<T>(guard: PublicTextGuard, target: PublicTextTarget, input: { title: string, body: string }, write: (fields: { title: string, body: string }) => Promise<T>, itemNumber?: (written: T) => number): Promise<T> {
+  // A GitHub title occupies one line.
+  return publicFields(guard, target, { title: input.title.replaceAll(/[\r\n]/g, ' '), body: input.body }).send(write, itemNumber)
 }
 
 /** A listed Item whose complete detail is unavailable, never a closure. */
@@ -47,7 +63,7 @@ interface GitHubPullRequestComment {
 }
 
 export type GitHubReviewRerunRequest = GitHubPullRequestComment & (
-  | { origin: 'Command' | 'FindingReply' }
+  | { origin: 'Command' | 'FindingReply' | 'Stop' }
   | { origin: 'ChangeRequest', instruction: string }
 )
 
@@ -77,6 +93,8 @@ export interface GitHubSourceOptions {
   issueCutoff: string
   /** The login the controller posts as, which depends on how the repository authenticates. */
   actorLogin: (repository: RepositoryMapping) => string
+  /** Verifies the issue number and current text against a local publication receipt. */
+  isPublishedFollowUpIssue?: (repository: RepositoryMapping, issue: { number: number, title: string, body: string | null }) => boolean
   createClient?: (token: string) => Octokit
   userAgent?: string
 }
@@ -112,6 +130,11 @@ export interface GitHubPullRequestPublisherOptions extends Pick<GitHubSourceOpti
   createClient?: (token: string) => Octokit
   /** Uploads one image for a description. Absent means every diagram is skipped with a reason. */
   uploadAsset?: UploadUserAsset
+}
+
+/** A publisher that writes bodies. Every body it writes passes through `publicText`. */
+export interface GitHubBodyPublisherOptions extends GitHubPullRequestPublisherOptions {
+  publicText: PublicTextGuard
 }
 
 const disclosureLine = /^>\s*🤖 AI disclosure:/
@@ -164,6 +187,18 @@ export function isEligibleGitHubSubjectAuthor(
   if (subject.kind === 'issue')
     return subject.routineFiled || !isAutomatedGitHubActor(actor)
   return !isAutomatedGitHubActor(actor, subject.allowedAuthors)
+}
+
+/**
+ * A follow-up label permits discovery. Only a matching receipt permits automatic work.
+ */
+function serviceFiledIssue(repository: RepositoryMapping, issue: GitHubIssue, comments: GitHubIssueComment[], labels: readonly string[], options: GitHubSourceOptions): boolean {
+  if (!hasFollowUpIssueLabel(labels))
+    return hasRoutineIssueLabel(labels)
+  const actor = options.actorLogin(repository).toLowerCase()
+  return issue.user?.login.toLowerCase() === actor
+    && comments.every(comment => comment.user?.login.toLowerCase() === actor && comment.body?.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
+    && options.isPublishedFollowUpIssue?.(repository, { number: issue.number, title: issue.title, body: issue.body ?? null }) === true
 }
 
 export function isIssueAtOrAfterCutoff(createdAt: string, cutoff: string): boolean {
@@ -418,7 +453,7 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           response.data,
           comments,
           labels,
-          hasRoutineIssueLabel(labels),
+          serviceFiledIssue(repository, response.data, comments, labels, options),
           isRoutineTrackingIssue({ repository: repository.github, account: repository.githubAccount, title: response.data.title, body: response.data.body, labels }),
           options.actorLogin(repository),
         ))
@@ -477,7 +512,7 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const pullRequestNumber = Number(comment.issue_url.split('/').at(-1))
           return author === undefined || !Number.isSafeInteger(pullRequestNumber) || command === null
             ? []
-            : [{ author, commentId: comment.id, ...(command._tag === 'Change' ? { origin: 'ChangeRequest' as const, instruction: command.instruction } : { origin: 'Command' as const }), pullRequestNumber, updatedAt: comment.updated_at }]
+            : [{ author, commentId: comment.id, ...(command._tag === 'Change' ? { origin: 'ChangeRequest' as const, instruction: command.instruction } : { origin: command._tag === 'Stop' ? 'Stop' as const : 'Command' as const }), pullRequestNumber, updatedAt: comment.updated_at }]
         }),
         // A reply whose thread root fell off this page is missed until the
         // root reappears; the next Review still reads it from its snapshot.
@@ -525,10 +560,9 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
         const eligibleIssueRows = issueRows
           .filter(issue => issue.pull_request === undefined)
           .flatMap((issue) => {
-            // An issue a Routine filed carries the routine label, so the
-            // author allowlist never hides it from triage again.
+            // Labels permit discovery before comments and receipts are checked.
             const labels = labelNames(issue.labels)
-            const routineFiled = hasRoutineIssueLabel(labels)
+            const discoverable = hasRoutineIssueLabel(labels) || hasFollowUpIssueLabel(labels)
             const routineTracking = isRoutineTrackingIssue({
               account: repository.githubAccount,
               repository: repository.github,
@@ -539,14 +573,14 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             if (!isEligibleGitHubSubjectAuthor({
               login: issue.user?.login ?? 'ghost',
               type: issue.user?.type,
-            }, { kind: 'issue', routineFiled })) {
+            }, { kind: 'issue', routineFiled: discoverable })) {
               return []
             }
             if (!isIssueAtOrAfterCutoff(issue.created_at, options.issueCutoff))
               return []
-            return [{ issue, labels, routineFiled, routineTracking }]
+            return [{ issue, labels, routineTracking }]
           })
-        const issues: GitHubItem[] = await mapConcurrent(eligibleIssueRows, 4, async ({ issue, labels, routineFiled, routineTracking }) => {
+        const issueSnapshots = await mapConcurrent(eligibleIssueRows, 4, async ({ issue, labels, routineTracking }) => {
           const comments = await octokit.value.paginate(octokit.value.rest.issues.listComments, {
             owner,
             repo,
@@ -554,8 +588,9 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             per_page: 100,
             ...requestOptions,
           })
-          return issueItem(repository, issue, comments, labels, routineFiled, routineTracking, options.actorLogin(repository))
+          return issueItem(repository, issue, comments, labels, serviceFiledIssue(repository, issue, comments, labels, options), routineTracking, options.actorLogin(repository))
         })
+        const issues: GitHubItem[] = issueSnapshots.filter(issue => isEligibleGitHubSubjectAuthor({ login: issue.author }, issue))
 
         const eligiblePullRows = pullRows.filter(pull => isEligibleGitHubSubjectAuthor({
           login: pull.user?.login ?? 'ghost',
@@ -620,6 +655,16 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
 }
 
 /** Files the issue one Candidate proposes, so the Item pipeline can act on it. */
+/** One issue that carries a hidden marker, with what proves who filed it. */
+export interface MarkedIssue {
+  number: number
+  url: string
+  title: string
+  body: string | null
+  authorLogin: string
+  labels: string[]
+}
+
 export interface GitHubIssuePublisher {
   updateIssue: (input: { repository: RepositoryMapping, issueNumber: number, title: string, body: string }, signal?: AbortSignal) => Promise<Result<void, GitHubReadError>>
   createIssue: (input: {
@@ -627,7 +672,7 @@ export interface GitHubIssuePublisher {
     title: string
     body: string
     labels?: readonly string[]
-  }, signal?: AbortSignal) => Promise<Result<{ number: number, url: string }, GitHubReadError>>
+  }, signal?: AbortSignal, authorize?: () => Result<void, string>) => Promise<Result<{ number: number, url: string }, GitHubReadError>>
   /**
    * Finds the issue whose body carries a Candidate's fingerprint marker.
    *
@@ -638,6 +683,21 @@ export interface GitHubIssuePublisher {
     repository: RepositoryMapping
     fingerprint: string
   }, signal?: AbortSignal) => Promise<Result<{ number: number, url: string } | null, GitHubReadError>>
+  /** Finds the open issue whose body carries one exact hidden marker, after a create whose reply was lost. */
+  findOpenIssueByMarker: (input: {
+    repository: RepositoryMapping
+    marker: string
+  }, signal?: AbortSignal) => Promise<Result<{ number: number, url: string } | null, GitHubReadError>>
+  /**
+   * Lists the open follow-up-labelled issues whose body carries one exact hidden marker.
+   *
+   * Anyone can copy a marker into an issue. So each result carries its author,
+   * labels, title, and body, for the caller to prove the controller filed it.
+   */
+  findFollowUpIssues: (input: {
+    repository: RepositoryMapping
+    marker: string
+  }, signal?: AbortSignal) => Promise<Result<MarkedIssue[], GitHubReadError>>
   /** Finds a Routine log or one exact daily check-in, including closed issues. */
   findRoutineTrackingIssue: (input: {
     repository: RepositoryMapping
@@ -658,8 +718,8 @@ export interface GitHubIssuePublisher {
   }, signal?: AbortSignal) => Promise<Result<{ id: number }, GitHubReadError>>
 }
 
-export function createGitHubIssuePublisher(options: GitHubPullRequestPublisherOptions): GitHubIssuePublisher {
-  const itemWriteClient = async (repository: string, signal?: AbortSignal) => {
+export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions): GitHubIssuePublisher {
+  const itemWriteClient = async (repository: string, signal?: AbortSignal, assertRequest?: () => void) => {
     const credential = await options.tokens.getToken(repository, 'item_write', signal)
     if (credential._tag === 'Err')
       return credential
@@ -671,59 +731,120 @@ export function createGitHubIssuePublisher(options: GitHubPullRequestPublisherOp
         token: credential.value.token,
         tokens: options.tokens,
         userAgent: options.userAgent ?? 'harlan-github-agent/0.0.0',
+        ...(assertRequest === undefined ? {} : { assertRequest }),
       })
     return ok(client)
   }
 
+  const findOpenIssueByMarker: GitHubIssuePublisher['findOpenIssueByMarker'] = async (input, signal) => {
+    const { owner, repo } = repositoryParts(input.repository.github)
+    const octokit = await itemWriteClient(input.repository.github, signal)
+    if (octokit._tag === 'Err')
+      return octokit
+    const requestOptions = signal === undefined ? {} : { request: { signal } }
+    return octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
+      owner,
+      repo,
+      state: 'open',
+      per_page: 100,
+      ...requestOptions,
+    })
+      .then((rows): Result<{ number: number, url: string } | null, GitHubReadError> => {
+        const row = rows.find(row =>
+          row.state === 'open' && row.pull_request === undefined && typeof row.body === 'string' && row.body.includes(input.marker))
+        return ok(row === undefined ? null : { number: row.number, url: row.html_url })
+      })
+      .catch((error: unknown): Result<{ number: number, url: string } | null, GitHubReadError> => {
+        const status = errorStatus(error)
+        return err({
+          repository: input.repository.github,
+          message: error instanceof Error ? error.message : 'GitHub request failed.',
+          ...(status === undefined ? {} : { status }),
+        })
+      })
+  }
+
+  const findFollowUpIssues: GitHubIssuePublisher['findFollowUpIssues'] = async (input, signal) => {
+    const { owner, repo } = repositoryParts(input.repository.github)
+    const octokit = await itemWriteClient(input.repository.github, signal)
+    if (octokit._tag === 'Err')
+      return octokit
+    return octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
+      owner,
+      repo,
+      state: 'open',
+      labels: FOLLOW_UP_ISSUE_LABEL,
+      per_page: 100,
+      ...(signal === undefined ? {} : { request: { signal } }),
+    })
+      .then((rows): Result<MarkedIssue[], GitHubReadError> => ok(rows
+        .filter(row => row.state === 'open' && row.pull_request === undefined && typeof row.body === 'string' && row.body.includes(input.marker))
+        .map(row => ({ number: row.number, url: row.html_url, title: row.title, body: row.body ?? null, authorLogin: row.user?.login ?? 'ghost', labels: labelNames(row.labels) }))))
+      .catch((error: unknown): Result<MarkedIssue[], GitHubReadError> => {
+        const status = errorStatus(error)
+        return err({
+          repository: input.repository.github,
+          message: error instanceof Error ? error.message : 'GitHub request failed.',
+          ...(status === undefined ? {} : { status }),
+        })
+      })
+  }
+
   return {
+    findFollowUpIssues,
     async updateIssue(input, signal) {
       const { owner, repo } = repositoryParts(input.repository.github)
       const client = await itemWriteClient(input.repository.github, signal)
       if (client._tag === 'Err')
         return client
-      return client.value.rest.issues.update({ owner, repo, issue_number: input.issueNumber, title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount), ...(signal === undefined ? {} : { request: { signal } }) })
-        .then(() => ok(undefined))
-        .catch((error: unknown): Result<void, GitHubReadError> => {
-          const status = errorStatus(error)
-          return err({ repository: input.repository.github, message: error instanceof Error ? error.message : 'GitHub refused the report update.', ...(status === undefined ? {} : { status }) })
-        })
+      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: input.issueNumber, writer: 'issue' }, { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) }, fields => client.value.rest.issues.update({ owner, repo, issue_number: input.issueNumber, ...fields, ...(signal === undefined ? {} : { request: { signal } }) })).then(() => ok(undefined)).catch((error: unknown): Result<void, GitHubReadError> => {
+        const status = errorStatus(error)
+        return err({ repository: input.repository.github, message: error instanceof Error ? error.message : 'GitHub refused the report update.', ...(status === undefined ? {} : { status }) })
+      })
     },
-    async createIssue(input, signal) {
+    async createIssue(input, signal, authorize) {
+      const assertRequest = () => {
+        signal?.throwIfAborted()
+        const authority = authorize?.()
+        if (authority?._tag === 'Err')
+          throw new Error(authority.error)
+      }
       const { owner, repo } = repositoryParts(input.repository.github)
-      const octokit = await itemWriteClient(input.repository.github, signal)
+      const octokit = await itemWriteClient(input.repository.github, signal, assertRequest)
       if (octokit._tag === 'Err')
         return octokit
       const request = signal === undefined ? {} : { request: { signal } }
-      return octokit.value.rest.issues.create({
-        owner,
-        repo,
-        title: input.title,
-        body: githubAccountBody(input.body, input.repository.githubAccount),
-        ...(input.labels === undefined ? {} : { labels: [...input.labels] }),
-        ...request,
-      })
-        .then(response => ok({ number: response.data.number, url: response.data.html_url }))
-        .catch((error: unknown): Result<{ number: number, url: string }, GitHubReadError> => {
-          const status = errorStatus(error)
-          return err({
-            repository: input.repository.github,
-            message: error instanceof Error ? error.message : 'GitHub refused the issue.',
-            ...(status === undefined ? {} : { status }),
-          })
+      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: null, writer: 'issue' }, { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) }, (fields) => {
+        assertRequest()
+        return octokit.value.rest.issues.create({
+          owner,
+          repo,
+          ...fields,
+          ...(input.labels === undefined ? {} : { labels: [...input.labels] }),
+          ...request,
         })
+      }, response => response.data.number).then(response => ok({ number: response.data.number, url: response.data.html_url })).catch((error: unknown): Result<{ number: number, url: string }, GitHubReadError> => {
+        const status = errorStatus(error)
+        return err({
+          repository: input.repository.github,
+          message: error instanceof Error ? error.message : 'GitHub refused the issue.',
+          ...(status === undefined ? {} : { status }),
+        })
+      })
     },
     async createComment(input, signal) {
       const octokit = await itemWriteClient(input.repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
       const { owner, repo } = repositoryParts(input.repository.github)
-      return octokit.value.rest.issues.createComment({
-        owner,
-        repo,
-        issue_number: input.issueNumber,
-        body: githubAccountBody(input.body, input.repository.githubAccount),
-        ...(signal === undefined ? {} : { request: { signal } }),
-      })
+      return publicBody(options.publicText, { repository: input.repository.github, itemNumber: input.issueNumber, writer: 'comment' }, githubAccountBody(input.body, input.repository.githubAccount))
+        .send(body => octokit.value.rest.issues.createComment({
+          owner,
+          repo,
+          issue_number: input.issueNumber,
+          body,
+          ...(signal === undefined ? {} : { request: { signal } }),
+        }))
         .then(response => ok({ id: response.data.id }))
         .catch((error: unknown): Result<{ id: number }, GitHubReadError> => {
           const status = errorStatus(error)
@@ -735,34 +856,8 @@ export function createGitHubIssuePublisher(options: GitHubPullRequestPublisherOp
         })
     },
 
-    async findOpenIssueByFingerprint(input, signal) {
-      const { owner, repo } = repositoryParts(input.repository.github)
-      const octokit = await itemWriteClient(input.repository.github, signal)
-      if (octokit._tag === 'Err')
-        return octokit
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
-      return octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
-        owner,
-        repo,
-        state: 'open',
-        per_page: 100,
-        ...requestOptions,
-      })
-        .then((rows): Result<{ number: number, url: string } | null, GitHubReadError> => {
-          const marker = candidateFingerprintMarker(input.fingerprint)
-          const row = rows.find(row =>
-            row.state === 'open' && row.pull_request === undefined && typeof row.body === 'string' && row.body.includes(marker))
-          return ok(row === undefined ? null : { number: row.number, url: row.html_url })
-        })
-        .catch((error: unknown): Result<{ number: number, url: string } | null, GitHubReadError> => {
-          const status = errorStatus(error)
-          return err({
-            repository: input.repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
-          })
-        })
-    },
+    findOpenIssueByFingerprint: async (input, signal) => findOpenIssueByMarker({ repository: input.repository, marker: candidateFingerprintMarker(input.fingerprint) }, signal),
+    findOpenIssueByMarker,
     async findRoutineTrackingIssue(input, signal) {
       const { owner, repo } = repositoryParts(input.repository.github)
       const octokit = await itemWriteClient(input.repository.github, signal)
@@ -827,7 +922,7 @@ export function createGitHubIssuePublisher(options: GitHubPullRequestPublisherOp
   }
 }
 
-export function createGitHubPullRequestPublisher(options: GitHubPullRequestPublisherOptions): GitHubPullRequestPublisher {
+export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOptions): GitHubPullRequestPublisher {
   return {
     async ensurePullRequest(input, signal) {
       const { owner, repo } = repositoryParts(input.repository.github)
@@ -920,16 +1015,15 @@ export function createGitHubPullRequestPublisher(options: GitHubPullRequestPubli
           })
         }
         const attached = await attachDiagram()
-        return octokit.rest.pulls.create({
+        return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: null, writer: 'pull request description' }, { title: input.title, body: attached.body }, fields => octokit.rest.pulls.create({
           owner,
           repo,
           head: input.headRef,
           base: input.baseRef,
-          title: input.title,
-          body: attached.body,
+          ...fields,
           draft: false,
           ...request,
-        }).then(async (created): Promise<Result<PublishedPullRequest, GitHubReadError>> => {
+        }), created => created.data.number).then(async (created): Promise<Result<PublishedPullRequest, GitHubReadError>> => {
           if (created.data.head.sha !== input.expectedHeadSha) {
             return err({
               repository: input.repository.github,
@@ -952,7 +1046,7 @@ export function createGitHubPullRequestPublisher(options: GitHubPullRequestPubli
 }
 
 /**
- * How one pull request reached its merge.
+ * What happened when the controller asked GitHub to merge a pull request.
  *
  * `AutoMergeEnabled` means GitHub owns the merge from here and will perform it
  * when its own branch protection is satisfied. `Merged` means GitHub had
@@ -961,6 +1055,7 @@ export function createGitHubPullRequestPublisher(options: GitHubPullRequestPubli
 export type MergeHandoff
   = | { _tag: 'AutoMergeEnabled' }
     | { _tag: 'Merged', sha: string }
+    | { _tag: 'RepositoryAutoMergeDisabled' }
 
 export interface GitHubPullRequestMerger {
   /** Moves a stack to the default branch only after its exact parent merged there. */
@@ -1172,6 +1267,8 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
         .then((): Result<MergeHandoff, GitHubReadError> => ok({ _tag: 'AutoMergeEnabled' }))
         .catch((error: unknown) => {
           const message = error instanceof Error ? error.message : 'GitHub request failed.'
+          if (/(?:^|\n\s*-\s*)Auto merge is not allowed for this repository\.?$/i.test(message.trim()))
+            return ok({ _tag: 'RepositoryAutoMergeDisabled' })
           return refusedBecauseNothingToWaitFor(message) ? mergeNow() : failure(error)
         })
     },

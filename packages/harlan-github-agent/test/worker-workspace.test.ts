@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { loadTrustedPulldGateContextFromGit } from '../src/pulld-review-bridge.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { agentWorktreeBranch, createAgentWorkspaceManager } from '../src/worktree.ts'
@@ -17,6 +18,59 @@ function git(directory: string, ...args: string[]): string {
 }
 
 describe('worker workspace', () => {
+  it.each([
+    ['missing', true],
+    ['stale', true],
+    ['missing', false],
+  ] as const)('loads fresh policy for a stacked Review with a %s tracking ref, configured: %s', async (tracking, configured) => {
+    const root = mkdtempSync(join(tmpdir(), 'harlan-stacked-policy-'))
+    temporaryDirectories.push(root)
+    const remote = join(root, 'remote.git')
+    const checkout = join(root, 'checkout')
+    execFileSync('git', ['init', '--bare', remote])
+    execFileSync('git', ['clone', remote, checkout])
+    git(checkout, 'config', 'user.email', 'agent@example.com')
+    git(checkout, 'config', 'user.name', 'Agent Test')
+    git(checkout, 'commit', '--allow-empty', '-m', 'base without Pulld')
+    git(checkout, 'branch', '-M', 'main')
+    const baseSha = git(checkout, 'rev-parse', 'HEAD')
+    git(checkout, 'push', 'origin', 'main')
+    git(remote, 'update-ref', 'refs/pull/24/head', baseSha)
+    if (configured)
+      writeFileSync(join(checkout, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: true\n')
+    else
+      writeFileSync(join(checkout, 'source.ts'), 'export const value = 1\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-m', 'enable trusted policy')
+    const policySha = git(checkout, 'rev-parse', 'HEAD')
+    git(checkout, 'push', 'origin', 'main')
+    git(checkout, 'update-ref', 'refs/remotes/origin/main', baseSha)
+    if (tracking === 'missing')
+      git(checkout, 'update-ref', '-d', 'refs/remotes/origin/main')
+    const store = openJournalStore(':memory:')
+    try {
+      store.syncRepositories([repositoryMapping({ checkout })], '2026-08-13T00:00:00.000Z')
+      store.recordObservation({ externalId: 'stacked-policy', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ baseSha, headSha: baseSha, baseRef: 'fix/parent', mergeState: 'clean' }) })
+      const task = store.claimNextAdversarialReviewTask('worker', '2026-08-13T01:01:00.000Z', 10_000)
+      if (task === null)
+        throw new Error('Expected a Review Task.')
+      const manager = createAgentWorkspaceManager({ remoteUrl: () => remote, root: join(root, 'worktrees'), tokens: { getToken: async () => ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' }), invalidate: () => undefined } })
+      const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))
+      if (prepared._tag === 'Err')
+        throw new Error(prepared.error)
+      // Exercise policy loading at the same boundary as the Review worker.
+      const policy = await loadTrustedPulldGateContextFromGit(prepared.value.path, prepared.value.trustedPolicySha ?? 'refs/remotes/origin/main')
+      if (configured)
+        expect(policy).toMatchObject({ _tag: 'Ok', value: { repoContext: { config: { gate: { enabled: true } } } } })
+      else
+        expect(policy).toEqual(ok(null))
+      expect(prepared.value.trustedPolicySha).toBe(policySha)
+    }
+    finally {
+      store.close()
+    }
+  })
+
   it('runs a Routine from its pinned source commit after the default branch advances', async () => {
     const root = mkdtempSync(join(tmpdir(), 'harlan-routine-workspace-'))
     temporaryDirectories.push(root)

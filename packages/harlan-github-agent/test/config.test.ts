@@ -3,6 +3,9 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadGitHubAppPrivateKey, normalizeGitHubRemote, parseConfigText, validateRepositoryMappings } from '../src/config.ts'
+import { ok } from '../src/result.ts'
+import { BUILTIN_REVIEW_POLICIES, BUILTIN_SENSITIVE_PATHS } from '../src/risk-profile.ts'
+import { verifyCompletion } from '../src/take-ownership-completion.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -43,6 +46,12 @@ repositories:
 `
 
 describe('configuration boundary', () => {
+  it('configures one optional contributor analysis repository', () => {
+    const enabled = parseConfigText(`${configText}\ncontributor_analysis_repository: harlan-zw/brundlefly\n`)
+    expect(enabled._tag === 'Ok' && enabled.value.contributorAnalysisRepository).toBe('harlan-zw/brundlefly')
+    const multiple = parseConfigText(`${configText}\ncontributor_analysis_repository: [harlan-zw/brundlefly, harlan-zw/example]\n`)
+    expect(multiple._tag === 'Err' && multiple.error.map(issue => issue.path)).toContain('$.contributor_analysis_repository')
+  })
   it('requires private Agent sessions and one public origin before enabling public terminals', () => {
     const configured = configText.replace('server:', 'server:\n  public_terminal_sessions: true\n  agent_sessions: true\n  browser_origins: [https://agent.example.com]')
     const valid = parseConfigText(configured)
@@ -166,11 +175,15 @@ describe('configuration boundary', () => {
     expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.conflictResolution).toBe(true)
   })
 
-  it.each([
-    ['ownership: owned', 'ownership: external'],
-    ['pr_review: true', 'pr_review: false'],
-  ])('refuses conflict resolution after replacing %s with %s', (before, after) => {
-    const parsed = parseConfigText(configText.replace(before, after))
+  it('accepts conflict resolution when pull request review is handled externally', () => {
+    const parsed = parseConfigText(configText.replace('pr_review: true', 'pr_review: false'))
+
+    expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.conflictResolution).toBe(true)
+    expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.pullRequestReview).toBe(false)
+  })
+
+  it('refuses conflict resolution on an external repository', () => {
+    const parsed = parseConfigText(configText.replace('ownership: owned', 'ownership: external'))
 
     expect(parsed._tag === 'Err' && parsed.error.map(issue => issue.path)).toContain('$.repositories[0].conflict_resolution')
   })
@@ -478,12 +491,15 @@ agent:
   })
 
   it.each([
-    ['owned', ''],
-    ['maintained', '\n      credential: user'],
-    ['owned', '\n      credential: user'],
-  ])('accepts a package release policy on an %s repository', (ownership, credential) => {
+    ['owned', '', 'true'],
+    ['owned', '', 'false'],
+    ['maintained', '\n      credential: user', 'true'],
+    ['maintained', '\n      credential: user', 'false'],
+    ['owned', '\n      credential: user', 'true'],
+  ])('accepts a package release policy on an %s repository (pr_review=%s)', (ownership, credential, prReview) => {
     const parsed = parseConfigText(configText
       .replace('ownership: owned', `ownership: ${ownership}`)
+      .replace('pr_review: true', `pr_review: ${prReview}`)
       .replace('    take_ownership:', `    release:\n      manifest: package.json\n      version_files: [package.json]\n      tag_prefix: v\n      workflow: release.yml\n      checks: [test]${credential}\n    take_ownership:`))
     expect(parsed._tag).toBe('Ok')
   })
@@ -560,16 +576,20 @@ agent:
   it('runs Codex until the configuration names another agent provider', () => {
     const parsed = parseConfigText(configText)
     expect(parsed._tag === 'Ok' && parsed.value.agent.provider).toBe('codex')
+    expect(parsed._tag === 'Ok' && parsed.value.agent.order).toEqual(['opencode', 'codex', 'agy'])
 
     const opencode = parseConfigText(`agent:\n  provider: opencode\n${configText}`)
     expect(opencode._tag === 'Ok' && opencode.value.agent.provider).toBe('opencode')
+
+    const agy = parseConfigText(`agent:\n  provider: agy\n${configText}`)
+    expect(agy._tag === 'Ok' && agy.value.agent.provider).toBe('agy')
   })
 
   it('rejects an unknown agent provider', () => {
     const parsed = parseConfigText(`agent:\n  provider: gemini\n${configText}`)
     expect(parsed).toEqual({
       _tag: 'Err',
-      error: expect.arrayContaining([{ path: '$.agent.provider', message: 'Expected codex or opencode.' }]),
+      error: expect.arrayContaining([{ path: '$.agent.provider', message: 'Expected codex, opencode, or agy.' }]),
     })
   })
 
@@ -684,6 +704,66 @@ agent:
     })
   })
 
+  it('accepts smoke checks beside plain HTTP smoke paths', () => {
+    const result = parseConfigText(configText.replace('take_ownership:\n      enabled: false', `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: [deploy.yml]
+      smoke_paths: [/health]
+      smoke_checks:
+        - path: /guides
+          revision_header: X-Release-SHA
+          body_contains: Find a guide`))
+    expect(result._tag === 'Ok' && result.value.repositories[0]?.takeOwnership).toMatchObject({
+      smokePaths: ['/health'],
+      smokeChecks: [{ path: '/guides', assertions: [
+        { _tag: 'Revision', header: 'x-release-sha' },
+        { _tag: 'BodyText', text: 'Find a guide' },
+      ] }],
+    })
+  })
+
+  it.each([
+    { body: 'not_ready', expected: 'ActionRequired' },
+    { body: 'Service ready now', expected: 'Completed' },
+  ])('requires the configured spaces in smoke response text ($expected)', async ({ body, expected }) => {
+    const config = parseConfigText(configText.replace('take_ownership:\n      enabled: false', `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: []
+      smoke_paths: []
+      smoke_checks:
+        - path: /health
+          body_contains: " ready "`))
+    expect(config._tag).toBe('Ok')
+    if (config._tag !== 'Ok')
+      return
+
+    const result = await verifyCompletion(config.value.repositories[0]!, {
+      pullRequestNumber: 24,
+      headSha: 'a'.repeat(40),
+      mergeSha: 'b'.repeat(40),
+      mergedAt: '2026-10-05T00:00:00Z',
+    }, {
+      workflows: async () => ok([]),
+      smoke: async () => ok(new Response(body)),
+    }, new AbortController().signal)
+
+    expect(result._tag).toBe(expected)
+  })
+
+  it('rejects a smoke check on another origin', () => {
+    const result = parseConfigText(configText.replace('take_ownership:\n      enabled: false', `take_ownership:
+      enabled: true
+      production_url: https://example.com
+      required_workflows: []
+      smoke_paths: []
+      smoke_checks:
+        - path: //other.example/guides
+          revision_header: x-release-sha`))
+    expect(result._tag === 'Err' && result.error.map(issue => issue.path)).toContain('$.repositories[0].take_ownership.smoke_checks[0].path')
+  })
+
   it('rejects non-loopback servers and unsafe ownership', () => {
     const result = parseConfigText(configText
       .replace('127.0.0.1', '0.0.0.0')
@@ -758,5 +838,180 @@ payback:
 `)
 
     expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' }] })
+  })
+})
+
+describe('review presets and risk triangles', () => {
+  it('defaults repository reviewPolicy to balanced when no preset or triangle is configured', () => {
+    const parsed = parseConfigText(configText)
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    expect(parsed.value.reviewPolicy).toBeUndefined()
+    expect(parsed.value.presets).toBeUndefined()
+    expect(parsed.value.repositories[0]?.reviewPolicy).toEqual(BUILTIN_REVIEW_POLICIES.balanced)
+  })
+
+  it('resolves built-in presets and inherits reviewPolicy.mergeRisk for contained auto_merge when limits are omitted', () => {
+    const strict = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    preset: strict
+    auto_merge:
+      pull_requests: contained`,
+    ))
+    expect(strict._tag).toBe('Ok')
+    if (strict._tag !== 'Ok')
+      return
+    expect(strict.value.repositories[0]?.reviewPolicy).toEqual(BUILTIN_REVIEW_POLICIES.strict)
+    expect(strict.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 95,
+      policy: {
+        containedPaths: [],
+        maximumChangedFiles: 6,
+        maximumChangedLines: 150,
+        requireTestChange: true,
+        sensitivePaths: [...BUILTIN_SENSITIVE_PATHS],
+      },
+    })
+
+    // Explicit auto_merge limits override inherited preset limits while omitted fields still inherit.
+    const partialOverride = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    preset: rapid
+    auto_merge:
+      pull_requests: contained
+      minimum_confidence: 88
+      merge_risk:
+        max_changed_files: 10`,
+    ))
+    expect(partialOverride._tag).toBe('Ok')
+    if (partialOverride._tag !== 'Ok')
+      return
+    expect(partialOverride.value.repositories[0]?.reviewPolicy.preset).toBe('rapid')
+    expect(partialOverride.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 88,
+      policy: {
+        containedPaths: [],
+        maximumChangedFiles: 10,
+        maximumChangedLines: 600,
+        requireTestChange: false,
+        sensitivePaths: [...BUILTIN_SENSITIVE_PATHS],
+      },
+    })
+  })
+
+  it('resolves a repository triangle and inherits its resolved preset mergeRisk', () => {
+    const parsed = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    triangle:
+      speed: 10
+      must_work: 80
+      budget: 10
+    auto_merge:
+      pull_requests: contained`,
+    ))
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    const repo = parsed.value.repositories[0]!
+    expect(repo.reviewPolicy.preset).toBe('strict')
+    expect(repo.reviewPolicy.multiAgentPool).toBe(true)
+    expect(repo.reviewPolicy.reviewers).toEqual(['correctness', 'security', 'regression'])
+    expect(repo.reviewPolicy.triangle).toEqual({ speed: 10, mustWork: 80, budget: 10 })
+    expect(repo.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 95,
+      policy: expect.objectContaining({
+        maximumChangedFiles: 6,
+        maximumChangedLines: 150,
+        requireTestChange: true,
+      }),
+    })
+  })
+
+  it('parses top-level presets map and resolves custom named presets with extends and overrides', () => {
+    const parsed = parseConfigText(`presets:
+  saas-d1:
+    extends: balanced
+    triangle: { speed: 40, must_work: 50, budget: 10 }
+    reviewers: [correctness, security]
+    sensitive_paths_add: ["**/server/db/**"]
+    contained_paths: ["docs/**"]
+    labels:
+      ready: ready-to-implement
+    verify_after_merge:
+      mode: deploy-and-smoke
+${configText.replace('issue_work: true', `issue_work: true
+    preset: saas-d1
+    auto_merge:
+      pull_requests: contained`)}`)
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    expect(parsed.value.presets?.['saas-d1']).toBeDefined()
+    const repo = parsed.value.repositories[0]!
+    expect(repo.reviewPolicy.preset).toBe('balanced')
+    expect(repo.reviewPolicy.name).toBe('saas-d1')
+    expect(repo.reviewPolicy.multiAgentPool).toBe(true)
+    expect(repo.reviewPolicy.reviewers).toEqual(['correctness', 'security'])
+    expect(repo.reviewPolicy.labels.ready).toBe('ready-to-implement')
+    expect(repo.reviewPolicy.mergeRisk.sensitivePaths).toContain('**/server/db/**')
+    expect(repo.reviewPolicy.mergeRisk.sensitivePaths).toContain('**/migrations/**')
+    expect(repo.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 90,
+      policy: expect.objectContaining({
+        containedPaths: ['docs/**'],
+        maximumChangedFiles: 12,
+        maximumChangedLines: 300,
+        requireTestChange: true,
+      }),
+    })
+  })
+
+  it('inherits top-level preset default and lets a repository triangle override it', () => {
+    const inherited = parseConfigText(`preset: frugal\n${configText}`)
+    expect(inherited._tag).toBe('Ok')
+    if (inherited._tag === 'Ok') {
+      expect(inherited.value.reviewPolicy?.preset).toBe('frugal')
+      expect(inherited.value.repositories[0]?.reviewPolicy.preset).toBe('frugal')
+    }
+
+    const overridden = parseConfigText(`preset: frugal\n${configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: 15, must_work: 70, budget: 15 }')}`)
+    expect(overridden._tag).toBe('Ok')
+    if (overridden._tag === 'Ok')
+      expect(overridden.value.repositories[0]?.reviewPolicy.preset).toBe('strict')
+  })
+
+  it('rejects unknown presets, unsafe preset names, and invalid triangles', () => {
+    const unknown = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    preset: nonexistent'))
+    expect(unknown._tag === 'Err' && unknown.error).toContainEqual({
+      path: '$.repositories[0].preset',
+      message: 'Unknown preset: nonexistent.',
+    })
+
+    const prototypeKey = parseConfigText(`presets:\n  constructor:\n    extends: balanced\n${configText}`)
+    expect(prototypeKey._tag === 'Err' && prototypeKey.error.map(issue => issue.path)).toContain('$.presets.constructor')
+
+    const zeroTriangle = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: 0, must_work: 0, budget: 0 }'))
+    expect(zeroTriangle._tag === 'Err' && zeroTriangle.error.map(issue => issue.path)).toContain('$.repositories[0].triangle')
+
+    const negativeWeight = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: -5, must_work: 60, budget: 45 }'))
+    expect(negativeWeight._tag === 'Err' && negativeWeight.error.map(issue => issue.path)).toContain('$.repositories[0].triangle.speed')
+
+    const invalidRole = parseConfigText(`presets:\n  bad:\n    reviewers: [unknown-role]\n${configText}`)
+    expect(invalidRole._tag === 'Err' && invalidRole.error.map(issue => issue.path)).toContain('$.presets.bad.reviewers')
   })
 })

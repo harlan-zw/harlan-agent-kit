@@ -44,6 +44,24 @@ describe('maintenance scope provider', () => {
     expect(calls[0]?.args.slice(0, 3)).toEqual(['run', expect.stringMatching(/^maintenance:/), '3'])
     expect(events).toEqual([{ _tag: 'Message', text: 'done' }, { _tag: 'TurnCompleted' }])
   })
+  it.each(['', '{"_tag":"Message","text":"late output"}\n', 'partial JSON\n'])('reports the broker failure even with trailing output %j', async (trailingOutput) => {
+    const worker = child()
+    const stdout = worker.stdout as PassThrough
+    const provider = createMaintenanceScopeProvider({ name: 'codex', capacityCommand: '/capacity', memoryGiB: 3, status: async () => status, spawn: () => {
+      setImmediate(() => {
+        stdout.end(`{"_tag":"SessionStarted","sessionId":"session-1"}\n{"_tag":"Unavailable","reason":"The Agent scope owner cannot be verified before Stop."}\n${trailingOutput}`)
+        worker.emit('close', 69)
+      })
+      return worker
+    } })
+
+    const events = []
+    for await (const event of provider.runTurn(request)) events.push(event)
+    expect(events).toEqual([
+      { _tag: 'SessionStarted', sessionId: 'session-1' },
+      { _tag: 'Failed', cause: 'resource-limit', reason: 'The maintenance host reported a failure. The Agent scope owner cannot be verified before Stop.' },
+    ])
+  })
   it('waits for admission without failing or completing the refused turn', async () => {
     let starts = 0
     let waits = 0
@@ -143,6 +161,24 @@ describe('maintenance scope provider', () => {
 })
 
 describe('maintenance recovery admission', () => {
+  it.each([
+    ['Unavailable', 69, 'The maintenance host reported a failure. The host authority is unavailable.'],
+    ['Unknown', 69, 'The maintenance host reported a failure. The host authority is unavailable.'],
+    ['Unavailable', 0, 'The maintenance host failure exit code is invalid.'],
+  ])('reports a host %s response with exit code %d', async (tag, code, reason) => {
+    const worker = child()
+    const stdout = worker.stdout as PassThrough
+    const run = createMaintenanceCheckCommand({ capacityCommand: '/capacity', memoryGiB: 3, status: async () => status, spawn: () => {
+      setImmediate(() => {
+        stdout.end(`${JSON.stringify({ _tag: tag, reason: 'The host authority is unavailable.' })}\n`)
+        worker.emit('close', code)
+      })
+      return worker
+    } })
+
+    const result = run({ workspace: '/tmp/test', command: 'pnpm', args: ['test'], signal: request.signal })
+    await expect(result).rejects.toThrow(reason)
+  })
   it('waits for capacity before running a recovery check', async () => {
     let starts = 0
     const run = createMaintenanceCheckCommand({ capacityCommand: '/capacity', memoryGiB: 3, status: async () => status, wait: async () => {}, spawn: () => {

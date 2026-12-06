@@ -8,7 +8,7 @@
 import type { AgentMedia } from './github-media.ts'
 import type { VitalsComparisonRequest, VitalsComparisonResult } from './vitals-comparison.ts'
 
-export type AgentProviderName = 'codex' | 'opencode'
+export type AgentProviderName = 'codex' | 'opencode' | 'agy'
 
 /** Keeps the failure owner intact after workers persist only its reason. */
 export function agentProviderFailureReason(provider: AgentProviderName, reason: string): string {
@@ -86,6 +86,8 @@ export type AgentEvent
     | { _tag: 'Message', text: string }
     | { _tag: 'Usage', usage: Extract<AgentTokenUsage, { _tag: 'Available' }>, scope: AgentUsageScope }
     | { _tag: 'TurnCompleted' }
+    /** Controller-local callback. The provider transport cannot supply it. */
+    | { _tag: 'HandoffReady', accept: () => void }
     /** The session read most of its Context budget, so the provider asked it to wrap up. */
     | { _tag: 'ContextBudgetWarned', cachedTokensRead: number, delivery: ContextBudgetWarningDelivery }
     /** The session read its whole Context budget, so the provider stopped it. */
@@ -150,6 +152,9 @@ export interface AgentTurnRequest {
  * bounds the bill.
  */
 export const DEFAULT_CACHED_CONTEXT_BUDGET = 20_000_000
+
+/** Tighter cached context budget for Antigravity to pace subscription usage. */
+export const DEFAULT_AGY_CACHED_CONTEXT_BUDGET = 6_000_000
 
 /**
  * Share of the Context budget a session reads before it is asked to wrap up.

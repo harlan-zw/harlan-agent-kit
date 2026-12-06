@@ -1,8 +1,10 @@
-import type { AutoMergePolicy } from '../src/auto-merge.ts'
+import type { AutoMergePolicy, HeadChangedFiles } from '../src/auto-merge.ts'
 import type { ReviewFinding, ReviewGates, ReviewGateState, ReviewOutcome, ReviewPublication, ReviewRun } from '../src/types.ts'
+import type { ConflictMergeWithFailingChecks } from '../src/worktree.ts'
 import { describe, expect, it } from 'vitest'
-import { AUTO_MERGE_LABEL, autoMergeCandidate, autoMergeDecision, hasAutoMergeLabel } from '../src/auto-merge.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { AUTO_MERGE_HOLD_CAUSES, AUTO_MERGE_LABEL, autoMergeCandidate, autoMergeDecision, comparedChangedFiles, hasAutoMergeLabel } from '../src/auto-merge.ts'
+import { err, ok } from '../src/result.ts'
+import { comparedFile, headChangedFiles, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const passed: ReviewGateState = { _tag: 'Passed', evidence: [] }
 
@@ -50,17 +52,47 @@ const enabled: AutoMergePolicy = { _tag: 'Enabled', minimumConfidence: 100, meth
 
 function decide(input: {
   attempts?: ReviewRun[]
+  changedFiles?: HeadChangedFiles
   policy?: AutoMergePolicy
   pullRequest?: Parameters<typeof pullRequestItem>[0]
   repository?: Parameters<typeof repositoryMapping>[0]
+  mergedWithFailingChecks?: ConflictMergeWithFailingChecks | null
 } = {}) {
   return autoMergeDecision({
     attempts: input.attempts ?? [attempt()],
+    changedFiles: input.changedFiles ?? headChangedFiles(),
+    mergedWithFailingChecks: input.mergedWithFailingChecks ?? null,
     policy: input.policy ?? enabled,
     pullRequest: pullRequestItem({ autoMerge: true, mergeState: 'clean', ...input.pullRequest }),
     repository: repositoryMapping(input.repository),
   })
 }
+
+describe('auto merge after a conflict merge with failing checks', () => {
+  const pushedMerge = (commitSha: string): ConflictMergeWithFailingChecks => ({
+    _tag: 'MergedWithFailingChecks',
+    commitSha,
+    baseRef: 'main',
+    failures: [{ command: 'pnpm vitest run test/render.test.ts', paths: ['test/render.test.ts'] }],
+  })
+
+  it('holds the pushed merge even with green CI and a READY Review', () => {
+    expect(decide({ mergedWithFailingChecks: pushedMerge('abc123') })).toEqual({
+      _tag: 'Hold',
+      cause: 'MergedWithFailingChecks',
+      reason: AUTO_MERGE_HOLD_CAUSES.MergedWithFailingChecks,
+    })
+  })
+
+  it('merges the next head commit, which the conflict resolution did not push', () => {
+    expect(decide({
+      attempts: [attempt({ headSha: 'repair-commit' })],
+      changedFiles: headChangedFiles(undefined, { baseSha: 'base123', headSha: 'repair-commit' }),
+      mergedWithFailingChecks: pushedMerge('abc123'),
+      pullRequest: { headSha: 'repair-commit' },
+    })).toEqual(expect.objectContaining({ _tag: 'Merge', headSha: 'repair-commit' }))
+  })
+})
 
 describe('auto merge label', () => {
   it('matches the label whatever its case', () => {
@@ -82,6 +114,7 @@ describe('auto merge decision', () => {
   it('holds a reviewed stack until it targets the default branch', () => {
     expect(decide({ pullRequest: { baseRef: 'fix/parent' } })).toEqual({
       _tag: 'Hold',
+      cause: 'NotDefaultBranch',
       reason: 'The pull request must target the default branch before Auto merge.',
     })
   })
@@ -91,7 +124,7 @@ describe('auto merge decision', () => {
   })
 
   it('holds when the policy is disabled', () => {
-    expect(decide({ policy: { _tag: 'Disabled' } })).toEqual({ _tag: 'Hold', reason: 'Auto merge is disabled.' })
+    expect(decide({ policy: { _tag: 'Disabled' } })).toEqual({ _tag: 'Hold', cause: 'Disabled', reason: 'Auto merge is disabled.' })
   })
 
   it('holds when the pull request has no label', () => {
@@ -101,6 +134,7 @@ describe('auto merge decision', () => {
   it('holds for a repository Harlan does not own', () => {
     expect(decide({ repository: { ownership: 'maintained' } })).toEqual({
       _tag: 'Hold',
+      cause: 'NotOwned',
       reason: 'Auto merge covers owned repositories only.',
     })
   })
@@ -108,6 +142,7 @@ describe('auto merge decision', () => {
   it('holds for an author outside the trusted authors', () => {
     expect(decide({ pullRequest: { author: 'contributor' } })).toEqual({
       _tag: 'Hold',
+      cause: 'UntrustedAuthor',
       reason: 'The pull request author is not a trusted author.',
     })
   })
@@ -126,6 +161,7 @@ describe('auto merge decision', () => {
   it('holds when the READY review covers an older head commit', () => {
     expect(decide({ attempts: [attempt({ headSha: 'older' })] })).toEqual({
       _tag: 'Hold',
+      cause: 'NoReadyReview',
       reason: 'The current head commit has no READY review.',
     })
   })
@@ -138,6 +174,7 @@ describe('auto merge decision', () => {
   it('holds until the READY review is published', () => {
     expect(decide({ attempts: [attempt({ publications: [] })] })).toEqual({
       _tag: 'Hold',
+      cause: 'NoPublishedReadyReview',
       reason: 'The current head commit has no published READY review.',
     })
   })
@@ -145,18 +182,24 @@ describe('auto merge decision', () => {
   it('holds when confidence is below the minimum', () => {
     expect(decide({ attempts: [attempt({ outcome: { _tag: 'Ready', confidence: 95 } })] })).toEqual({
       _tag: 'Hold',
+      cause: 'BelowConfidence',
       reason: 'Review confidence is below 100.',
     })
   })
 
-  it('holds when the review reported no confidence', () => {
-    expect(decide({ attempts: [attempt({ outcome: { _tag: 'Ready' } })] })._tag).toBe('Hold')
+  it('holds when the review reported no confidence, apart from the confidence bar', () => {
+    expect(decide({ attempts: [attempt({ outcome: { _tag: 'Ready' } })] })).toEqual({
+      _tag: 'Hold',
+      cause: 'NoConfidence',
+      reason: 'The review reported no confidence.',
+    })
   })
 
   it('holds when the review left an open finding', () => {
     const findings: ReviewFinding[] = [{ _tag: 'Open', summary: 'Race condition', nextAction: 'Guard the write' }]
     expect(decide({ attempts: [attempt({ findings })] })).toEqual({
       _tag: 'Hold',
+      cause: 'OpenFinding',
       reason: 'The review left an open finding.',
     })
   })
@@ -199,16 +242,18 @@ describe('auto merge scoped to every pull request', () => {
       attempts: [attempt({ outcome: { _tag: 'Ready', confidence: 79 } })],
       pullRequest: { autoMerge: true },
       repository: every,
-    })).toEqual({ _tag: 'Hold', reason: 'Review confidence is below 80.' })
+    })).toEqual({ _tag: 'Hold', cause: 'BelowConfidence', reason: 'Review confidence is below 80.' })
   })
 
   it('still needs a trusted author and a READY review', () => {
     expect(decide({ pullRequest: { autoMerge: false, author: 'stranger' }, repository: every })).toEqual({
       _tag: 'Hold',
+      cause: 'UntrustedAuthor',
       reason: 'The pull request author is not a trusted author.',
     })
     expect(decide({ attempts: [], pullRequest: { autoMerge: false }, repository: every })).toEqual({
       _tag: 'Hold',
+      cause: 'NoReadyReview',
       reason: 'The current head commit has no READY review.',
     })
   })
@@ -217,5 +262,173 @@ describe('auto merge scoped to every pull request', () => {
     expect(autoMergeCandidate(repositoryMapping(), pullRequestItem({ autoMerge: false }))).toBe(false)
     expect(autoMergeCandidate(repositoryMapping(), pullRequestItem({ autoMerge: true }))).toBe(true)
     expect(autoMergeCandidate(repositoryMapping(every), pullRequestItem({ autoMerge: false }))).toBe(true)
+  })
+})
+
+describe('auto merge and Protected paths', () => {
+  const ordinary = comparedFile('src/index.ts')
+  const commits = { baseSha: 'base123', headSha: 'abc123' }
+
+  it('merges an ordinary source change', () => {
+    expect(decide({ changedFiles: headChangedFiles([ordinary, comparedFile('test/index.test.ts')]) })._tag).toBe('Merge')
+  })
+
+  it.each([
+    ['a workflow', '.github/workflows/ci.yml'],
+    ['code owners', 'CODEOWNERS'],
+    ['git attributes', 'packages/engine/.gitattributes'],
+    ['submodules', '.gitmodules'],
+    ['Review instructions', 'REVIEW.md'],
+    ['agent instructions', 'packages/engine/CLAUDE.md'],
+  ])('holds a labelled pull request that changes %s', (_name, path) => {
+    expect(decide({ changedFiles: headChangedFiles([ordinary, comparedFile(path)]) })).toEqual({
+      _tag: 'Hold',
+      cause: 'ProtectedPath',
+      reason: `${path} is a Protected path. Auto merge never merges it.`,
+    })
+  })
+
+  it('holds a Protected path in a repository scoped to every pull request', () => {
+    expect(decide({
+      changedFiles: headChangedFiles([comparedFile('.github/workflows/release.yml')]),
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Every', minimumConfidence: 80 } },
+    })._tag).toBe('Hold')
+  })
+
+  it('holds a removed Protected path', () => {
+    const removed = comparedChangedFiles(commits, ok({ files: [{ _tag: 'Removed', path: 'CODEOWNERS' }], complete: true }))
+    expect(decide({ changedFiles: removed })._tag).toBe('Hold')
+  })
+
+  it('holds a rename away from a Protected path', () => {
+    expect(decide({ changedFiles: headChangedFiles([comparedFile('ci.yml.bak', '.github/workflows/ci.yml')]) })).toEqual({
+      _tag: 'Hold',
+      cause: 'ProtectedPath',
+      reason: '.github/workflows/ci.yml is a Protected path. Auto merge never merges it.',
+    })
+  })
+
+  it('holds when the comparison could not be read', () => {
+    expect(decide({ changedFiles: comparedChangedFiles(commits, err('GitHub returned 502.')) })).toEqual({
+      _tag: 'Hold',
+      cause: 'ChangedFilesUnavailable',
+      reason: 'The changed files of the head commit are unavailable: GitHub returned 502.',
+    })
+  })
+
+  it('holds a comparison that GitHub may have cut', () => {
+    // A Protected path could sit past the end of a cut list.
+    const cut = comparedChangedFiles(commits, ok({ files: [ordinary], complete: false }))
+    expect(decide({ changedFiles: cut })._tag).toBe('Hold')
+  })
+
+  it('holds a comparison of another head commit', () => {
+    expect(decide({ changedFiles: headChangedFiles([ordinary], { baseSha: 'base123', headSha: 'older' }) })).toEqual({
+      _tag: 'Hold',
+      cause: 'ChangedFilesStale',
+      reason: 'The changed files were compared for another head commit.',
+    })
+  })
+
+  it('holds a comparison against another base commit', () => {
+    // A new base commit can move the merge base and change what the merge brings in.
+    expect(decide({ changedFiles: headChangedFiles([ordinary], { baseSha: 'older-base', headSha: 'abc123' }) })).toEqual({
+      _tag: 'Hold',
+      cause: 'ChangedFilesStale',
+      reason: 'The changed files were compared against another base commit.',
+    })
+  })
+
+  it('holds when GitHub lists no changed file', () => {
+    expect(decide({ changedFiles: headChangedFiles([]) })._tag).toBe('Hold')
+  })
+
+  it('holds on Live non-aligned Direction and non-merge-proof gate plans, while allowing Shadow Direction', () => {
+    const liveReconsider = decide({
+      attempts: [{
+        ...attempt(),
+        direction: { _tag: 'Reconsider', score: 62, basis: 'simplicity', reason: 'Unnecessary wrapper.', alternative: 'Inline helper.', citedDoc: null },
+        directionMode: 'live',
+      }],
+    })
+    expect(liveReconsider).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'DirectionHold' }))
+
+    const shadowMisaligned = decide({
+      attempts: [{
+        ...attempt(),
+        direction: { _tag: 'Misaligned', score: 30, basis: 'vision', reason: 'Shadow only.', alternative: null, citedDoc: 'VISION.md' },
+        directionMode: 'shadow',
+      }],
+    })
+    expect(shadowMisaligned._tag).toBe('Merge')
+
+    const sanityOnly = decide({
+      attempts: [{
+        ...attempt(),
+        plan: { checksRun: ['sanity'], skippedByGate: false, skipReason: null, shortCircuitedByDirection: false, mergeProofEligible: false },
+      }],
+    })
+    expect(sanityOnly).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
+  })
+
+  it('allows sanity-only gate proof on Contained and Every scopes when not skipped or short-circuited', () => {
+    const sanityPlan = {
+      checksRun: ['sanity' as const],
+      skippedByGate: false,
+      skipReason: null,
+      shortCircuitedByDirection: false,
+      mergeProofEligible: false,
+    }
+    const mergeRiskPolicy = {
+      containedPaths: [],
+      maximumChangedFiles: 12,
+      maximumChangedLines: 300,
+      requireTestChange: false,
+      sensitivePaths: [],
+    }
+
+    const containedPass = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: sanityPlan,
+        mergeRisk: { floor: { _tag: 'Contained' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Contained' } },
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Contained', minimumConfidence: 90, policy: mergeRiskPolicy, labelOverridesRisk: false } },
+    })
+    expect(containedPass._tag).toBe('Merge')
+
+    const everyPass = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 85 } }),
+        plan: sanityPlan,
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Every', minimumConfidence: 80 } },
+    })
+    expect(everyPass._tag).toBe('Merge')
+
+    const reviewableStillHolds = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: sanityPlan,
+        mergeRisk: { floor: { _tag: 'Reviewable', reason: 'Large diff' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Reviewable', reason: 'Large diff' } },
+      }],
+      pullRequest: { autoMerge: true },
+      repository: { autoMerge: { _tag: 'Contained', minimumConfidence: 90, policy: mergeRiskPolicy, labelOverridesRisk: true } },
+    })
+    expect(reviewableStillHolds).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
+
+    const skippedByGateStillHolds = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: { ...sanityPlan, skippedByGate: true, skipReason: 'trivial' },
+        mergeRisk: { floor: { _tag: 'Contained' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Contained' } },
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Every', minimumConfidence: 80 } },
+    })
+    expect(skippedByGateStillHolds).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
   })
 })

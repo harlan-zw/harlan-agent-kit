@@ -1,12 +1,136 @@
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createApprovalController } from '../src/approval-controller.ts'
 import { err, ok } from '../src/result.ts'
+import { openJournalStore } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const unusedIssueApproval = {
   approveIssue: () => { throw new Error('Unexpected issue Approval.') },
   isIssueApprovalPending: () => false,
 }
+
+const stores: ReturnType<typeof openJournalStore>[] = []
+afterEach(() => stores.splice(0).forEach(store => store.close()))
+
+it.each([
+  { ownership: 'owned', approval: 'label', author: 'contributor' },
+  { ownership: 'maintained', approval: 'label', author: 'contributor' },
+  { ownership: 'owned', approval: 'direct', author: 'contributor' },
+  { ownership: 'owned', approval: 'label', author: 'harlan-zw' },
+] as const)('unblocks a fork conflict through $approval Approval for $author in an $ownership repository without starting Review', async ({ ownership, approval, author }) => {
+  const store = openJournalStore(':memory:')
+  stores.push(store)
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ ownership, pullRequestReview: false })
+  const subject = pullRequestItem({ author, headRepository: 'contributor/example' })
+  store.syncRepositories([mapping], at)
+  const observed = store.recordObservation({ externalId: 'fork', source: 'poll', subject, observedAt: at })
+  if (observed._tag !== 'Inserted')
+    throw new Error('Expected a recorded fork Revision.')
+  const controller = createApprovalController({
+    store,
+    now: () => new Date(at),
+    github: {
+      clearAgentLabels: async () => ok(undefined),
+      consumeApprovalLabel: async () => ok(undefined),
+      ensureApprovalLabel: async () => ok(undefined),
+      upsertReviewStatus: async () => { throw new Error('Conflict Approval must not invite Review.') },
+    },
+  })
+  expect(await controller.reconcile(mapping, subject, observed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
+  expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+  const approvedSubject = { ...subject, approvalLabels: ['review' as const] }
+  store.recordObservation({ externalId: 'label', source: 'poll', subject: approvedSubject, observedAt: at })
+  if (approval === 'label') {
+    expect(await controller.reconcile(mapping, approvedSubject, observed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
+  }
+  else {
+    expect(store.approvePullRequest({ repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review', at })).toMatchObject({ _tag: 'Approved' })
+  }
+  expect(store.hasPullRequestApproval(mapping.github, subject.number, observed.revisionId, 'review')).toBe(true)
+  expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
+  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+
+  for (const [index, change] of [{ headSha: 'new-head' }, { baseRef: 'other-target' }].entries()) {
+    const changedSubject = { ...approvedSubject, ...change }
+    const changed = store.recordObservation({ externalId: `changed:${index}`, source: 'poll', subject: changedSubject, observedAt: at })
+    if (changed._tag !== 'Inserted')
+      throw new Error('Expected a changed fork Revision.')
+    expect(await controller.reconcile(mapping, changedSubject, changed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
+    expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
+    expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+
+  const reapplied = { ...approvedSubject, baseRef: 'other-target' }
+  store.recordObservation({ externalId: 'removed', source: 'poll', subject: { ...reapplied, approvalLabels: [] }, observedAt: at })
+  const fresh = store.recordObservation({ externalId: 'reapplied', source: 'poll', subject: reapplied, observedAt: at })
+  if (fresh._tag !== 'Inserted' && fresh._tag !== 'Duplicate')
+    throw new Error('Expected a recorded fork Revision.')
+  expect(await controller.reconcile(mapping, reapplied, fresh.revisionId, new AbortController().signal)).toEqual(ok(undefined))
+  expect(store.hasPullRequestApproval(mapping.github, subject.number, fresh.revisionId, 'review')).toBe(true)
+  expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(fresh.revisionId)
+  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+})
+
+it('preserves a conflict label binding across restart before reconciliation', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'conflict-label-'))
+  const path = join(directory, 'journal.sqlite')
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ pullRequestReview: false })
+  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', approvalLabels: ['review'] })
+  let store = openJournalStore(path)
+  try {
+    store.syncRepositories([mapping], at)
+    // The label first appears on A. No controller has approved A yet.
+    store.recordPollObservation({ subject, observedAt: at })
+    store.close()
+    store = openJournalStore(path)
+    const changed = store.recordPollObservation({ subject: { ...subject, headSha: 'later-head' }, observedAt: at })
+    if (changed._tag !== 'Inserted')
+      throw new Error('Expected a changed fork Revision.')
+    const request = { repository: mapping.github, pullRequestNumber: subject.number, revisionId: changed.revisionId, kind: 'review' as const, at }
+    expect(store.approvePullRequest({ ...request, source: 'label' })).toMatchObject({ _tag: 'Rejected' })
+    expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
+    expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+    expect(store.approvePullRequest({ ...request, source: 'direct' })).toMatchObject({ _tag: 'Approved' })
+    expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(changed.revisionId)
+    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+  }
+  finally {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+it.each([
+  { mapping: { conflictResolution: false }, subject: {} },
+  { mapping: { enabled: false }, subject: {} },
+  { mapping: { ownership: 'external' as const }, subject: {} },
+  { mapping: {}, subject: { maintainerCanModify: false } },
+  { mapping: {}, subject: { draft: true } },
+  { mapping: {}, subject: { mergeState: 'clean' as const } },
+  { mapping: {}, subject: { headRef: 'main' } },
+  { mapping: {}, subject: { headRef: 'unwritable/branch' } },
+  { mapping: {}, subject: { headRepository: 'harlan-zw/example' } },
+])('rejects conflict-only Approval outside the eligible fork boundary: %j', ({ mapping: policy, subject: changes }) => {
+  const store = openJournalStore(':memory:')
+  stores.push(store)
+  const at = '2026-12-04T00:00:00.000Z'
+  const mapping = repositoryMapping({ pullRequestReview: false, ...policy })
+  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', ...changes })
+  store.syncRepositories([{ ...mapping, enabled: true }], at)
+  const observed = store.recordObservation({ externalId: 'ineligible', source: 'poll', subject, observedAt: at })
+  if (observed._tag !== 'Inserted')
+    throw new Error('Expected a recorded Revision.')
+  store.syncRepositories([mapping], at)
+  expect(store.approvePullRequest({ repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review', at })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } })
+  expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
+  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+})
 
 describe('approval controller', () => {
   it('always accepts Harlan-authored pull requests without an Approval label', async () => {
@@ -62,10 +186,11 @@ describe('approval controller', () => {
     })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor' }), 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
-    expect(body).toContain('[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) posted this automated status.')
+    expect(body).toContain('🟠 **Approval needed** · outside contributor')
     expect(body).toContain('<!-- reviewed-sha: abc123 -->')
-    expect(body).toContain('`harlan-agent-review` label')
-    expect(body).toContain('head commit `abc123`')
+    expect(body).toContain('<kbd>harlan-agent-review</kbd> label')
+    expect(body).toContain('repair of [`abc123`](https://github.com/harlan-zw/example/commit/abc123) wait for Harlan')
+    expect(body.split('\n').at(-1)).toBe('<sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated status, not Harlan\'s · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>')
   })
 
   it.each([false, true])('offers Approval only when this repository has signed webhook coverage: %s', async (enabled) => {

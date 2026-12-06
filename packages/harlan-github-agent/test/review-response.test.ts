@@ -16,7 +16,7 @@ function finding(overrides: Record<string, unknown> = {}) {
 }
 
 function review(verdict: 'sound' | 'wrong', findings: unknown[]) {
-  return JSON.stringify({ premise: { verdict, reason: 'The change keeps its intent.' }, findings, confidence: 80 })
+  return JSON.stringify({ checked: 'the changed files', notChecked: null, premise: { verdict, reason: 'The change keeps its intent.' }, findings, confidence: 80 })
 }
 
 describe('parseReviewResponse', () => {
@@ -45,9 +45,58 @@ describe('parseReviewResponse', () => {
     expect(result._tag === 'Err' && result.error).toContain(field)
   })
 
+  it.each([
+    'As an optional follow-up, query for span overlap before inserting.',
+    'Optional follow-up: query for span overlap before inserting.',
+    'Optional follow-up. As an optional follow-up, query for span overlap before inserting.',
+  ])('drops the optional follow-up prefix where the answer enters: %s', async (nextAction) => {
+    const result = await parseReviewResponse(review('sound', [finding({ impact: 40, nextAction })]))
+
+    expect(result._tag === 'Ok' && result.value.findings[0]?.nextAction).toBe('query for span overlap before inserting.')
+  })
+
+  it('keeps the casing of a command after the prefix', async () => {
+    const result = await parseReviewResponse(review('sound', [finding({ impact: 40, nextAction: 'As an optional follow-up, pnpm lint --fix the parser.' })]))
+
+    expect(result._tag === 'Ok' && result.value.findings[0]?.nextAction).toBe('pnpm lint --fix the parser.')
+  })
+
+  it('names nextAction when the prefix was the whole answer', async () => {
+    const result = await parseReviewResponse(review('sound', [finding({ impact: 40, nextAction: 'As an optional follow-up,' })]))
+
+    expect(result._tag === 'Err' && result.error).toContain('findings[0].nextAction')
+  })
+
   it('names the rule a wrong premise with no findings breaks', async () => {
     const result = await parseReviewResponse(review('wrong', []))
 
     expect(result._tag === 'Err' && result.error).toContain('wrong premise needs at least one finding')
+  })
+})
+
+describe('what the Review checked', () => {
+  const answer = (coverage: Record<string, unknown>) => JSON.stringify({ premise: { verdict: 'sound', reason: 'The change keeps its intent.' }, findings: [], confidence: 90, ...coverage })
+
+  it('keeps what the Review exercised and its largest gap, on one line each', async () => {
+    const result = await parseReviewResponse(answer({ checked: 'Timeline reads against\ndense windows', notChecked: 'the dashboard in a browser' }))
+
+    expect(result).toMatchObject({ _tag: 'Ok', value: { checked: 'Timeline reads against dense windows', notChecked: 'the dashboard in a browser' } })
+  })
+
+  it('accepts a Review that skipped nothing', async () => {
+    const result = await parseReviewResponse(answer({ checked: 'every changed file', notChecked: null }))
+
+    expect(result).toMatchObject({ _tag: 'Ok', value: { notChecked: null } })
+  })
+
+  it.each([
+    [{ notChecked: null }, 'checked must be a non-empty string'],
+    [{ checked: ' ', notChecked: null }, 'checked must be a non-empty string'],
+    [{ checked: 'every changed file' }, 'notChecked must be null or a non-empty string'],
+    [{ checked: 'every changed file', notChecked: '' }, 'notChecked must be null or a non-empty string'],
+  ])('names the coverage field a rejected answer breaks: %o', async (coverage, message) => {
+    const result = await parseReviewResponse(answer(coverage))
+
+    expect(result._tag === 'Err' && result.error).toContain(message)
   })
 })

@@ -9,8 +9,8 @@ import { choice } from 'advocaat'
 import { APPROVAL_LABELS } from './approval-labels.ts'
 import { err, ok } from './result.ts'
 import { mirrorReviewCheckRun, reviewCheckRunUpdate } from './review-check-run.ts'
-import { AUTOMATED_REVIEW_MARKER, automatedDisclosure } from './review-comment.ts'
-import { cleanLine, updatedAtLabel } from './text.ts'
+import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, statusLine } from './review-comment.ts'
+import { cleanLine } from './text.ts'
 
 export const PULL_REQUEST_TRIAGE_STATES = [
   'ADVERSARIAL_REVIEW_REQUIRED',
@@ -54,7 +54,14 @@ const SKIP_CONFIDENCE_FLOOR = 0.7
 const PROSE_FILE_PATTERN = /(?:^|\/)(?:[^/]+\.(?:md|mdx|txt)|LICENSE[^/]*|CHANGELOG[^/]*)$/i
 const PROSE_DIRECTORY_PATTERN = /^docs\//
 /** Agent instructions are behaviour, so they leave the prose set even when they end in `.md`. */
-const BEHAVIOUR_PATTERN = /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GLOSSARY\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|agent-context)\//
+const BEHAVIOUR_PATTERN = /(?:^|\/)(?:SKILL\.md|AGENTS\.md|CLAUDE\.md|GEMINI\.md|VISION\.md|GLOSSARY\.md|COPY\.md|DESIGN\.md|REVIEW\.md)$|(?:^|\/)(?:\.github|\.claude|\.codex[^/]*|\.agents|\.pulld|agent-context)\//
+/**
+ * Files GitHub, git, or Pulld read as repository policy. GitHub reads `CODEOWNERS` at
+ * the root, in `docs/`, and in `.github/`, which the instruction set already
+ * covers. git reads `.gitattributes` in any directory and `.gitmodules` at the
+ * root only. Pulld reads `.pulld.yaml` and `.pulld.yml` at the root only.
+ */
+const REPOSITORY_POLICY_PATTERN = /^(?:docs\/)?CODEOWNERS$|(?:^|\/)\.gitattributes$|^\.gitmodules$|^\.pulld\.ya?ml$/
 
 /**
  * Whether an agent reads this file as instructions.
@@ -66,8 +73,34 @@ export function isInstructionPath(path: string): boolean {
   return BEHAVIOUR_PATTERN.test(path)
 }
 
-export function isProsePath(path: string): boolean {
+/**
+ * Whether Auto merge must never merge a change to this file.
+ *
+ * It covers agent instructions, CI workflows, and repository policy files. A
+ * wrong change to one alters what every later agent, check run, or merge
+ * enforces, so no label and no Merge risk verdict lets it merge unread.
+ */
+export function isProtectedPath(path: string): boolean {
+  return isInstructionPath(path) || REPOSITORY_POLICY_PATTERN.test(path)
+}
+
+/** CI runs these. They sit in `.github/` beside agent instructions, but no agent reads them as instructions. */
+const CI_PATTERN = /(?:^|\/)\.github\/(?:workflows|actions)\//
+
+/** Why a Protected path never merges unread, as one sentence that names it. Null for any other path. */
+export function protectedPathReason(path: string): string | null {
+  const name = `\`${path}\``
+  if (CI_PATTERN.test(path))
+    return `${name} runs in CI.`
   if (isInstructionPath(path))
+    return `${name} is read as instructions by an agent.`
+  if (REPOSITORY_POLICY_PATTERN.test(path))
+    return `${name} is a Protected path.`
+  return null
+}
+
+export function isProsePath(path: string): boolean {
+  if (isProtectedPath(path))
     return false
   return PROSE_FILE_PATTERN.test(path) || PROSE_DIRECTORY_PATTERN.test(path)
 }
@@ -88,18 +121,22 @@ export function classifyPullRequestPaths(changedFiles: readonly string[]): PullR
 /**
  * The canonical comment a skip publishes. Carries the head commit marker, so
  * the next Review on a new head replaces it.
+ *
+ * Only a prose-only change reaches a skip: the path rule requires Review for
+ * every other path. The stored reason stays in small print for the audit.
  */
 export function reviewSkippedComment(headSha: string, baseSha: string, result: PullRequestTriageResult, at: string): string {
   const workflow = JSON.stringify({ _tag: 'ReviewSkipped', headSha, baseSha })
-  return `${AUTOMATED_REVIEW_MARKER}
-<!-- reviewed-sha: ${headSha} -->
-<!-- workflow-state: ${workflow} -->
-### 🤖 REVIEW SKIPPED
-
-${automatedDisclosure({ kind: 'triage', updatedAt: updatedAtLabel(at) })}
-
-- **Reason:** ${cleanLine(result.reason)}
-- **Override:** Add the \`${APPROVAL_LABELS.review}\` label to force an adversarial Review.`
+  return [
+    AUTOMATED_REVIEW_MARKER,
+    `<!-- reviewed-sha: ${headSha} -->`,
+    `<!-- workflow-state: ${workflow} -->`,
+    statusLine('work', 'Review skipped', 'prose-only change'),
+    '',
+    `<sub>${cleanLine(result.reason)} Add the <kbd>${APPROVAL_LABELS.review}</kbd> label to review it anyway.</sub>`,
+    '',
+    automatedDisclosure({ kind: 'triage', at }),
+  ].join('\n')
 }
 
 export interface PullRequestTriageController {

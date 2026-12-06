@@ -2,7 +2,7 @@ import type { Octokit } from 'octokit'
 import { describe, expect, it } from 'vitest'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { ok } from '../src/result.ts'
-import { repositoryMapping } from './fixtures.ts'
+import { repositoryMapping, testPublicText } from './fixtures.ts'
 
 const headSha = 'a'.repeat(40)
 function harness(heading = '### 🤖 READY · 95/100') {
@@ -23,6 +23,7 @@ function harness(heading = '### 🤖 READY · 95/100') {
     },
   } as unknown as Octokit
   const source = createGitHubAgentSource({
+    publicText: testPublicText,
     actorLogin: () => 'harlan-github-agent[bot]',
     ownAppId: 98114,
     createClient: () => client,
@@ -39,6 +40,9 @@ describe('reading an existing review label', () => {
     ['### 🤖 READY · 95/100', 'READY'],
     ['### 🤖 BLOCKED', 'BLOCKED'],
     ['### 🤖 REVIEW SKIPPED', 'ADVERSARIAL_REVIEW_SKIPPED'],
+    ['🟢 **Ready** · `95/100`', 'READY'],
+    ['🟠 **Blocked** · 2 issues to fix before merge', 'BLOCKED'],
+    ['⚪ **Review skipped** · documentation only', 'ADVERSARIAL_REVIEW_SKIPPED'],
     ['**PASS · 95/100 confidence**', 'READY'],
     ['**PENDING**', 'PENDING'],
     ['**BLOCKED**', 'BLOCKED'],

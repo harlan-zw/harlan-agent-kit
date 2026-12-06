@@ -21,6 +21,11 @@ const opencodeProvider: AgentProvider = {
   runTurn: () => (async function* () {})(),
 }
 
+const agyProvider: AgentProvider = {
+  name: 'agy',
+  runTurn: () => (async function* () {})(),
+}
+
 describe('agent selection parsing', () => {
   it('accepts a provider on its own and keeps every role default', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode' })
@@ -40,10 +45,12 @@ describe('agent selection parsing', () => {
     expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' } })
   })
 
-  it('accepts GLM 5.3 Flash from OpenCode Go', () => {
+  it('accepts GLM 5.3 Flash and Beam Free from OpenCode Go', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' })
+    const beam = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' })
 
     expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' } })
+    expect(beam).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' } })
   })
 
   it('rejects a model that belongs to the other provider', () => {
@@ -55,7 +62,7 @@ describe('agent selection parsing', () => {
   it('rejects an unknown provider', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'claude' })
 
-    expect(parsed).toEqual({ _tag: 'Err', error: 'Select codex or opencode as the Agent provider.' })
+    expect(parsed).toEqual({ _tag: 'Err', error: 'Select codex, opencode, or agy as the Agent provider.' })
   })
 
   it('rejects an unknown reasoning effort', () => {
@@ -106,9 +113,9 @@ describe('agent profile resolution', () => {
       { opencode: { review_fix: 'medium', issue_triage: 'low' } },
     )
 
-    expect(profile.roles.review_fix).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'medium', reasoningEffortExplicit: true })
-    expect(profile.roles.issue_triage).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'low', reasoningEffortExplicit: true })
-    expect(profile.roles.adversarial_review).toEqual({ model: 'zai-coding-plan/glm-5.3-flash', reasoningEffort: 'high' })
+    expect(profile.roles.review_fix).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'medium', reasoningEffortExplicit: true })
+    expect(profile.roles.issue_triage).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'low', reasoningEffortExplicit: true })
+    expect(profile.roles.adversarial_review).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'high' })
   })
 
   it('applies the configured Reasoning effort only to its own Agent provider', () => {
@@ -159,6 +166,7 @@ describe('agent runtime source', () => {
       providers: {
         codex: stubProvider(turnEvents({ outcome: 'resolved' }), capture),
         opencode: stubProvider(turnEvents({ outcome: 'resolved' }), capture, 'opencode'),
+        agy: agyProvider,
       },
       roleReasoningEfforts: { [provider]: { review_fix: 'low' } },
       repositoryReasoningEfforts: new Map([
@@ -206,7 +214,7 @@ describe('agent runtime source', () => {
     const runtime = createAgentRuntimeSource({
       configuredProvider: 'codex',
       maximumActiveAgents: 3,
-      providers: { codex: codexProvider, opencode: opencodeProvider },
+      providers: { codex: codexProvider, opencode: opencodeProvider, agy: agyProvider },
       selection: () => selection,
     })
 
@@ -217,7 +225,7 @@ describe('agent runtime source', () => {
     expect(before.provider).toBe(codexProvider)
     expect(before.profile.roles.issue_triage.model).toBe('gpt-6.1-sol')
     expect(after.provider).toBe(opencodeProvider)
-    expect(after.profile.roles.issue_triage.model).toBe('zai-coding-plan/glm-5.3-flash')
+    expect(after.profile.roles.issue_triage.model).toBe('opencode-go/beam-free')
   })
 })
 
@@ -234,6 +242,7 @@ describe('switching the Agent selection at runtime', () => {
         providers: {
           codex: stubProvider(turnEvents({ outcome: 'resolved' }), codex),
           opencode: stubProvider(turnEvents({ outcome: 'resolved' }), opencode, 'opencode'),
+          agy: agyProvider,
         },
         selection: store.getAgentSelection,
       }),

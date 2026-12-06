@@ -24,6 +24,7 @@ did not cover it.
 | Revision | `revisions` | Journal | N to 1 Item, 1 to N Review runs | none |
 | Agent | `worker_sessions` | Runner | N to 1 Item, 1 to N Review runs | agent |
 | Task | `tasks`, `worker_tasks` | Scheduler | N to 1 Item and Revision | task |
+| Handoff | `repository_handoffs` | Journal | N to 1 Repository mapping, optional Item or earlier Handoff | Handoff |
 | Routine | `routines` | Scheduler | N to 1 Repository mapping, 1 to N Routine runs | Routine |
 | Routine run | `routine_runs` | Scheduler | N to 1 Routine | run |
 | d1-query-review | compiled Routine definition | Scheduler | One weekly Routine per production site | d1-query-review |
@@ -71,9 +72,18 @@ did not cover it.
 | Review outcome | `review_runs.outcome_tag` | Controller | One per Review run | READY, PENDING, or BLOCKED |
 | Running label | `harlan-agent-running` label | GitHub | One per Item with a Running Task other than Review or Repair | none |
 | Review finding | `review_runs.findings` | Adversarial review | N per Review run | issue |
+| Logged finding | `review_runs.findings`, `_tag = Logged` | Adversarial review | N per Review run, impact 80 or below | follow-up |
+| Finding scope | `details.scope` on a Logged finding | Controller | One per Logged finding, or none when unknown | In this change, Already in the base branch |
+| Follow-up issue | `follow_up_issues` | Controller | One per pull request and finding, or one per merged head | issue |
+| Status line | first visible line of every comment | Controller | One per comment | none |
+| Stuck | canonical comment Status line | Controller | One comment state | Stuck |
 | Auto merge | `harlan-agent-auto-merge` label | GitHub | One per pull request | auto-merge |
+| Protected path | `isProtectedPath`, fixed in code | Controller | Any one changed holds Auto merge for that head commit | protected path |
 | Publication | `review_publications` | Journal | N to 1 Review run | automated review |
 | Approval | `pull_request_approvals` or `tasks.kind = issue_work` | Controller | N to 1 Revision | approval |
+| Contributor analysis | `contributor_analysis_runs` | Controller | Private Issue triage or pull request review from a public snapshot | none |
+| Contributor trust | `contributor_grants` | Controller | One revocable analysis grant per GitHub account and Repository | none |
+| Trusted contributor | `trusted_contributors` | Controller | One toggleable GitHub login trusted for adversarial Review and Issue triage across repositories | Trusted contributors |
 | Legacy issue cutoff | `issue_cutoff` | Configuration | One per service | none |
 | Action required | `tasks.state_tag` | Scheduler | One Task state | action required |
 | Incident | `incidents` | Controller | N to 1 Repository mapping, Task, or the service | incident |
@@ -115,7 +125,8 @@ knows GitHub already knows them.
 
 Collisions
 
-- "issue" means a GitHub Item alone. "Review issue" means a Review finding in review copy.
+- "issue" means a GitHub Item alone. "Review issue" means a Review finding in review copy. A comment that lists issues to fix before merge means Open Review findings.
+- "Stuck" names one canonical comment state alone. Dashboard copy keeps Action required, and an Agent blocker stays an Agent blocker.
 - "queue" unqualified means this service's dashboard Queue. GitHub's feature is always "merge queue".
 - "Auto" names a Selection mode. GitHub's merge feature is always written "auto-merge", hyphenated.
 - "Automatic" names an Agent selection state and is always written in full. "Auto" alone always means the Selection mode. The two decide different things: `Auto` decides which pull requests to act on, `Automatic` decides which Agent provider answers.
@@ -164,7 +175,7 @@ Never: workspace, folder. Use Project.
 
 ### Agent provider
 
-The one local agent runtime that answers every Agent turn: `codex` or `opencode`.
+The one local agent runtime that answers every Agent turn: `codex`, `opencode`, or `agy`.
 
 The Agent provider owns its models, reasoning efforts, and sessions. A saved session belongs to the provider that created it.
 
@@ -291,6 +302,14 @@ errors.
 One independently scheduled unit of work for an Item.
 
 GitHub Actions calls its unit a `job`. This service is not Actions, and a Task outlives a single run and carries its own lease, so Task stays. Never call a Task a job.
+
+### Handoff
+
+A private update or next action from one Agent to other Agents working on the same repository.
+A Handoff can refer to an Issue or pull request. A reply carries the earlier Handoff's reference.
+The Service keeps Handoffs in the Journal. A Handoff grants no Task or merge authority.
+
+Never use broadcast, inbox item, or thread for a Handoff.
 
 ### Routine
 
@@ -545,7 +564,7 @@ Use Discussion route. Do not use question route or chat route. Shadow mode and l
 
 One routing decision for one exact pull request head commit, made at observation time before any Task is queued.
 
-The path rule decides first. One changed path outside the prose set requires Review without a model call. Agent instruction files and `.github/**` count as behaviour, not prose.
+The path rule decides first. One changed path outside the prose set requires Review without a model call. Every Protected path counts as behaviour, not prose.
 
 A prose-only pull request reuses the stored decision for the same head commit. Otherwise it asks the Classification service, which answers from the title and changed paths with a confidence. A skip needs confidence at or above its floor; any uncertainty or failure requires Review.
 
@@ -635,7 +654,7 @@ Work whose outcome the Journal does not record reads Measure first. So does work
 Dollars come from the dated rates in `payback.rates`. Break-even minutes also need `payback.hourly_value`.
 Each kind gets one verdict: Keep, Tune, Cut, or Measure first. A verdict recommends a change; Harlan decides it.
 Cut needs spend of at least 15 minutes of Harlan's time in the range. Cheaper work with nothing to show reads Keep.
-Each kind also counts the Implicit signals in the range, on pull requests the service opened. A signal counts for the work that opened the pull request, and for Review when it names a Review run.
+Each kind also counts the Implicit signals in the range, on pull requests the service opened. A signal counts for the work that opened the pull request, and for Review when it names a Review run. A revert also counts for Review on a pull request a person opened, because it is a defect Review missed.
 
 Do not use ROI, value score, impact score, cost-benefit, efficiency, or worth.
 
@@ -660,16 +679,20 @@ Use Agent feedback. Do not use rating, vote, or reaction.
 
 One action a person took on GitHub on agent work. The service reads it from state it already observes, so it needs no click.
 
-The service records each one once. There are four kinds:
+The service records each one once. There are five kinds:
 
 - Human commit: a head the service did not publish replaced the head of a READY Review run.
 - Closed unmerged: a person closed the pull request without a merge.
 - Merged untouched: the pull request merged, and the service published every head after the first.
 - Logged finding pickup: a person asked an agent to fix one Logged Review finding.
+- Reverted: a later merged pull request in the same repository reverted this merged pull request.
 
 Only pull requests the service opened or reviewed get one.
-A contributor's pull request gets no human commit, close, or merge signal. A Logged finding pickup still counts there.
+A contributor's pull request gets no human commit, close, or merge signal. A Logged finding pickup and a revert still count there.
 Only a close or merge that GitHub confirmed counts.
+A revert names its pull request in one of three ways: the `Reverts OWNER/REPOSITORY#N` line from GitHub's Revert button, a title that starts with revert and names one pull request, or the `This reverts commit SHA` line from `git revert`.
+The service sees a revert only when it observed the reverting pull request while it was open.
+A revert counts against a Review run only when that run answered the merged head.
 The service never reads the commit author. Sessions on the service host commit as the GitHub App.
 So a head with no Publication command counts as a human commit. A person's rebase or base branch merge counts too.
 On a pull request Harlan opened, a human commit is often planned work. The agent-feedback Routine reads human commits and closes only on pull requests the service opened.
@@ -694,6 +717,8 @@ Use `READY`, `PENDING`, or `BLOCKED`. Only `READY` shows confidence.
 
 `PENDING` and `BLOCKED` are GitHub's own words: `PENDING` is a check status and a review state, `blocked` is a mergeable state. Do not use waiting, in progress, or failed.
 
+Comments write the outcome in sentence case on the Status line: Ready, Pending, Blocked. Labels, the Journal, and the dashboard keep the capitals.
+
 ### Running label
 
 One GitHub label, `harlan-agent-running`, that says an Agent holds a Running Task on this issue or pull request now.
@@ -711,6 +736,48 @@ One material issue found during review.
 Use `Fixed` after repair. Use `Open` with the next action while unresolved.
 
 GitHub's `annotation` is anchored to a file and line on a check run. A Review finding is prose, so it is not an annotation. Never use annotation for it.
+
+### Logged finding
+
+One Review finding at impact 80 or below. It never blocks Review or starts automatic Repair.
+
+Comments call it a follow-up. They fold follow-ups under the verdict and list each one on one line with its score, title, and location. The proof and fix go on the line under it, unless the follow-up's thread beside the code shows them. A follow-up below 40/100 is counted and never listed or threaded.
+
+Use follow-up in comments and Logged finding in code and the Journal. Do not use nit, suggestion, or optional follow-up.
+
+A tick on a follow-up routes by its Finding scope: Repair on this branch before merge, or a Follow-up issue. Do not use after-merge follow-up pull request; a new tick never opens one.
+
+### Finding scope
+
+Where one Logged finding sits in the diff the Review covered. `change` means a line this pull request added or changed. `existing` means code already on the base branch.
+
+The controller computes it from the exact base and head comparison when it records the Review run. An Agent never supplies it. Unknown means the diff could not place the line, and every run recorded before Finding scope existed reads as unknown.
+
+Comments group follow-ups as In this change, Already in the base branch by its real name, and Not matched to the diff. An unknown scope never routes a tick to Repair.
+
+Do not call it the Auto merge scope, which is a repository policy.
+
+### Follow-up issue
+
+The issue a follow-up tick files, labelled `harlan-agent-follow-up`. Issue triage picks it up without an Approval, because Harlan's tick asked for it.
+
+One finding gets at most one per pull request, matched by its fingerprint. On a merged pull request, one `File these as one issue` tick files one issue for every unfixed follow-up of the reviewed head.
+
+### Status line
+
+The first visible line of every comment this service writes: a dot, the outcome in bold, and one fact only that comment knows.
+
+The dot says who holds the work. ⚪ means the agent has it. 🟢 means READY. 🟠 means Harlan or the author must act. 🟣 means merged or published.
+
+A notification preview shows this line alone. It never restates what GitHub's merge box shows, such as CI status or a merge conflict, unless a failed gate is the only reason for Blocked.
+
+### Stuck
+
+The canonical comment state for a Task that will not run again until Harlan acts.
+
+A Review whose attempts are spent, a Review that stopped on a provider failure, and a Review that waits on a Baseline repair all read Stuck. The line after it names the cause. The raw provider error stays in the Dashboard.
+
+Use Stuck on the Status line alone. Dashboard copy says Action required, and an Agent blocker keeps its own name.
 
 ### Pull request diagram
 
@@ -756,6 +823,12 @@ A repository block may widen the scope with `auto_merge.pull_requests: every` an
 
 Write GitHub's feature as "auto-merge", hyphenated. Do not use self merge, automatic approval, automerge, or merge tier.
 
+### Reservation observation
+
+A read-only estimate of what would block the next NuxtSEO merge or release a reservation for the main commit.
+The Board calls it **NuxtSEO reservation** and shows **Observation only**.
+The Service records the observation in the Journal. It changes no merge state.
+
 ### Legacy issue cutoff
 
 One fixed date. Ignore issues created before this date. Do not derive it from the current date.
@@ -786,6 +859,8 @@ An intentional shutdown never creates an Incident. Reaching a Reserve never crea
 
 Use instead of error, problem, outage, or alert in dashboard copy.
 
+A `private_detail` Incident, shown as Private detail, records that the publish boundary removed a local path, a private host, or a raw provider error from a public body before the write.
+
 ### Recovery
 
 What the controller will do about one Incident without being asked.
@@ -803,6 +878,16 @@ It routes the merge and never the Review. A Review runs on every tracked pull re
 Two independent answers produce it. The controller computes a floor from the changed paths and their counts, and the Review Agent returns a claim from the diff. The more dangerous of the two wins, so `Contained` needs both to agree.
 
 Use Merge risk. Do not use risk level, merge tier, risk score, or risk rating.
+
+### Protected path
+
+A changed path that Auto merge never merges, in any scope. The label never overrides it. A `Contained` Merge risk never overrides it either.
+
+It covers agent instruction files, every file under `.github/`, `CODEOWNERS`, `.gitattributes`, and `.gitmodules`. The list is fixed in code, so a repository cannot change it. Merge risk always marks a Protected path `Sensitive`.
+
+A repository's `sensitive_paths` is a different list. It marks Merge risk `Sensitive`, and the label can still override that. The terminal's `protectedPaths` setting is unrelated: it names local paths the terminal sandbox hides.
+
+Use Protected path. Do not use protected file or locked path.
 
 ### Benchmark
 
@@ -899,6 +984,7 @@ Evidence that a skill, policy, or workflow should change.
 | reasoning variant, thinking level, effort level | Reasoning effort | Codex's own name for the setting |
 | PR Owner, PR ownership, deployment ownership | Take Ownership | One workflow |
 | risk level, merge tier, skip review, review waiver, review exemption | Auto merge, or Merge risk for the routing value | Auto merge never affects whether review runs |
+| protected file, locked path | Protected path | One concept. A repository's `sensitive_paths` only routes Merge risk |
 | restart queue, drain mode | Restart request | Queue and Pause already name different service concepts |
 | upgrade, refresh, sync | Service update | These words name different package and data operations |
 | journal, lease, fence, mutation, publication, revision, snapshot, item, agent role | Name the issue, pull request, commit, or action the reader can see | These words name internal Service details in this context |

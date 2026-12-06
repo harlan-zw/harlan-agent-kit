@@ -1,8 +1,38 @@
 import type { AgentRuntimeSource } from '../src/agent-profile.ts'
 import type { AgentEvent, AgentProvider, AgentProviderName, AgentTurnRequest } from '../src/agent-provider.ts'
+import type { HeadChangedFiles } from '../src/auto-merge.ts'
+import type { ChangedFile } from '../src/finding-scope.ts'
+import type { ChangedLinesReader } from '../src/github-changed-lines.ts'
+import type { PublicTextGuard } from '../src/public-text.ts'
 import type { AgentProfile, DashboardSnapshot, GitHubIssueItem, GitHubPullRequestItem, RepositoryMapping } from '../src/types.ts'
 import type { GitHubOwnershipEvidence } from '../src/worker-github-evidence.ts'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
+import { comparedChangedFiles } from '../src/auto-merge.ts'
+import { ok } from '../src/result.ts'
+import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
+
+/** One changed file in a GitHub comparison. Pass the old path for a rename. */
+export function comparedFile(path: string, previousPath: string | null = null): ChangedFile {
+  return { _tag: 'Changed', path, previousPath, added: new Set([1]) }
+}
+
+/** A complete comparison of the fixture pull request's base and head. The default is one ordinary source file. */
+export function headChangedFiles(files: ChangedFile[] = [comparedFile('src/index.ts')], commits = { baseSha: 'base123', headSha: 'abc123' }): HeadChangedFiles {
+  return comparedChangedFiles(commits, ok({ files, complete: true }))
+}
+
+/** A reader that finds the same changed files between any two commits. */
+export function changedLinesSource(files: ChangedFile[] = [comparedFile('src/index.ts')]): ChangedLinesReader {
+  return async () => ok({ files, complete: true })
+}
+
+/** A guard with nothing to redact, for tests about something other than private details. */
+export const testPublicText: PublicTextGuard = {
+  details: { paths: [], hosts: [] },
+  report: () => {
+    throw new Error('A test without private details reported a redaction.')
+  },
+}
 
 /** One fixed Agent runtime, for a worker that never switches mid test. */
 export function agentRuntime(profile: AgentProfile, provider: AgentProvider): AgentRuntimeSource {
@@ -25,6 +55,7 @@ export function repositoryMapping(overrides: Partial<RepositoryMapping> = {}): R
     conflictResolution: true,
     takeOwnership: { _tag: 'Disabled' },
     autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    reviewPolicy: BUILTIN_REVIEW_POLICIES.balanced,
     ...overrides,
   }
 }
@@ -111,10 +142,11 @@ export function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): D
     agentProfile: CODEX_AGENT_PROFILE,
     agentSelection: { _tag: 'FollowsConfiguration' },
     agentStart: { _tag: 'WritesDisabled' },
-    agentProviderOrder: ['opencode', 'codex'],
+    agentProviderOrder: ['opencode', 'codex', 'agy'],
     agentModels: {
       codex: ['gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
       opencode: ['zai-coding-plan/glm-5.3-flash'],
+      agy: ['gemini-3.8-flash-medium', 'gemini-4-hydrogen-high'],
     },
     reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
     providerCapacities: [],

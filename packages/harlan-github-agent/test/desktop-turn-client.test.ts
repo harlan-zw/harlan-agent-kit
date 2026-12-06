@@ -1,7 +1,71 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { createDesktopTurnLease } from '../src/desktop-turn-client.ts'
+import { createDesktopTurnLease, readDesktopControllerResponse } from '../src/desktop-turn-client.ts'
 
 afterEach(() => vi.useRealTimers())
+
+it('ends a rejected event request even while heartbeats succeed', async () => {
+  vi.useFakeTimers()
+  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop: vi.fn(), now: Date.now })
+  const send = vi.fn(() => readDesktopControllerResponse(
+    Response.json({ message: 'Desktop event is unsupported.' }, { status: 400 }),
+    '/api/desktop/events',
+  ))
+  const outcome = vi.fn()
+  const pending = lease.request(send).catch(outcome)
+  try {
+    await lease.heartbeat(async () => ({ active: true }))
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(send).toHaveBeenCalledOnce()
+    expect(outcome).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'The Controller rejected /api/desktop/events with HTTP 400. Desktop event is unsupported.',
+    }))
+  }
+  finally {
+    lease.close()
+    await pending
+  }
+})
+
+it('stops the Agent when the Controller rejects its heartbeat', async () => {
+  vi.useFakeTimers()
+  const stop = vi.fn()
+  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop, now: Date.now })
+  const send = vi.fn(() => readDesktopControllerResponse<{ active: boolean }>(
+    new Response(null, { status: 403 }),
+    '/api/desktop/heartbeat',
+  ))
+  const pending = lease.heartbeat(send)
+  try {
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(stop).toHaveBeenCalledOnce()
+    expect(lease.signal.reason).toMatchObject({
+      message: 'The Controller rejected /api/desktop/heartbeat with HTTP 403.',
+    })
+    expect(send).toHaveBeenCalledOnce()
+  }
+  finally {
+    lease.close()
+    await pending
+  }
+})
+
+it.each([408, 425, 429, 502])('retries HTTP %s within the lease', async (status) => {
+  vi.useFakeTimers()
+  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop: vi.fn(), now: Date.now })
+  const send = vi.fn<() => Promise<{ accepted: boolean } | null>>()
+    .mockImplementationOnce(() => readDesktopControllerResponse(new Response(null, { status }), '/api/desktop/events'))
+    .mockResolvedValueOnce({ accepted: true })
+  const pending = lease.request(send)
+  const result = expect(pending).resolves.toEqual({ accepted: true })
+  try {
+    await vi.advanceTimersByTimeAsync(250)
+    await result
+    expect(send).toHaveBeenCalledTimes(2)
+  }
+  finally {
+    lease.close()
+  }
+})
 
 it('recovers one failed heartbeat while its authority lease remains live', async () => {
   vi.useFakeTimers()

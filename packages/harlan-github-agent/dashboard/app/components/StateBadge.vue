@@ -20,7 +20,7 @@ const toneClass = {
 </script>
 
 <template>
-  <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-sm font-medium" :class="[toneClass[tone], uppercase ? 'uppercase tracking-wide' : undefined]">
+  <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium" :class="[toneClass[tone], uppercase ? 'uppercase tracking-wide' : undefined]">
     <LiveDot :tone="tone" />
     <span>{{ label }}</span>
     <span v-if="confidence !== undefined" class="font-mono font-normal text-dimmed normal-case tracking-normal">{{ confidence }}</span>

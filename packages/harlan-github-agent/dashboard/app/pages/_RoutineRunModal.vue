@@ -27,7 +27,7 @@ watch([provider, open], ([, value]) => {
     return
   model.value = models.value.find(value => value === 'gpt-6.1-sol') ?? models.value.find(value => value === snapshot.value.agentProfile.roles.routine_scan.model) ?? models.value[0]
   if (provider.value === 'opencode' && !hasSpendableCapacity(selectedModelCapacity(snapshot.value, 'opencode', model.value), capacity.value.reservePercent) && snapshot.value.agentModelCapacities?.opencodeGo._tag === 'Unpublished')
-    model.value = models.value.find(value => value === 'opencode-go/glm-5.3-flash') ?? model.value
+    model.value = models.value.find(value => value === 'opencode-go/beam-free') ?? models.value.find(value => value === 'opencode-go/glm-5.3-flash') ?? model.value
   reasoningEffort.value = provider.value === 'codex' ? 'medium' : 'high'
   error.value = undefined
 })
@@ -62,7 +62,7 @@ async function submit(): Promise<void> {
           Applies to this scan only.
         </p>
         <UFormField label="Agent provider" required>
-          <USelect v-model="provider" :items="[{ label: 'Codex', value: 'codex' }, { label: 'OpenCode', value: 'opencode' }]" aria-label="Agent provider" class="min-h-11 w-full" :disabled="pending" />
+          <USelect v-model="provider" :items="[{ label: 'Codex', value: 'codex' }, { label: 'OpenCode', value: 'opencode' }, { label: 'Antigravity', value: 'agy' }]" aria-label="Agent provider" class="min-h-11 w-full" :disabled="pending" />
         </UFormField>
         <UFormField label="Model" required>
           <USelect v-model="model" :items="models" aria-label="Model" class="min-h-11 w-full" :disabled="pending" />
