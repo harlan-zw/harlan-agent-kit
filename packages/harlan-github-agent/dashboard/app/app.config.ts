@@ -194,11 +194,20 @@ export default defineAppConfig({
       },
       variants: {
         size: {
-          md: { label: 'px-2 py-1.5 gap-1.5', item: 'px-2 py-1.5 text-sm/5 gap-2', itemLeadingIcon: 'size-4', itemTrailingIcon: 'size-4' },
+          md: {
+            label: 'px-2 py-1.5 gap-1.5',
+            item: 'px-2 py-1.5 text-sm/5 gap-2',
+            itemLeadingIcon: 'size-4',
+            itemTrailingIcon: 'size-4',
+          },
         },
       },
       compoundVariants: [
-        { color: 'error', active: false, class: { item: 'status-error data-highlighted:before:bg-error/10', itemLeadingIcon: 'status-error' } },
+        {
+          color: 'error',
+          active: false,
+          class: { item: 'status-error data-highlighted:before:bg-error/10', itemLeadingIcon: 'status-error' },
+        },
       ],
       defaultVariants: {
         size: 'md',

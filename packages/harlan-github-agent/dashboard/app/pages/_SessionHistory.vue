@@ -14,7 +14,9 @@ const route = useRoute()
 const terminalHost = useTerminalHost()
 const { readOnly, controllerPath } = terminalHost
 const { snapshot } = useDashboard()
-const selectedLogId = computed(() => typeof route.query.task === 'string' ? route.query.task : undefined)
+const selectedLogId = computed(() => typeof route.query.task === 'string'
+  ? route.query.task
+  : undefined)
 const logSelection = shallowRef<AgentLogSelection>({ _tag: 'Unselected' })
 const logs = computed(() => agentLogs(snapshot.value).filter(log => (log.host === host.value || log.host === null) && `${log.repository} ${log.title}`.toLowerCase().includes(filter.value.toLowerCase())))
 watch([snapshot, selectedLogId], () => {
@@ -27,7 +29,12 @@ const loadFailure = ref('')
 const pending = ref(false)
 const host = useSessionStorage<SessionHost>('agent-session-history-host', 'desktop', {
   initOnMounted: true,
-  serializer: { read: value => value === 'hogwild' ? 'hogwild' : 'desktop', write: value => value },
+  serializer: {
+    read: value => value === 'hogwild'
+      ? 'hogwild'
+      : 'desktop',
+    write: value => value,
+  },
 })
 const filter = ref('')
 const sidebarOpen = ref(false)
@@ -72,7 +79,12 @@ function onScroll(): void {
   const element = conversation.value
   if (!element)
     return
-  following.value = sessionFollowOnScroll({ geometry: element, lastWriteTop, previousTop, following: following.value })
+  following.value = sessionFollowOnScroll({
+    geometry: element,
+    lastWriteTop,
+    previousTop,
+    following: following.value,
+  })
   previousTop = element.scrollTop
   atBottom.value = sessionDistanceFromBottom(element) <= 32
   if (selected.value)
@@ -129,7 +141,12 @@ async function refresh(): Promise<void> {
 async function selectSession(id?: string): Promise<void> {
   sidebarOpen.value = false
   failure.value = undefined
-  await navigateTo({ path: '/sessions', query: id ? { view: 'history', session: id } : { view: 'history' } })
+  await navigateTo({
+    path: '/sessions',
+    query: id
+      ? { view: 'history', session: id }
+      : { view: 'history' },
+  })
 }
 
 async function selectHost(value: SessionHost): Promise<void> {
@@ -140,7 +157,10 @@ async function selectHost(value: SessionHost): Promise<void> {
 
 async function watchLogs(id: string): Promise<void> {
   sidebarOpen.value = false
-  await navigateTo({ path: '/sessions', query: { view: 'history', task: id } })
+  await navigateTo({
+    path: '/sessions',
+    query: { view: 'history', task: id },
+  })
 }
 
 watch(() => logSelection.value, (selection) => {
@@ -151,7 +171,10 @@ watch(() => logSelection.value, (selection) => {
 function remember(session: DesktopSession): void {
   if (!data.value)
     return
-  data.value.sessions = [session, ...data.value.sessions.filter(value => value.id !== session.id)]
+  data.value.sessions = [
+    session,
+    ...data.value.sessions.filter(value => value.id !== session.id),
+  ]
 }
 
 async function stop(): Promise<void> {
@@ -170,8 +193,11 @@ async function stop(): Promise<void> {
     remember(session)
     stopConfirm.value = false
   }).catch((error: unknown) => {
-    if (selected.value?.id === sessionId)
-      failure.value = { message: sessionFailureMessage(error, 'Could not stop the Agent. Retry.') }
+    if (selected.value?.id === sessionId) {
+      failure.value = {
+        message: sessionFailureMessage(error, 'Could not stop the Agent. Retry.'),
+      }
+    }
   })
   pending.value = false
 }

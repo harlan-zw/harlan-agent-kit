@@ -20,15 +20,24 @@ function sweep(options: {
         return Promise.resolve(result)
       },
     },
-    repositories: [repositoryMapping()],
-    store: { listRunningTaskItems: () => options.running, mayWriteRepository: () => options.mayWrite ?? true },
+    repositories: [
+      repositoryMapping(),
+    ],
+    store: {
+      listRunningTaskItems: () => options.running,
+      mayWriteRepository: () => options.mayWrite ?? true,
+    },
   }, new AbortController().signal)
   return { cleared, run }
 }
 
 describe('clearAbandonedRunningLabels', () => {
   it('asks nothing of a repository the controller may not write to', async () => {
-    const { cleared, run } = sweep({ labelled: [24], running: [], mayWrite: false })
+    const { cleared, run } = sweep({
+      labelled: [24],
+      running: [],
+      mayWrite: false,
+    })
 
     const results = await run()
 
@@ -37,18 +46,28 @@ describe('clearAbandonedRunningLabels', () => {
   })
 
   it('takes the label off an item a dead process left it on', async () => {
-    const { cleared, run } = sweep({ labelled: [24, 25], running: [] })
+    const { cleared, run } = sweep({
+      labelled: [24, 25],
+      running: [],
+    })
 
     const results = await run()
 
     expect(cleared).toEqual([24, 25])
-    expect(results).toEqual([ok({ repository: 'harlan-zw/example', cleared: [24, 25] })])
+    expect(results).toEqual([
+      ok({
+        repository: 'harlan-zw/example',
+        cleared: [24, 25],
+      }),
+    ])
   })
 
   it('leaves the label on an item an agent is still working', async () => {
     const { cleared, run } = sweep({
       labelled: [24, 25],
-      running: [{ repository: 'harlan-zw/example', itemNumber: 25 }],
+      running: [
+        { repository: 'harlan-zw/example', itemNumber: 25 },
+      ],
     })
 
     await run()
@@ -59,7 +78,9 @@ describe('clearAbandonedRunningLabels', () => {
   it('matches the repository however GitHub cases it', async () => {
     const { cleared, run } = sweep({
       labelled: [24],
-      running: [{ repository: 'Harlan-ZW/Example', itemNumber: 24 }],
+      running: [
+        { repository: 'Harlan-ZW/Example', itemNumber: 24 },
+      ],
     })
 
     await run()
@@ -74,7 +95,9 @@ describe('clearAbandonedRunningLabels', () => {
       clear: () => err('GitHub returned 403.'),
     })
 
-    expect(await run()).toEqual([err('harlan-zw/example#24: GitHub returned 403.')])
+    expect(await run()).toEqual([
+      err('harlan-zw/example#24: GitHub returned 403.'),
+    ])
   })
 
   it('writes nothing when no item carries the label', async () => {

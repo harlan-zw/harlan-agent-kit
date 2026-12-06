@@ -103,7 +103,15 @@ export function reviewCheckRunUpdate(command: {
     return null
   const headline = canonicalCommentHeadline(command.body) ?? 'Review'
   const title = headline.slice(0, CHECK_OUTPUT_TITLE_LIMIT)
-  if (command.phase === 'terminal')
-    return { _tag: 'Completed', title, conclusion: command.desiredOutcome === 'READY' ? 'success' : 'neutral', completedAt: at }
+  if (command.phase === 'terminal') {
+    return {
+      _tag: 'Completed',
+      title,
+      conclusion: command.desiredOutcome === 'READY'
+        ? 'success'
+        : 'neutral',
+      completedAt: at,
+    }
+  }
   return { _tag: 'Running', title }
 }

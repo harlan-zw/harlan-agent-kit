@@ -13,9 +13,15 @@ function kitSummaryPreset() {
   return {
     ...preset,
     tasks: preset.tasks.map((task) => {
-      if (task.uses === 'changes.summarize')
-        return { ...task, with: { ...task.with, instructions: KIT_SUMMARY_INSTRUCTIONS } }
-      return task.uses === 'changes.comment' ? { ...task, uses: 'kit.summary.publish' } : task
+      if (task.uses === 'changes.summarize') {
+        return {
+          ...task,
+          with: { ...task.with, instructions: KIT_SUMMARY_INSTRUCTIONS },
+        }
+      }
+      return task.uses === 'changes.comment'
+        ? { ...task, uses: 'kit.summary.publish' }
+        : task
     }),
   }
 }
@@ -36,7 +42,12 @@ export async function createKitHost(options: KitHostOptions) {
   const key = await loadKitAppPrivateKey(settings.value.github.privateKeyPath)
   if (key._tag === 'Err')
     return key
-  const client = options.client ?? createGitHubClient({ auth: createGitHubAppAuth({ appId: Number(settings.value.github.appId), privateKey: key.value }) })
+  const client = options.client ?? createGitHubClient({
+    auth: createGitHubAppAuth({
+      appId: Number(settings.value.github.appId),
+      privateKey: key.value,
+    }),
+  })
   const repository = await client.repository(KIT_REPOSITORY)
   if (repository._tag === 'Err')
     return repository
@@ -45,28 +56,75 @@ export async function createKitHost(options: KitHostOptions) {
   const providerKind = (options.env.PULLD_KIT_PROVIDER ?? 'claude').trim().toLowerCase()
   const acpCommand = (options.env.PULLD_KIT_ACP_COMMAND ?? '').trim()
   const selectedProvider = providerKind === 'acp' && acpCommand
-    ? { _tag: 'Acp' as const, command: acpCommand, args: (options.env.PULLD_KIT_ACP_ARGS ?? '').trim() ? (options.env.PULLD_KIT_ACP_ARGS ?? '').trim().split(/\s+/) : [], model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144, allowTools: true }
-    : { _tag: 'Claude' as const, command: 'claude', model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144 }
+    ? {
+        _tag: 'Acp' as const,
+        command: acpCommand,
+        args: (options.env.PULLD_KIT_ACP_ARGS ?? '').trim()
+          ? (options.env.PULLD_KIT_ACP_ARGS ?? '').trim().split(/\s+/)
+          : [],
+        model: options.model,
+        timeoutMs: 180000,
+        maxResponseBytes: 1048576,
+        maxInputBytes: 262144,
+        allowTools: true,
+      }
+    : {
+        _tag: 'Claude' as const,
+        command: 'claude',
+        model: options.model,
+        timeoutMs: 180000,
+        maxResponseBytes: 1048576,
+        maxInputBytes: 262144,
+      }
   const enableWorktreeReview = options.env.PULLD_KIT_WORKTREE_REVIEW === '1'
   const setup = {
     settings: settings.value,
     repository: repository.value.ref,
     stateDir: options.stateDir,
     provider: selectedProvider,
-    presets: { summary: kitSummaryPreset(), review: adversarialReviewPreset() },
+    presets: {
+      summary: kitSummaryPreset(),
+      review: adversarialReviewPreset(),
+    },
     enableWorktreeReview,
   }
   const candidate = buildKitPulldConfig(setup)
   if (candidate._tag === 'Err')
     return candidate
   const paths = await mkdir(candidate.value.stateDir, { recursive: true, mode: 0o700 }).then(async () => {
-    const [stateDir, legacyDirectory, checkout] = await Promise.all([realpath(candidate.value.stateDir), realpath(dirname(settings.value.storagePath)), realpath(settings.value.repository.checkout)])
+    const [stateDir, legacyDirectory, checkout] = await Promise.all([
+      realpath(candidate.value.stateDir),
+      realpath(dirname(settings.value.storagePath)),
+      realpath(settings.value.repository.checkout),
+    ])
     return { stateDir, legacyDirectory, checkout }
   }).then(value => ({ _tag: 'Ok' as const, value }), () => err({ _tag: 'Configuration', message: 'Cannot resolve the Pulld state, Service database, or repository directories.' }))
   if (paths._tag === 'Err')
     return paths
-  const config = buildKitPulldConfig({ ...setup, stateDir: paths.value.stateDir, settings: { ...settings.value, repository: { ...settings.value.repository, checkout: paths.value.checkout }, storagePath: join(paths.value.legacyDirectory, basename(settings.value.storagePath)) } })
+  const config = buildKitPulldConfig({
+    ...setup,
+    stateDir: paths.value.stateDir,
+    settings: {
+      ...settings.value,
+      repository: { ...settings.value.repository, checkout: paths.value.checkout },
+      storagePath: join(paths.value.legacyDirectory, basename(settings.value.storagePath)),
+    },
+  })
   if (config._tag === 'Err')
     return config
-  return createPulld({ config: config.value, client, ...(options.provider ? { provider: options.provider } : {}), env: { ...options.env, [KIT_PRIVATE_KEY_ENV]: key.value }, taskTypes: createKitTaskTypes(), authorizeRun: createKitRunAuthorizer({ configurationPath: options.configurationPath, settings: settings.value, repository: repository.value.ref, client }) })
+  return createPulld({
+    config: config.value,
+    client,
+    ...(options.provider
+      ? { provider: options.provider }
+      : {}),
+    env: { ...options.env, [KIT_PRIVATE_KEY_ENV]: key.value },
+    taskTypes: createKitTaskTypes(),
+    authorizeRun: createKitRunAuthorizer({
+      configurationPath: options.configurationPath,
+      settings: settings.value,
+      repository: repository.value.ref,
+      client,
+    }),
+  })
 }

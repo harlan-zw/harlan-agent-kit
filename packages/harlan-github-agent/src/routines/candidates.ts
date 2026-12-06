@@ -42,7 +42,14 @@ const CANDIDATE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['fingerprint', 'title', 'target', 'claim', 'verification', 'estimatedChangedFiles'],
+        required: [
+          'fingerprint',
+          'title',
+          'target',
+          'claim',
+          'verification',
+          'estimatedChangedFiles',
+        ],
         properties: {
           fingerprint: {
             type: 'string',
@@ -121,7 +128,9 @@ function parseCandidates(input: unknown): Result<RoutineScanResponse, string> {
   for (const value of input.candidates) {
     if (!isRecord(value))
       return err('Each Candidate needs a fingerprint, target, claim, verification, and positive file estimate.')
-    const fingerprint = typeof value.fingerprint === 'string' ? canonicalFingerprint(value.fingerprint) : ''
+    const fingerprint = typeof value.fingerprint === 'string'
+      ? canonicalFingerprint(value.fingerprint)
+      : ''
     if (fingerprint === ''
       || typeof value.target !== 'string' || value.target.trim() === ''
       || typeof value.claim !== 'string' || value.claim.trim() === ''
@@ -132,7 +141,9 @@ function parseCandidates(input: unknown): Result<RoutineScanResponse, string> {
     }
     candidates.push({
       fingerprint,
-      title: typeof value.title === 'string' && value.title.trim() !== '' ? value.title : value.claim,
+      title: typeof value.title === 'string' && value.title.trim() !== ''
+        ? value.title
+        : value.claim,
       target: value.target,
       claim: value.claim,
       verification: value.verification,
@@ -143,9 +154,13 @@ function parseCandidates(input: unknown): Result<RoutineScanResponse, string> {
   if (verdict._tag === 'Err')
     return verdict
   return ok({
-    report: typeof input.report === 'string' ? input.report.trim() : '',
+    report: typeof input.report === 'string'
+      ? input.report.trim()
+      : '',
     candidates,
-    ...(verdict.value === null ? {} : { verdict: verdict.value }),
+    ...(verdict.value === null
+      ? {}
+      : { verdict: verdict.value }),
   })
 }
 
@@ -158,7 +173,10 @@ export const candidateRoutine = {
   maximumChangedFiles: DEFAULT_MAXIMUM_CHANGED_FILES,
   findingsLabel: 'found',
   issueFingerprint: fingerprint => fingerprint,
-  issueWork: { prompt: () => '', verifyChanges: () => ok(undefined) },
+  issueWork: {
+    prompt: () => '',
+    verifyChanges: () => ok(undefined),
+  },
 } satisfies Omit<RoutineDefinition, 'scanPrompt'>
 
 export function candidateScanPrompt(input: RoutineScanInput, turn: string, extra = ''): string {
@@ -169,14 +187,18 @@ export function candidateScanPrompt(input: RoutineScanInput, turn: string, extra
     ? 'Nothing has been rejected yet.'
     : rejected
         .map((candidate) => {
-          const reason = candidate.result._tag === 'Rejected' ? candidate.result.reason : ''
+          const reason = candidate.result._tag === 'Rejected'
+            ? candidate.result.reason
+            : ''
           return `- ${candidate.fingerprint}: ${reason}`
         })
         .join('\n')
 
   const fingerprints = remembered.length === 0
     ? 'Nothing is in the ledger yet.'
-    : [...new Set(remembered.map(candidate => candidate.fingerprint))].map(value => `- ${value}`).join('\n')
+    : [
+        ...new Set(remembered.map(candidate => candidate.fingerprint)),
+      ].map(value => `- ${value}`).join('\n')
 
   const known = remembered.filter(candidate => candidate.result._tag !== 'Rejected')
   const knownMemory = JSON.stringify(known.map(candidate => ({

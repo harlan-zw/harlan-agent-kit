@@ -27,31 +27,54 @@ export function extractMediaReferences(body: string): MediaReference[] {
     }
     else {
       const url = match[0].match(/\bsrc\s*=\s*["']([^"']+)["']/i)?.[1]
-      if (url)
-        references.push({ url: url.replaceAll('&amp;', '&'), label: match[0].match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || 'Image' })
+      if (url) {
+        references.push({
+          url: url.replaceAll('&amp;', '&'),
+          label: match[0].match(/\balt\s*=\s*["']([^"']*)["']/i)?.[1] || 'Image',
+        })
+      }
     }
   }
-  return references.map(reference => ({ ...reference, label: reference.label.slice(0, 200) }))
+  return references.map(reference => ({
+    ...reference,
+    label: reference.label.slice(0, 200),
+  }))
 }
 
 /** Rendered GitHub HTML contains signed private image URLs. Keep raw references for Agent-facing evidence. */
 export function renderedMediaReferences(raw: string, rendered: string | undefined): MediaReference[] {
   const original = extractMediaReferences(raw)
-  const pixels = rendered === undefined ? [] : extractMediaReferences(rendered)
-  return original.map((reference, index) => ({ ...reference, ...(pixels.length === original.length ? { url: pixels[index]!.url, source: reference.url } : {}) }))
+  const pixels = rendered === undefined
+    ? []
+    : extractMediaReferences(rendered)
+  return original.map((reference, index) => ({
+    ...reference,
+    ...(pixels.length === original.length
+      ? { url: pixels[index]!.url, source: reference.url }
+      : {}),
+  }))
 }
 
 function githubImageHost(host: string): boolean {
-  return ['user-images.githubusercontent.com', 'private-user-images.githubusercontent.com', 'media.githubusercontent.com', 'objects.githubusercontent.com'].includes(host)
+  return [
+    'user-images.githubusercontent.com',
+    'private-user-images.githubusercontent.com',
+    'media.githubusercontent.com',
+    'objects.githubusercontent.com',
+  ].includes(host)
 }
 
 function safeUrl(value: string, redirected: boolean): URL | null {
-  const url = URL.canParse(value) ? new URL(value) : null
+  const url = URL.canParse(value)
+    ? new URL(value)
+    : null
   if (url === null || url.protocol !== 'https:' || url.username !== '' || url.password !== '' || (url.port !== '' && url.port !== '443'))
     return null
   const github = url.hostname === 'github.com' && url.pathname.startsWith('/user-attachments/assets/')
   const signedAsset = redirected && /^github-production-user-asset-[a-z0-9-]+\.s3\.amazonaws\.com$/.test(url.hostname)
-  return github || githubImageHost(url.hostname) || signedAsset ? url : null
+  return github || githubImageHost(url.hostname) || signedAsset
+    ? url
+    : null
 }
 
 function imageSignature(bytes: Buffer, mime: ImageMime): boolean {
@@ -79,7 +102,12 @@ export function parseAgentMedia(value: unknown): AgentMedia[] {
   let total = 0
   return value.map((candidate) => {
     if (typeof candidate !== 'object' || candidate === null || !('mime' in candidate) || !('data' in candidate) || !('label' in candidate) || !('source' in candidate)
-      || !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(String(candidate.mime))
+      || ![
+        'image/png',
+        'image/jpeg',
+        'image/gif',
+        'image/webp',
+      ].includes(String(candidate.mime))
       || typeof candidate.data !== 'string' || typeof candidate.label !== 'string' || candidate.label.length > 200
       || typeof candidate.source !== 'string' || safeUrl(candidate.source, false) === null || new URL(candidate.source).search !== '' || new URL(candidate.source).hash !== ''
       || candidate.data.length > Math.ceil(MEDIA_LIMITS.imageBytes / 3) * 4 || !/^[A-Z0-9+/]*={0,2}$/i.test(candidate.data)) {
@@ -91,7 +119,12 @@ export function parseAgentMedia(value: unknown): AgentMedia[] {
     if (bytes.length > MEDIA_LIMITS.imageBytes || bytes.length === 0 || total > MEDIA_LIMITS.totalBytes || bytes.toString('base64') !== candidate.data || !imageSignature(bytes, mime))
       throw new Error('Agent image evidence is invalid or exceeds the byte limit.')
     boundedDimensions(bytes)
-    return { mime, data: candidate.data, label: candidate.label, source: candidate.source }
+    return {
+      mime,
+      data: candidate.data,
+      label: candidate.label,
+      source: candidate.source,
+    }
   })
 }
 
@@ -121,11 +154,15 @@ async function boundedBody(response: Response): Promise<Buffer> {
 
 /** Native SVG work runs in a killable process. No credentials or temporary files enter it. */
 export function renderSvgPixels(bytes: Buffer, signal: AbortSignal, options: { executablePath?: string, timeoutMs?: number } = {}): Promise<Result<Buffer, string>> {
-  const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
+  const extension = fileURLToPath(import.meta.url).endsWith('.ts')
+    ? 'ts'
+    : 'mjs'
   const metadata = findPackageJSON(import.meta.url)
   if (metadata === undefined)
     throw new Error('SVG renderer package metadata is unavailable.')
-  const executable = options.executablePath ?? join(dirname(metadata), extension === 'ts' ? 'src' : 'dist', `github-media-render.${extension}`)
+  const executable = options.executablePath ?? join(dirname(metadata), extension === 'ts'
+    ? 'src'
+    : 'dist', `github-media-render.${extension}`)
   return new Promise((resolve, reject) => {
     const child = execFile(process.execPath, ['--max-old-space-size=64', '--experimental-strip-types', executable], {
       encoding: 'buffer',
@@ -144,8 +181,16 @@ export function renderSvgPixels(bytes: Buffer, signal: AbortSignal, options: { e
         return
       }
       const reason = stderr.toString()
-      const known = ['SVG text contains characters unavailable in the bundled fonts.', 'SVG contains unsupported external resources.', 'SVG exceeds the pixel limit or references external images.', 'Rendered image exceeds the byte limit.', 'Image exceeds the byte limit.']
-      resolve(err(known.includes(reason) ? reason : 'SVG rendering failed or exceeded its time limit.'))
+      const known = [
+        'SVG text contains characters unavailable in the bundled fonts.',
+        'SVG contains unsupported external resources.',
+        'SVG exceeds the pixel limit or references external images.',
+        'Rendered image exceeds the byte limit.',
+        'Image exceeds the byte limit.',
+      ]
+      resolve(err(known.includes(reason)
+        ? reason
+        : 'SVG rendering failed or exceeded its time limit.'))
     })
     // A timeout can close stdin during transfer. The completion callback owns that failure.
     child.stdin?.on('error', () => {})
@@ -161,8 +206,14 @@ async function pixelImage(bytes: Buffer, contentType: string, signal: AbortSigna
       throw new Error(rendered.error)
     return { bytes: rendered.value, mime: 'image/png' }
   }
-  if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mime ?? '') || !imageSignature(bytes, mime as ImageMime))
+  if (![
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+  ].includes(mime ?? '') || !imageSignature(bytes, mime as ImageMime)) {
     throw new Error('Image MIME or signature is unsupported.')
+  }
   boundedDimensions(bytes)
   return { bytes, mime: mime as ImageMime }
 }
@@ -183,17 +234,28 @@ export function createGitHubMediaSource(options: { tokens: GitHubTokenProvider, 
         result.unavailable.push({ label: reference.label, reason: 'Read access unavailable. Controller credentials were not upgraded.' })
         continue
       }
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+      const deadline = AbortSignal.any([
+        signal,
+        AbortSignal.timeout(15_000),
+      ])
       try {
         let url = initial
         // Storage URLs carry their own signed grant. A Bearer header conflicts with it.
         let authenticate = initial.origin === 'https://github.com'
         for (let redirects = 0; ; redirects++) {
-          const response = await options.fetch(url.href, { redirect: 'manual', signal: deadline, headers: authenticate ? { Authorization: `Bearer ${token.value.token}` } : {} })
+          const response = await options.fetch(url.href, {
+            redirect: 'manual',
+            signal: deadline,
+            headers: authenticate
+              ? { Authorization: `Bearer ${token.value.token}` }
+              : {},
+          })
           if ([301, 302, 303, 307, 308].includes(response.status)) {
             await response.body?.cancel()
             const location = response.headers.get('location')
-            const next = location === null ? null : safeUrl(new URL(location, url).href, true)
+            const next = location === null
+              ? null
+              : safeUrl(new URL(location, url).href, true)
             if (next === null || redirects >= MEDIA_LIMITS.redirects)
               throw new Error('Image redirect is unsafe or exceeds the redirect limit.')
             authenticate = authenticate && next.origin === url.origin
@@ -211,7 +273,12 @@ export function createGitHubMediaSource(options: { tokens: GitHubTokenProvider, 
           // Signed redirect query strings never reach the Agent.
           const original = new URL(reference.source ?? initial.href)
           const source = original.origin + original.pathname
-          result.images.push({ mime: image.mime, data: image.bytes.toString('base64'), label: reference.label.slice(0, 200), source })
+          result.images.push({
+            mime: image.mime,
+            data: image.bytes.toString('base64'),
+            label: reference.label.slice(0, 200),
+            source,
+          })
           break
         }
       }
@@ -230,8 +297,13 @@ export function createGitHubMediaSource(options: { tokens: GitHubTokenProvider, 
           'Image exceeds the pixel limit.',
           'SVG rendering failed or exceeded its time limit.',
         ]
-        const reason = error instanceof Error && (reasons.includes(error.message) || /^Image retrieval returned HTTP \d{3}\.$/.test(error.message)) ? error.message : 'Image retrieval or rendering failed.'
-        result.unavailable.push({ label: reference.label.slice(0, 200), reason })
+        const reason = error instanceof Error && (reasons.includes(error.message) || /^Image retrieval returned HTTP \d{3}\.$/.test(error.message))
+          ? error.message
+          : 'Image retrieval or rendering failed.'
+        result.unavailable.push({
+          label: reference.label.slice(0, 200),
+          reason,
+        })
       }
     }
     if (references.length > MEDIA_LIMITS.count)
@@ -243,8 +315,12 @@ export function createGitHubMediaSource(options: { tokens: GitHubTokenProvider, 
 /** Each provider materializes the same bounded payload on its own host. */
 export async function materializeAgentMedia(value: unknown): Promise<{ paths: string[], release: () => Promise<void> }> {
   const images = parseAgentMedia(value)
-  if (images.length === 0)
-    return { paths: [], release: async () => {} }
+  if (images.length === 0) {
+    return {
+      paths: [],
+      release: async () => {},
+    }
+  }
   const directory = await mkdtemp(join(tmpdir(), 'agent-image-evidence-'))
   const paths: string[] = []
   try {
@@ -253,7 +329,10 @@ export async function materializeAgentMedia(value: unknown): Promise<{ paths: st
       await writeFile(path, Buffer.from(image.data, 'base64'), { mode: 0o600 })
       paths.push(path)
     }
-    return { paths, release: () => rm(directory, { recursive: true }) }
+    return {
+      paths,
+      release: () => rm(directory, { recursive: true }),
+    }
   }
   catch (error) {
     await rm(directory, { recursive: true })
@@ -266,8 +345,14 @@ export function mediaEvidenceLines(evidence: AgentMediaEvidence): string {
 }
 
 export async function snapshotMedia(source: GitHubMediaSource | undefined, repository: string, snapshot: { body: string, authorComments?: string[], imageReferences?: MediaReference[] }, signal: AbortSignal): Promise<AgentMediaEvidence> {
-  const references = snapshot.imageReferences ?? [snapshot.body, ...(snapshot.authorComments ?? [])].flatMap(extractMediaReferences)
+  const references = snapshot.imageReferences ?? [
+    snapshot.body,
+    ...(snapshot.authorComments ?? []),
+  ].flatMap(extractMediaReferences)
   return source === undefined
-    ? { images: [], unavailable: references.map(reference => ({ label: reference.label, reason: 'Controller image retrieval is unavailable.' })) }
+    ? {
+        images: [],
+        unavailable: references.map(reference => ({ label: reference.label, reason: 'Controller image retrieval is unavailable.' })),
+      }
     : source(repository, references, signal)
 }

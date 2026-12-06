@@ -18,9 +18,15 @@ const axisClass: Record<ScoringTone, string> = {
   neutral: 'text-highlighted',
 }
 
-const worthTone = computed(() => face === undefined ? 'neutral' : scoringAxisTone('worth', face.breakdown.worth))
-const confidenceTone = computed(() => face === undefined ? 'neutral' : scoringAxisTone('confidence', face.breakdown.confidence))
-const easeTone = computed(() => face === undefined ? 'neutral' : scoringAxisTone('ease', face.breakdown.ease))
+const worthTone = computed(() => face === undefined
+  ? 'neutral'
+  : scoringAxisTone('worth', face.breakdown.worth))
+const confidenceTone = computed(() => face === undefined
+  ? 'neutral'
+  : scoringAxisTone('confidence', face.breakdown.confidence))
+const easeTone = computed(() => face === undefined
+  ? 'neutral'
+  : scoringAxisTone('ease', face.breakdown.ease))
 </script>
 
 <template>

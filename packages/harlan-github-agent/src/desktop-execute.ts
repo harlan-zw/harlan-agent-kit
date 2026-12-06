@@ -39,7 +39,9 @@ export async function executeDesktopTurn(options: DesktopTurnOptions): Promise<D
   const lease = await Promise.resolve()
     .then(() => prepareDesktopWorktree(snapshot, desktopRepositoryPath(options.repositories, snapshot.origin), join(directory, 'worktree'), turn.request.taskId ?? turn.id, signal))
     .catch((error: unknown) => {
-      throw new Error(error instanceof Error ? error.message : 'The desktop Worktree setup failed.', { cause: desktopErrorCause(error) ?? 'desktop-setup' })
+      throw new Error(error instanceof Error
+        ? error.message
+        : 'The desktop Worktree setup failed.', { cause: desktopErrorCause(error) ?? 'desktop-setup' })
     })
   try {
     return await runDesktopProvider(options, snapshot, lease.workspace)
@@ -63,7 +65,9 @@ async function runDesktopProvider(options: DesktopTurnOptions, snapshot: Desktop
   try {
     for await (const event of provider.runTurn(request)) {
       const mapped = JSON.parse(JSON.stringify(event).replaceAll(workspace, turn.request.workspace)) as AgentEvent
-      options.emit(mapped._tag === 'Failed' && signal.aborted ? { ...mapped, cause: 'host-cancelled' } : mapped)
+      options.emit(mapped._tag === 'Failed' && signal.aborted
+        ? { ...mapped, cause: 'host-cancelled' }
+        : mapped)
     }
     const result = await exportDesktopWorktree(workspace, output, { signal, against: snapshot.head })
     await options.capture?.(result)
@@ -71,7 +75,10 @@ async function runDesktopProvider(options: DesktopTurnOptions, snapshot: Desktop
   }
   catch (error) {
     // Keep edits when cancellation interrupts the provider, export, or capture.
-    await exportDesktopWorktree(workspace, output, { signal: AbortSignal.timeout(30_000), against: snapshot.head })
+    await exportDesktopWorktree(workspace, output, {
+      signal: AbortSignal.timeout(30_000),
+      against: snapshot.head,
+    })
       .then(result => options.capture?.(result))
       .catch(() => {
         // Recovery is best effort: an export the desktop refuses, such as
@@ -97,7 +104,9 @@ async function main(): Promise<void> {
   if (environment._tag === 'Err')
     throw new Error(environment.error)
   const proof = createReviewProofDuplex(process.stdin, process.stdout)
-  const proofOptions: CodexProviderOptions & { reviewProofAuthority: ReviewProofAuthorityFactory } = { reviewProofAuthority: () => proof.authority }
+  const proofOptions: CodexProviderOptions & { reviewProofAuthority: ReviewProofAuthorityFactory } = {
+    reviewProofAuthority: () => proof.authority,
+  }
   const provider = turn.provider === 'codex'
     ? createCodexProvider(proofOptions)
     : turn.provider === 'agy'
@@ -106,8 +115,14 @@ async function main(): Promise<void> {
   const setupFailed = (error: unknown): never => {
     // The desktop client reads this line and tells the controller that no
     // provider started. See `DesktopFailure`.
-    if (desktopErrorCause(error) === 'desktop-setup')
-      process.stdout.write(`${JSON.stringify({ _tag: 'SetupFailed', reason: error instanceof Error ? error.message : String(error) })}\n`)
+    if (desktopErrorCause(error) === 'desktop-setup') {
+      process.stdout.write(`${JSON.stringify({
+        _tag: 'SetupFailed',
+        reason: error instanceof Error
+          ? error.message
+          : String(error),
+      })}\n`)
+    }
     throw error
   }
   await executeDesktopTurn({

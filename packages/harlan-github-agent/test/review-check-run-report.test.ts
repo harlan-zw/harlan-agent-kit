@@ -17,13 +17,15 @@ describe('reporting Review check run writes', () => {
       report('harlan-zw/example', refused)
       report('harlan-zw/example', refused)
 
-      expect(store.listIncidents()).toMatchObject([{
-        operation: 'review_check_run',
-        kind: 'installation_access',
-        occurrences: 2,
-        recovery: { _tag: 'ActionRequired' },
-        message: expect.stringContaining('checks: write'),
-      }])
+      expect(store.listIncidents()).toMatchObject([
+        {
+          operation: 'review_check_run',
+          kind: 'installation_access',
+          occurrences: 2,
+          recovery: { _tag: 'ActionRequired' },
+          message: expect.stringContaining('checks: write'),
+        },
+      ])
     }
     finally {
       store.close()

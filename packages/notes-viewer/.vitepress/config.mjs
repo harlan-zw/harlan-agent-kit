@@ -9,13 +9,22 @@ export default {
   markdown: { html: false, config: MermaidMarkdown },
   themeConfig: {
     search: { provider: 'local' },
-    nav: [{ text: 'All notes', link: '/' }],
+    nav: [
+      { text: 'All notes', link: '/' },
+    ],
     outline: 'deep',
   },
   vite: {
-    plugins: [MermaidPlugin({ securityLevel: 'strict' })],
-    optimizeDeps: { include: ['mermaid'] },
-    server: { strictPort: true, allowedHosts: ['notes.localhost'] },
+    plugins: [
+      MermaidPlugin({ securityLevel: 'strict' }),
+    ],
+    optimizeDeps: {
+      include: ['mermaid'],
+    },
+    server: {
+      strictPort: true,
+      allowedHosts: ['notes.localhost'],
+    },
     build: {
       // Each npm package becomes its own chunk, so the entry chunk shrinks
       // from 676 kB to a few vendor chunks that cache independently. Mermaid
@@ -39,11 +48,15 @@ export default {
             // one-byte vendor chunks. Leave them to Rollup's placement.
             if (getModuleInfo && !getModuleInfo(id)?.isIncluded)
               return
-            const name = tail.startsWith('@') ? tail.split('/').slice(0, 2).join('/') : tail.split('/')[0]
+            const name = tail.startsWith('@')
+              ? tail.split('/').slice(0, 2).join('/')
+              : tail.split('/')[0]
             // vitepress-plugin-mermaid imports vitepress and vitepress imports
             // the plugin's global component, so separate chunks form an import
             // cycle that Rollup warns about on every build.
-            return `vendor/${(name === 'vitepress-plugin-mermaid' ? 'vitepress' : name).replace(/[^\w-]/g, '-')}`
+            return `vendor/${(name === 'vitepress-plugin-mermaid'
+              ? 'vitepress'
+              : name).replace(/[^\w-]/g, '-')}`
           },
         },
       },

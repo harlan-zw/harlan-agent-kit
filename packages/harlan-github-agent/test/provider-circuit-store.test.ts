@@ -29,17 +29,40 @@ const circuit = {
 
 it('holds an exhausted model after one failure without blocking OpenCode Go', () => {
   const journal = store()
-  journal.recordProviderFailure({ ...circuit, failureClass: 'usage_limit', detail: 'Weekly/Monthly Limit Exhausted', at: '2026-10-12T01:00:00.000Z' })
+  journal.recordProviderFailure({
+    ...circuit,
+    failureClass: 'usage_limit',
+    detail: 'Weekly/Monthly Limit Exhausted',
+    at: '2026-10-12T01:00:00.000Z',
+  })
   expect(journal.providerCanStart({ ...circuit, at: '2026-10-12T01:01:00.000Z' })).toBe(false)
   expect(journal.providerCanStart({ ...circuit, model: 'zai-coding-plan/glm-5.3', at: '2026-10-12T01:01:00.000Z' })).toBe(false)
   expect(journal.providerCanStart({ ...circuit, model: 'opencode-go/glm-5.3-flash', at: '2026-10-12T01:01:00.000Z' })).toBe(true)
   const model = 'zai-coding-plan/glm-5.3'
-  const canary = journal.reserveProviderStart({ ...circuit, model, workerId: 'quota-canary', at: '2026-10-12T06:01:00.000Z', leaseMilliseconds: 60_000 })
+  const canary = journal.reserveProviderStart({
+    ...circuit,
+    model,
+    workerId: 'quota-canary',
+    at: '2026-10-12T06:01:00.000Z',
+    leaseMilliseconds: 60_000,
+  })
   if (canary._tag !== 'Allowed' || canary.canary === null)
     throw new Error('Expected a shared plan canary.')
-  expect(journal.recordProviderSuccess({ ...circuit, model, workerId: canary.canary.workerId, canaryCircuitId: canary.canary.circuitId, canaryFence: canary.canary.fence, at: '2026-10-12T06:01:10.000Z' })).toBe(1)
+  expect(journal.recordProviderSuccess({
+    ...circuit,
+    model,
+    workerId: canary.canary.workerId,
+    canaryCircuitId: canary.canary.circuitId,
+    canaryFence: canary.canary.fence,
+    at: '2026-10-12T06:01:10.000Z',
+  })).toBe(1)
   expect(journal.providerCanStart({ ...circuit, at: '2026-10-12T06:02:00.000Z' })).toBe(true)
-  journal.recordProviderFailure({ ...circuit, failureClass: 'usage_limit', detail: 'Weekly limit exhausted.', at: '2026-10-12T06:03:00.000Z' })
+  journal.recordProviderFailure({
+    ...circuit,
+    failureClass: 'usage_limit',
+    detail: 'Weekly limit exhausted.',
+    at: '2026-10-12T06:03:00.000Z',
+  })
   expect(journal.providerCanStart({ ...circuit, at: '2026-10-12T06:04:00.000Z' })).toBe(false)
 })
 
@@ -48,7 +71,12 @@ describe('persistent Agent provider circuits', () => {
     const journal = store()
     for (const at of ['2026-08-13T01:00:00.000Z', '2026-08-13T01:00:01.000Z', '2026-08-13T01:00:02.000Z'])
       journal.recordProviderFailure({ ...circuit, detail: 'Network failure.', at })
-    const claim = (workerId: string, at: string) => journal.reserveProviderStart({ ...circuit, workerId, at, leaseMilliseconds: 60_000 })
+    const claim = (workerId: string, at: string) => journal.reserveProviderStart({
+      ...circuit,
+      workerId,
+      at,
+      leaseMilliseconds: 60_000,
+    })
     const first = claim('first', '2026-08-13T01:05:02.000Z')
     if (first._tag !== 'Allowed' || first.canary === null)
       throw new Error('Expected a canary reservation.')
@@ -62,7 +90,13 @@ describe('persistent Agent provider circuits', () => {
     const second = claim('first', '2026-08-13T01:06:32.000Z')
     expect(second._tag).toBe('Allowed')
     expect(journal.renewProviderStart({ ...renewal, at: '2026-08-13T01:06:33.000Z' })).toBe(false)
-    expect(journal.recordProviderSuccess({ ...circuit, workerId: first.canary.workerId, canaryCircuitId: first.canary.circuitId, canaryFence: first.canary.fence, at: '2026-08-13T01:06:33.000Z' })).toBe(0)
+    expect(journal.recordProviderSuccess({
+      ...circuit,
+      workerId: first.canary.workerId,
+      canaryCircuitId: first.canary.circuitId,
+      canaryFence: first.canary.fence,
+      at: '2026-08-13T01:06:33.000Z',
+    })).toBe(0)
     expect(claim('third', '2026-08-13T01:06:34.000Z')._tag).toBe('Paused')
   })
 
@@ -70,13 +104,21 @@ describe('persistent Agent provider circuits', () => {
     const journal = store()
     for (const at of ['2026-08-13T01:00:00.000Z', '2026-08-13T01:00:01.000Z', '2026-08-13T01:00:02.000Z'])
       journal.recordProviderFailure({ ...circuit, detail: 'Network failure.', at })
-    const claim = (workerId: string, at: string) => journal.reserveProviderStart({ ...circuit, workerId, at, leaseMilliseconds: 60_000 })
+    const claim = (workerId: string, at: string) => journal.reserveProviderStart({
+      ...circuit,
+      workerId,
+      at,
+      leaseMilliseconds: 60_000,
+    })
     const first = claim('first', '2026-08-13T01:05:02.000Z')
     if (first._tag !== 'Allowed' || first.canary === null)
       throw new Error('Expected a canary reservation.')
     const health = journal.listProviderCircuits()[0]!
     expect(journal.releaseProviderStart({ ...first.canary, at: '2026-08-13T01:05:03.000Z' })).toBe(true)
-    expect(journal.listProviderCircuits()[0]).toMatchObject({ failures: health.failures, state: { _tag: 'Open' } })
+    expect(journal.listProviderCircuits()[0]).toMatchObject({
+      failures: health.failures,
+      state: { _tag: 'Open' },
+    })
     const second = claim('second', '2026-08-13T01:05:03.000Z')
     expect(second._tag).toBe('Allowed')
     expect(journal.releaseProviderStart({ ...first.canary, at: '2026-08-13T01:05:04.000Z' })).toBe(false)
@@ -84,7 +126,9 @@ describe('persistent Agent provider circuits', () => {
   })
   it('does not spend a Task attempt while its provider circuit is open', () => {
     const journal = store()
-    journal.syncRepositories([repositoryMapping()], '2026-08-13T01:00:00.000Z')
+    journal.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T01:00:00.000Z')
     journal.recordObservation({
       externalId: 'provider-paused-task',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -112,7 +156,9 @@ describe('persistent Agent provider circuits', () => {
 
   it('does not spend Task attempts while another Task owns the provider canary', () => {
     const journal = store()
-    journal.syncRepositories([repositoryMapping()], '2026-08-13T01:00:00.000Z')
+    journal.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T01:00:00.000Z')
     journal.recordObservation({
       externalId: 'provider-canary-worker-task',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -215,12 +261,14 @@ describe('persistent Agent provider circuits', () => {
       })
     }
 
-    expect(journal.listProviderCircuits()).toMatchObject([{
-      ...circuit,
-      failures: 3,
-      state: { _tag: 'Open', retryAt: '2026-08-13T01:05:20.000Z' },
-      lastDetail: 'The Agent provider reported a network failure.',
-    }])
+    expect(journal.listProviderCircuits()).toMatchObject([
+      {
+        ...circuit,
+        failures: 3,
+        state: { _tag: 'Open', retryAt: '2026-08-13T01:05:20.000Z' },
+        lastDetail: 'The Agent provider reported a network failure.',
+      },
+    ])
     expect(journal.providerCanStart({
       provider: circuit.provider,
       credential: circuit.credential,
@@ -240,7 +288,10 @@ describe('persistent Agent provider circuits', () => {
       at: '2026-08-13T01:05:20.000Z',
       leaseMilliseconds: 60_000,
     })
-    expect(canary).toMatchObject({ _tag: 'Allowed', canary: { workerId: 'task-canary', fence: 1 } })
+    expect(canary).toMatchObject({
+      _tag: 'Allowed',
+      canary: { workerId: 'task-canary', fence: 1 },
+    })
     expect(journal.reserveProviderStart({
       provider: circuit.provider,
       credential: circuit.credential,
@@ -297,7 +348,13 @@ describe('persistent Agent provider circuits', () => {
       state: { _tag: 'Open', retryAt: '2026-08-13T01:10:12.000Z' },
     })
     expect(journal.listWorkflowEvents({ stream: 'provider_circuit', limit: 20 }).map(event => event.event))
-      .toEqual(['Opened', 'CanaryClaimed', 'Opened', 'FailureObserved', 'FailureObserved'])
+      .toEqual([
+        'Opened',
+        'CanaryClaimed',
+        'Opened',
+        'FailureObserved',
+        'FailureObserved',
+      ])
   })
 
   it('releases the canary without reopening the circuit when a rejected variant fails it', () => {
@@ -328,9 +385,23 @@ describe('persistent Agent provider circuits', () => {
       state: { _tag: 'Open', retryAt: '2026-08-13T01:05:12.000Z' },
     })
     expect(journal.listWorkflowEvents({ stream: 'provider_circuit', limit: 20 }).map(event => event.event))
-      .toEqual(['CanaryReleased', 'CanaryClaimed', 'Opened', 'FailureObserved', 'FailureObserved'])
-    const next = journal.reserveProviderStart({ ...circuit, workerId: 'variant-canary-2', at: '2026-08-13T01:05:13.000Z', leaseMilliseconds: 60_000 })
-    expect(next).toMatchObject({ _tag: 'Allowed', canary: { workerId: 'variant-canary-2', fence: 2 } })
+      .toEqual([
+        'CanaryReleased',
+        'CanaryClaimed',
+        'Opened',
+        'FailureObserved',
+        'FailureObserved',
+      ])
+    const next = journal.reserveProviderStart({
+      ...circuit,
+      workerId: 'variant-canary-2',
+      at: '2026-08-13T01:05:13.000Z',
+      leaseMilliseconds: 60_000,
+    })
+    expect(next).toMatchObject({
+      _tag: 'Allowed',
+      canary: { workerId: 'variant-canary-2', fence: 2 },
+    })
   })
 
   it('claims no health evidence for a rejected variant on a closed circuit', () => {
@@ -349,8 +420,14 @@ describe('persistent Agent provider circuits', () => {
   it('closes only the failure class owned by a half-open canary', () => {
     const journal = store()
     for (const failureClass of ['network', 'authentication'] as const) {
-      for (const at of ['2026-08-13T01:00:00.000Z', '2026-08-13T01:00:01.000Z', '2026-08-13T01:00:02.000Z'])
-        journal.recordProviderFailure({ ...circuit, failureClass, detail: `${failureClass} failure.`, at })
+      for (const at of ['2026-08-13T01:00:00.000Z', '2026-08-13T01:00:01.000Z', '2026-08-13T01:00:02.000Z']) {
+        journal.recordProviderFailure({
+          ...circuit,
+          failureClass,
+          detail: `${failureClass} failure.`,
+          at,
+        })
+      }
     }
     const canary = journal.reserveProviderStart({
       provider: circuit.provider,
@@ -382,29 +459,70 @@ describe('a usage limit that a later reading contradicts', () => {
 
   it('ends when Codex later reports that usage is allowed', () => {
     const journal = store()
-    journal.recordProviderFailure({ ...codex, failureClass: 'usage_limit', detail: 'The Agent provider reached its usage limit.', at: limitAt })
+    journal.recordProviderFailure({
+      ...codex,
+      failureClass: 'usage_limit',
+      detail: 'The Agent provider reached its usage limit.',
+      at: limitAt,
+    })
     // Usage limits hold every Codex model, so the current model is blocked too.
-    expect(journal.providerCanStart({ provider: 'codex', credential: 'chatgpt', model: 'gpt-6.2-sol', at: '2026-11-20T06:00:00.000Z' })).toBe(false)
+    expect(journal.providerCanStart({
+      provider: 'codex',
+      credential: 'chatgpt',
+      model: 'gpt-6.2-sol',
+      at: '2026-11-20T06:00:00.000Z',
+    })).toBe(false)
 
-    expect(journal.closeStaleUsageLimitCircuits({ provider: 'codex', credential: 'chatgpt', readAt: '2026-11-20T06:00:00.000Z', at: '2026-11-20T06:00:01.000Z' })).toBe(1)
+    expect(journal.closeStaleUsageLimitCircuits({
+      provider: 'codex',
+      credential: 'chatgpt',
+      readAt: '2026-11-20T06:00:00.000Z',
+      at: '2026-11-20T06:00:01.000Z',
+    })).toBe(1)
 
-    expect(journal.providerCanStart({ provider: 'codex', credential: 'chatgpt', model: 'gpt-6.2-sol', at: '2026-11-20T06:00:02.000Z' })).toBe(true)
+    expect(journal.providerCanStart({
+      provider: 'codex',
+      credential: 'chatgpt',
+      model: 'gpt-6.2-sol',
+      at: '2026-11-20T06:00:02.000Z',
+    })).toBe(true)
     expect(journal.listProviderCircuits().find(entry => entry.model === 'gpt-6.1-sol')?.state).toEqual({ _tag: 'Closed' })
   })
 
   it('stays open when the reading came before the limit', () => {
     const journal = store()
-    journal.recordProviderFailure({ ...codex, failureClass: 'usage_limit', detail: 'The Agent provider reached its usage limit.', at: limitAt })
+    journal.recordProviderFailure({
+      ...codex,
+      failureClass: 'usage_limit',
+      detail: 'The Agent provider reached its usage limit.',
+      at: limitAt,
+    })
 
-    expect(journal.closeStaleUsageLimitCircuits({ provider: 'codex', credential: 'chatgpt', readAt: '2026-11-20T04:00:00.000Z', at: '2026-11-20T04:02:00.000Z' })).toBe(0)
+    expect(journal.closeStaleUsageLimitCircuits({
+      provider: 'codex',
+      credential: 'chatgpt',
+      readAt: '2026-11-20T04:00:00.000Z',
+      at: '2026-11-20T04:02:00.000Z',
+    })).toBe(0)
     expect(journal.providerCanStart({ provider: 'codex', credential: 'chatgpt', at: '2026-11-20T04:02:01.000Z' })).toBe(false)
   })
 
   it('leaves other failure classes open', () => {
     const journal = store()
-    for (let attempt = 0; attempt < 5; attempt++)
-      journal.recordProviderFailure({ ...codex, failureClass: 'authentication', detail: 'Unauthorized.', at: limitAt })
+    for (let attempt = 0; attempt < 5; attempt++) {
+      journal.recordProviderFailure({
+        ...codex,
+        failureClass: 'authentication',
+        detail: 'Unauthorized.',
+        at: limitAt,
+      })
+    }
 
-    expect(journal.closeStaleUsageLimitCircuits({ provider: 'codex', credential: 'chatgpt', readAt: '2026-11-20T06:00:00.000Z', at: '2026-11-20T06:00:01.000Z' })).toBe(0)
+    expect(journal.closeStaleUsageLimitCircuits({
+      provider: 'codex',
+      credential: 'chatgpt',
+      readAt: '2026-11-20T06:00:00.000Z',
+      at: '2026-11-20T06:00:01.000Z',
+    })).toBe(0)
   })
 })

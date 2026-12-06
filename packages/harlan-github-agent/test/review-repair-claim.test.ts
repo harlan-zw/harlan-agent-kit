@@ -18,15 +18,41 @@ function createStore() {
 
 function passedReviewGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
 /** One review Task running against one open pull request. */
 function runningReview(store: ReturnType<typeof openJournalStore>, headRef: string) {
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: `repair-claim-${headRef}`,
     observedAt: '2026-08-13T01:00:00.000Z',
@@ -65,19 +91,25 @@ function recordOpenFinding(
     startedAt: '2026-08-13T01:00:02.000Z',
     completedAt: '2026-08-13T01:00:03.000Z',
     gates,
-    findings: [{
-      _tag: 'Open',
-      summary: 'Unsafe parser input.',
-      nextAction: resolution === 'Dismissal' ? 'Dismiss this pull request.' : 'Parse input before use.',
-      resolution,
-      details: {
-        fingerprint: 'f'.repeat(64),
-        identity,
-        location: { path: 'src/parser.ts', line: 42 },
-        proof: 'Malformed input reaches the unsafe parser branch.',
-        regressionTest: resolution === 'Dismissal' ? null : 'Pass malformed input and assert a tagged rejection.',
+    findings: [
+      {
+        _tag: 'Open',
+        summary: 'Unsafe parser input.',
+        nextAction: resolution === 'Dismissal'
+          ? 'Dismiss this pull request.'
+          : 'Parse input before use.',
+        resolution,
+        details: {
+          fingerprint: 'f'.repeat(64),
+          identity,
+          location: { path: 'src/parser.ts', line: 42 },
+          proof: 'Malformed input reaches the unsafe parser branch.',
+          regressionTest: resolution === 'Dismissal'
+            ? null
+            : 'Pass malformed input and assert a tagged rejection.',
+        },
       },
-    }],
+    ],
   })
 }
 
@@ -99,12 +131,19 @@ describe('review Repair queue', () => {
       startedAt: '2026-08-13T01:00:02.000Z',
       completedAt: '2026-08-13T01:00:03.000Z',
       gates: passedReviewGates(),
-      findings: [{
-        _tag: 'Logged',
-        impact: 80,
-        summary: 'A rare empty state loses spacing.',
-        details: { fingerprint: 'empty-spacing', identity: 'empty-spacing', location: { path: 'src/view.ts', line: 14 }, proof: 'The gap disappears.' },
-      }],
+      findings: [
+        {
+          _tag: 'Logged',
+          impact: 80,
+          summary: 'A rare empty state loses spacing.',
+          details: {
+            fingerprint: 'empty-spacing',
+            identity: 'empty-spacing',
+            location: { path: 'src/view.ts', line: 14 },
+            proof: 'The gap disappears.',
+          },
+        },
+      ],
     })
 
     expect(recorded._tag).toBe('Inserted')
@@ -356,7 +395,10 @@ describe('review Repair queue', () => {
       source: 'repair_dispute',
       requestedBy: 'review_fix',
       at: '2026-08-13T01:00:09.500Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'DisputeCapReached' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'DisputeCapReached' },
+    })
     expect(store.claimNextAdversarialReviewTask('another-review-agent', '2026-08-13T01:00:10.000Z', 60_000)).toBeNull()
   })
 
@@ -458,12 +500,16 @@ describe('review Repair queue', () => {
       evidence: 'Queued Repair.',
     })).toBe(true)
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      taskId: repair.id,
-      taskKind: 'review_fix',
-      reason: 'The Repair Agent found unsafe scope.',
-      findings: [expect.objectContaining({ summary: 'Unsafe parser input.' })],
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        taskId: repair.id,
+        taskKind: 'review_fix',
+        reason: 'The Repair Agent found unsafe scope.',
+        findings: [
+          expect.objectContaining({ summary: 'Unsafe parser input.' }),
+        ],
+      }),
+    ])
     expect(store.requestReviewRerun({
       repository: review.repository,
       pullRequestNumber: review.pullRequestNumber,
@@ -546,12 +592,16 @@ describe('review Repair queue', () => {
       evidence: 'Queued Repair.',
     })).toBe(true)
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      taskId: repair.id,
-      taskKind: 'review_fix',
-      reason: 'The Repair Agent found unsafe scope.',
-      findings: [expect.objectContaining({ summary: 'Unsafe parser input.' })],
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        taskId: repair.id,
+        taskKind: 'review_fix',
+        reason: 'The Repair Agent found unsafe scope.',
+        findings: [
+          expect.objectContaining({ summary: 'Unsafe parser input.' }),
+        ],
+      }),
+    ])
   })
 
   /**
@@ -606,7 +656,12 @@ describe('review Repair queue', () => {
       externalId: `${headRef}-repaired-${round}`,
       observedAt: at(10),
       source: 'poll',
-      subject: pullRequestItem({ headRef, headSha: repairCommit, mergeState: 'clean', updatedAt: at(10) }),
+      subject: pullRequestItem({
+        headRef,
+        headSha: repairCommit,
+        mergeState: 'clean',
+        updatedAt: at(10),
+      }),
     })
     if (repaired._tag !== 'Inserted')
       throw new Error('Expected a new repaired Revision.')
@@ -614,23 +669,38 @@ describe('review Repair queue', () => {
     if (freshReview === null)
       throw new Error('Expected a fresh Review Task.')
     recordOpenFinding(store, repaired.revisionId, repairCommit)
-    return { repair, freshReview, at: at(12) }
+    return {
+      repair,
+      freshReview,
+      at: at(12),
+    }
   }
 
   function queueRound(store: ReturnType<typeof openJournalStore>, review: { id: string, state: { workerId: string, fence: number } }, at: string) {
-    return store.queueReviewFixTaskForReview({ taskId: review.id, workerId: review.state.workerId, fence: review.state.fence, at })
+    return store.queueReviewFixTaskForReview({
+      taskId: review.id,
+      workerId: review.state.workerId,
+      fence: review.state.fence,
+      at,
+    })
   }
 
   it('starts a second Repair round that reads the first round when the finding survives', () => {
     const store = createStore()
     const { review, revisionId } = runningReview(store, 'fix/repeated-finding')
     recordOpenFinding(store, revisionId, review.pullRequest.headSha)
-    expect(queueRound(store, review, '2026-08-13T01:00:04.000Z')).toMatchObject({ _tag: 'Queued', rounds: { number: 1, limit: 3 } })
+    expect(queueRound(store, review, '2026-08-13T01:00:04.000Z')).toMatchObject({
+      _tag: 'Queued',
+      rounds: { number: 1, limit: 3 },
+    })
 
     const first = publishRepairRound(store, 'fix/repeated-finding', 1)
     expect(store.repairRoundPlan(first.freshReview.repository, first.freshReview.pullRequestNumber, first.freshReview.pullRequest.headSha))
       .toEqual({ _tag: 'Allowed', number: 2 })
-    expect(queueRound(store, first.freshReview, first.at)).toMatchObject({ _tag: 'Queued', rounds: { number: 2, limit: 3 } })
+    expect(queueRound(store, first.freshReview, first.at)).toMatchObject({
+      _tag: 'Queued',
+      rounds: { number: 2, limit: 3 },
+    })
 
     const second = store.claimNextReviewFixTask('repair-agent-2', '2026-08-13T01:02:00.000Z', 60_000)
     if (second === null)
@@ -638,14 +708,16 @@ describe('review Repair queue', () => {
     expect(second.rounds).toEqual({
       number: 2,
       limit: 3,
-      prior: [{
-        number: 1,
-        revisionId,
-        commitSha: '1'.repeat(40),
-        summary: 'Round 1 widened the parser guard.',
-        checks: ['pnpm vitest run test/parser.test.ts'],
-        findings: ['Unsafe parser input.'],
-      }],
+      prior: [
+        {
+          number: 1,
+          revisionId,
+          commitSha: '1'.repeat(40),
+          summary: 'Round 1 widened the parser guard.',
+          checks: ['pnpm vitest run test/parser.test.ts'],
+          findings: ['Unsafe parser input.'],
+        },
+      ],
     })
   })
 
@@ -656,9 +728,15 @@ describe('review Repair queue', () => {
     expect(queueRound(store, review, '2026-08-13T01:00:04.000Z')._tag).toBe('Queued')
 
     const first = publishRepairRound(store, 'fix/exhausted-rounds', 1)
-    expect(queueRound(store, first.freshReview, first.at)).toMatchObject({ _tag: 'Queued', rounds: { number: 2 } })
+    expect(queueRound(store, first.freshReview, first.at)).toMatchObject({
+      _tag: 'Queued',
+      rounds: { number: 2 },
+    })
     const second = publishRepairRound(store, 'fix/exhausted-rounds', 2)
-    expect(queueRound(store, second.freshReview, second.at)).toMatchObject({ _tag: 'Queued', rounds: { number: 3 } })
+    expect(queueRound(store, second.freshReview, second.at)).toMatchObject({
+      _tag: 'Queued',
+      rounds: { number: 3 },
+    })
     const third = publishRepairRound(store, 'fix/exhausted-rounds', 3)
     const reason = 'Repair used 3 of 3 rounds and the finding remains. '
       + 'Round 1 (`1111111`): Round 1 widened the parser guard. '

@@ -13,10 +13,21 @@ export default {
         const directory = event.location?.directory
         if (directory === undefined)
           continue
-        const marker = event.type === 'session.status' ? '🤖' : event.type === 'session.idle' ? '💬' : undefined
+        const marker = event.type === 'session.status'
+          ? '🤖'
+          : event.type === 'session.idle'
+            ? '💬'
+            : undefined
         if (marker === undefined && event.type !== 'session.deleted')
           continue
-        await execute('wt', ['config', 'state', 'marker', ...(marker === undefined ? ['clear'] : ['set', marker])], { cwd: directory })
+        await execute('wt', [
+          'config',
+          'state',
+          'marker',
+          ...(marker === undefined
+            ? ['clear']
+            : ['set', marker]),
+        ], { cwd: directory })
           .catch((error: Error) => console.error(`OpenCode Worktree marker failed: ${error.message}`))
       }
     })().catch((error: Error) => {

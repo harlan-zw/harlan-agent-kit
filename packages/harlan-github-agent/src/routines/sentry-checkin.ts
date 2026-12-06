@@ -23,7 +23,9 @@ export const sentryCheckin: RoutineDefinition = {
     const parsed = candidateRoutine.parseResponse(input)
     if (parsed._tag === 'Err')
       return parsed
-    return parsed.value.report === '' ? err('The Sentry Routine answered without its issue report.') : parsed
+    return parsed.value.report === ''
+      ? err('The Sentry Routine answered without its issue report.')
+      : parsed
   },
   findingsLabel: 'code proposals',
 }

@@ -24,7 +24,14 @@ function generation(value: unknown): value is string {
 function failure(value: Record<string, unknown>): TerminalDiffResult<never> | undefined {
   if (value._tag !== 'Err')
     return undefined
-  const choices: readonly string[] = ['InvalidRequest', 'Unavailable', 'TooLarge', 'Binary', 'Symlink', 'Changed']
+  const choices: readonly string[] = [
+    'InvalidRequest',
+    'Unavailable',
+    'TooLarge',
+    'Binary',
+    'Symlink',
+    'Changed',
+  ]
   return typeof value.error === 'string' && choices.includes(value.error)
     ? { _tag: 'Err', error: value.error as TerminalDiffError }
     : invalid()
@@ -60,7 +67,15 @@ function parseInventory(input: unknown, maximum: number): TerminalDiffResult<Ter
     paths.add(item.path)
     files.push({ path: item.path, status: item.status })
   }
-  return { _tag: 'Ok', value: { id: value.id, base: value.base, source, files } }
+  return {
+    _tag: 'Ok',
+    value: {
+      id: value.id,
+      base: value.base,
+      source,
+      files,
+    },
+  }
 }
 export const parseTerminalDiffInventory = (input: unknown) => parseInventory(input, 500)
 export type PullRequestDiffInventory = TerminalDiffInventory & { coverage: { _tag: 'Complete' } | { _tag: 'Incomplete', reason: 'GitHubFileLimit' } }
@@ -71,10 +86,24 @@ export function parsePullRequestDiffInventory(input: unknown): TerminalDiffResul
   if (!record(input) || !record(input.value) || !record(input.value.coverage) || result.value.source._tag !== 'Comparison')
     return invalid()
   const coverage = input.value.coverage
-  if (coverage._tag === 'Complete')
-    return { _tag: 'Ok', value: { ...result.value, coverage: { _tag: 'Complete' } } }
-  if (coverage._tag === 'Incomplete' && coverage.reason === 'GitHubFileLimit')
-    return { _tag: 'Ok', value: { ...result.value, coverage: { _tag: 'Incomplete', reason: 'GitHubFileLimit' } } }
+  if (coverage._tag === 'Complete') {
+    return {
+      _tag: 'Ok',
+      value: {
+        ...result.value,
+        coverage: { _tag: 'Complete' },
+      },
+    }
+  }
+  if (coverage._tag === 'Incomplete' && coverage.reason === 'GitHubFileLimit') {
+    return {
+      _tag: 'Ok',
+      value: {
+        ...result.value,
+        coverage: { _tag: 'Incomplete', reason: 'GitHubFileLimit' },
+      },
+    }
+  }
   return invalid()
 }
 export function parseTerminalDiffContent(input: unknown, expectedPath: string): TerminalDiffResult<TerminalDiffContent> {
@@ -96,7 +125,15 @@ export function parseTerminalDiffContent(input: unknown, expectedPath: string): 
     || new TextEncoder().encode(value.oldText).byteLength > max || new TextEncoder().encode(value.newText).byteLength > max) {
     return tooLarge()
   }
-  return { _tag: 'Ok', value: { path: value.path, generation: value.generation, oldText: value.oldText, newText: value.newText } }
+  return {
+    _tag: 'Ok',
+    value: {
+      path: value.path,
+      generation: value.generation,
+      oldText: value.oldText,
+      newText: value.newText,
+    },
+  }
 }
 
 /** Apply the smaller rendering limit before the main thread computes a diff. */

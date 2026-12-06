@@ -21,11 +21,15 @@ describe('task scheduler', () => {
       onError: error => errors.push(error),
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: vi.fn() },
+      worker: {
+        run: vi.fn(),
+      },
       workerId: 'worker-1',
     })
     await scheduler.runNow()
-    expect(errors).toEqual([new Error('Thread read failed.')])
+    expect(errors).toEqual([
+      new Error('Thread read failed.'),
+    ])
     expect(claim).not.toHaveBeenCalled()
     await scheduler.stop()
     store.close()
@@ -33,7 +37,9 @@ describe('task scheduler', () => {
 
   it('does not claim new work while agents are paused', async () => {
     const claim = vi.fn(() => null)
-    const worker = { run: vi.fn() }
+    const worker = {
+      run: vi.fn(),
+    }
     const scheduler = createTaskScheduler({
       canClaim: () => false,
       claim,
@@ -56,7 +62,9 @@ describe('task scheduler', () => {
 
   it('stages a durable publication after conflict work', async () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -73,7 +81,14 @@ describe('task scheduler', () => {
       worker: {
         run: () => Promise.resolve(ok({
           _tag: 'Publish',
-          usage: { _tag: 'Available', input: 70, cachedInput: 30, cacheWrite: 0, output: 11, reasoning: 3 },
+          usage: {
+            _tag: 'Available',
+            input: 70,
+            cachedInput: 30,
+            cacheWrite: 0,
+            output: 11,
+            reasoning: 3,
+          },
           publication: {
             _tag: 'UpdatePullRequest',
             taskKind: 'resolve_conflict',
@@ -112,7 +127,9 @@ describe('task scheduler', () => {
 
   it('supersedes a Task whose work the world already did', async () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'obsolete-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -126,7 +143,9 @@ describe('task scheduler', () => {
       onError: (error) => { throw error },
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.resolve(ok({ _tag: 'Superseded', reason: 'The conflict resolved itself.' })) },
+      worker: {
+        run: () => Promise.resolve(ok({ _tag: 'Superseded', reason: 'The conflict resolved itself.' })),
+      },
       workerId: 'worker-1',
     })
 
@@ -140,7 +159,9 @@ describe('task scheduler', () => {
 
   it('completes a Task whose work is already on GitHub', async () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'already-published',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -154,7 +175,9 @@ describe('task scheduler', () => {
       onError: (error) => { throw error },
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.resolve(ok({ _tag: 'Completed', evidence: 'GitHub reports pull request #9.' })) },
+      worker: {
+        run: () => Promise.resolve(ok({ _tag: 'Completed', evidence: 'GitHub reports pull request #9.' })),
+      },
       workerId: 'worker-1',
     })
 
@@ -168,7 +191,9 @@ describe('task scheduler', () => {
 
   it('returns a thrown Worker error to the durable Queue', async () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'throwing-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -183,21 +208,27 @@ describe('task scheduler', () => {
       onError: error => errors.push(error),
       permits: createAgentPermitPool(1),
       store,
-      worker: { run: () => Promise.reject(new Error('Codex process exited.')) },
+      worker: {
+        run: () => Promise.reject(new Error('Codex process exited.')),
+      },
       workerId: 'worker-1',
     })
 
     await scheduler.runNow()
 
     expect(store.getDashboardSnapshot('2026-08-13T02:00:00.000Z').tasks[0]?.state._tag).toBe('Queued')
-    expect(errors).toEqual([expect.objectContaining({ message: 'Codex process exited.' })])
+    expect(errors).toEqual([
+      expect.objectContaining({ message: 'Codex process exited.' }),
+    ])
     await scheduler.stop()
     store.close()
   })
 
   it('leaves an aborted task for restart recovery', async () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'stopped-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -235,7 +266,9 @@ describe('task scheduler', () => {
   it('stops conflict work within five seconds after cancellation', async () => {
     vi.useFakeTimers()
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'cancelled-running-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',

@@ -33,7 +33,12 @@ export async function retireObsoleteBaselineRepairs(options: BaselineRepairSweep
       continue
     if (options.store.retireBaselineRepairCandidate({
       candidate,
-      evidence: { _tag: candidate.baseSha === snapshot.value.baseSha ? 'ChecksPassed' : 'BaseChanged', baseSha: snapshot.value.baseSha },
+      evidence: {
+        _tag: candidate.baseSha === snapshot.value.baseSha
+          ? 'ChecksPassed'
+          : 'BaseChanged',
+        baseSha: snapshot.value.baseSha,
+      },
       at: options.now().toISOString(),
     })) {
       retired += 1

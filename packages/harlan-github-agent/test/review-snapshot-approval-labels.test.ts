@@ -9,10 +9,21 @@ const baseSha = 'b'.repeat(40)
 function client(labels: string[], comments: Array<{ user: { login: string }, body: string }> = []): Octokit {
   const issuesComments = () => undefined
   return {
-    paginate: (method: unknown) => Promise.resolve(method === issuesComments ? comments.map((comment, index) => ({ ...comment, id: index, created_at: '2026-08-13T00:00:00.000Z', html_url: 'https://github.com/harlan-zw/example/pull/24' })) : []),
+    paginate: (method: unknown) => Promise.resolve(method === issuesComments
+      ? comments.map((comment, index) => ({
+          ...comment,
+          id: index,
+          created_at: '2026-08-13T00:00:00.000Z',
+          html_url: 'https://github.com/harlan-zw/example/pull/24',
+        }))
+      : []),
     rest: {
-      actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')) },
-      checks: { listForRef: () => undefined },
+      actions: {
+        getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+      },
+      checks: {
+        listForRef: () => undefined,
+      },
       issues: { listComments: issuesComments },
       pulls: {
         get: () => Promise.resolve({
@@ -30,7 +41,11 @@ function client(labels: string[], comments: Array<{ user: { login: string }, bod
             draft: false,
             labels: labels.map(name => ({ name })),
             base: { sha: baseSha, ref: 'main' },
-            head: { sha: 'c'.repeat(40), ref: 'fix/thing', repo: { full_name: 'harlan-zw/example' } },
+            head: {
+              sha: 'c'.repeat(40),
+              ref: 'fix/thing',
+              repo: { full_name: 'harlan-zw/example' },
+            },
             maintainer_can_modify: true,
             mergeable: true,
           },
@@ -39,10 +54,20 @@ function client(labels: string[], comments: Array<{ user: { login: string }, bod
         listReviews: () => undefined,
       },
       repos: {
-        getBranch: () => Promise.resolve({ data: { commit: { sha: baseSha } } }),
+        getBranch: () => Promise.resolve({
+          data: {
+            commit: { sha: baseSha },
+          },
+        }),
         getBranchRules: () => Promise.resolve({ data: [] }),
-        getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
-        listCommits: () => Promise.resolve({ data: [{ sha: baseSha }] }),
+        getCombinedStatusForRef: () => Promise.resolve({
+          data: { statuses: [] },
+        }),
+        listCommits: () => Promise.resolve({
+          data: [
+            { sha: baseSha },
+          ],
+        }),
       },
     },
   } as unknown as Octokit
@@ -64,17 +89,38 @@ describe('review snapshot approval labels', () => {
     const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal, 'rendered')
 
     expect(result).toEqual(ok(expect.objectContaining({
-      pullRequest: expect.objectContaining({ approvalLabels: ['review'] }),
-      imageReferences: [{ url: 'https://private-user-images.githubusercontent.com/a.svg?jwt=fixture-read-grant', source: 'https://github.com/user-attachments/assets/a', label: 'Before' }],
+      pullRequest: expect.objectContaining({
+        approvalLabels: ['review'],
+      }),
+      imageReferences: [
+        { url: 'https://private-user-images.githubusercontent.com/a.svg?jwt=fixture-read-grant', source: 'https://github.com/user-attachments/assets/a', label: 'Before' },
+      ],
     })))
   })
 })
 
 it('selects only the pull request author comments for image evidence', async () => {
-  const source = createGitHubAgentSource({ publicText: testPublicText, actorLogin: () => 'bot', ownAppId: 98114, createClient: () => client([], [
-    { user: { login: 'harlan-zw' }, body: '![Before](https://github.com/user-attachments/assets/a)' },
-    { user: { login: 'another-user' }, body: '![Untrusted image](https://github.com/user-attachments/assets/b)' },
-  ]), tokens: { getToken: () => Promise.resolve(ok({ token: 'fixture', expiresAt: '2027-01-01' })), invalidate: () => undefined } })
+  const source = createGitHubAgentSource({
+    publicText: testPublicText,
+    actorLogin: () => 'bot',
+    ownAppId: 98114,
+    createClient: () => client([], [
+      {
+        user: { login: 'harlan-zw' },
+        body: '![Before](https://github.com/user-attachments/assets/a)',
+      },
+      {
+        user: { login: 'another-user' },
+        body: '![Untrusted image](https://github.com/user-attachments/assets/b)',
+      },
+    ]),
+    tokens: {
+      getToken: () => Promise.resolve(ok({ token: 'fixture', expiresAt: '2027-01-01' })),
+      invalidate: () => undefined,
+    },
+  })
   const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
-  expect(result).toEqual(ok(expect.objectContaining({ authorComments: ['![Before](https://github.com/user-attachments/assets/a)'] })))
+  expect(result).toEqual(ok(expect.objectContaining({
+    authorComments: ['![Before](https://github.com/user-attachments/assets/a)'],
+  })))
 })

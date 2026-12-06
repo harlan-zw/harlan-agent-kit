@@ -6,7 +6,9 @@ import { sessionHostLabels } from '../utils/session.ts'
 
 const { selection, sidebarOpen = false } = defineProps<{ selection: AgentLogSelection, sidebarOpen?: boolean }>()
 const emit = defineEmits<{ projects: [] }>()
-const log = computed(() => selection._tag === 'Live' || selection._tag === 'Retained' ? selection.log : undefined)
+const log = computed(() => selection._tag === 'Live' || selection._tag === 'Retained'
+  ? selection.log
+  : undefined)
 const conversation = useTemplateRef<HTMLElement>('conversation')
 const content = useTemplateRef<HTMLElement>('content')
 const following = ref(true)
@@ -47,7 +49,12 @@ useEventListener(conversation, 'scroll', () => {
   const element = conversation.value
   if (!element)
     return
-  following.value = sessionFollowOnScroll({ geometry: element, lastWriteTop, previousTop, following: following.value })
+  following.value = sessionFollowOnScroll({
+    geometry: element,
+    lastWriteTop,
+    previousTop,
+    following: following.value,
+  })
   previousTop = element.scrollTop
   atBottom.value = sessionDistanceFromBottom(element) <= 32
 }, { passive: true })

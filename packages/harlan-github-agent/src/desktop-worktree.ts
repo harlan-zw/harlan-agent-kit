@@ -7,8 +7,15 @@ import { parseWtWorktrees } from './worktree.ts'
 
 const exec = promisify(execFile)
 export async function desktopCommand(command: string, args: string[], cwd: string, signal?: AbortSignal, raw = false): Promise<string> {
-  const result = await exec(command, args, { cwd, signal, maxBuffer: 128 * 1024 ** 2, env: { ...process.env, HARLAN_GITHUB_AGENT: '1' } })
-  return raw ? result.stdout : result.stdout.trim()
+  const result = await exec(command, args, {
+    cwd,
+    signal,
+    maxBuffer: 128 * 1024 ** 2,
+    env: { ...process.env, HARLAN_GITHUB_AGENT: '1' },
+  })
+  return raw
+    ? result.stdout
+    : result.stdout.trim()
 }
 
 /**
@@ -36,7 +43,9 @@ export interface DesktopWorktree {
 
 /** The carried bundle, as base64, or an empty string when none travels. */
 export function desktopHistoryBundle(history: DesktopHistory): string {
-  return history._tag === 'Held' ? '' : history.bundle
+  return history._tag === 'Held'
+    ? ''
+    : history.bundle
 }
 
 export interface DesktopWorktreeLimits {
@@ -61,7 +70,9 @@ export const DESKTOP_WORKTREE_LIMITS: DesktopWorktreeLimits = {
 }
 
 function size(bytes: number): string {
-  return bytes >= 1024 ** 2 ? `${Math.ceil(bytes / 1024 ** 2)} MiB` : `${Math.ceil(bytes / 1024)} KiB`
+  return bytes >= 1024 ** 2
+    ? `${Math.ceil(bytes / 1024 ** 2)} MiB`
+    : `${Math.ceil(bytes / 1024)} KiB`
 }
 
 /**
@@ -108,23 +119,53 @@ type Git = (args: string[]) => Promise<string>
  * boundary at all means the two repositories share nothing.
  */
 async function exportDesktopHistory(git: Git, path: string, against: string | undefined): Promise<DesktopHistory> {
-  const exclude = against === undefined ? ['--not', '--remotes=origin'] : [`^${against}`]
-  const walked = (await git(['rev-list', '--boundary', 'HEAD', ...exclude])).split('\n').filter(Boolean)
+  const exclude = against === undefined
+    ? ['--not', '--remotes=origin']
+    : [`^${against}`]
+  const walked = (await git([
+    'rev-list',
+    '--boundary',
+    'HEAD',
+    ...exclude,
+  ])).split('\n').filter(Boolean)
   if (walked.length === 0)
     return { _tag: 'Held' }
   const shared = walked.some(line => line.startsWith('-'))
   // A bundle against an explicit commit always has that commit as its
   // prerequisite, because the caller promised the receiver holds it.
   if (shared || against !== undefined) {
-    await git(['bundle', 'create', path, 'HEAD', ...exclude])
-    return { _tag: 'Incremental', bundle: (await readFile(path)).toString('base64') }
+    await git([
+      'bundle',
+      'create',
+      path,
+      'HEAD',
+      ...exclude,
+    ])
+    return {
+      _tag: 'Incremental',
+      bundle: (await readFile(path)).toString('base64'),
+    }
   }
   // Only the refs this checkout actually has. A repository mid-clone, or one
   // that never tracked origin, still has to produce a bundle the desktop can
   // clone `main` from.
-  const refs = (await git(['for-each-ref', '--format=%(refname)', 'refs/heads/main', 'refs/remotes/origin/main'])).split('\n').filter(Boolean)
-  await git(['bundle', 'create', path, 'HEAD', ...refs])
-  return { _tag: 'Whole', bundle: (await readFile(path)).toString('base64') }
+  const refs = (await git([
+    'for-each-ref',
+    '--format=%(refname)',
+    'refs/heads/main',
+    'refs/remotes/origin/main',
+  ])).split('\n').filter(Boolean)
+  await git([
+    'bundle',
+    'create',
+    path,
+    'HEAD',
+    ...refs,
+  ])
+  return {
+    _tag: 'Whole',
+    bundle: (await readFile(path)).toString('base64'),
+  }
 }
 
 /** Only repository files cross hosts. Credentials and dependency directories stay local. */
@@ -135,7 +176,13 @@ export async function exportDesktopWorktree(workspace: string, temporary: string
   const origin = await git(['remote', 'get-url', 'origin'])
   const history = await exportDesktopHistory(git, join(temporary, 'repository.bundle'), against)
   const files = await desktopFiles(workspace, signal)
-  const worktree = { head, origin, history, patch: await git(['diff', '--binary', 'HEAD']), files }
+  const worktree = {
+    head,
+    origin,
+    history,
+    patch: await git(['diff', '--binary', 'HEAD']),
+    files,
+  }
   const refusal = desktopWorktreeRefusal(worktree, limits)
   if (refusal !== null)
     throw new Error(`The desktop cannot run a turn for ${origin}. ${refusal}`, { cause: 'desktop-unsupported' })
@@ -145,11 +192,20 @@ export async function exportDesktopWorktree(workspace: string, temporary: string
 async function desktopFiles(workspace: string, signal?: AbortSignal): Promise<DesktopWorktree['files']> {
   const git = (args: string[]) => desktopCommand('git', args, workspace, signal, true)
   const files: DesktopWorktree['files'] = []
-  const paths = (await git(['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean)
+  const paths = (await git([
+    'ls-files',
+    '--others',
+    '--exclude-standard',
+    '-z',
+  ])).split('\0').filter(Boolean)
   for (const path of paths) {
     const absolute = await regularDesktopFile(workspace, path)
     const data = await readFile(absolute)
-    files.push({ path, data: data.toString('base64'), mode: (await lstat(absolute)).mode & 0o777 })
+    files.push({
+      path,
+      data: data.toString('base64'),
+      mode: (await lstat(absolute)).mode & 0o777,
+    })
   }
   const diagrams = join(workspace, '.pr-lens')
   const stat = await lstat(diagrams).catch((error: NodeJS.ErrnoException) => {
@@ -163,7 +219,11 @@ async function desktopFiles(workspace: string, signal?: AbortSignal): Promise<De
       if (!entry.isFile() || files.some(file => file.path === path))
         continue
       const absolute = await regularDesktopFile(workspace, path)
-      files.push({ path, data: (await readFile(absolute)).toString('base64'), mode: (await lstat(absolute)).mode & 0o777 })
+      files.push({
+        path,
+        data: (await readFile(absolute)).toString('base64'),
+        mode: (await lstat(absolute)).mode & 0o777,
+      })
     }
   }
   // This controller file contains bounded GitHub metadata, never credentials.
@@ -178,7 +238,11 @@ async function desktopFiles(workspace: string, signal?: AbortSignal): Promise<De
     if (!collector.isFile() || collector.size > 64 * 1024 || (collector.mode & 0o077) !== 0)
       throw new Error('The collector snapshot must be a private, bounded file.')
     const absolute = await regularDesktopFile(workspace, collectorPath)
-    files.push({ path: collectorPath, data: (await readFile(absolute)).toString('base64'), mode: 0o600 })
+    files.push({
+      path: collectorPath,
+      data: (await readFile(absolute)).toString('base64'),
+      mode: 0o600,
+    })
   }
   return files.sort((left, right) => left.path.localeCompare(right.path))
 }
@@ -244,13 +308,23 @@ export async function importDesktopWorktree(workspace: string, initial: DesktopW
     if (await git(['rev-parse', 'FETCH_HEAD']) !== result.head)
       throw new Error('The desktop result does not match its commit.')
   }
-  await git(['merge-base', '--is-ancestor', initial.head, result.head])
+  await git([
+    'merge-base',
+    '--is-ancestor',
+    initial.head,
+    result.head,
+  ])
   for (const file of initial.files)
     await rm(await regularDesktopFile(workspace, file.path), { force: true })
   // Retain the controller's pending merge parents when the worker holds HEAD.
   // A hard reset would clear MERGE_HEAD before the controller commits the merge.
   await git(result.head === initial.head
-    ? ['read-tree', '--reset', '-u', result.head]
+    ? [
+        'read-tree',
+        '--reset',
+        '-u',
+        result.head,
+      ]
     : ['reset', '--hard', result.head])
   await applyDesktopFiles(workspace, result, temporary, signal)
 }
@@ -338,7 +412,9 @@ async function worktrunk(args: string[], cwd: string, signal?: AbortSignal): Pro
     return await desktopCommand('wt', args, cwd, signal)
   }
   catch (error) {
-    const stderr = error !== null && typeof error === 'object' && 'stderr' in error ? String(error.stderr) : ''
+    const stderr = error !== null && typeof error === 'object' && 'stderr' in error
+      ? String(error.stderr)
+      : ''
     const failure = worktrunkFailure(stderr)
     if (failure === null)
       throw error
@@ -370,7 +446,9 @@ async function held(directory: string, branch: string): Promise<boolean> {
       return null
     throw error
   })
-  const pid = text === null ? Number.NaN : Number(text.trim())
+  const pid = text === null
+    ? Number.NaN
+    : Number(text.trim())
   if (!Number.isSafeInteger(pid) || pid <= 0)
     return false
   try {
@@ -395,13 +473,31 @@ export async function prepareDesktopWorktree(snapshot: DesktopWorktree, director
   if (!(await readdir(directory)).includes('control')) {
     // A checkout with nothing in common with its origin is the only one that
     // has to be built from the payload.
-    const source = snapshot.history._tag === 'Whole' ? bundle : snapshot.origin
-    await desktopCommand('git', ['clone', '--branch', 'main', source, control], directory, signal)
-    await desktopCommand('git', ['remote', 'set-url', 'origin', snapshot.origin], control, signal)
+    const source = snapshot.history._tag === 'Whole'
+      ? bundle
+      : snapshot.origin
+    await desktopCommand('git', [
+      'clone',
+      '--branch',
+      'main',
+      source,
+      control,
+    ], directory, signal)
+    await desktopCommand('git', [
+      'remote',
+      'set-url',
+      'origin',
+      snapshot.origin,
+    ], control, signal)
     await seedRepositoryEnvironment(snapshot.origin, control, signal)
   }
   else if (snapshot.history._tag !== 'Whole') {
-    await desktopCommand('git', ['fetch', '--prune', '--no-tags', 'origin'], control, signal)
+    await desktopCommand('git', [
+      'fetch',
+      '--prune',
+      '--no-tags',
+      'origin',
+    ], control, signal)
   }
   if (carried !== '')
     await desktopCommand('git', ['fetch', '--no-tags', bundle, 'HEAD'], control, signal)
@@ -419,7 +515,12 @@ export async function prepareDesktopWorktree(snapshot: DesktopWorktree, director
   const release = () => rm(lease, { force: true })
   try {
     const list = async () => {
-      const parsed = parseWtWorktrees(await worktrunk(['--config-set', 'list.json-schema=2', 'list', '--format=json'], control, signal))
+      const parsed = parseWtWorktrees(await worktrunk([
+        '--config-set',
+        'list.json-schema=2',
+        'list',
+        '--format=json',
+      ], control, signal))
       if (parsed._tag === 'Err')
         throw new Error(parsed.error)
       return parsed.value
@@ -445,8 +546,15 @@ export async function prepareDesktopWorktree(snapshot: DesktopWorktree, director
         continue
       await desktopCommand('git', ['branch', '-D', name], control, signal)
     }
-    if (!worktrees.has(branch))
-      await worktrunk(['switch', '--create', branch, '--base', snapshot.head], control, signal)
+    if (!worktrees.has(branch)) {
+      await worktrunk([
+        'switch',
+        '--create',
+        branch,
+        '--base',
+        snapshot.head,
+      ], control, signal)
+    }
     const current = (await list()).find(item => item.branch === branch)
     if (current === undefined)
       throw new Error('Worktrunk did not create the desktop Worktree.')

@@ -3,40 +3,97 @@ import { randomUUID } from 'node:crypto'
 import { createError } from 'h3'
 
 const projects: SessionProject[] = [
-  { id: 'pkg/nuxt-seo', name: 'nuxt-seo', path: '/home/harlan/pkg/nuxt-seo', kind: 'pkg' },
-  { id: 'pkg/unhead', name: 'unhead', path: '/home/harlan/pkg/unhead', kind: 'pkg' },
-  { id: 'sites/nuxtseo.com', name: 'nuxtseo.com', path: '/home/harlan/sites/nuxtseo.com', kind: 'sites' },
+  {
+    id: 'pkg/nuxt-seo',
+    name: 'nuxt-seo',
+    path: '/home/harlan/pkg/nuxt-seo',
+    kind: 'pkg',
+  },
+  {
+    id: 'pkg/unhead',
+    name: 'unhead',
+    path: '/home/harlan/pkg/unhead',
+    kind: 'pkg',
+  },
+  {
+    id: 'sites/nuxtseo.com',
+    name: 'nuxtseo.com',
+    path: '/home/harlan/sites/nuxtseo.com',
+    kind: 'sites',
+  },
 ]
 const now = (): string => new Date().toISOString()
-const hostProjects: Record<SessionHost, SessionProject[]> = { desktop: projects, hogwild: projects.map(project => ({ ...project, path: project.path.replace('/home/harlan/', '/home/agent/') })) }
-const sessions: DesktopSession[] = [{
-  id: 'demo-session',
-  host: 'desktop',
-  project: projects[0]!,
-  provider: 'codex',
-  model: 'gpt-5.6-sol',
-  reasoningEffort: 'high',
-  title: 'Check sitemap route handling',
-  createdAt: now(),
-  updatedAt: now(),
-  status: 'idle',
-  workspacePath: '/home/harlan/pkg/nuxt-seo.agent-sitemap',
-  providerSessionId: 'demo-provider',
-  messages: [{ id: 'demo-message', role: 'user', text: 'Check sitemap handling for routes with trailing slashes.', createdAt: new Date(Date.now() - 60_000).toISOString() }],
-  events: [
-    { seq: 1, turnId: 'demo-turn', createdAt: new Date(Date.now() - 45_000).toISOString(), event: { _tag: 'CommandStarted', command: 'pnpm test sitemap' } },
-    { seq: 2, turnId: 'demo-turn', createdAt: new Date(Date.now() - 40_000).toISOString(), event: { _tag: 'CommandCompleted', command: 'pnpm test sitemap', output: '12 tests passed.\nDuration: 0.84s', exitCode: 0 } },
-    { seq: 3, turnId: 'demo-turn', createdAt: now(), event: { _tag: 'Message', text: '## Sitemap checked\n\nThe sitemap preserves **trailing slashes**. All 12 route tests passed.\n\n- Generated URLs match `site.url`.\n- Nested routes keep the configured slash.\n\n```ts\nexport default defineNuxtConfig({\n  site: { trailingSlash: true }\n})\n```\n\nThe current configuration matches the generated URLs.' } },
-  ],
-}]
+const hostProjects: Record<SessionHost, SessionProject[]> = {
+  desktop: projects,
+  hogwild: projects.map(project => ({
+    ...project,
+    path: project.path.replace('/home/harlan/', '/home/agent/'),
+  })),
+}
+const sessions: DesktopSession[] = [
+  {
+    id: 'demo-session',
+    host: 'desktop',
+    project: projects[0]!,
+    provider: 'codex',
+    model: 'gpt-5.6-sol',
+    reasoningEffort: 'high',
+    title: 'Check sitemap route handling',
+    createdAt: now(),
+    updatedAt: now(),
+    status: 'idle',
+    workspacePath: '/home/harlan/pkg/nuxt-seo.agent-sitemap',
+    providerSessionId: 'demo-provider',
+    messages: [
+      {
+        id: 'demo-message',
+        role: 'user',
+        text: 'Check sitemap handling for routes with trailing slashes.',
+        createdAt: new Date(Date.now() - 60_000).toISOString(),
+      },
+    ],
+    events: [
+      {
+        seq: 1,
+        turnId: 'demo-turn',
+        createdAt: new Date(Date.now() - 45_000).toISOString(),
+        event: { _tag: 'CommandStarted', command: 'pnpm test sitemap' },
+      },
+      {
+        seq: 2,
+        turnId: 'demo-turn',
+        createdAt: new Date(Date.now() - 40_000).toISOString(),
+        event: {
+          _tag: 'CommandCompleted',
+          command: 'pnpm test sitemap',
+          output: '12 tests passed.\nDuration: 0.84s',
+          exitCode: 0,
+        },
+      },
+      {
+        seq: 3,
+        turnId: 'demo-turn',
+        createdAt: now(),
+        event: { _tag: 'Message', text: '## Sitemap checked\n\nThe sitemap preserves **trailing slashes**. All 12 route tests passed.\n\n- Generated URLs match `site.url`.\n- Nested routes keep the configured slash.\n\n```ts\nexport default defineNuxtConfig({\n  site: { trailingSlash: true }\n})\n```\n\nThe current configuration matches the generated URLs.' },
+      },
+    ],
+  },
+]
 const requests = new Map<string, DesktopSession>()
 
 export function mockSessionSnapshot() {
   const scenario = process.env.DASHBOARD_MOCK_SCENARIO
   return {
-    hosts: { desktop: { connected: scenario !== 'offline', current: scenario !== 'outdated' }, hogwild: { connected: true, current: true } },
-    projects: scenario === 'empty' ? { desktop: [], hogwild: [] } : hostProjects,
-    sessions: scenario === 'empty' ? [] : sessions,
+    hosts: {
+      desktop: { connected: scenario !== 'offline', current: scenario !== 'outdated' },
+      hogwild: { connected: true, current: true },
+    },
+    projects: scenario === 'empty'
+      ? { desktop: [], hogwild: [] }
+      : hostProjects,
+    sessions: scenario === 'empty'
+      ? []
+      : sessions,
   }
 }
 
@@ -79,14 +136,26 @@ export function mockMessage(id: string, prompt: string, requestId: string): Desk
   if (previous)
     return previous
   const session = mockSession(id)
-  session.messages.push({ id: randomUUID(), role: 'user', text: prompt, createdAt: now() })
+  session.messages.push({
+    id: randomUUID(),
+    role: 'user',
+    text: prompt,
+    createdAt: now(),
+  })
   session.status = 'running'
   session.updatedAt = now()
   requests.set(requestId, session)
   setTimeout(() => {
     if (session.status !== 'running')
       return
-    session.events.push({ seq: session.events.length + 1, turnId: requestId, createdAt: now(), event: { _tag: 'Message', text: `This is the **dashboard preview**. Your prompt reached the session API.\n\nThe session is pinned to **${session.host === 'desktop' ? 'Desktop' : 'Hogwild'}**.` } })
+    session.events.push({
+      seq: session.events.length + 1,
+      turnId: requestId,
+      createdAt: now(),
+      event: { _tag: 'Message', text: `This is the **dashboard preview**. Your prompt reached the session API.\n\nThe session is pinned to **${session.host === 'desktop'
+        ? 'Desktop'
+        : 'Hogwild'}**.` },
+    })
     session.status = 'idle'
     session.updatedAt = now()
   }, 1500)

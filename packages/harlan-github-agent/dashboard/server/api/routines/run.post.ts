@@ -41,7 +41,13 @@ export default defineEventHandler(async (event) => {
     createdAt: at,
     updatedAt: at,
   }
-  updateMock(current => ({ ...current, routineRuns: [run, ...current.routineRuns], routines: current.routines.map(entry => entry.id === routine.id ? { ...entry, lastRunAt: scheduledFor } : entry) }))
+  updateMock(current => ({
+    ...current,
+    routineRuns: [run, ...current.routineRuns],
+    routines: current.routines.map(entry => entry.id === routine.id
+      ? { ...entry, lastRunAt: scheduledFor }
+      : entry),
+  }))
   setResponseStatus(event, 202)
   return run
 })

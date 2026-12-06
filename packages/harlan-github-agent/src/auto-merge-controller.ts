@@ -79,7 +79,10 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
           || current.repository.defaultBranch !== repository.defaultBranch
           || current.pullRequest.headSha !== subject.headSha || current.pullRequest.baseRef !== subject.baseRef
           ? null
-          : { ...current, pullRequest: { ...current.pullRequest, approvalLabels: [], autoMerge } }
+          : {
+              ...current,
+              pullRequest: { ...current.pullRequest, approvalLabels: [], autoMerge },
+            }
       }
       const context = currentContext()
       if (context === null)
@@ -103,10 +106,17 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
           expectedBaseRef: subject.baseRef,
           authorize,
         }, signal)
-        if (retargeted._tag === 'Err')
-          options.report({ _tag: 'Refused', repository: repository.github, pullRequestNumber: subject.number, reason: retargeted.error.message })
-        else if (retargeted.value)
+        if (retargeted._tag === 'Err') {
+          options.report({
+            _tag: 'Refused',
+            repository: repository.github,
+            pullRequestNumber: subject.number,
+            reason: retargeted.error.message,
+          })
+        }
+        else if (retargeted.value) {
           options.report({ _tag: 'Retargeted', repository: repository.github, pullRequestNumber: subject.number })
+        }
         return
       }
       const attempts = options.store.listReviewRuns(repository.github, subject.number)
@@ -180,7 +190,12 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
         },
       }, signal)
       if (handoff._tag === 'Err') {
-        options.report({ _tag: 'Refused', repository: repository.github, pullRequestNumber: subject.number, reason: handoff.error.message })
+        options.report({
+          _tag: 'Refused',
+          repository: repository.github,
+          pullRequestNumber: subject.number,
+          reason: handoff.error.message,
+        })
         return
       }
       if (handoff.value._tag === 'RepositoryAutoMergeDisabled') {
@@ -189,13 +204,23 @@ export function createAutoMergeController(options: AutoMergeControllerOptions): 
         if ((repositoryRetryAt.get(repositoryKey) ?? 0) > now)
           return
         repositoryRetryAt.set(repositoryKey, now + repositoryAutoMergeRetryMs)
-        options.report({ _tag: 'Refused', repository: repository.github, pullRequestNumber: subject.number, reason: 'GitHub has disabled Auto merge for this repository. The Service will check again in one hour.' })
+        options.report({
+          _tag: 'Refused',
+          repository: repository.github,
+          pullRequestNumber: subject.number,
+          reason: 'GitHub has disabled Auto merge for this repository. The Service will check again in one hour.',
+        })
         return
       }
       repositoryRetryAt.delete(repositoryKey)
       options.report(handoff.value._tag === 'AutoMergeEnabled'
         ? { _tag: 'AutoMergeEnabled', repository: repository.github, pullRequestNumber: subject.number }
-        : { _tag: 'Merged', repository: repository.github, pullRequestNumber: subject.number, sha: handoff.value.sha })
+        : {
+            _tag: 'Merged',
+            repository: repository.github,
+            pullRequestNumber: subject.number,
+            sha: handoff.value.sha,
+          })
     },
   }
 }

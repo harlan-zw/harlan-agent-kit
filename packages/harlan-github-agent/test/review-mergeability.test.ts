@@ -13,7 +13,9 @@ function reviewingPullRequest() {
   const store = openJournalStore(':memory:')
   stores.push(store)
   const pullRequest = pullRequestItem({ mergeState: 'clean' })
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'pull-request-mergeability',
     observedAt: '2026-08-13T01:00:00.000Z',
@@ -81,10 +83,12 @@ describe('review mergeability', () => {
       subject: { ...pullRequest, mergeState: 'conflicting' },
     })
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      taskId: review.id,
-      reason: 'The pull request is not ready for review.',
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        taskId: review.id,
+        reason: 'The pull request is not ready for review.',
+      }),
+    ])
   })
 
   it('stops the review when the pull request turns into a draft', () => {
@@ -97,9 +101,11 @@ describe('review mergeability', () => {
       subject: { ...pullRequest, draft: true },
     })
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      taskId: review.id,
-      reason: 'The pull request is not ready for review.',
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        taskId: review.id,
+        reason: 'The pull request is not ready for review.',
+      }),
+    ])
   })
 })

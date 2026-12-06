@@ -34,8 +34,15 @@ export const BATCH_PLAN_SCHEMA = {
         additionalProperties: false,
         required: ['issueNumbers', 'dependsOn', 'rationale'],
         properties: {
-          issueNumbers: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1 },
-          dependsOn: { type: ['integer', 'null'], minimum: 0 },
+          issueNumbers: {
+            type: 'array',
+            items: { type: 'integer', minimum: 1 },
+            minItems: 1,
+          },
+          dependsOn: {
+            type: ['integer', 'null'],
+            minimum: 0,
+          },
           rationale: { type: 'string' },
         },
       },
@@ -74,10 +81,15 @@ export function parseBatchPlan(text: string): Result<BatchPlan, string> {
     units.push({
       issueNumbers: unit.issueNumbers as number[],
       dependsOn: unit.dependsOn as number | null,
-      rationale: typeof unit.rationale === 'string' ? cleanLine(unit.rationale) : '',
+      rationale: typeof unit.rationale === 'string'
+        ? cleanLine(unit.rationale)
+        : '',
     })
   }
-  return ok({ summary: cleanLine(record.summary), units })
+  return ok({
+    summary: cleanLine(record.summary),
+    units,
+  })
 }
 
 export interface BatchPlanPromptInput {
@@ -95,7 +107,9 @@ export function batchPlanPrompt(input: BatchPlanPromptInput): string {
 Work as a normal local agent session inside this Git worktree, checked out at the default branch. Read code as needed to see which issues touch the same files or share one cause. Do not edit files, commit, push, or post comments.
 Every issue below was triaged Ready to implement. A Routine-filed issue names its target file. A human-filed issue has a null target, so read the code to find where it lives.
 ${TOOLCHAIN_LINES}
-${memoryLines === '' ? '' : `\n${memoryLines}\n`}
+${memoryLines === ''
+  ? ''
+  : `\n${memoryLines}\n`}
 Decide units. One unit is one pull request. Rules:
 - Combine issues into one unit only when one change fixes them all, or when fixing them apart would conflict in the same lines.
 - Keep issues apart when a reviewer would want to read them apart. Small pull requests merge sooner.
@@ -180,7 +194,11 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 
 /** Every issue as one unit on the default branch. The answer when planning cannot be trusted. */
 function singleUnits(issues: readonly BatchIssue[], rationale: string): PlannedBatchUnit[] {
-  return issues.map(issue => ({ issueNumbers: [issue.issueNumber], dependsOn: null, rationale }))
+  return issues.map(issue => ({
+    issueNumbers: [issue.issueNumber],
+    dependsOn: null,
+    rationale,
+  }))
 }
 
 export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
@@ -192,7 +210,9 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       // A body GitHub will not return leaves the title and triage summary to
       // plan from. The planning turn is told nothing is missing, because the
       // fields it reads are the same either way.
-      return snapshot._tag === 'Err' ? issue : { ...issue, title: snapshot.value.title, body: snapshot.value.body }
+      return snapshot._tag === 'Err'
+        ? issue
+        : { ...issue, title: snapshot.value.title, body: snapshot.value.body }
     }),
   )
 
@@ -202,7 +222,11 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     const workspace = await options.workspaces.prepareBatch({ ...batch, repositoryMapping: mapping }, signal)
     if (workspace._tag === 'Err') {
       options.logger.error(`${batch.repository}: Batch planning worktree failed, so every issue runs alone: ${workspace.error}`)
-      return options.store.recordBatchPlan({ ...fenced, at: at(), units: singleUnits(batch.issues, `The planning worktree failed: ${workspace.error}`) })
+      return options.store.recordBatchPlan({
+        ...fenced,
+        at: at(),
+        units: singleUnits(batch.issues, `The planning worktree failed: ${workspace.error}`),
+      })
     }
     const issues = await readIssueBodies(mapping, batch.issues, signal)
     // The slug comes from the primary checkout, never from the planning worktree.
@@ -211,7 +235,9 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: mapping.checkout })
     const turn = await runParsedAgentTurn(
       {
-        ...(options.activityLog === undefined ? {} : { activityLog: options.activityLog }),
+        ...(options.activityLog === undefined
+          ? {}
+          : { activityLog: options.activityLog }),
         now: options.now,
         parse: parseBatchPlan,
         runtime: options.runtime,
@@ -219,7 +245,11 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       },
       {
         freshSession: true,
-        ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+        ...(memory === null
+          ? {}
+          : {
+              instructionPaths: [memory.indexPath],
+            }),
         // A Batch belongs to several issues and to no single one, so no session is saved.
         number: 0,
         prompt: batchPlanPrompt({ repository: batch.repository, issues, memory }),
@@ -235,12 +265,24 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       // A plan the Agent could not produce must not hold the issues. Each one
       // runs alone, which is exactly what plain Issue work would have done.
       options.logger.error(`${batch.repository}: Batch planning failed, so every issue runs alone: ${turn.error}`)
-      return options.store.recordBatchPlan({ ...fenced, at: at(), units: singleUnits(batch.issues, `The planning turn failed: ${turn.error}`) })
+      return options.store.recordBatchPlan({
+        ...fenced,
+        at: at(),
+        units: singleUnits(batch.issues, `The planning turn failed: ${turn.error}`),
+      })
     }
-    const recorded = options.store.recordBatchPlan({ ...fenced, at: at(), units: turn.value.value.units })
+    const recorded = options.store.recordBatchPlan({
+      ...fenced,
+      at: at(),
+      units: turn.value.value.units,
+    })
     if (recorded._tag === 'Err') {
       options.logger.error(`${batch.repository}: the Batch plan was rejected, so every issue runs alone: ${recorded.error}`)
-      return options.store.recordBatchPlan({ ...fenced, at: at(), units: singleUnits(batch.issues, `The plan was rejected: ${recorded.error}`) })
+      return options.store.recordBatchPlan({
+        ...fenced,
+        at: at(),
+        units: singleUnits(batch.issues, `The plan was rejected: ${recorded.error}`),
+      })
     }
     options.logger.info(`${batch.repository}: planned ${recorded.value.length} Batch units for ${batch.issues.length} issues. ${turn.value.value.summary}`)
     return recorded
@@ -253,8 +295,14 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       if (!canWait())
         return { _tag: 'Unavailable', reason: 'Issue work must wait before the next unit starts.' }
       const dependency = options.store.getBatchDependency(unitId)
-      if (dependency._tag === 'Published')
-        return { _tag: 'Stacked', ref: dependency.headRef, pullRequestNumber: dependency.pullRequestNumber, headSha: dependency.headSha }
+      if (dependency._tag === 'Published') {
+        return {
+          _tag: 'Stacked',
+          ref: dependency.headRef,
+          pullRequestNumber: dependency.pullRequestNumber,
+          headSha: dependency.headSha,
+        }
+      }
       if (dependency._tag === 'Unavailable')
         return dependency
       if (options.now().getTime() >= deadline)
@@ -271,19 +319,39 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
         // settled once a dependant or the final pass reads it.
         return
       case 'ActionRequired':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'ActionRequired', reason: result.reason } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'ActionRequired', reason: result.reason },
+        })
         return
       case 'Failed':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: result.reason } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: result.reason },
+        })
         return
       case 'Completed':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: 'The Task completed without a pull request, so nothing can stack on it.' } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: 'The Task completed without a pull request, so nothing can stack on it.' },
+        })
         return
       case 'Superseded':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: 'The issue changed before the unit finished.' } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: 'The issue changed before the unit finished.' },
+        })
         return
       case 'Aborted':
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: 'The unit was stopped before it finished.' } })
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: 'The unit was stopped before it finished.' },
+        })
     }
   }
 
@@ -304,9 +372,18 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     }
     if (signal.aborted || !options.canClaimIssueWork())
       return 'Waiting'
-    const task = options.store.claimBatchUnitTask({ unitId: unit.id, workerId: options.workerId, now: options.now().toISOString(), leaseMilliseconds: options.leaseMilliseconds })
+    const task = options.store.claimBatchUnitTask({
+      unitId: unit.id,
+      workerId: options.workerId,
+      now: options.now().toISOString(),
+      leaseMilliseconds: options.leaseMilliseconds,
+    })
     if (task === null) {
-      options.store.settleBatchUnit({ unitId: unit.id, at: options.now().toISOString(), state: { _tag: 'Failed', reason: 'The unit Task could not be claimed. The issue changed, closed, or an open pull request limit holds it.' } })
+      options.store.settleBatchUnit({
+        unitId: unit.id,
+        at: options.now().toISOString(),
+        state: { _tag: 'Failed', reason: 'The unit Task could not be claimed. The issue changed, closed, or an open pull request limit holds it.' },
+      })
       return 'Settled'
     }
     const combined: CombinedIssue[] = []
@@ -326,7 +403,9 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       onError: options.logger.error,
       signal,
       store: options.store,
-      worker: { run: (claimed, taskSignal) => options.issueWork.run(claimed, taskSignal, work) },
+      worker: {
+        run: (claimed, taskSignal) => options.issueWork.run(claimed, taskSignal, work),
+      },
       workerId: options.workerId,
     })
     options.onTaskSettled?.(task.id, task)
@@ -340,10 +419,25 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     for (const unit of units) {
       const dependency = await awaitDependency(unit.id, signal)
       const at = options.now().toISOString()
-      if (dependency._tag === 'Stacked')
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Published', pullRequestNumber: dependency.pullRequestNumber, headRef: dependency.ref, headSha: dependency.headSha } })
-      else
-        options.store.settleBatchUnit({ unitId: unit.id, at, state: { _tag: 'Failed', reason: dependency.reason } })
+      if (dependency._tag === 'Stacked') {
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: {
+            _tag: 'Published',
+            pullRequestNumber: dependency.pullRequestNumber,
+            headRef: dependency.ref,
+            headSha: dependency.headSha,
+          },
+        })
+      }
+      else {
+        options.store.settleBatchUnit({
+          unitId: unit.id,
+          at,
+          state: { _tag: 'Failed', reason: dependency.reason },
+        })
+      }
     }
   }
 
@@ -353,7 +447,9 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
       if (validated._tag === 'Err')
         return validated
       const mapping = validated.value
-      const planned = batch.units === null ? await plan(batch, mapping, signal) : ok(batch.units)
+      const planned = batch.units === null
+        ? await plan(batch, mapping, signal)
+        : ok(batch.units)
       if (planned._tag === 'Err')
         return planned
       const units = planned.value
@@ -383,7 +479,16 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
               // this never rethrows. A Batch that loses one unit keeps its
               // other units, and the lease expiry settles what is left.
               try {
-                options.store.settleBatchUnit({ unitId: unit.id, at: options.now().toISOString(), state: { _tag: 'Failed', reason: error instanceof Error ? error.message : 'The unit failed unexpectedly.' } })
+                options.store.settleBatchUnit({
+                  unitId: unit.id,
+                  at: options.now().toISOString(),
+                  state: {
+                    _tag: 'Failed',
+                    reason: error instanceof Error
+                      ? error.message
+                      : 'The unit failed unexpectedly.',
+                  },
+                })
               }
               catch (settleError: unknown) {
                 options.logger.error(settleError)

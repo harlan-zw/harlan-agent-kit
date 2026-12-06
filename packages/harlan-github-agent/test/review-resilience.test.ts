@@ -29,11 +29,24 @@ function materialFinding() {
 }
 
 function reviewSnapshot(pullRequest: GitHubPullRequestItem, comments: string[] = []): PullRequestReviewSnapshot {
-  const check = { id: 1, failure: { _tag: 'NotAsked' as const }, source: { _tag: 'CheckRun' as const, appId: 15368 }, name: 'test', status: 'completed', conclusion: 'success' }
+  const check = {
+    id: 1,
+    failure: { _tag: 'NotAsked' as const },
+    source: { _tag: 'CheckRun' as const, appId: 15368 },
+    name: 'test',
+    status: 'completed',
+    conclusion: 'success',
+  }
   return {
-    baseChecks: { _tag: 'Available' as const, checks: [check] },
+    baseChecks: {
+      _tag: 'Available' as const,
+      checks: [check],
+    },
     body: 'Fixes the bug.',
-    checks: { _tag: 'Available' as const, checks: [check] },
+    checks: {
+      _tag: 'Available' as const,
+      checks: [check],
+    },
     comments,
     priorAutomatedReview: { _tag: 'None' as const },
     pullRequest,
@@ -50,7 +63,12 @@ function reviewTask(pullRequest: GitHubPullRequestItem): ClaimedAdversarialRevie
     repository: 'harlan-zw/example',
     pullRequestNumber: 24,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: repositoryMapping(),
     pullRequest,
@@ -86,13 +104,20 @@ function harness(input: {
   let progressSuccesses = 0
   const provider: ProviderCapture = { requests: [] }
   const repairs = { queued: 0 }
-  const snapshots = input.snapshots ?? [reviewSnapshot(input.pullRequest)]
+  const snapshots = input.snapshots ?? [
+    reviewSnapshot(input.pullRequest),
+  ]
   let read = 0
 
   const options: ReviewWorkerOptions = {
     runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(
       typeof input.response === 'object' && input.response !== null
-        ? { premise: soundPremise, checked: 'the changed files', notChecked: null, ...input.response }
+        ? {
+            premise: soundPremise,
+            checked: 'the changed files',
+            notChecked: null,
+            ...input.response,
+          }
         : input.response,
     ), provider)),
     github: {
@@ -127,13 +152,19 @@ function harness(input: {
       recordExactPullRequestObservation: () => { throw new Error('Unexpected merge observation.') },
       queueReviewFixTaskForReview: input.queueRepair ?? (() => {
         repairs.queued += 1
-        return { _tag: 'Queued', taskId: 'repair-task', rounds: { number: 1, limit: 3 } }
+        return {
+          _tag: 'Queued',
+          taskId: 'repair-task',
+          rounds: { number: 1, limit: 3 },
+        }
       }),
       getRepairedHeadFindings: () => [],
       repairRoundPlan: () => input.repairRounds ?? { _tag: 'Allowed', number: 1 },
       storedReviewForHead: (_repository, _pullRequestNumber, headSha) => {
         const run = (input.reviewRuns ?? []).find(candidate => candidate.headSha === headSha)
-        return run === undefined ? { _tag: 'None' } : { _tag: 'Current', run }
+        return run === undefined
+          ? { _tag: 'None' }
+          : { _tag: 'Current', run }
       },
       getRevisionFiles: () => null,
       getWorkerSession: () => null,
@@ -159,7 +190,9 @@ function harness(input: {
         return Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' }))
       }),
     },
-    triageStatus: { publish: () => Promise.reject(new Error('Review must not publish issue triage.')) },
+    triageStatus: {
+      publish: () => Promise.reject(new Error('Review must not publish issue triage.')),
+    },
     workspaces: {
       prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
       prepareReview: () => Promise.resolve(ok({
@@ -191,20 +224,47 @@ describe('review resilience', () => {
     const mapping = repositoryMapping()
     const pullRequest = pullRequestItem({ autoMerge: true, mergeState: 'clean' })
     const pending = reviewSnapshot(pullRequest)
-    pending.checks = { _tag: 'Available', checks: [{ id: 1, failure: { _tag: 'NotAsked' }, source: { _tag: 'CheckRun', appId: 15368 }, name: 'test', status: 'in_progress', conclusion: null }] }
+    pending.checks = {
+      _tag: 'Available',
+      checks: [
+        {
+          id: 1,
+          failure: { _tag: 'NotAsked' },
+          source: { _tag: 'CheckRun', appId: 15368 },
+          name: 'test',
+          status: 'in_progress',
+          conclusion: null,
+        },
+      ],
+    }
     const ready = reviewSnapshot(pullRequest)
-    const test = harness({ pullRequest, response: { findings: [], confidence: 96 }, snapshots: [pending, ready] })
+    const test = harness({
+      pullRequest,
+      response: { findings: [], confidence: 96 },
+      snapshots: [pending, ready],
+    })
     let at = '2026-08-13T01:00:00.000Z'
     const now = () => new Date(at)
     store.syncRepositories([mapping], at)
-    store.recordObservation({ externalId: 'review', observedAt: at, source: 'poll', subject: pullRequest })
+    store.recordObservation({
+      externalId: 'review',
+      observedAt: at,
+      source: 'poll',
+      subject: pullRequest,
+    })
     const task = store.claimNextAdversarialReviewTask('worker', at, 60_000)!
     test.options.now = now
     test.options.store = store
     const controller = createReviewStatusController({
       github: {
         ...test.options.github,
-        getPullRequestStatusIdentity: () => Promise.resolve(ok({ state: pullRequest.state, headSha: pullRequest.headSha, ...(pullRequest.baseRef === undefined ? {} : { baseRef: pullRequest.baseRef }) })),
+        getPullRequestStatusIdentity: () => Promise.resolve(ok({
+          state: pullRequest.state,
+          headSha: pullRequest.headSha,
+          ...(pullRequest.baseRef === undefined
+            ? {}
+            : { baseRef: pullRequest.baseRef }),
+        })),
         readExistingReviewLabel: () => Promise.reject(new Error('Unexpected existing review.')),
       },
       store,
@@ -232,7 +292,14 @@ describe('review resilience', () => {
     const publish = () => {
       const command = store.claimNextTerminalReviewStatus('publisher', at, 60_000)!
       expect(command).not.toBeNull()
-      expect(store.completeReviewStatus({ commandId: command.id, workerId: command.workerId, fence: command.fence, at, commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })).toBe(true)
+      expect(store.completeReviewStatus({
+        commandId: command.id,
+        workerId: command.workerId,
+        fence: command.fence,
+        at,
+        commentId: 42,
+        url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
+      })).toBe(true)
     }
     try {
       const result = await createReviewWorker(test.options).run(task, signal)
@@ -242,7 +309,14 @@ describe('review resilience', () => {
       const run = store.listReviewRuns(mapping.github, pullRequest.number)[0]!
       expect(run.gates.ci._tag).toBe('Passed')
       expect(run.outcome).toEqual({ _tag: 'Ready', confidence: 96 })
-      expect(store.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at, evidence: result.value.evidence, resolution: result.value.resolution })).toBe(true)
+      expect(store.completeReviewTask({
+        taskId: task.id,
+        workerId: task.state.workerId,
+        fence: task.state.fence,
+        at,
+        evidence: result.value.evidence,
+        resolution: result.value.resolution,
+      })).toBe(true)
       await autoMerge.reconcile(mapping, pullRequest, signal)
       expect(merges).toEqual([])
       publish()
@@ -254,7 +328,11 @@ describe('review resilience', () => {
         now,
         repositories: [mapping],
         preflightRepair: () => Promise.resolve(ok(undefined)),
-        github: { ...test.options.github, getPullRequestReviewSnapshot: () => Promise.resolve(ok(live)), editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'url' })) },
+        github: {
+          ...test.options.github,
+          getPullRequestReviewSnapshot: () => Promise.resolve(ok(live)),
+          editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'url' })),
+        },
       }, signal)
       at = '2026-08-13T01:01:00.000Z'
       await refresh(pending)
@@ -263,21 +341,39 @@ describe('review resilience', () => {
       expect(merges).toEqual(['abc123'])
       publish()
       at = '2026-08-13T01:02:00.000Z'
-      await Promise.all([refresh(ready), refresh(ready)])
+      await Promise.all([
+        refresh(ready),
+        refresh(ready),
+      ])
       await autoMerge.reconcile(mapping, pullRequest, signal)
       expect(merges).toEqual(['abc123'])
       publish()
       await autoMerge.reconcile(mapping, pullRequest, signal)
       expect(merges).toEqual(['abc123', 'abc123'])
       at = '2026-08-13T01:03:00.000Z'
-      store.recordReviewPublication({ id: 'foreign-comment', reviewRunId: run.id, body: '### READY', at, result: { _tag: 'Failed', reason: 'The comment no longer belongs to this Review.' } })
+      store.recordReviewPublication({
+        id: 'foreign-comment',
+        reviewRunId: run.id,
+        body: '### READY',
+        at,
+        result: { _tag: 'Failed', reason: 'The comment no longer belongs to this Review.' },
+      })
       await autoMerge.reconcile(mapping, pullRequest, signal)
       expect(merges).toEqual(['abc123', 'abc123'])
-      store.syncRepositories([repositoryMapping({ writablePullRequestAuthors: ['harlan-zw', 'other-maintainer'] })], at)
+      store.syncRepositories([
+        repositoryMapping({
+          writablePullRequestAuthors: ['harlan-zw', 'other-maintainer'],
+        }),
+      ], at)
       await autoMerge.reconcile(mapping, pullRequest, signal)
       expect(merges).toEqual(['abc123', 'abc123'])
       expect(test.provider.requests).toHaveLength(1)
-      expect(store.listReviewRuns(mapping.github, pullRequest.number)[0]).toMatchObject({ id: run.id, startedAt: run.startedAt, completedAt: run.completedAt, usage: run.usage })
+      expect(store.listReviewRuns(mapping.github, pullRequest.number)[0]).toMatchObject({
+        id: run.id,
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        usage: run.usage,
+      })
     }
     finally {
       store.close()
@@ -290,35 +386,39 @@ describe('review resilience', () => {
     const test = harness({
       pullRequest,
       response: {},
-      reviewRuns: [{
-        id: 'stored-review',
-        gatePublication: { _tag: 'Unpublished' },
-        baseRef: 'main',
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        revisionId: 'revision-1',
-        headSha: 'abc123',
-        provider: 'codex',
-        sessionId: 'stored-session',
-        model: 'gpt-5.6-sol',
-        agentVersion: '0.0.0',
-        skillDigest: 'a'.repeat(64),
-        startedAt: '2026-08-13T00:40:00.000Z',
-        completedAt: '2026-08-13T00:55:00.000Z',
-        gates: { merge: passed, review: passed, ci: passed },
-        outcome: { _tag: 'Ready', confidence: 91 },
-        findings: [],
-        usage: { _tag: 'Unavailable' },
-        feedback: null,
-        publications: [{
-          id: 'failed-publication',
-          reviewRunId: 'stored-review',
-          body: '### 🤖 READY · 91/100',
-          bodySha256: 'b'.repeat(64),
-          at: '2026-08-13T00:56:00.000Z',
-          result: { _tag: 'Failed', reason: 'GitHub timed out.' },
-        }],
-      }],
+      reviewRuns: [
+        {
+          id: 'stored-review',
+          gatePublication: { _tag: 'Unpublished' },
+          baseRef: 'main',
+          repository: 'harlan-zw/example',
+          pullRequestNumber: 24,
+          revisionId: 'revision-1',
+          headSha: 'abc123',
+          provider: 'codex',
+          sessionId: 'stored-session',
+          model: 'gpt-5.6-sol',
+          agentVersion: '0.0.0',
+          skillDigest: 'a'.repeat(64),
+          startedAt: '2026-08-13T00:40:00.000Z',
+          completedAt: '2026-08-13T00:55:00.000Z',
+          gates: { merge: passed, review: passed, ci: passed },
+          outcome: { _tag: 'Ready', confidence: 91 },
+          findings: [],
+          usage: { _tag: 'Unavailable' },
+          feedback: null,
+          publications: [
+            {
+              id: 'failed-publication',
+              reviewRunId: 'stored-review',
+              body: '### 🤖 READY · 91/100',
+              bodySha256: 'b'.repeat(64),
+              at: '2026-08-13T00:56:00.000Z',
+              result: { _tag: 'Failed', reason: 'GitHub timed out.' },
+            },
+          ],
+        },
+      ],
     })
     const task = reviewTask(pullRequest)
     task.state = { ...task.state, fence: 2 }
@@ -403,8 +503,16 @@ describe('review resilience', () => {
 
     const context = reviewConversationContext({
       body: `body-${'b'.repeat(12_000)}`,
-      comments: [oldComment, ...Array.from({ length: 10 }, (_, index) => `middle-comment-${index}-${'m'.repeat(4_000)}`), newComment],
-      reviews: [oldReview, ...Array.from({ length: 10 }, (_, index) => `middle-review-${index}-${'n'.repeat(4_000)}`), newReview],
+      comments: [
+        oldComment,
+        ...Array.from({ length: 10 }, (_, index) => `middle-comment-${index}-${'m'.repeat(4_000)}`),
+        newComment,
+      ],
+      reviews: [
+        oldReview,
+        ...Array.from({ length: 10 }, (_, index) => `middle-review-${index}-${'n'.repeat(4_000)}`),
+        newReview,
+      ],
     })
 
     expect(context.comments.join('\n')).toContain('new-comment')
@@ -412,8 +520,15 @@ describe('review resilience', () => {
     expect(context.comments.join('\n')).not.toContain('old-comment')
     expect(context.reviews.join('\n')).not.toContain('old-review')
     expect(context.body).toContain('[... content omitted ...]')
-    expect([...context.comments, ...context.reviews].join('\n')).toContain('[... content omitted ...]')
-    expect([context.body, ...context.comments, ...context.reviews].reduce((total, value) => total + value.length, 0))
+    expect([
+      ...context.comments,
+      ...context.reviews,
+    ].join('\n')).toContain('[... content omitted ...]')
+    expect([
+      context.body,
+      ...context.comments,
+      ...context.reviews,
+    ].reduce((total, value) => total + value.length, 0))
       .toBeLessThanOrEqual(REVIEW_CONVERSATION_CHARACTER_BUDGET)
     expect(context).toEqual(expect.objectContaining({ totalComments: 12, totalReviews: 12, truncated: true }))
   })
@@ -455,7 +570,9 @@ describe('review resilience', () => {
 
     await createReviewWorker(test.options).run(reviewTask(pullRequest), new AbortController().signal)
 
-    const fingerprints = test.attempts[0]?.findings.flatMap(finding => finding._tag === 'Open' ? [finding.details?.fingerprint] : [])
+    const fingerprints = test.attempts[0]?.findings.flatMap(finding => finding._tag === 'Open'
+      ? [finding.details?.fingerprint]
+      : [])
     expect(new Set(fingerprints).size).toBe(2)
   })
 
@@ -601,7 +718,9 @@ describe('review resilience', () => {
     const test = harness({
       pullRequest,
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
@@ -619,14 +738,22 @@ describe('review resilience', () => {
     const first = harness({
       pullRequest,
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
     const moved = harness({
       pullRequest,
       response: {
-        findings: [{ ...materialFinding(), path: 'src/new/parser.ts', line: 9 }],
+        findings: [
+          {
+            ...materialFinding(),
+            path: 'src/new/parser.ts',
+            line: 9,
+          },
+        ],
         confidence: 90,
       },
     })
@@ -636,8 +763,12 @@ describe('review resilience', () => {
 
     const firstFinding = first.attempts[0]?.findings[0]
     const movedFinding = moved.attempts[0]?.findings[0]
-    expect(firstFinding?._tag === 'Open' ? firstFinding.details?.fingerprint : undefined)
-      .toBe(movedFinding?._tag === 'Open' ? movedFinding.details?.fingerprint : undefined)
+    expect(firstFinding?._tag === 'Open'
+      ? firstFinding.details?.fingerprint
+      : undefined)
+      .toBe(movedFinding?._tag === 'Open'
+        ? movedFinding.details?.fingerprint
+        : undefined)
   })
 
   it.each([
@@ -647,20 +778,34 @@ describe('review resilience', () => {
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const snapshots = [initial, final].map((status) => {
       const snapshot = reviewSnapshot(pullRequest)
-      if (snapshot.baseChecks._tag === 'Available')
-        snapshot.baseChecks.checks = snapshot.baseChecks.checks.map(check => ({ ...check, status, conclusion: status === 'completed' ? 'success' : null }))
+      if (snapshot.baseChecks._tag === 'Available') {
+        snapshot.baseChecks.checks = snapshot.baseChecks.checks.map(check => ({
+          ...check,
+          status,
+          conclusion: status === 'completed'
+            ? 'success'
+            : null,
+        }))
+      }
       return snapshot
     })
     const test = harness({
       pullRequest,
       snapshots,
-      response: { findings: [materialFinding()], confidence: 90 },
+      response: {
+        findings: [
+          materialFinding(),
+        ],
+        confidence: 90,
+      },
     })
 
     await createReviewWorker(test.options).run(reviewTask(pullRequest), new AbortController().signal)
 
     expect(test.queued).toBe(repairs)
-    expect(test.comments.at(-1)).toContain(repairs === 1 ? 'Repair round 1 of 3 starts.' : 'The base branch must pass CI before Repair starts.')
+    expect(test.comments.at(-1)).toContain(repairs === 1
+      ? 'Repair round 1 of 3 starts.'
+      : 'The base branch must pass CI before Repair starts.')
   })
 
   it('queues Repair when the base branch has no CI', async () => {
@@ -671,7 +816,9 @@ describe('review resilience', () => {
       pullRequest,
       snapshots: [snapshot],
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
@@ -689,7 +836,9 @@ describe('review resilience', () => {
       pullRequest,
       snapshots: [snapshot],
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
@@ -710,7 +859,9 @@ describe('review resilience', () => {
       snapshots: [snapshot],
       repairRounds: { _tag: 'Exhausted', reason },
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
@@ -729,7 +880,9 @@ describe('review resilience', () => {
       pullRequest,
       preflightRepair: () => Promise.resolve(err(reason)),
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
     })
@@ -769,7 +922,9 @@ describe('review resilience', () => {
     const test = harness({
       pullRequest,
       response: {
-        findings: [materialFinding()],
+        findings: [
+          materialFinding(),
+        ],
         confidence: 90,
       },
       queueRepair: () => ({ _tag: 'ActionRequired', reason: refusal }),
@@ -790,7 +945,12 @@ describe('review resilience', () => {
         checked: 'the changed files',
         notChecked: null,
         premise: { verdict: 'wrong', reason: 'Safe repair would restore the architecture this pull request removes.' },
-        findings: [{ ...materialFinding(), regressionTest: null }],
+        findings: [
+          {
+            ...materialFinding(),
+            regressionTest: null,
+          },
+        ],
         confidence: 90,
       },
     })

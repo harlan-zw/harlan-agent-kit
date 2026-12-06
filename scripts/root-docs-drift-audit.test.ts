@@ -21,7 +21,10 @@ function runAudit(files: Record<string, string>) {
   for (const [name, content] of Object.entries(files))
     writeFileSync(join(dir, name), content)
   try {
-    return spawnSync('bash', ['-c', driftAuditBlock()], { cwd: dir, encoding: 'utf8' })
+    return spawnSync('bash', [
+      '-c',
+      driftAuditBlock(),
+    ], { cwd: dir, encoding: 'utf8' })
   }
   finally {
     rmSync(dir, { recursive: true, force: true })

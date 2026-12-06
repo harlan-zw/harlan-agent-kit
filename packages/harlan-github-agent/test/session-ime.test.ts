@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSessionImeLatch } from '../dashboard/app/utils/session-ime.ts'
 
 function enter(composing = false) {
-  return { isComposing: composing, keyCode: 13, preventDefault: vi.fn(), stopPropagation: vi.fn() }
+  return {
+    isComposing: composing,
+    keyCode: 13,
+    preventDefault: vi.fn(),
+    stopPropagation: vi.fn(),
+  }
 }
 
 afterEach(() => vi.useRealTimers())

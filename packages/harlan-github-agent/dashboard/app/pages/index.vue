@@ -22,8 +22,12 @@ const workFilter = ref<AgentRole | 'all'>('all')
 
 const columns = computed(() => boardColumns(snapshot.value, workFilter.value))
 const attentionOwner = ref<'You' | 'Agent'>('You')
-const attentionCards = computed(() => attentionOwner.value === 'You' ? columns.value.needsYou : columns.value.agentTasks)
-const attentionLabel = computed(() => attentionOwner.value === 'You' ? 'Needs you' : 'Agent tasks')
+const attentionCards = computed(() => attentionOwner.value === 'You'
+  ? columns.value.needsYou
+  : columns.value.agentTasks)
+const attentionLabel = computed(() => attentionOwner.value === 'You'
+  ? 'Needs you'
+  : 'Agent tasks')
 /** Needs you and Agent tasks start collapsed. The choice stays in this browser. */
 const attentionOpen = useLocalStorage('agent:board-attention-open', false, { initOnMounted: true })
 function showAttention(owner: 'You' | 'Agent'): void {
@@ -70,7 +74,9 @@ useEventListener('keydown', (event: KeyboardEvent) => {
   }
   if (event.key === 'k') {
     event.preventDefault()
-    focusCard(focused.value <= 0 ? 0 : focused.value - 1)
+    focusCard(focused.value <= 0
+      ? 0
+      : focused.value - 1)
     return
   }
   if (event.key === 'a' && focused.value >= 0) {
@@ -91,7 +97,9 @@ watch(attentionOwner, () => {
 
 usePageTitle()
 useHead({
-  meta: [{ name: 'description', content: 'Live agents, Queue, and GitHub workflow state.' }],
+  meta: [
+    { name: 'description', content: 'Live agents, Queue, and GitHub workflow state.' },
+  ],
 })
 </script>
 

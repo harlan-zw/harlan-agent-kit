@@ -43,7 +43,12 @@ interface Transition {
 }
 
 const ok = <T>(value: T): Result<T> => ({ _tag: 'Ok', value })
-const invalid = (message: string): Result<never> => ({ _tag: 'Err', error: { _tag: 'Configuration', message } })
+function invalid(message: string): Result<never> {
+  return {
+    _tag: 'Err',
+    error: { _tag: 'Configuration', message },
+  }
+}
 const object = (input: unknown): input is Record<string, unknown> => input !== null && typeof input === 'object' && !Array.isArray(input)
 const inside = (parent: string, path: string): boolean => relative(parent, path) === '' || (!relative(parent, path).startsWith(`..${sep}`) && relative(parent, path) !== '..' && !isAbsolute(relative(parent, path)))
 const cli = (release: string): string => join(release, 'packages/pulld/dist/cli.mjs')
@@ -72,7 +77,12 @@ export function serviceOptions(action: Action, overrides: Partial<Omit<ServiceOp
     node,
     pnpm: overrides.pnpm ?? 'pnpm',
     model: overrides.model ?? env.PULLD_KIT_MODEL ?? 'claude-opus-5-5',
-    env: { ...env, HOME: home, PATH: `${dirname(node)}:${join(home, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`, HARLAN_PULLD_HOME: root },
+    env: {
+      ...env,
+      HOME: home,
+      PATH: `${dirname(node)}:${join(home, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`,
+      HARLAN_PULLD_HOME: root,
+    },
   }
 }
 
@@ -92,8 +102,18 @@ function runtimeEnvironment(options: ServiceOptions, stateDir = options.stateDir
 }
 
 export function renderServiceUnit(options: ServiceOptions, selectedRelease = join(options.root, 'current')): Result<string> {
-  if ([options.home, options.root, options.stateDir, options.configurationPath, options.node, options.repository, options.unitPath, selectedRelease].some(path => !isAbsolute(path) || path.trim() !== path || [...path].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) || [...options.model].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))
+  if ([
+    options.home,
+    options.root,
+    options.stateDir,
+    options.configurationPath,
+    options.node,
+    options.repository,
+    options.unitPath,
+    selectedRelease,
+  ].some(path => !isAbsolute(path) || path.trim() !== path || [...path].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) || [...options.model].some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
     return invalid('Service paths must be absolute and contain no control characters.')
+  }
   if (options.root === options.home || dirname(options.root) === options.root)
     return invalid('Use a dedicated service directory beneath the home or data directory.')
   if (options.root.split(sep).includes('node_modules'))
@@ -182,7 +202,12 @@ async function stateBoundary(options: ServiceOptions): Promise<Result<void>> {
   const parsed = await loadKitServiceSettings(options.configurationPath)
   if (parsed._tag === 'Err')
     return parsed
-  const [state, root, checkout, legacy] = await Promise.all([canonicalFuture(options.stateDir), canonicalFuture(options.root), realpath(parsed.value.repository.checkout), realpath(dirname(parsed.value.storagePath))])
+  const [state, root, checkout, legacy] = await Promise.all([
+    canonicalFuture(options.stateDir),
+    canonicalFuture(options.root),
+    realpath(parsed.value.repository.checkout),
+    realpath(dirname(parsed.value.storagePath)),
+  ])
   if (root.split(sep).includes('node_modules'))
     return invalid('Choose a service release directory outside node_modules.')
   if ([checkout, legacy].some(path => inside(path, state) || inside(state, path) || inside(path, root) || inside(root, path)) || inside(root, state) || inside(state, root))
@@ -191,7 +216,16 @@ async function stateBoundary(options: ServiceOptions): Promise<Result<void>> {
 }
 
 async function fileLock(path: string, node: string): Promise<() => Promise<void>> {
-  const child = spawn('flock', ['--nonblock', path, node, '--input-type=module-typescript', '-e', 'process.stdout.write("locked\\n"); process.stdin.resume()'], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn('flock', [
+    '--nonblock',
+    path,
+    node,
+    '--input-type=module-typescript',
+    '-e',
+    'process.stdout.write("locked\\n"); process.stdin.resume()',
+  ], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
   const ended = new Promise<void>(resolveEnd => child.once('close', () => resolveEnd()))
   await new Promise<void>((resolveLock, reject) => {
     child.once('error', reject)
@@ -207,16 +241,37 @@ async function fileLock(path: string, node: string): Promise<() => Promise<void>
 function defaults(options: ServiceOptions): ServiceDependencies {
   const execute = promisify(execFile)
   return {
-    exec: async (command, args, execution) => execute(command, args, { cwd: execution.cwd, env: execution.env, encoding: 'utf8', timeout: execution.timeoutMs, maxBuffer: 4 * 1024 * 1024 }).then(result => ({ code: 0, stdout: result.stdout })).catch((error: { code?: unknown, stdout?: unknown }) => {
-      if (typeof error.code === 'number')
-        return { code: error.code, stdout: typeof error.stdout === 'string' ? error.stdout : '' }
+    exec: async (command, args, execution) => execute(command, args, {
+      cwd: execution.cwd,
+      env: execution.env,
+      encoding: 'utf8',
+      timeout: execution.timeoutMs,
+      maxBuffer: 4 * 1024 * 1024,
+    }).then(result => ({ code: 0, stdout: result.stdout })).catch((error: { code?: unknown, stdout?: unknown }) => {
+      if (typeof error.code === 'number') {
+        return {
+          code: error.code,
+          stdout: typeof error.stdout === 'string'
+            ? error.stdout
+            : '',
+        }
+      }
       throw new Error('A Pulld service tool could not complete its operation.')
     }),
-    control: (command, args) => requestControl({ path: join(options.stateDir, 'control.sock'), command, args, timeoutMs: command === 'drain' ? 900000 : 5000 }),
+    control: (command, args) => requestControl({
+      path: join(options.stateDir, 'control.sock'),
+      command,
+      args,
+      timeoutMs: command === 'drain'
+        ? 900000
+        : 5000,
+    }),
     readPause: async () => {
       if (!await exists(join(options.stateDir, 'state.sqlite')))
         return false
-      const store = openStore({ path: join(options.stateDir, 'state.sqlite') })
+      const store = openStore({
+        path: join(options.stateDir, 'state.sqlite'),
+      })
       try {
         return store.operatorPaused()
       }
@@ -226,7 +281,9 @@ function defaults(options: ServiceOptions): ServiceDependencies {
     },
     restorePause: async (paused) => {
       await privateDirectory(options.stateDir)
-      const store = openStore({ path: join(options.stateDir, 'state.sqlite') })
+      const store = openStore({
+        path: join(options.stateDir, 'state.sqlite'),
+      })
       try {
         store.setOperatorPause(paused)
       }
@@ -243,7 +300,10 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
   const rendered = renderServiceUnit(options)
   if (rendered._tag === 'Err')
     return rendered
-  const deps = { ...defaults(options), ...overrides }
+  const deps = {
+    ...defaults(options),
+    ...overrides,
+  }
   const run = async (command: string, args: string[], cwd = options.repository, timeoutMs = 900000): Promise<Execution> => deps.exec(command, args, { cwd, env: options.env, timeoutMs })
   const required = async (command: string, args: string[], cwd?: string): Promise<string> => {
     const result = await run(command, args, cwd)
@@ -252,7 +312,12 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
     return result.stdout.trim()
   }
   const unitActive = async (): Promise<boolean> => (await run('systemctl', ['--user', 'is-active', '--quiet', UNIT])).code === 0
-  const unitEnabled = async (): Promise<boolean> => (await run('systemctl', ['--user', 'is-enabled', '--quiet', UNIT])).code === 0
+  const unitEnabled = async (): Promise<boolean> => (await run('systemctl', [
+    '--user',
+    'is-enabled',
+    '--quiet',
+    UNIT,
+  ])).code === 0
   const stopUnit = async (): Promise<void> => {
     const stopped = await run('systemctl', ['--user', 'stop', UNIT])
     // An initial installation has no loaded unit. State ownership still must be absent.
@@ -320,7 +385,16 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
   const preflight = async (candidate: string): Promise<void> => {
     const preflight = await mkdtemp(join(options.root, 'preflight-'))
     try {
-      const checked = await deps.exec(options.node, [cli(candidate), 'doctor', '--config', options.configurationPath], { cwd: candidate, env: runtimeEnvironment(options, preflight), timeoutMs: 60000 })
+      const checked = await deps.exec(options.node, [
+        cli(candidate),
+        'doctor',
+        '--config',
+        options.configurationPath,
+      ], {
+        cwd: candidate,
+        env: runtimeEnvironment(options, preflight),
+        timeoutMs: 60000,
+      })
       const diagnosis: unknown = JSON.parse(checked.stdout)
       if (checked.code !== 0 || !object(diagnosis) || diagnosis._tag !== 'Ok' || !object(diagnosis.value) || diagnosis.value.ready !== true)
         throw new Error('The prepared release did not pass diagnostics.')
@@ -337,7 +411,14 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
   try {
     if (options.action === 'status') {
       const status = await deps.control('status', {})
-      return ok({ release: await release(), active: await unitActive(), enabled: await unitEnabled(), controller: status?._tag === 'Ok' ? status.value : null })
+      return ok({
+        release: await release(),
+        active: await unitActive(),
+        enabled: await unitEnabled(),
+        controller: status?._tag === 'Ok'
+          ? status.value
+          : null,
+      })
     }
     const boundary = await stateBoundary(options)
     if (boundary._tag === 'Err')
@@ -382,20 +463,56 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
       if (Number(/^v(\d+)\./.exec(version)?.[1] ?? 0) < 24)
         return invalid('Pulld requires Node.js 24 or newer.')
       stage = 'fetching the merged revision'
-      await required('git', ['-C', options.repository, '-c', 'credential.helper=', 'fetch', '--quiet', '--no-tags', 'https://github.com/harlan-zw/harlan-agent-kit.git', 'main:refs/remotes/origin/main'])
-      const sha = await required('git', ['-C', options.repository, 'rev-parse', '--verify', `${options.ref}^{commit}`])
-      if (!shaPattern.test(sha) || (await run('git', ['-C', options.repository, 'merge-base', '--is-ancestor', sha, 'origin/main'])).code !== 0)
+      await required('git', [
+        '-C',
+        options.repository,
+        '-c',
+        'credential.helper=',
+        'fetch',
+        '--quiet',
+        '--no-tags',
+        'https://github.com/harlan-zw/harlan-agent-kit.git',
+        'main:refs/remotes/origin/main',
+      ])
+      const sha = await required('git', [
+        '-C',
+        options.repository,
+        'rev-parse',
+        '--verify',
+        `${options.ref}^{commit}`,
+      ])
+      if (!shaPattern.test(sha) || (await run('git', [
+        '-C',
+        options.repository,
+        'merge-base',
+        '--is-ancestor',
+        sha,
+        'origin/main',
+      ])).code !== 0) {
         return invalid('The requested revision must already be merged into origin/main.')
+      }
       await privateDirectory(releases)
       nextRelease = join(releases, sha)
       if (!await exists(nextRelease)) {
         const staging = await mkdtemp(join(options.root, 'prepare-'))
         const archive = join(options.root, `archive.${crypto.randomUUID()}.tar`)
         try {
-          await required('git', ['-C', options.repository, 'archive', '--format=tar', `--output=${archive}`, sha])
+          await required('git', [
+            '-C',
+            options.repository,
+            'archive',
+            '--format=tar',
+            `--output=${archive}`,
+            sha,
+          ])
           await required('tar', ['-xf', archive, '-C', staging])
           stage = 'installing release dependencies'
-          await required(options.pnpm, ['install', '--frozen-lockfile', '--store-dir', join(options.root, 'store')], staging)
+          await required(options.pnpm, [
+            'install',
+            '--frozen-lockfile',
+            '--store-dir',
+            join(options.root, 'store'),
+          ], staging)
           stage = 'building the consumer'
           await required(options.pnpm, ['--filter', 'harlan-pulld', 'build'], staging)
           stage = 'checking candidate readiness'
@@ -426,7 +543,19 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
       preparedUnit = `${options.unitPath}.prepared.${crypto.randomUUID()}`
       await atomicWrite(preparedUnit, selected.value)
     }
-    transition = { version: 1, next: nextRelease, prior: { release: oldRelease, unit: oldUnit, enabled: await unitEnabled(), active, paused: interrupted?.prior.paused ?? (status?._tag === 'Ok' && object(status.value) ? status.value.paused === true : await deps.readPause()) } }
+    transition = {
+      version: 1,
+      next: nextRelease,
+      prior: {
+        release: oldRelease,
+        unit: oldUnit,
+        enabled: await unitEnabled(),
+        active,
+        paused: interrupted?.prior.paused ?? (status?._tag === 'Ok' && object(status.value)
+          ? status.value.paused === true
+          : await deps.readPause()),
+      },
+    }
     await atomicWrite(marker, JSON.stringify(transition))
     if (active) {
       stage = 'draining the serving controller'
@@ -462,7 +591,15 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
         await consumeMarker()
         return true
       }).catch(() => false)
-      return { _tag: 'Err', error: { _tag: 'Transient', message: restored ? `Pulld failed while ${stage}. The serving controller keeps its previous admission state.` : `Pulld failed while ${stage}. Admission recovery needs inspection. Keep the private transition record.` } }
+      return {
+        _tag: 'Err',
+        error: {
+          _tag: 'Transient',
+          message: restored
+            ? `Pulld failed while ${stage}. The serving controller keeps its previous admission state.`
+            : `Pulld failed while ${stage}. Admission recovery needs inspection. Keep the private transition record.`,
+        },
+      }
     }
     if (transition) {
       const rolledBack = await Promise.resolve().then(async () => {
@@ -477,32 +614,58 @@ export async function managePulld(options: ServiceOptions, overrides: Partial<Se
             await unlink(options.unitPath)
         }
         await required('systemctl', ['--user', 'daemon-reload'])
-        await required('systemctl', ['--user', transition!.prior.enabled ? 'enable' : 'disable', UNIT])
+        await required('systemctl', [
+          '--user',
+          transition!.prior.enabled ? 'enable' : 'disable',
+          UNIT,
+        ])
         if (transition!.prior.active) {
           await required('systemctl', ['--user', 'start', UNIT])
           await ready()
         }
         await consumeMarker()
       }).then(() => true).catch(() => false)
-      return { _tag: 'Err', error: { _tag: 'Transient', message: rolledBack ? 'The new Pulld release failed. The previous service state was restored.' : 'The Pulld transition and rollback failed. Inspect the unit and private transition record.' } }
+      return {
+        _tag: 'Err',
+        error: {
+          _tag: 'Transient',
+          message: rolledBack ? 'The new Pulld release failed. The previous service state was restored.' : 'The Pulld transition and rollback failed. Inspect the unit and private transition record.',
+        },
+      }
     }
-    return { _tag: 'Err', error: { _tag: 'Transient', message: `Pulld failed while ${stage}. Inspect its paths, tools, and configuration.` } }
+    return {
+      _tag: 'Err',
+      error: { _tag: 'Transient', message: `Pulld failed while ${stage}. Inspect its paths, tools, and configuration.` },
+    }
   }
   finally {
-    await (preparedUnit === null ? Promise.resolve() : rm(preparedUnit, { force: true })).finally(() => unlock?.())
+    await (preparedUnit === null
+      ? Promise.resolve()
+      : rm(preparedUnit, { force: true })).finally(() => unlock?.())
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [action, ref, ...extra] = process.argv.slice(2)
-  if (!['install', 'update', 'restart', 'stop', 'status', 'recover'].includes(action ?? '') || extra.length > 0 || (ref !== undefined && !['install', 'update'].includes(action!))) {
+  if (![
+    'install',
+    'update',
+    'restart',
+    'stop',
+    'status',
+    'recover',
+  ].includes(action ?? '') || extra.length > 0 || (ref !== undefined && !['install', 'update'].includes(action!))) {
     process.stderr.write('Use install [REF], update [REF], restart, stop, or status.\n')
     process.exitCode = 1
   }
   else {
-    void managePulld(serviceOptions(action as Action, ref ? { ref } : {})).then((result) => {
+    void managePulld(serviceOptions(action as Action, ref
+      ? { ref }
+      : {})).then((result) => {
       process.stdout.write(`${JSON.stringify(result)}\n`)
-      process.exitCode = result._tag === 'Err' ? 1 : 0
+      process.exitCode = result._tag === 'Err'
+        ? 1
+        : 0
     }).catch(() => {
       process.stderr.write('Pulld could not complete the service operation. Inspect its private directories.\n')
       process.exitCode = 1

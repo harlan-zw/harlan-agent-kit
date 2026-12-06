@@ -47,7 +47,13 @@ export function turnTokenUsage(reported: AvailableUsage, scope: AgentUsageScope,
   const total = previous.total
   if (total === null)
     return { _tag: 'Unavailable' }
-  const keys = ['input', 'cachedInput', 'cacheWrite', 'output', 'reasoning'] as const
+  const keys = [
+    'input',
+    'cachedInput',
+    'cacheWrite',
+    'output',
+    'reasoning',
+  ] as const
   // A total below the last one means the provider started counting again.
   if (keys.some(key => reported[key] < total[key]))
     return reported
@@ -194,13 +200,28 @@ export function advanceContextBudget(
   cachedTokensRead: number,
   budget: number,
 ): { phase: ContextBudgetPhase, action: ContextBudgetAction } {
-  if (phase._tag === 'Exhausted')
-    return { phase, action: { _tag: 'Continue' } }
-  if (cachedTokensRead > budget)
-    return { phase: { _tag: 'Exhausted' }, action: { _tag: 'Stop' } }
-  if (phase._tag === 'Normal' && cachedTokensRead >= budget * CONTEXT_BUDGET_WARNING_SHARE)
-    return { phase: { _tag: 'Warned' }, action: { _tag: 'Warn' } }
-  return { phase, action: { _tag: 'Continue' } }
+  if (phase._tag === 'Exhausted') {
+    return {
+      phase,
+      action: { _tag: 'Continue' },
+    }
+  }
+  if (cachedTokensRead > budget) {
+    return {
+      phase: { _tag: 'Exhausted' },
+      action: { _tag: 'Stop' },
+    }
+  }
+  if (phase._tag === 'Normal' && cachedTokensRead >= budget * CONTEXT_BUDGET_WARNING_SHARE) {
+    return {
+      phase: { _tag: 'Warned' },
+      action: { _tag: 'Warn' },
+    }
+  }
+  return {
+    phase,
+    action: { _tag: 'Continue' },
+  }
 }
 
 /** The message a session receives when it reaches the warning share. */
@@ -273,7 +294,9 @@ export function extractJsonObject(text: string): string {
     if (character === '{' || character === '[') {
       if (start === -1)
         start = index
-      closers.push(character === '{' ? '}' : ']')
+      closers.push(character === '{'
+        ? '}'
+        : ']')
       continue
     }
     if (character !== '}' && character !== ']')
@@ -297,5 +320,7 @@ export function extractJsonObject(text: string): string {
       // Balanced braces in prose are not JSON. Keep scanning for the final object.
     }
   }
-  return start === -1 && !quoted ? candidate ?? text : text
+  return start === -1 && !quoted
+    ? candidate ?? text
+    : text
 }

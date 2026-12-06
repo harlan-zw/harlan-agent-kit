@@ -51,7 +51,9 @@ const sizes = {
   'xl': 'text-xl',
 } as const
 
-const numericValue = computed(() => typeof value === 'string' ? Number.parseFloat(value) : value)
+const numericValue = computed(() => typeof value === 'string'
+  ? Number.parseFloat(value)
+  : value)
 
 // Auto-detect "lost" state: percent format and value <= -100 means went to zero
 const autoLost = computed(() => !isNew && !isLost && format === 'percent' && numericValue.value <= -100)
@@ -69,7 +71,9 @@ const trendColor = computed(() => {
   const t = trend.value
   if (t === 0 || !colored)
     return 'text-muted'
-  const positive = inverted ? t === -1 : t === 1
+  const positive = inverted
+    ? t === -1
+    : t === 1
   return positive ? 'status-success' : 'status-error'
 })
 
@@ -95,30 +99,48 @@ function formatNum(n: number): string {
   if (n % 1 === 0)
     return String(n)
   const fixed = n.toFixed(resolveDecimals(Math.abs(n)))
-  return precision === 'auto' ? fixed.replace(/\.?0+$/, '') || '0' : fixed
+  return precision === 'auto'
+    ? fixed.replace(/\.?0+$/, '') || '0'
+    : fixed
 }
 
 const fullValue = computed(() => {
   const raw = numericValue.value
   const signed = showSign || format === 'percent'
-  const sign = signed && raw > 0 ? '+' : signed && raw < 0 ? '-' : ''
+  const sign = signed && raw > 0
+    ? '+'
+    : signed && raw < 0
+      ? '-'
+      : ''
   const abs = Math.abs(raw)
-  const suffix = format === 'percent' ? '%' : ''
+  const suffix = format === 'percent'
+    ? '%'
+    : ''
   return `${sign}${formatNum(abs)}${suffix}`
 })
 
 const displayValue = computed(() => {
   const raw = numericValue.value
-  const v = shouldClamp ? clamp(raw, -999, 999) : raw
+  const v = shouldClamp
+    ? clamp(raw, -999, 999)
+    : raw
   const abs = Math.abs(v)
   const signed = showSign || format === 'percent'
-  const sign = signed && v > 0 ? '+' : signed && v < 0 ? '-' : ''
+  const sign = signed && v > 0
+    ? '+'
+    : signed && v < 0
+      ? '-'
+      : ''
   const num = signed ? abs : v
-  const suffix = format === 'percent' ? '%' : ''
+  const suffix = format === 'percent'
+    ? '%'
+    : ''
   return `${sign}${formatNum(num)}${suffix}`
 })
 
-const trendIcon = computed(() => trend.value === 1 ? 'arrow-up-right' : 'arrow-down-right')
+const trendIcon = computed(() => trend.value === 1
+  ? 'arrow-up-right'
+  : 'arrow-down-right')
 
 const classes = computed(() => [trendColor.value, sizes[size]])
 </script>

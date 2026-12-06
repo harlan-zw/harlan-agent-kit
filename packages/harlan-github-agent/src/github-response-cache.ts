@@ -23,8 +23,13 @@ export function createGitHubResponseCache(options: { maxEntries?: number, maxByt
   }
   return {
     async request(request, requestOptions, token) {
-      const headers = Object.fromEntries(Object.entries(requestOptions.headers).map(([name, value]) => [name.toLowerCase(), value]))
-      const accept = typeof headers.accept === 'string' ? headers.accept : ''
+      const headers = Object.fromEntries(Object.entries(requestOptions.headers).map(([name, value]) => [
+        name.toLowerCase(),
+        value,
+      ]))
+      const accept = typeof headers.accept === 'string'
+        ? headers.accept
+        : ''
       // Rendered HTML carries expiring private image grants. Never retain or revalidate that representation.
       // Caller-owned conditional and non-JSON requests keep their original semantics.
       if (accept.includes('application/vnd.github.full+json') || accept.includes('application/vnd.github.html+json')
@@ -47,7 +52,13 @@ export function createGitHubResponseCache(options: { maxEntries?: number, maxByt
           }
       const response = await request(conditional).catch((error: unknown) => {
         if (cached !== undefined && error instanceof RequestError && error.status === 304) {
-          return { ...structuredClone(cached.response), headers: { ...cached.response.headers, ...error.response?.headers } }
+          return {
+            ...structuredClone(cached.response),
+            headers: {
+              ...cached.response.headers,
+              ...error.response?.headers,
+            },
+          }
         }
         remove(key)
         throw error
@@ -66,7 +77,10 @@ export function createGitHubResponseCache(options: { maxEntries?: number, maxByt
               break
             remove(oldest)
           }
-          entries.set(key, { response: structuredClone(response), bytes: size })
+          entries.set(key, {
+            response: structuredClone(response),
+            bytes: size,
+          })
           bytes += size
         }
       }

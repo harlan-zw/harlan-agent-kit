@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { createUserAssetUploader } from '../src/github-user-assets.ts'
 import { err, ok } from '../src/result.ts'
 
-const upload = { repositoryId: 42, name: 'pr-lens-overview.svg', contentType: 'image/svg+xml', body: '<svg/>' }
+const upload = {
+  repositoryId: 42,
+  name: 'pr-lens-overview.svg',
+  contentType: 'image/svg+xml',
+  body: '<svg/>',
+}
 
 describe('user asset uploader', () => {
   it('posts the bytes where the GitHub CLI does and returns the asset URL', async () => {
@@ -11,7 +16,12 @@ describe('user asset uploader', () => {
       token: () => Promise.resolve('gho_secret'),
       fetch: ((input: URL, init?: RequestInit) => {
         const headers = init?.headers as Record<string, string>
-        seen = { url: input.toString(), method: init?.method, authorization: headers.Authorization, body: init?.body }
+        seen = {
+          url: input.toString(),
+          method: init?.method,
+          authorization: headers.Authorization,
+          body: init?.body,
+        }
         return Promise.resolve(new Response(JSON.stringify({ url: 'https://github.com/user-attachments/assets/abc' }), { status: 200 }))
       }) as unknown as typeof fetch,
     })

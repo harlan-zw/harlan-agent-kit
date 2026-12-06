@@ -42,7 +42,11 @@ function runCommandHook(command: string, hooks = hooksDirectory) {
     hookEventName: 'PreToolUse',
     conversationId: 'agy-test-session',
     cwd: workingDirectory,
-    toolCall: { id: randomUUID(), name: 'run_command', args: { CommandLine: command } },
+    toolCall: {
+      id: randomUUID(),
+      name: 'run_command',
+      args: { CommandLine: command },
+    },
   }, hooks)
 }
 
@@ -109,7 +113,9 @@ describe('preToolUse', () => {
     )
     vi.unstubAllEnvs()
     const lines = readFileSync(hitLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    expect(lines).toEqual([expect.objectContaining({ hook: 'wt-only.sh', decision: 'deny', surface: 'antigravity' })])
+    expect(lines).toEqual([
+      expect.objectContaining({ hook: 'wt-only.sh', decision: 'deny', surface: 'antigravity' }),
+    ])
   })
 
   it('allows non-shell tools and clean commands without logging', async () => {
@@ -117,7 +123,11 @@ describe('preToolUse', () => {
     await expect(runAntigravityHook({
       hookEventName: 'PreToolUse',
       cwd: workingDirectory,
-      toolCall: { id: 'call-2', name: 'read_file', args: { Path: '/tmp/a' } },
+      toolCall: {
+        id: 'call-2',
+        name: 'read_file',
+        args: { Path: '/tmp/a' },
+      },
     }, hooksDirectory)).resolves.toEqual({ decision: 'allow' })
     await expect(runCommandHook('ls')).resolves.toEqual({ decision: 'allow' })
     expect(() => readFileSync(hitLog, 'utf8')).toThrow()
@@ -147,12 +157,20 @@ describe('postToolUse and sessionStart', () => {
     await expect(runAntigravityHook({
       hookEventName: 'PostToolUse',
       cwd: project.directory,
-      toolCall: { id: 'call-3', name: 'write_file', args: { Path: 'src/index.ts' } },
+      toolCall: {
+        id: 'call-3',
+        name: 'write_file',
+        args: { Path: 'src/index.ts' },
+      },
     }, hooksDirectory)).resolves.toEqual({})
     await expect(runAntigravityHook({
       hookEventName: 'PostToolUse',
       cwd: project.directory,
-      toolCall: { id: 'call-4', name: 'edit_file', args: { Path: 'src/other.ts' } },
+      toolCall: {
+        id: 'call-4',
+        name: 'edit_file',
+        args: { Path: 'src/other.ts' },
+      },
     }, hooksDirectory)).resolves.toEqual({})
     const logged = readFileSync(project.log, 'utf8')
     expect(logged).toMatch(/src\/index\.ts --fix/)

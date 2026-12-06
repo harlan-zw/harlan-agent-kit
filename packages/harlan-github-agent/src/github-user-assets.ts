@@ -47,7 +47,9 @@ export function createUserAssetUploader(options: UserAssetUploaderOptions): Uplo
           'Accept': 'application/vnd.github+json',
           'Content-Type': 'application/octet-stream',
         },
-        ...(signal === undefined ? {} : { signal }),
+        ...(signal === undefined
+          ? {}
+          : { signal }),
       })
       if (!response.ok)
         return err(`GitHub refused the asset upload: HTTP ${response.status}.`)
@@ -56,5 +58,7 @@ export function createUserAssetUploader(options: UserAssetUploaderOptions): Uplo
         ? ok(asset.url)
         : err('GitHub returned no asset URL.')
     })
-    .catch((error: unknown): Result<string, string> => err(error instanceof Error ? error.message : 'The asset upload failed.'))
+    .catch((error: unknown): Result<string, string> => err(error instanceof Error
+      ? error.message
+      : 'The asset upload failed.'))
 }

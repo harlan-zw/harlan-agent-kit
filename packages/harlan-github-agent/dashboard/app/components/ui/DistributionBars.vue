@@ -74,7 +74,9 @@ const columns = computed<Column[]>(() => {
   const w = Math.max(0.5, slot * (1 - gap))
   return slices.map((slice, i) => {
     // A zero max would make every share NaN; draw the floor instead.
-    const share = max > 0 ? Math.max(0, slice.value) / max : 0
+    const share = max > 0
+      ? Math.max(0, slice.value) / max
+      : 0
     const h = Math.max(1, share * vbH)
     // Hue carries the severity; it stays under the neutral opacity so the mix
     // reads as a tint on the card, never as a stack of status chips.
@@ -84,7 +86,9 @@ const columns = computed<Column[]>(() => {
       w,
       y: vbH - h,
       h,
-      fill: withAlpha(semanticColors[tone].hex, tone === 'neutral' ? opacity : opacity * 0.55),
+      fill: withAlpha(semanticColors[tone].hex, tone === 'neutral'
+        ? opacity
+        : opacity * 0.55),
     }
   })
 })

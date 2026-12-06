@@ -52,7 +52,10 @@ export async function refreshReviewGates(
   options: ReviewGateSweepOptions,
   signal: AbortSignal,
 ): Promise<Array<Result<ReviewGateRefreshOutcome, string>>> {
-  const mappings = new Map(options.repositories.map(mapping => [mapping.github.toLowerCase(), mapping]))
+  const mappings = new Map(options.repositories.map(mapping => [
+    mapping.github.toLowerCase(),
+    mapping,
+  ]))
   const reviews = options.store.listReviewGateRefreshes().filter(review => mappings.has(review.repository.toLowerCase()))
   /** Every overdue CI Review gate message this pass raised, by repository. */
   const stalled = new Map<string, string[]>()
@@ -73,16 +76,23 @@ export async function refreshReviewGates(
     if (live.value.pullRequest.state !== 'open' || live.value.pullRequest.headSha !== review.headSha || live.value.pullRequest.baseRef !== review.baseRef)
       return ok({ _tag: 'Superseded', repository: review.repository, pullRequestNumber: review.pullRequestNumber })
 
-    const { gates, reportedChecks, ciCause } = refreshControllerGates(review.gates, live.value, mapping, { reviewStartedAt: review.startedAt, now: options.now() })
+    const { gates, reportedChecks, ciCause } = refreshControllerGates(review.gates, live.value, mapping, {
+      reviewStartedAt: review.startedAt,
+      now: options.now(),
+    })
     const outcome = reviewOutcome(gates)
-    const confidence = outcome === 'READY' ? review.confidence : undefined
+    const confidence = outcome === 'READY'
+      ? review.confidence
+      : undefined
     let findings = review.findings
     // A red head check the Review Agent never saw. It reads the failing check
     // while it runs and hands it to Repair, but CI that turns red after the
     // Review settles reaches no agent, so this sweep is the only place that
     // can write that finding. Without it the sweep published BLOCKED and
     // queued nothing.
-    const redHeadCheck = gates.ci._tag === 'Failed' && ciCause._tag === 'HeadCheckFailed' ? ciCause.check : undefined
+    const redHeadCheck = gates.ci._tag === 'Failed' && ciCause._tag === 'HeadCheckFailed'
+      ? ciCause.check
+      : undefined
     if (redHeadCheck !== undefined && !hasHeadCiFinding(findings, redHeadCheck)) {
       const finding = headCiFinding(redHeadCheck)
       if (options.store.recordCiRepairFinding({ reviewRunId: review.reviewRunId, finding }))
@@ -109,7 +119,12 @@ export async function refreshReviewGates(
         : preflight
       const firstOpen = findings.findIndex(finding => finding._tag === 'Open')
       findings = findings.map((finding, index) => finding._tag === 'Open' && index === firstOpen
-        ? { ...finding, nextAction: repair._tag === 'Queued' ? `Repair ${repairRoundLabel(repair.rounds)} starts. ${finding.nextAction}` : repair.reason }
+        ? {
+            ...finding,
+            nextAction: repair._tag === 'Queued'
+              ? `Repair ${repairRoundLabel(repair.rounds)} starts. ${finding.nextAction}`
+              : repair.reason,
+          }
         : finding)
     }
     const commands = acceptedPullRequestCommands(mapping, live.value.pullRequest, options.allowedAuthors ?? [])
@@ -168,7 +183,12 @@ export async function refreshReviewGates(
         })
         if (recorded._tag === 'Rejected')
           return err(`${review.repository}#${review.pullRequestNumber}: ${confirmed.value.reason} The refusal could not be recorded.`)
-        return ok({ _tag: 'Retired', repository: review.repository, pullRequestNumber: review.pullRequestNumber, reason: confirmed.value.reason })
+        return ok({
+          _tag: 'Retired',
+          repository: review.repository,
+          pullRequestNumber: review.pullRequestNumber,
+          reason: confirmed.value.reason,
+        })
       }
       if (confirmed.value._tag !== 'Edited') {
         const at = options.now().toISOString()
@@ -186,7 +206,13 @@ export async function refreshReviewGates(
         })
         if (staged._tag === 'Rejected')
           return err(`${review.repository}#${review.pullRequestNumber}: ${staged.reason}`)
-        return ok({ _tag: 'PublicationQueued', repository: review.repository, pullRequestNumber: review.pullRequestNumber, outcome, ...baselineRepair })
+        return ok({
+          _tag: 'PublicationQueued',
+          repository: review.repository,
+          pullRequestNumber: review.pullRequestNumber,
+          outcome,
+          ...baselineRepair,
+        })
       }
       if (!hasCurrentRefreshAuthority(options, review))
         return err(`${review.repository}#${review.pullRequestNumber}: The Review authority changed before its label write.`)
@@ -202,7 +228,9 @@ export async function refreshReviewGates(
         repository: review.repository,
         pullRequestNumber: review.pullRequestNumber,
         outcome,
-        reason: unsettled === undefined ? 'The controller gates did not change.' : unsettled.reason,
+        reason: unsettled === undefined
+          ? 'The controller gates did not change.'
+          : unsettled.reason,
         ...baselineRepair,
       })
     }
@@ -221,7 +249,13 @@ export async function refreshReviewGates(
     })
     if (staged._tag === 'Rejected')
       return err(`${review.repository}#${review.pullRequestNumber}: ${staged.reason}`)
-    return ok({ _tag: 'PublicationQueued', repository: review.repository, pullRequestNumber: review.pullRequestNumber, outcome, ...baselineRepair })
+    return ok({
+      _tag: 'PublicationQueued',
+      repository: review.repository,
+      pullRequestNumber: review.pullRequestNumber,
+      outcome,
+      ...baselineRepair,
+    })
   }
 
   const results: Array<Result<ReviewGateRefreshOutcome, string>> = []
@@ -287,11 +321,19 @@ function reportOverdueCiGate(
   ciCause: CiGateCause,
   stalled: Map<string, string[]>,
 ): void {
-  const reading = readCiGate({ gates, cause: ciCause, pendingSince: review.gatesUpdatedAt, now: options.now() })
+  const reading = readCiGate({
+    gates,
+    cause: ciCause,
+    pendingSince: review.gatesUpdatedAt,
+    now: options.now(),
+  })
   if (reading._tag !== 'Overdue')
     return
   const message = ciGatePendingMessage(review.repository, review.pullRequestNumber, reading)
-  stalled.set(review.repository, [...(stalled.get(review.repository) ?? []), message])
+  stalled.set(review.repository, [
+    ...(stalled.get(review.repository) ?? []),
+    message,
+  ])
   options.store.recordIncident({
     scope: { _tag: 'Repository', repository: review.repository },
     kind: 'ci_gate_pending',

@@ -73,14 +73,18 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
       ? { kind: 'issue', routineFiled: subject.routineFiled }
       : { kind: 'pull_request', allowedAuthors: repository.writablePullRequestAuthors },
   ))
-  const seenIssues = new Set(eligibleItems.flatMap(subject => subject.kind === 'issue' ? [subject.number] : []))
+  const seenIssues = new Set(eligibleItems.flatMap(subject => subject.kind === 'issue'
+    ? [subject.number]
+    : []))
   const unlistedIssueNumbers = dependencies.store.listOpenIssueNumbers(repository.github)
     .filter(number => !seenIssues.has(number))
   const dismissedIssueNumbers = new Set(unlistedIssueNumbers
     .filter(number => dependencies.store.isItemDismissed(repository.github, 'issue', number)))
   const missingIssueNumbers = unlistedIssueNumbers.filter(number => !dismissedIssueNumbers.has(number))
   const seenPullRequests = new Set([
-    ...eligibleItems.flatMap(subject => subject.kind === 'pull_request' ? [subject.number] : []),
+    ...eligibleItems.flatMap(subject => subject.kind === 'pull_request'
+      ? [subject.number]
+      : []),
     ...unavailableObservations.map(subject => subject.number),
   ])
   const missingPullRequestNumbers = dependencies.store.listOpenPullRequestNumbers(repository.github)
@@ -90,12 +94,21 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
   const completionPullRequestNumbers = writesEnabled
     ? dependencies.store.listUnverifiedCompletionPullRequestNumbers(repository).filter(number => !seenPullRequests.has(number))
     : []
-  const finalPullRequestNumbers = [...new Set([...missingPullRequestNumbers, ...unverifiedClosedPullRequestNumbers, ...completionPullRequestNumbers])]
+  const finalPullRequestNumbers = [
+    ...new Set([
+      ...missingPullRequestNumbers,
+      ...unverifiedClosedPullRequestNumbers,
+      ...completionPullRequestNumbers,
+    ]),
+  ]
   const [finalIssueReads, finalPullRequestReads] = await Promise.all([
     Promise.all(missingIssueNumbers.map(number => dependencies.github.getIssue(repository, number, dependencies.signal))),
     Promise.all(finalPullRequestNumbers.map(number => dependencies.github.getPullRequest(repository, number, dependencies.signal))),
   ])
-  const failedFinalRead = [...finalIssueReads, ...finalPullRequestReads].find(read => read._tag === 'Err')
+  const failedFinalRead = [
+    ...finalIssueReads,
+    ...finalPullRequestReads,
+  ].find(read => read._tag === 'Err')
   if (failedFinalRead?._tag === 'Err') {
     if (dependencies.signal?.aborted === true)
       return err({ repository: repository.github, message: failedFinalRead.error.message })
@@ -106,12 +119,28 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
   const unavailableItems = [
     ...unavailableObservations.map(subject => ({ kind: subject.itemKind, number: subject.number })),
     ...[...dismissedIssueNumbers].map(number => ({ kind: 'issue' as const, number })),
-    ...missingIssueNumbers.flatMap((number, index) => finalIssueReads[index]?._tag === 'Err' ? [{ kind: 'issue' as const, number }] : []),
-    ...finalPullRequestNumbers.flatMap((number, index) => finalPullRequestReads[index]?._tag === 'Err' ? [{ kind: 'pull_request' as const, number }] : []),
+    ...missingIssueNumbers.flatMap((number, index) => finalIssueReads[index]?._tag === 'Err'
+      ? [
+          { kind: 'issue' as const, number },
+        ]
+      : []),
+    ...finalPullRequestNumbers.flatMap((number, index) => finalPullRequestReads[index]?._tag === 'Err'
+      ? [
+          { kind: 'pull_request' as const, number },
+        ]
+      : []),
   ]
-  const finalIssues = finalIssueReads.flatMap(read => read._tag === 'Ok' ? [read.value] : [])
-  const finalPullRequests = finalPullRequestReads.flatMap(read => read._tag === 'Ok' ? [read.value] : [])
-  const observedItems = [...eligibleItems, ...finalIssues, ...finalPullRequests]
+  const finalIssues = finalIssueReads.flatMap(read => read._tag === 'Ok'
+    ? [read.value]
+    : [])
+  const finalPullRequests = finalPullRequestReads.flatMap(read => read._tag === 'Ok'
+    ? [read.value]
+    : [])
+  const observedItems = [
+    ...eligibleItems,
+    ...finalIssues,
+    ...finalPullRequests,
+  ]
   // Pull request triage decides before the observation is recorded, so the
   // planner never queues a Review Task it would skip. Only an open, writable,
   // review-enabled repository is worth a decision.
@@ -179,8 +208,11 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
         // A stored routed decision settles again until its comment and label
         // land; an Agent-kept Revision needs nothing here, and an Agent
         // answer outranks both.
-        if (stored._tag !== 'AgentTriage' && !dependencies.store.hasIssueTriageEvidence(repository.github, subject.number, revisionId))
-          settleResults.set(subject.number, stored._tag === 'Routed' ? stored.result : { _tag: 'DISCUSSION' })
+        if (stored._tag !== 'AgentTriage' && !dependencies.store.hasIssueTriageEvidence(repository.github, subject.number, revisionId)) {
+          settleResults.set(subject.number, stored._tag === 'Routed'
+            ? stored.result
+            : { _tag: 'DISCUSSION' })
+        }
         return
       }
       if (dependencies.store.hasIssueTriageEvidence(repository.github, subject.number, revisionId))
@@ -191,8 +223,12 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     }))
   }
   const eligibleWrites = eligibleItems.map((subject) => {
-    const verdict = subject.kind === 'pull_request' ? triageVerdicts.get(subject.number) : undefined
-    const issueDecision = subject.kind === 'issue' ? issueDecisions.get(subject.number) : undefined
+    const verdict = subject.kind === 'pull_request'
+      ? triageVerdicts.get(subject.number)
+      : undefined
+    const issueDecision = subject.kind === 'issue'
+      ? issueDecisions.get(subject.number)
+      : undefined
     return dependencies.store.recordPollObservation({
       observedAt,
       subject,
@@ -200,10 +236,16 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
         ? {}
         : {
             pullRequestTriage: verdict.decision,
-            ...(verdict.files === null ? {} : { pullRequestFiles: verdict.files }),
-            ...(verdict.pathRuleShadow === undefined ? {} : { pathRuleShadow: verdict.pathRuleShadow }),
+            ...(verdict.files === null
+              ? {}
+              : { pullRequestFiles: verdict.files }),
+            ...(verdict.pathRuleShadow === undefined
+              ? {}
+              : { pathRuleShadow: verdict.pathRuleShadow }),
           }),
-      ...(issueDecision === undefined ? {} : { issueTriage: issueDecision }),
+      ...(issueDecision === undefined
+        ? {}
+        : { issueTriage: issueDecision }),
     })
   })
   const finalIssueWrites = finalIssues.map(subject => dependencies.store.recordPollObservation({
@@ -214,7 +256,11 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     observedAt,
     subject,
   }))
-  const writes = [...eligibleWrites, ...finalIssueWrites, ...finalPullRequestWrites]
+  const writes = [
+    ...eligibleWrites,
+    ...finalIssueWrites,
+    ...finalPullRequestWrites,
+  ]
   const conflict = writes.find(write => write._tag === 'Conflict')
   if (conflict?._tag === 'Conflict') {
     const message = `GitHub state hash collision: ${conflict.existingRevisionId} and ${conflict.receivedRevisionId}.`
@@ -231,7 +277,9 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
       revisionId: write.revisionId,
       headSha: pullRequest.headSha,
       baseSha: pullRequest.baseSha,
-      disposition: pullRequest.mergedAt === null ? { _tag: 'Closed' } : { _tag: 'Merged' },
+      disposition: pullRequest.mergedAt === null
+        ? { _tag: 'Closed' }
+        : { _tag: 'Merged' },
       at: observedAt,
     })
   })
@@ -274,8 +322,11 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
         return
       const decision = issueDecisions.get(subject.number)
       const write = eligibleWrites[index]
-      if (decision !== undefined && decision._tag !== 'AgentTriage' && (write?._tag === 'Inserted' || write?._tag === 'Duplicate'))
-        settleResults.set(subject.number, decision._tag === 'Routed' ? decision.result : { _tag: 'DISCUSSION' })
+      if (decision !== undefined && decision._tag !== 'AgentTriage' && (write?._tag === 'Inserted' || write?._tag === 'Duplicate')) {
+        settleResults.set(subject.number, decision._tag === 'Routed'
+          ? decision.result
+          : { _tag: 'DISCUSSION' })
+      }
     })
     const settledIssues = await Promise.all(eligibleItems.map((subject) => {
       if (subject.kind !== 'issue')
@@ -335,7 +386,10 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
       && (write?._tag === 'Inserted' || write?._tag === 'Duplicate')
   }).length + dependencies.store.closeMissingItems(
     repository.github,
-    [...observedItems.map(subject => ({ kind: subject.kind, number: subject.number })), ...unavailableItems],
+    [
+      ...observedItems.map(subject => ({ kind: subject.kind, number: subject.number })),
+      ...unavailableItems,
+    ],
     observedAt,
   )
   if (failedFinalRead?._tag === 'Err')

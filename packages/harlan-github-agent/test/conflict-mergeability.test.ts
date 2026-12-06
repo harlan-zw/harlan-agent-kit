@@ -15,7 +15,12 @@ function runningConflict() {
   store.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
   const pullRequest = pullRequestItem()
-  store.recordObservation({ externalId: 'conflicting', observedAt: '2026-09-02T00:01:00.000Z', source: 'poll', subject: pullRequest })
+  store.recordObservation({
+    externalId: 'conflicting',
+    observedAt: '2026-09-02T00:01:00.000Z',
+    source: 'poll',
+    subject: pullRequest,
+  })
   const task = store.claimNextConflictTask('conflict-worker', '2026-09-02T00:02:00.000Z', 60_000)
   if (task === null || task.pullRequest.baseRef === undefined)
     throw new Error('Expected a conflict resolution Task with a base branch.')
@@ -45,7 +50,12 @@ describe('conflict resolution under unresolved mergeability', () => {
   it('keeps a running resolution when GitHub reads unknown on the same head and base', () => {
     const { store, pullRequest, stage } = runningConflict()
 
-    store.recordObservation({ externalId: 'unknown', observedAt: '2026-09-02T00:02:10.000Z', source: 'poll', subject: { ...pullRequest, mergeState: 'unknown' } })
+    store.recordObservation({
+      externalId: 'unknown',
+      observedAt: '2026-09-02T00:02:10.000Z',
+      source: 'poll',
+      subject: { ...pullRequest, mergeState: 'unknown' },
+    })
 
     expect(stage()._tag).toBe('Staged')
   })
@@ -53,7 +63,12 @@ describe('conflict resolution under unresolved mergeability', () => {
   it('still retires a running resolution when the base branch moves', () => {
     const { store, pullRequest, stage } = runningConflict()
 
-    store.recordObservation({ externalId: 'base-moved', observedAt: '2026-09-02T00:02:10.000Z', source: 'poll', subject: { ...pullRequest, baseSha: 'base456', mergeState: 'unknown' } })
+    store.recordObservation({
+      externalId: 'base-moved',
+      observedAt: '2026-09-02T00:02:10.000Z',
+      source: 'poll',
+      subject: { ...pullRequest, baseSha: 'base456', mergeState: 'unknown' },
+    })
 
     expect(stage()._tag).not.toBe('Staged')
   })

@@ -18,13 +18,22 @@ async function listen(handler: (request: IncomingMessage, response: ServerRespon
 afterEach(async () => {
   await Promise.all(servers.splice(0).map(async (server) => {
     server.closeAllConnections()
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    await new Promise<void>((resolve, reject) => server.close(error => error
+      ? reject(error)
+      : resolve()))
   }))
 })
 const config = { origin: 'https://controller.example', passwordFile: '/home/agent/password' }
 it('parses only exact HTTPS origins and absolute secret files', () => {
   expect(parseTerminalControllerObserverConfig({ ...config, extra: 'ignored' })).toEqual({ _tag: 'Ok', value: config })
-  for (const origin of ['http://controller.example', 'https://user:secret@controller.example', 'https://controller.example/', 'https://controller.example/api', 'https://controller.example?q=1', 'https://controller.example#x'])
+  for (const origin of [
+    'http://controller.example',
+    'https://user:secret@controller.example',
+    'https://controller.example/',
+    'https://controller.example/api',
+    'https://controller.example?q=1',
+    'https://controller.example#x',
+  ])
     expect(parseTerminalControllerObserverConfig({ ...config, origin })).toEqual({ _tag: 'Err', error: 'InvalidRequest' })
   expect(parseTerminalControllerObserverConfig({ ...config, passwordFile: 'password' })).toEqual({ _tag: 'Err', error: 'InvalidRequest' })
 })
@@ -32,10 +41,15 @@ async function fixture(remote: (request: IncomingMessage, response: ServerRespon
   const upstream = await listen(remote)
   const urls: string[] = []
   const logs: unknown[] = []
-  const observer = createTerminalControllerObserver({ ...config, password: 'remote-secret', log: (...args) => logs.push(args), fetch: async (url, options) => {
-    urls.push(String(url))
-    return fetch(String(url).replace(config.origin, upstream), options)
-  } })
+  const observer = createTerminalControllerObserver({
+    ...config,
+    password: 'remote-secret',
+    log: (...args) => logs.push(args),
+    fetch: async (url, options) => {
+      urls.push(String(url))
+      return fetch(String(url).replace(config.origin, upstream), options)
+    },
+  })
   const local = await listen((request, response) => {
     void observer.handle(request, response)
   })
@@ -47,7 +61,14 @@ it('injects only remote credentials and preserves bounded JSON without remote he
     requests.push(request)
     response.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': 'secret=remote', 'X-Remote-Secret': 'remote-secret' }).end('{"agents":[]}')
   })
-  const response = await fetch(`${f.local}/api/maintenance/state?limit=1`, { headers: { 'Authorization': 'Basic browser-secret', 'Cookie': 'browser=secret', 'Origin': 'https://browser.example', 'X-Private': 'secret' } })
+  const response = await fetch(`${f.local}/api/maintenance/state?limit=1`, {
+    headers: {
+      'Authorization': 'Basic browser-secret',
+      'Cookie': 'browser=secret',
+      'Origin': 'https://browser.example',
+      'X-Private': 'secret',
+    },
+  })
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual({ agents: [] })
   expect(requests[0]!.headers.authorization).toBe(`Basic ${Buffer.from('agent:remote-secret').toString('base64')}`)
@@ -62,8 +83,18 @@ it('injects only remote credentials and preserves bounded JSON without remote he
 })
 it('refuses mutations and unknown or encoded routes without upstream calls', async () => {
   const f = await fixture((_, response) => response.end())
-  for (const path of ['/state', '/agents/pause', '/unknown', '/%2F%2Fevil.example/state', '/state/extra']) {
-    const response = await fetch(`${f.local}/api/maintenance${path}`, { method: path === '/state' ? 'POST' : 'GET' })
+  for (const path of [
+    '/state',
+    '/agents/pause',
+    '/unknown',
+    '/%2F%2Fevil.example/state',
+    '/state/extra',
+  ]) {
+    const response = await fetch(`${f.local}/api/maintenance${path}`, {
+      method: path === '/state'
+        ? 'POST'
+        : 'GET',
+    })
     expect(response.status).toBe(405)
     expect(await response.json()).toEqual({ _tag: 'Err', error: 'InvalidRequest' })
   }
@@ -93,9 +124,14 @@ it.each([302, 401, 500])('hides remote secret errors and refuses redirects: %s',
   expect(JSON.stringify(f.logs)).not.toContain('remote-secret')
 })
 it('maps connection outages to a generic Unavailable response', async () => {
-  const observer = createTerminalControllerObserver({ ...config, password: 'remote-secret', log: () => {}, fetch: async () => {
-    throw new Error('remote-secret')
-  } })
+  const observer = createTerminalControllerObserver({
+    ...config,
+    password: 'remote-secret',
+    log: () => {},
+    fetch: async () => {
+      throw new Error('remote-secret')
+    },
+  })
   const local = await listen((request, response) => {
     void observer.handle(request, response)
   })

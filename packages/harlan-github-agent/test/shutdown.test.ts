@@ -42,7 +42,9 @@ describe('service shutdown', () => {
     expect(outcome).toEqual({
       _tag: 'Overran',
       milliseconds: 10_000,
-      running: [{ name: 'Control API listener', milliseconds: 10_000 }],
+      running: [
+        { name: 'Control API listener', milliseconds: 10_000 },
+      ],
     })
     expect(describeStopOutcome(outcome)).toBe('Shutdown passed 10 seconds. Still running: Control API listener (10.0 s). The next start recovers unfinished work.')
   })

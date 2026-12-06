@@ -35,6 +35,10 @@ export default defineEventHandler(async (event): Promise<RepairRecoveryResponse>
     throw createError({ statusCode: 409, statusMessage: 'The base changed. Request a new Plan.' })
   if (!snapshot.mutationsEnabled || snapshot.agentControl._tag !== 'Running' || snapshot.agentStart._tag !== 'Available')
     throw createError({ statusCode: 409, statusMessage: 'Service control prevents Repair recovery.' })
-  updateMock(state => ({ ...state, incidents: state.incidents.filter(entry => entry.scope._tag !== 'Task' || entry.scope.taskId !== input.taskId), repairRecoveryCandidates: state.repairRecoveryCandidates.filter(entry => entry.taskId !== input.taskId) }))
+  updateMock(state => ({
+    ...state,
+    incidents: state.incidents.filter(entry => entry.scope._tag !== 'Task' || entry.scope.taskId !== input.taskId),
+    repairRecoveryCandidates: state.repairRecoveryCandidates.filter(entry => entry.taskId !== input.taskId),
+  }))
   return { _tag: 'Accepted', taskId: input.taskId, fence: 1 }
 })

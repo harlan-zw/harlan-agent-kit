@@ -21,7 +21,9 @@ async function ordinary(path: string, kind: 'directory' | 'file'): Promise<boole
       return null
     throw cause
   })
-  return metadata !== null && (kind === 'directory' ? metadata.isDirectory() : metadata.isFile())
+  return metadata !== null && (kind === 'directory'
+    ? metadata.isDirectory()
+    : metadata.isFile())
 }
 
 /** Enumerate only ordinary Skill files under already exposed roots, in priority order. */
@@ -57,7 +59,9 @@ export async function loadAgentSkillCatalog(roots: readonly AgentSkillRoot[]): P
     'Paths are JSON-quoted. Read References relative to the listed Skill directory.',
     '',
     ...[...skills].sort(([left], [right]) => left.localeCompare(right)).map(([name, path]) => `- ${name}: ${JSON.stringify(path)}`),
-    ...(skills.size === 0 ? ['No installed Harlan Agent Kit Skills are available in this Agent.'] : []),
+    ...(skills.size === 0
+      ? ['No installed Harlan Agent Kit Skills are available in this Agent.']
+      : []),
     '',
   ].join('\n')
 }

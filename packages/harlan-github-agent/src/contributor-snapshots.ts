@@ -57,7 +57,12 @@ function item(value: Record<string, unknown>): ContributorItem | undefined {
     || (value.body !== null && typeof value.body !== 'string')) {
     return undefined
   }
-  return { account: author, number: value.number, title: value.title, body: value.body ?? '' }
+  return {
+    account: author,
+    number: value.number,
+    title: value.title,
+    body: value.body ?? '',
+  }
 }
 
 async function boundedJson(response: Response): Promise<unknown> {
@@ -156,7 +161,11 @@ export function createPublicContributorSource(options: { repository: string, fet
           if (!isRecord(value) || 'pull_request' in value)
             return []
           const issue = item(value)
-          return issue === undefined ? [] : [{ ...issue, kind: 'issue', defaultBranch: branch.value }]
+          return issue === undefined
+            ? []
+            : [
+                { ...issue, kind: 'issue', defaultBranch: branch.value },
+              ]
         }),
         ...pulls.value.flatMap((value: unknown): ContributorCandidate[] => {
           if (!isRecord(value) || value.draft !== false || !isRecord(value.base) || !isRecord(value.head)
@@ -164,7 +173,16 @@ export function createPublicContributorSource(options: { repository: string, fet
             return []
           }
           const pull = item(value)
-          return pull === undefined ? [] : [{ ...pull, kind: 'pull_request', base: value.base.sha, head: value.head.sha }]
+          return pull === undefined
+            ? []
+            : [
+                {
+                  ...pull,
+                  kind: 'pull_request',
+                  base: value.base.sha,
+                  head: value.head.sha,
+                },
+              ]
         }),
       ])
     },
@@ -205,7 +223,13 @@ export function createPublicContributorSource(options: { repository: string, fet
         }
         return files.length === 0
           ? err('GitHub did not supply any complete text patches.')
-          : ok({ kind: 'pull_request', base: data.merge_base_commit.sha, head: candidate.head, files, omittedFiles })
+          : ok({
+              kind: 'pull_request',
+              base: data.merge_base_commit.sha,
+              head: candidate.head,
+              files,
+              omittedFiles,
+            })
       }
 
       const commit = await read(`${root}/commits/${encodeURIComponent(candidate.defaultBranch)}`, signal)
@@ -240,7 +264,10 @@ export function createPublicContributorSource(options: { repository: string, fet
         if (bytes.length !== entry.size || bytes.includes(0))
           return err('GitHub did not return complete text for the tracked file.')
         remaining -= bytes.length
-        files.push({ path: entry.path, text: bytes.toString('utf8') })
+        files.push({
+          path: entry.path,
+          text: bytes.toString('utf8'),
+        })
       }
       return files.length === 0
         ? err('No tracked project documentation fits the pilot scope.')

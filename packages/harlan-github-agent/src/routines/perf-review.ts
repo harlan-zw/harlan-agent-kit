@@ -44,7 +44,9 @@ Do not duplicate work already owned by an open issue or pull request.`),
       return parsed
     if (parsed.value.report.length > MAXIMUM_REPORT_DETAIL_LENGTH)
       return err(`The performance review report exceeds ${MAXIMUM_REPORT_DETAIL_LENGTH} characters. Shorten it and say which Benchmarks it omits.`)
-    return parsed.value.report === '' ? err('The performance review Routine answered without its report.') : parsed
+    return parsed.value.report === ''
+      ? err('The performance review Routine answered without its report.')
+      : parsed
   },
   issueWork: {
     ...candidateRoutine.issueWork,

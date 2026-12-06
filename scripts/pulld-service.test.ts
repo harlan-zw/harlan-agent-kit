@@ -21,17 +21,57 @@ async function fixture() {
   const repository = join(root, 'repository')
   const home = join(root, 'home')
   const legacy = join(root, 'legacy')
-  await Promise.all([mkdir(repository), mkdir(home), mkdir(legacy)])
+  await Promise.all([
+    mkdir(repository),
+    mkdir(home),
+    mkdir(legacy),
+  ])
   const configurationPath = join(root, 'config.yml')
-  await writeFile(configurationPath, stringify({ github: { app_id: 123, private_key_path: join(root, 'app.pem'), allowed_owners: ['harlan-zw'] }, storage: { path: join(legacy, 'state.sqlite') }, repositories: [{ github: 'harlan-zw/harlan-agent-kit', enabled: true, ownership: 'owned', checkout: repository, writable_pr_authors: ['maintainer'] }] }), { mode: 0o600 })
+  await writeFile(configurationPath, stringify({
+    github: {
+      app_id: 123,
+      private_key_path: join(root, 'app.pem'),
+      allowed_owners: ['harlan-zw'],
+    },
+    storage: {
+      path: join(legacy, 'state.sqlite'),
+    },
+    repositories: [
+      {
+        github: 'harlan-zw/harlan-agent-kit',
+        enabled: true,
+        ownership: 'owned',
+        checkout: repository,
+        writable_pr_authors: ['maintainer'],
+      },
+    ],
+  }), { mode: 0o600 })
   await writeFile(join(repository, 'source.txt'), 'An immutable merged revision.\n')
   const git = (args: string[]) => execute('git', ['-C', repository, ...args])
   await git(['init', '--quiet'])
   await git(['add', 'source.txt'])
-  await git(['-c', 'user.name=Test Agent', '-c', 'user.email=test@example.invalid', 'commit', '--quiet', '-m', 'test: seed the service fixture'])
+  await git([
+    '-c',
+    'user.name=Test Agent',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '--quiet',
+    '-m',
+    'test: seed the service fixture',
+  ])
   const sha = (await git(['rev-parse', 'HEAD'])).stdout.trim()
   await git(['update-ref', 'refs/remotes/origin/main', sha])
-  const options = serviceOptions('install', { home, repository, root: join(root, 'managed'), stateDir: join(root, 'state'), configurationPath, unitPath: join(root, 'units/harlan-pulld.service'), node: process.execPath, env: {} })
+  const options = serviceOptions('install', {
+    home,
+    repository,
+    root: join(root, 'managed'),
+    stateDir: join(root, 'state'),
+    configurationPath,
+    unitPath: join(root, 'units/harlan-pulld.service'),
+    node: process.execPath,
+    env: {},
+  })
   let active = false
   let enabled = false
   let paused = false
@@ -48,13 +88,24 @@ async function fixture() {
       calls.push({ command, args, cwd: execution.cwd })
       if (command === 'systemctl') {
         const action = args[1]
-        if (action === 'is-active')
-          return { code: active ? 0 : 3, stdout: '' }
-        if (action === 'is-enabled')
-          return { code: enabled ? 0 : 1, stdout: '' }
+        if (action === 'is-active') {
+          return {
+            code: active ? 0 : 3,
+            stdout: '',
+          }
+        }
+        if (action === 'is-enabled') {
+          return {
+            code: enabled ? 0 : 1,
+            stdout: '',
+          }
+        }
         if (action === 'stop') {
           active = false
-          return { code: enabled ? 0 : 5, stdout: '' }
+          return {
+            code: enabled ? 0 : 5,
+            stdout: '',
+          }
         }
         if (action === 'start') {
           if (rejectStartup) {
@@ -73,7 +124,13 @@ async function fixture() {
         if (args[0] === '--version')
           return { code: 0, stdout: 'v24.22.0\n' }
         expect(execution.env.PULLD_KIT_STATE_DIR).not.toBe(options.stateDir)
-        return { code: badDoctor ? 1 : 0, stdout: JSON.stringify({ _tag: 'Ok', value: { ready: !badDoctor } }) }
+        return {
+          code: badDoctor ? 1 : 0,
+          stdout: JSON.stringify({
+            _tag: 'Ok',
+            value: { ready: !badDoctor },
+          }),
+        }
       }
       if (command === options.pnpm) {
         if (args.includes('build')) {
@@ -87,7 +144,13 @@ async function fixture() {
         return { code: 0, stdout: '' }
       if (command === 'git' && args.includes('merge-base') && rejectMerged)
         return { code: 1, stdout: '' }
-      return execute(command, args, { cwd: execution.cwd, env: { ...process.env, ...execution.env } }).then(result => ({ code: 0, stdout: result.stdout }))
+      return execute(command, args, {
+        cwd: execution.cwd,
+        env: {
+          ...process.env,
+          ...execution.env,
+        },
+      }).then(result => ({ code: 0, stdout: result.stdout }))
     },
     control: async (command) => {
       controls.push(command)
@@ -95,13 +158,23 @@ async function fixture() {
         return null
       if (command === 'drain') {
         paused = true
-        if (rejectDrain)
-          return { _tag: 'Err', error: { _tag: 'Transient', message: 'Fixture drain failed.' } }
-        return { _tag: 'Ok', value: { drained: true } }
+        if (rejectDrain) {
+          return {
+            _tag: 'Err',
+            error: { _tag: 'Transient', message: 'Fixture drain failed.' },
+          }
+        }
+        return {
+          _tag: 'Ok',
+          value: { drained: true },
+        }
       }
       if (command === 'pause' || command === 'resume')
         paused = command === 'pause'
-      return { _tag: 'Ok', value: { ready: true, paused } }
+      return {
+        _tag: 'Ok',
+        value: { ready: true, paused },
+      }
     },
     readPause: async () => paused,
     restorePause: async (value) => {
@@ -119,31 +192,51 @@ async function fixture() {
     },
     wait: async () => {},
   }
-  return { root, sha, options, deps, calls, controls, restored, setPaused: (value: boolean) => {
-    paused = value
-  }, setBadDoctor: () => {
-    badDoctor = true
-  }, setRejectStartup: () => {
-    rejectStartup = true
-  }, setRejectDrain: () => {
-    rejectDrain = true
-  }, setUnmerged: () => {
-    rejectMerged = true
-  }, snapshot: () => ({ active, enabled, paused }) }
+  return {
+    root,
+    sha,
+    options,
+    deps,
+    calls,
+    controls,
+    restored,
+    setPaused: (value: boolean) => {
+      paused = value
+    },
+    setBadDoctor: () => {
+      badDoctor = true
+    },
+    setRejectStartup: () => {
+      rejectStartup = true
+    },
+    setRejectDrain: () => {
+      rejectDrain = true
+    },
+    setUnmerged: () => {
+      rejectMerged = true
+    },
+    snapshot: () => ({ active, enabled, paused }),
+  }
 }
 
 describe('managed Pulld service', () => {
   it('rejects unsafe configuration permissions before preparing or stopping the controller', async () => {
     const f = await fixture()
     await chmod(f.options.configurationPath, 0o640)
-    expect(await managePulld(f.options, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(await managePulld(f.options, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'Configuration' },
+    })
     expect(f.calls).toEqual([])
     expect(f.controls).toEqual([])
   })
 
   it('prepares one merged archive and starts only its compiled consumer', async () => {
     const f = await fixture()
-    expect(await managePulld(f.options, f.deps)).toMatchObject({ _tag: 'Ok', value: { active: true } })
+    expect(await managePulld(f.options, f.deps)).toMatchObject({
+      _tag: 'Ok',
+      value: { active: true },
+    })
     const current = await realpath(join(f.options.root, 'current'))
     expect(await readFile(join(current, 'source.txt'), 'utf8')).toBe('An immutable merged revision.\n')
     expect(f.calls.find(call => call.command === f.options.pnpm && call.args.includes('install'))?.args).toContain('--frozen-lockfile')
@@ -158,7 +251,12 @@ describe('managed Pulld service', () => {
     const before = await realpath(join(f.options.root, 'current'))
     f.setPaused(true)
     f.setRejectStartup()
-    expect(await managePulld({ ...f.options, action: 'restart' }, f.deps)).toMatchObject({ _tag: 'Err', error: { message: expect.stringContaining('previous service state was restored') } })
+    expect(await managePulld({ ...f.options, action: 'restart' }, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: {
+        message: expect.stringContaining('previous service state was restored'),
+      },
+    })
     expect(await realpath(join(f.options.root, 'current'))).toBe(before)
     expect(f.snapshot()).toEqual({ active: true, enabled: true, paused: true })
   })
@@ -170,7 +268,13 @@ describe('managed Pulld service', () => {
     const different = 'f'.repeat(40)
     const before = f.calls.filter(call => call.command === 'systemctl' && call.args[1] === 'stop').length
     const original = f.deps.exec!
-    f.deps.exec = async (command, args, execution) => command === 'git' && args.includes('rev-parse') ? { code: 0, stdout: different } : original(command, command === 'git' && (args.includes('archive') || args.includes('merge-base')) ? args.map(value => value === different ? f.sha : value) : args, execution)
+    f.deps.exec = async (command, args, execution) => command === 'git' && args.includes('rev-parse')
+      ? { code: 0, stdout: different }
+      : original(command, command === 'git' && (args.includes('archive') || args.includes('merge-base'))
+          ? args.map(value => value === different
+              ? f.sha
+              : value)
+          : args, execution)
     expect((await managePulld({ ...f.options, action: 'update' }, f.deps))._tag).toBe('Err')
     expect(f.calls.filter(call => call.command === 'systemctl' && call.args[1] === 'stop')).toHaveLength(before)
     expect(f.snapshot().active).toBe(true)
@@ -197,25 +301,53 @@ describe('managed Pulld service', () => {
   it('rejects an unmerged revision before building or stopping anything', async () => {
     const f = await fixture()
     f.setUnmerged()
-    expect(await managePulld(f.options, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration', message: expect.stringContaining('merged') } })
+    expect(await managePulld(f.options, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: {
+        _tag: 'Configuration',
+        message: expect.stringContaining('merged'),
+      },
+    })
     expect(f.calls.some(call => call.command === f.options.pnpm || (call.command === 'systemctl' && call.args[1] === 'stop'))).toBe(false)
   })
 
   it('recovers a paused interrupted transition before the controller starts', async () => {
     const f = await fixture()
     await mkdir(f.options.root)
-    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({ version: 1, next: join(f.options.root, 'releases', f.sha), prior: { release: null, unit: null, enabled: false, active: false, paused: true } }), { mode: 0o600 })
-    expect(await managePulld({ ...f.options, action: 'recover' }, f.deps)).toEqual({ _tag: 'Ok', value: { recovered: true } })
+    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({
+      version: 1,
+      next: join(f.options.root, 'releases', f.sha),
+      prior: {
+        release: null,
+        unit: null,
+        enabled: false,
+        active: false,
+        paused: true,
+      },
+    }), { mode: 0o600 })
+    expect(await managePulld({ ...f.options, action: 'recover' }, f.deps)).toEqual({
+      _tag: 'Ok',
+      value: { recovered: true },
+    })
     expect(f.restored).toEqual([true])
     expect(f.calls.some(call => call.command === 'systemctl' && ['start', 'stop', 'enable'].includes(call.args[1]!))).toBe(false)
     f.setPaused(false)
-    expect(await managePulld({ ...f.options, action: 'recover' }, f.deps)).toEqual({ _tag: 'Ok', value: { recovered: false } })
+    expect(await managePulld({ ...f.options, action: 'recover' }, f.deps)).toEqual({
+      _tag: 'Ok',
+      value: { recovered: false },
+    })
     expect(f.snapshot().paused).toBe(false)
   })
 
   it('rejects production state that overlaps the legacy Service', async () => {
     const f = await fixture()
-    expect(await managePulld({ ...f.options, stateDir: join(f.root, 'legacy') }, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(await managePulld({
+      ...f.options,
+      stateDir: join(f.root, 'legacy'),
+    }, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'Configuration' },
+    })
     expect(f.restored).toEqual([])
     expect(f.calls).toEqual([])
   })
@@ -247,7 +379,10 @@ describe('managed Pulld service', () => {
     const f = await fixture()
     expect((await managePulld(f.options, f.deps))._tag).toBe('Ok')
     const before = f.controls.length
-    expect((await managePulld({ ...f.options, root: join(f.root, 'other-managed') }, f.deps))._tag).toBe('Err')
+    expect((await managePulld({
+      ...f.options,
+      root: join(f.root, 'other-managed'),
+    }, f.deps))._tag).toBe('Err')
     expect(f.controls.slice(before)).not.toContain('drain')
     expect(f.snapshot()).toEqual({ active: true, enabled: true, paused: false })
   })
@@ -295,18 +430,41 @@ describe('managed Pulld service', () => {
     await mkdir(next)
     await rm(join(f.options.root, 'current'))
     await symlink(next, join(f.options.root, 'current'))
-    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({ version: 1, next, prior: { release: previous, unit: null, enabled: true, active: true, paused: false } }), { mode: 0o600 })
+    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({
+      version: 1,
+      next,
+      prior: {
+        release: previous,
+        unit: null,
+        enabled: true,
+        active: true,
+        paused: false,
+      },
+    }), { mode: 0o600 })
     expect((await managePulld({ ...f.options, action: 'recover', repository: previous }, f.deps))._tag).toBe('Ok')
     expect(await realpath(join(f.options.root, 'current'))).toBe(previous)
     f.setPaused(true)
-    expect(await managePulld({ ...f.options, action: 'recover', repository: previous }, f.deps)).toEqual({ _tag: 'Ok', value: { recovered: false } })
+    expect(await managePulld({ ...f.options, action: 'recover', repository: previous }, f.deps)).toEqual({
+      _tag: 'Ok',
+      value: { recovered: false },
+    })
     expect(f.snapshot().paused).toBe(true)
   })
 
   it('refuses offline pause recovery while a controller owns the state', async () => {
     const f = await fixture()
     expect((await managePulld(f.options, f.deps))._tag).toBe('Ok')
-    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({ version: 1, next: join(f.options.root, 'releases', f.sha), prior: { release: null, unit: null, enabled: false, active: false, paused: true } }), { mode: 0o600 })
+    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({
+      version: 1,
+      next: join(f.options.root, 'releases', f.sha),
+      prior: {
+        release: null,
+        unit: null,
+        enabled: false,
+        active: false,
+        paused: true,
+      },
+    }), { mode: 0o600 })
     const before = f.restored.length
     expect((await managePulld({ ...f.options, action: 'recover' }, f.deps))._tag).toBe('Err')
     expect(f.restored).toHaveLength(before)
@@ -315,8 +473,13 @@ describe('managed Pulld service', () => {
 
   it.each(['repository', 'legacy'] as const)('rejects a managed release root inside the %s directory', async (directory) => {
     const f = await fixture()
-    const root = join(directory === 'repository' ? f.options.repository : join(f.root, 'legacy'), 'deployment')
-    expect(await managePulld({ ...f.options, root }, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    const root = join(directory === 'repository'
+      ? f.options.repository
+      : join(f.root, 'legacy'), 'deployment')
+    expect(await managePulld({ ...f.options, root }, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'Configuration' },
+    })
     expect(f.calls).toEqual([])
   })
 
@@ -324,13 +487,22 @@ describe('managed Pulld service', () => {
     const f = await fixture()
     const alias = join(f.root, 'checkout-alias')
     await symlink(f.options.repository, alias)
-    expect(await managePulld({ ...f.options, root: join(alias, 'deployment') }, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(await managePulld({
+      ...f.options,
+      root: join(alias, 'deployment'),
+    }, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'Configuration' },
+    })
     expect(f.calls).toEqual([])
   })
 
   it.each(['repository', 'unitPath'] as const)('rejects a relative %s before any service operation', async (field) => {
     const f = await fixture()
-    expect(await managePulld({ ...f.options, [field]: 'relative/path' }, f.deps)).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(await managePulld({ ...f.options, [field]: 'relative/path' }, f.deps)).toMatchObject({
+      _tag: 'Err',
+      error: { _tag: 'Configuration' },
+    })
     expect(f.calls).toEqual([])
   })
 
@@ -338,9 +510,21 @@ describe('managed Pulld service', () => {
     const f = await fixture()
     await mkdir(f.options.root)
     await mkdir(f.options.stateDir)
-    const owner = openStore({ path: join(f.options.stateDir, 'state.sqlite') })
+    const owner = openStore({
+      path: join(f.options.stateDir, 'state.sqlite'),
+    })
     owner.setOperatorPause(true)
-    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({ version: 1, next: join(f.options.root, 'releases', f.sha), prior: { release: null, unit: null, enabled: false, active: false, paused: false } }), { mode: 0o600 })
+    await writeFile(join(f.options.root, 'transition.json'), JSON.stringify({
+      version: 1,
+      next: join(f.options.root, 'releases', f.sha),
+      prior: {
+        release: null,
+        unit: null,
+        enabled: false,
+        active: false,
+        paused: false,
+      },
+    }), { mode: 0o600 })
     const deps = { ...f.deps }
     delete deps.restorePause
     try {

@@ -73,25 +73,48 @@ export function createTerminalServer(options: {
     origins.add(canonical.origin)
     hosts.add(canonical.host)
   }
-  const authStore = options.browserAuth ? undefined : openBrowserAuthStore(join(options.manager.directory, 'browser-auth.sqlite'))
+  const authStore = options.browserAuth
+    ? undefined
+    : openBrowserAuthStore(join(options.manager.directory, 'browser-auth.sqlite'))
   function consumePair(value: unknown) {
     if (typeof value !== 'string' || pairConsumed || options.now() >= pairExpires || !constant(value, pairCode))
       return false
     pairConsumed = true
     return true
   }
-  const browserAuth = options.browserAuth ?? createBrowserAuth({ origin: canonical.origin, rpId: canonical.hostname, store: authStore!, now: options.now, surface: { _tag: 'TerminalHost' }, bootstrapKind: 'pairing', bootstrap: body => consumePair(body.token ?? body.code) })
+  const browserAuth = options.browserAuth ?? createBrowserAuth({
+    origin: canonical.origin,
+    rpId: canonical.hostname,
+    store: authStore!,
+    now: options.now,
+    surface: { _tag: 'TerminalHost' },
+    bootstrapKind: 'pairing',
+    bootstrap: body => consumePair(body.token ?? body.code),
+  })
   if (options.publicBrowserAuth && (!options.authorize || options.publicBrowserAuth.bootstrapKind !== 'passkey'))
     throw new Error('Public terminals require private Agent sessions and one public browser origin.')
   function authority(request: IncomingMessage) {
-    return request.headers['x-harlan-agent-ingress'] === 'public' ? options.publicBrowserAuth : browserAuth
+    return request.headers['x-harlan-agent-ingress'] === 'public'
+      ? options.publicBrowserAuth
+      : browserAuth
   }
   function browserSession(request: IncomingMessage) {
     const session = authority(request)?.session(requestHeaders(request))
-    return request.headers['x-harlan-agent-ingress'] === 'public' && session?.credentialId === null ? null : session
+    return request.headers['x-harlan-agent-ingress'] === 'public' && session?.credentialId === null
+      ? null
+      : session
   }
   function requestHeaders(request: IncomingMessage) {
-    return new Headers(Object.entries(request.headers).flatMap(([name, value]) => value === undefined ? [] : [[name, Array.isArray(value) ? value.join(', ') : value]]))
+    return new Headers(Object.entries(request.headers).flatMap(([name, value]) => value === undefined
+      ? []
+      : [
+          [
+            name,
+            Array.isArray(value)
+              ? value.join(', ')
+              : value,
+          ],
+        ]))
   }
   async function authenticated(request: IncomingMessage) {
     if (request.headers['x-harlan-agent-ingress'] === 'public')
@@ -159,12 +182,22 @@ export function createTerminalServer(options: {
     )
     const url = new URL(request.url ?? '/', options.origin)
     if (url.pathname.startsWith('/api/browser-auth/')) {
-      const decoded = request.method === 'GET' ? undefined : await body(request)
+      const decoded = request.method === 'GET'
+        ? undefined
+        : await body(request)
       if (decoded?._tag === 'Err') {
         json(response, decoded, 400)
         return
       }
-      const result = await browserAuth.handle(new Request(`${canonical.origin}${url.pathname}`, { method: request.method ?? 'GET', headers: requestHeaders(request), ...(decoded?._tag === 'Ok' ? { body: JSON.stringify(decoded.value) } : {}) }))
+      const result = await browserAuth.handle(new Request(`${canonical.origin}${url.pathname}`, {
+        method: request.method ?? 'GET',
+        headers: requestHeaders(request),
+        ...(decoded?._tag === 'Ok'
+          ? {
+              body: JSON.stringify(decoded.value),
+            }
+          : {}),
+      }))
       if (result) {
         for (const [name, value] of result.headers) {
           if (name !== 'set-cookie')
@@ -233,7 +266,9 @@ export function createTerminalServer(options: {
       if (request.method === 'POST' && url.pathname === `${prefix}/sessions`) {
         const decoded = await body(request)
         const launch
-          = decoded._tag === 'Ok' ? parseTerminalStart(decoded.value) : decoded
+          = decoded._tag === 'Ok'
+            ? parseTerminalStart(decoded.value)
+            : decoded
         if (launch._tag === 'Ok' && launch.value._tag === 'ManualOverride' && !browserSession(request)) {
           json(response, { _tag: 'Err', reason: 'AuthenticationRequired' }, 401)
           return
@@ -241,7 +276,9 @@ export function createTerminalServer(options: {
         json(
           response,
           launch._tag === 'Ok'
-            ? launch.value._tag === 'ManualOverride' ? await options.manager.launchForce(launch.value.launch) : await options.manager.launch(launch.value.launch)
+            ? launch.value._tag === 'ManualOverride'
+              ? await options.manager.launchForce(launch.value.launch)
+              : await options.manager.launch(launch.value.launch)
             : launch,
         )
         return
@@ -253,12 +290,16 @@ export function createTerminalServer(options: {
           return
         }
         const decoded = await body(request)
-        const parsed = decoded._tag === 'Ok' ? parseTerminalForce(decoded.value) : decoded
+        const parsed = decoded._tag === 'Ok'
+          ? parseTerminalForce(decoded.value)
+          : decoded
         if (!browserSession(request)) {
           json(response, { _tag: 'Err', reason: 'AuthenticationRequired' }, 401)
           return
         }
-        json(response, parsed._tag === 'Ok' ? await options.manager.forceQueued(force[1], parsed.value.requestId) : parsed)
+        json(response, parsed._tag === 'Ok'
+          ? await options.manager.forceQueued(force[1], parsed.value.requestId)
+          : parsed)
         return
       }
       const stop = /^\/api\/terminal\/sessions\/([a-f\d]{24})\/stop$/.exec(
@@ -382,7 +423,9 @@ export function createTerminalServer(options: {
     const match = /^\/api\/terminal\/sessions\/([a-f\d]{24})\/stream$/.exec(
       new URL(request.url ?? '/', options.origin).pathname,
     )
-    const intent = match?.[1] ? options.manager.intent(match[1]) : undefined
+    const intent = match?.[1]
+      ? options.manager.intent(match[1])
+      : undefined
     if (
       !intent
       || !['Running', 'Exited', 'Interrupted'].includes(intent.session.state)
@@ -418,7 +461,10 @@ export function createTerminalServer(options: {
           }
           if (parsed.value.type === 'Attach') {
             if (attached || parsed.value.generation !== intent.session.generation) {
-              websocket.send(JSON.stringify({ type: 'Failure', reason: attached ? 'InvalidRequest' : 'StaleGeneration' }))
+              websocket.send(JSON.stringify({
+                type: 'Failure',
+                reason: attached ? 'InvalidRequest' : 'StaleGeneration',
+              }))
               return
             }
             attached = true

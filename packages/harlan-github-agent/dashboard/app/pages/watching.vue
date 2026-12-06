@@ -122,7 +122,9 @@ const enableOpen = computed({
 })
 
 function itemLabel(item: { kind: 'issue' | 'pull_request' }): string {
-  return item.kind === 'issue' ? 'issue' : 'pull request'
+  return item.kind === 'issue'
+    ? 'issue'
+    : 'pull request'
 }
 
 useEventListener('keydown', (event: KeyboardEvent) => {
@@ -134,7 +136,9 @@ useEventListener('keydown', (event: KeyboardEvent) => {
 
 usePageTitle('Watching')
 useHead({
-  meta: [{ name: 'description', content: 'Repository health and the open pull requests and issues being polled.' }],
+  meta: [
+    { name: 'description', content: 'Repository health and the open pull requests and issues being polled.' },
+  ],
 })
 </script>
 

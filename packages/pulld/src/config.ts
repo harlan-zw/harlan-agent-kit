@@ -25,7 +25,12 @@ export interface KitPulldOptions {
 const object = (input: unknown): input is Record<string, unknown> => input !== null && typeof input === 'object' && !Array.isArray(input)
 const id = (input: unknown): input is number => typeof input === 'number' && Number.isSafeInteger(input) && input > 0
 const absolutePath = (input: unknown): input is string => typeof input === 'string' && input.length <= 4096 && !/[\r\n\0]/.test(input) && isAbsolute(input)
-const invalid = (message: string): Result<never> => ({ _tag: 'Err', error: { _tag: 'Configuration', message } })
+function invalid(message: string): Result<never> {
+  return {
+    _tag: 'Err',
+    error: { _tag: 'Configuration', message },
+  }
+}
 function within(parent: string, path: string): boolean {
   const child = relative(parent, path)
   return child === '' || (child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child))
@@ -73,8 +78,15 @@ export function parseKitServiceConfig(text: string): Result<KitServiceSettings> 
   return {
     _tag: 'Ok',
     value: {
-      github: { appId: input.github.app_id, privateKeyPath: resolve(input.github.private_key_path) },
-      repository: { fullName: KIT_REPOSITORY, checkout: resolve(mapping.checkout), trustedAuthors: mapping.writable_pr_authors.map(author => (author as string).trim()) },
+      github: {
+        appId: input.github.app_id,
+        privateKeyPath: resolve(input.github.private_key_path),
+      },
+      repository: {
+        fullName: KIT_REPOSITORY,
+        checkout: resolve(mapping.checkout),
+        trustedAuthors: mapping.writable_pr_authors.map(author => (author as string).trim()),
+      },
       storagePath: resolve(input.storage.path),
     },
   }
@@ -115,27 +127,45 @@ export function buildKitPulldConfig(options: KitPulldOptions): Result<OperatorCo
         apiUrl: 'https://api.github.com',
       },
       provider: { ...options.provider },
-      repositories: [{
-        ...repository,
-        fullName: KIT_REPOSITORY,
-        policy: {
-          enabled: true,
-          capabilities: options.enableWorktreeReview
-            ? ['repository:read', 'agent:invoke', 'github:comment', 'github:review', 'github:check', 'process:execute']
-            : ['repository:read', 'agent:invoke', 'github:comment', 'github:review', 'github:check'],
-          maxConcurrency: 1,
+      repositories: [
+        {
+          ...repository,
+          fullName: KIT_REPOSITORY,
+          policy: {
+            enabled: true,
+            capabilities: options.enableWorktreeReview
+              ? [
+                  'repository:read',
+                  'agent:invoke',
+                  'github:comment',
+                  'github:review',
+                  'github:check',
+                  'process:execute',
+                ]
+              : [
+                  'repository:read',
+                  'agent:invoke',
+                  'github:comment',
+                  'github:review',
+                  'github:check',
+                ],
+            maxConcurrency: 1,
+          },
+          ...(options.enableWorktreeReview
+            ? {
+                checkout: settings.repository.checkout,
+                execution: { proofMode: 'node-permission' as const, allowWrite: false, maxRepairRounds: 3 },
+              }
+            : {}),
+          workflowSource: {
+            _tag: 'Inline',
+            definitions: [
+              { ...options.presets.summary, on: [] },
+              { ...options.presets.review, on: [] },
+            ],
+          },
         },
-        ...(options.enableWorktreeReview
-          ? {
-              checkout: settings.repository.checkout,
-              execution: { proofMode: 'node-permission' as const, allowWrite: false, maxRepairRounds: 3 },
-            }
-          : {}),
-        workflowSource: {
-          _tag: 'Inline',
-          definitions: [{ ...options.presets.summary, on: [] }, { ...options.presets.review, on: [] }],
-        },
-      }],
+      ],
       pollIntervalMs: 60_000,
       limits: { bodyBytes: 2_097_152, requestsPerMinute: 300, concurrency: 1 },
     },

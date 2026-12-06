@@ -20,7 +20,14 @@ const blocked = {
   pullRequestTitle: '',
   pullRequestBody: '',
 }
-const deployCheck: GitHubCheck = { id: 128969098035, name: 'deploy', status: 'completed', conclusion: 'failure', failure: { _tag: 'NotAsked' }, source: { _tag: 'CheckRun', appId: 15368 } }
+const deployCheck: GitHubCheck = {
+  id: 128969098035,
+  name: 'deploy',
+  status: 'completed',
+  conclusion: 'failure',
+  failure: { _tag: 'NotAsked' },
+  source: { _tag: 'CheckRun', appId: 15368 },
+}
 
 interface FailingCommit {
   baseSha: string
@@ -46,11 +53,22 @@ async function repairCommit(fixture: ReturnType<typeof setup>, minute: number, c
     externalId: `${commit.baseSha}:${commit.headSha ?? 'abc123'}`,
     observedAt: at(minute),
     source: 'poll',
-    subject: pullRequestItem({ baseSha: commit.baseSha, headSha: commit.headSha ?? 'abc123', mergeState: 'clean', updatedAt: at(minute) }),
+    subject: pullRequestItem({
+      baseSha: commit.baseSha,
+      headSha: commit.headSha ?? 'abc123',
+      mergeState: 'clean',
+      updatedAt: at(minute),
+    }),
   })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a new pull request Revision.')
-  const queued = store.queueBaselineRepairForGate({ repository: mapping.github, pullRequestNumber: 24, revisionId: observed.revisionId, baseSha: commit.baseSha, at: at(minute + 1) })
+  const queued = store.queueBaselineRepairForGate({
+    repository: mapping.github,
+    pullRequestNumber: 24,
+    revisionId: observed.revisionId,
+    baseSha: commit.baseSha,
+    at: at(minute + 1),
+  })
   expect(queued._tag).toBe('Queued')
   const task = store.claimNextBaselineRepairTask('baseline-agent', at(minute + 2), 600_000)
   if (task === null)
@@ -64,15 +82,26 @@ async function repairCommit(fixture: ReturnType<typeof setup>, minute: number, c
   let agentTurns = 0
   const provider = stubProvider(turnEvents(blocked))
   const worker = createBaselineRepairWorker({
-    runtime: agentRuntime(CODEX_AGENT_PROFILE, { ...provider, runTurn: (request) => {
-      agentTurns += 1
-      return provider.runTurn(request)
-    } }),
+    runtime: agentRuntime(CODEX_AGENT_PROFILE, {
+      ...provider,
+      runTurn: (request) => {
+        agentTurns += 1
+        return provider.runTurn(request)
+      },
+    }),
     github: {
       findOpenPullRequestForBranch: () => Promise.resolve(ok(null)),
       getFailedJobContext: () => Promise.resolve(ok(job)),
       getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
-      getDefaultBranchSnapshot: () => Promise.resolve(ok({ baseSha: commit.baseSha, baseChecks: { _tag: 'Available', checks: [{ ...deployCheck, id: commit.runId }] } })),
+      getDefaultBranchSnapshot: () => Promise.resolve(ok({
+        baseSha: commit.baseSha,
+        baseChecks: {
+          _tag: 'Available',
+          checks: [
+            { ...deployCheck, id: commit.runId },
+          ],
+        },
+      })),
     },
     inspectWorkspace: () => Promise.resolve({ hasAgentsFile: false, nodeOptions: null }),
     now: () => new Date(at(minute + 3)),
@@ -103,7 +132,12 @@ async function moveDefaultBranch(fixture: ReturnType<typeof setup>, minute: numb
     store: fixture.store,
     repository: fixture.mapping,
     now: () => new Date(at(minute)),
-    github: { getDefaultBranchSnapshot: () => Promise.resolve(ok({ baseSha, baseChecks: { _tag: 'Available', checks: [] } })) },
+    github: {
+      getDefaultBranchSnapshot: () => Promise.resolve(ok({
+        baseSha,
+        baseChecks: { _tag: 'Available', checks: [] },
+      })),
+    },
   }, new AbortController().signal)
   expect(retired).toEqual(ok(1))
 }
@@ -113,21 +147,36 @@ describe('repeated Baseline repair blocker', () => {
   it('keeps the Agent blocker for the next red default branch commit with the same failed step', async () => {
     const fixture = setup()
     const first = await repairCommit(fixture, 0, { baseSha: '785fcfae3241e8c56ebc8ce84f70a57bb64376d3', runId: 1 })
-    expect(first).toMatchObject({ agentTurns: 1, result: { _tag: 'ActionRequired', reason: blocked.summary } })
+    expect(first).toMatchObject({
+      agentTurns: 1,
+      result: { _tag: 'ActionRequired', reason: blocked.summary },
+    })
     await moveDefaultBranch(fixture, 10, 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277')
 
     const second = await repairCommit(fixture, 20, { baseSha: 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277', runId: 2 })
 
     expect(second.agentTurns).toBe(0)
-    expect(second.result).toEqual({ _tag: 'ActionRequired', reason: expect.stringContaining(blocked.summary) })
+    expect(second.result).toEqual({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining(blocked.summary),
+    })
     const task = fixture.store.getDashboardSnapshot(at(30)).tasks.find(value => value.id === second.taskId)
-    expect(task?.state).toEqual({ _tag: 'ActionRequired', reason: expect.stringContaining(blocked.summary) })
+    expect(task?.state).toEqual({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining(blocked.summary),
+    })
     expect(fixture.store.listIncidents().filter(incident => incident.scope._tag === 'Task' && incident.scope.taskId === second.taskId)).toHaveLength(1)
   })
 
   it.each([
-    { change: 'a different failed step', commit: { baseSha: 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277', runId: 2, failedStep: 'Run pnpm db:migrate' } },
-    { change: 'a new pull request head commit', commit: { baseSha: 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277', runId: 2, headSha: 'new-head' } },
+    {
+      change: 'a different failed step',
+      commit: { baseSha: 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277', runId: 2, failedStep: 'Run pnpm db:migrate' },
+    },
+    {
+      change: 'a new pull request head commit',
+      commit: { baseSha: 'fe9c3f033fc8de4291dc74d587b93fcb70aa5277', runId: 2, headSha: 'new-head' },
+    },
   ])('starts a new Agent turn for $change', async ({ commit }) => {
     const fixture = setup()
     expect((await repairCommit(fixture, 0, { baseSha: '785fcfae3241e8c56ebc8ce84f70a57bb64376d3', runId: 1 })).agentTurns).toBe(1)

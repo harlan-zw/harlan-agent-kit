@@ -23,7 +23,13 @@ export function isRepositoryWriteQuarantineReason(message: string): boolean {
     && message.length > start + prefix.length + suffix.length
 }
 
-const writeAccess = new Set<GitHubRepositoryAccess>(['contents_write', 'item_write', 'review_thread_write', 'pull_request_merge', 'workflows_write'])
+const writeAccess = new Set<GitHubRepositoryAccess>([
+  'contents_write',
+  'item_write',
+  'review_thread_write',
+  'pull_request_merge',
+  'workflows_write',
+])
 
 /**
  * Refuses every write credential to a repository nobody enabled.
@@ -74,7 +80,9 @@ export function withGitHubWritePreflight<Task extends { repository: string }, Va
   return {
     async run(task, signal, ...context) {
       const access = await preflightGitHubWriteAccess(options.source, task.repository, options.accesses, signal)
-      return access._tag === 'Err' ? access : options.worker.run(task, signal, ...context)
+      return access._tag === 'Err'
+        ? access
+        : options.worker.run(task, signal, ...context)
     },
   }
 }

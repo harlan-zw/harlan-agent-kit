@@ -13,7 +13,9 @@ function cleanReason(value: unknown): string | null | undefined {
   if (typeof value !== 'string')
     return undefined
   const reason = value.trim()
-  return reason.length === 0 ? null : reason
+  return reason.length === 0
+    ? null
+    : reason
 }
 
 /** Parses dashboard input once, before it enters the journal. */
@@ -29,11 +31,18 @@ export function parseAgentFeedback(value: unknown): Result<RecordAgentFeedbackRe
   const reason = cleanReason(feedback.reason)
   if (reason === undefined)
     return err('The Agent feedback reason must be text.')
-  if (feedback._tag === 'Useful')
-    return ok({ reviewRunId: body.reviewRunId, feedback: { _tag: 'Useful', reason } })
+  if (feedback._tag === 'Useful') {
+    return ok({
+      reviewRunId: body.reviewRunId,
+      feedback: { _tag: 'Useful', reason },
+    })
+  }
   if (feedback._tag !== 'Noisy' && feedback._tag !== 'Wrong' && feedback._tag !== 'WrongDirection')
     return err('Agent feedback must be Useful, Noisy, Wrong, or WrongDirection.')
   if (reason === null)
     return err(`${feedback._tag} Agent feedback needs a reason.`)
-  return ok({ reviewRunId: body.reviewRunId, feedback: { _tag: feedback._tag, reason } })
+  return ok({
+    reviewRunId: body.reviewRunId,
+    feedback: { _tag: feedback._tag, reason },
+  })
 }

@@ -27,8 +27,14 @@ function currentPullRequest(github: FakeGitHub = {}) {
     merged_at: null,
     user: { login: 'harlan-zw' },
     labels: [],
-    head: { sha: github.headSha ?? 'abc123', repo: { full_name: 'harlan-zw/example' } },
-    base: { ref: github.baseRef ?? 'main', repo: { full_name: 'harlan-zw/example' } },
+    head: {
+      sha: github.headSha ?? 'abc123',
+      repo: { full_name: 'harlan-zw/example' },
+    },
+    base: {
+      ref: github.baseRef ?? 'main',
+      repo: { full_name: 'harlan-zw/example' },
+    },
   }
 }
 
@@ -72,46 +78,100 @@ const input = {
 describe('gitHub auto-merge handoff', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it.each(['merged', 'open', 'other-base', 'changed-parent', 'outside-author'])('retargets only an integrated parent: %s', async (scenario) => {
+  it.each([
+    'merged',
+    'open',
+    'other-base',
+    'changed-parent',
+    'outside-author',
+  ])('retargets only an integrated parent: %s', async (scenario) => {
     const updates: unknown[] = []
     const current = {
       state: 'open',
       labels: [],
       draft: false,
       merged_at: null,
-      user: { login: scenario === 'outside-author' ? 'outside' : 'harlan-zw' },
-      head: { sha: 'abc123', repo: { full_name: input.repository.github } },
-      base: { ref: 'fix/parent', sha: 'parent-sha', repo: { full_name: input.repository.github } },
+      user: {
+        login: scenario === 'outside-author'
+          ? 'outside'
+          : 'harlan-zw',
+      },
+      head: {
+        sha: 'abc123',
+        repo: { full_name: input.repository.github },
+      },
+      base: {
+        ref: 'fix/parent',
+        sha: 'parent-sha',
+        repo: { full_name: input.repository.github },
+      },
     }
     const parent = {
-      merged_at: scenario === 'open' ? null : '2026-09-08T01:00:00Z',
-      head: { sha: scenario === 'changed-parent' ? 'old-parent' : 'parent-sha', repo: { full_name: input.repository.github } },
-      base: { ref: scenario === 'other-base' ? 'fix/grandparent' : 'main' },
+      merged_at: scenario === 'open'
+        ? null
+        : '2026-09-08T01:00:00Z',
+      head: {
+        sha: scenario === 'changed-parent'
+          ? 'old-parent'
+          : 'parent-sha',
+        repo: { full_name: input.repository.github },
+      },
+      base: {
+        ref: scenario === 'other-base'
+          ? 'fix/grandparent'
+          : 'main',
+      },
     }
     const service = createGitHubPullRequestMerger({
-      tokens: { getToken: async () => ok({ token: 'token', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
-      createClient: () => ({ rest: { pulls: {
-        get: async () => ({ data: current }),
-        list: async () => ({ data: [parent] }),
-        update: async (request: unknown) => {
-          updates.push(request)
-          return { data: { ...current, base: { ...current.base, ref: 'main' } } }
+      tokens: {
+        getToken: async () => ok({ token: 'token', expiresAt: '2126-01-01T00:00:00Z' }),
+        invalidate: () => undefined,
+      },
+      createClient: () => ({
+        rest: {
+          pulls: {
+            get: async () => ({ data: current }),
+            list: async () => ({
+              data: [parent],
+            }),
+            update: async (request: unknown) => {
+              updates.push(request)
+              return {
+                data: {
+                  ...current,
+                  base: { ...current.base, ref: 'main' },
+                },
+              }
+            },
+          },
         },
-      } } }) as unknown as Octokit,
+      }) as unknown as Octokit,
     })
 
     expect(await service.retargetMergedParent({ ...input, expectedBaseRef: 'fix/parent' })).toEqual(ok(scenario === 'merged'))
-    expect(updates).toEqual(scenario === 'merged' ? [{ owner: 'harlan-zw', repo: 'example', pull_number: 24, base: 'main' }] : [])
+    expect(updates).toEqual(scenario === 'merged'
+      ? [
+          {
+            owner: 'harlan-zw',
+            repo: 'example',
+            pull_number: 24,
+            base: 'main',
+          },
+        ]
+      : [])
   })
 
   it('refuses when the target changed to another branch after the review', async () => {
     const recorded: Recorded = { graphql: [], merges: [] }
     const result = await merger({ baseRef: 'fix/merged-parent' }, recorded).merge(input)
 
-    expect(result).toEqual({ _tag: 'Err', error: {
-      repository: input.repository.github,
-      message: 'The pull request no longer targets the default branch.',
-    } })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: {
+        repository: input.repository.github,
+        message: 'The pull request no longer targets the default branch.',
+      },
+    })
     expect(recorded.graphql).toEqual([])
     expect(recorded.merges).toEqual([])
   })
@@ -135,8 +195,14 @@ describe('gitHub auto-merge handoff', () => {
       })
       if (retry && token === 'token token-1')
         return json({ message: 'Bad credentials' }, 401)
-      if (String(url).endsWith('/graphql'))
-        return json({ data: null, errors: [{ message: 'Pull request is in clean status' }] })
+      if (String(url).endsWith('/graphql')) {
+        return json({
+          data: null,
+          errors: [
+            { message: 'Pull request is in clean status' },
+          ],
+        })
+      }
       if (String(url).endsWith('/merge')) {
         const permissions = minted[Number(token.split('-').at(-1)) - 1]
         if (permissions?.contents !== 'write')
@@ -150,12 +216,16 @@ describe('gitHub auto-merge handoff', () => {
     const result = await createGitHubPullRequestMerger({ tokens }).merge(input)
 
     expect(result).toEqual(ok({ _tag: 'Merged', sha: 'merge-sha' }))
-    expect(minted).toEqual(Array.from({ length: retry ? 2 : 1 }, () => ({
+    expect(minted).toEqual(Array.from({
+      length: retry ? 2 : 1,
+    }, () => ({
       contents: 'write',
       metadata: 'read',
       pull_requests: 'write',
     })))
-    expect(merged).toEqual([{ sha: 'abc123', merge_method: 'squash' }])
+    expect(merged).toEqual([
+      { sha: 'abc123', merge_method: 'squash' },
+    ])
   })
 
   it('refuses a merge before minting credentials when repository writes are disabled', async () => {
@@ -176,7 +246,10 @@ describe('gitHub auto-merge handoff', () => {
 
     expect(result).toEqual({
       _tag: 'Err',
-      error: { repository: input.repository.github, message: repositoryQuarantineReason(input.repository.github) },
+      error: {
+        repository: input.repository.github,
+        message: repositoryQuarantineReason(input.repository.github),
+      },
     })
     expect(minted).toEqual([])
     expect(fetch).not.toHaveBeenCalled()
@@ -187,11 +260,13 @@ describe('gitHub auto-merge handoff', () => {
     const result = await merger({}, recorded).merge(input)
 
     expect(result).toEqual(ok({ _tag: 'AutoMergeEnabled' }))
-    expect(recorded.graphql).toEqual([{
-      pullRequestId: 'PR_node_1',
-      mergeMethod: 'SQUASH',
-      expectedHeadOid: 'abc123',
-    }])
+    expect(recorded.graphql).toEqual([
+      {
+        pullRequestId: 'PR_node_1',
+        mergeMethod: 'SQUASH',
+        expectedHeadOid: 'abc123',
+      },
+    ])
     // GitHub performs the merge, so the controller must not merge as well.
     expect(recorded.merges).toEqual([])
   })
@@ -199,22 +274,28 @@ describe('gitHub auto-merge handoff', () => {
   it('merges immediately when GitHub says there is nothing to wait for', async () => {
     const recorded: Recorded = { graphql: [], merges: [] }
     const result = await merger(
-      { autoMergeError: new Error('Pull request is in clean status') },
+      {
+        autoMergeError: new Error('Pull request is in clean status'),
+      },
       recorded,
     ).merge(input)
 
     expect(result).toEqual(ok({ _tag: 'Merged', sha: 'merge-sha' }))
-    expect(recorded.merges).toEqual([expect.objectContaining({
-      pull_number: 24,
-      sha: 'abc123',
-      merge_method: 'squash',
-    })])
+    expect(recorded.merges).toEqual([
+      expect.objectContaining({
+        pull_number: 24,
+        sha: 'abc123',
+        merge_method: 'squash',
+      }),
+    ])
   })
 
   it('reports any other GitHub refusal instead of merging behind its back', async () => {
     const recorded: Recorded = { graphql: [], merges: [] }
     const result = await merger(
-      { autoMergeError: new Error('Auto-merge is not allowed for this repository') },
+      {
+        autoMergeError: new Error('Auto-merge is not allowed for this repository'),
+      },
       recorded,
     ).merge(input)
 

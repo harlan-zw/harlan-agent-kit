@@ -24,15 +24,26 @@ async function main(): Promise<void> {
   process.once('SIGINT', () => controller.abort())
   const emit = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`)
   if (input._tag === 'Check') {
-    const result = await runAgentSandboxCommand({ ...input.input, signal: controller.signal, environment: { ...process.env, CI: 'true' } })
-    emit({ _tag: 'CheckResult', exitCode: result.exitCode, stdout: result.stdout ?? '', stderr: result.stderr ?? '' })
+    const result = await runAgentSandboxCommand({
+      ...input.input,
+      signal: controller.signal,
+      environment: { ...process.env, CI: 'true' },
+    })
+    emit({
+      _tag: 'CheckResult',
+      exitCode: result.exitCode,
+      stdout: result.stdout ?? '',
+      stderr: result.stderr ?? '',
+    })
     return
   }
   if (input._tag !== 'Turn' || (input.name !== 'codex' && input.name !== 'opencode' && input.name !== 'agy'))
     throw new Error('The maintenance request is invalid.')
   const proof = createReviewProofDuplex(process.stdin, process.stdout)
   // No nested systemd slices: every sandbox inherits the already charged scope.
-  const proofOptions = { reviewProofAuthority: () => proof.authority }
+  const proofOptions = {
+    reviewProofAuthority: () => proof.authority,
+  }
   const provider = input.name === 'codex'
     ? createCodexProvider(proofOptions)
     : input.name === 'agy'

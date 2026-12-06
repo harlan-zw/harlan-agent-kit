@@ -19,7 +19,9 @@ function bareVersion(version: string): string {
 function snapshotKey(name: string, version: string): string | null {
   if (version.startsWith('link:') || version.startsWith('file:'))
     return null
-  return /^\d/.test(version) || /^https?:\/\//.test(version) ? `${name}@${version}` : version
+  return /^\d/.test(version) || /^https?:\/\//.test(version)
+    ? `${name}@${version}`
+    : version
 }
 
 function resolvedViteVersions(importerName: string): string[] {
@@ -64,7 +66,9 @@ it('every recorded vite peer instance satisfies its recorded peer range', () => 
     if (!resolved)
       continue
     const withoutPeers = key.indexOf('(')
-    const entry = lock.packages[withoutPeers === -1 ? key : key.slice(0, withoutPeers)]
+    const entry = lock.packages[withoutPeers === -1
+      ? key
+      : key.slice(0, withoutPeers)]
     const range = entry?.peerDependencies?.vite
     if (!range)
       continue

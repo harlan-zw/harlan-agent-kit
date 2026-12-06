@@ -14,8 +14,19 @@ usePageTitle('Kit')
 const colorMode = useColorMode()
 
 const kitStats = [
-  { title: 'Pull requests changed', value: 162, trend: 12, trendSuffix: '%' },
-  { title: 'Repair commits', value: 233, trend: -4, trendSuffix: '%', sparkline: [3, 5, 2, 8, 6, 9, 4].map((value, index) => ({ date: `d${index}`, value })) },
+  {
+    title: 'Pull requests changed',
+    value: 162,
+    trend: 12,
+    trendSuffix: '%',
+  },
+  {
+    title: 'Repair commits',
+    value: 233,
+    trend: -4,
+    trendSuffix: '%',
+    sparkline: [3, 5, 2, 8, 6, 9, 4].map((value, index) => ({ date: `d${index}`, value })),
+  },
   { title: 'Conflicts resolved', value: 56 },
 ]
 const kitBars = [
@@ -26,7 +37,9 @@ const kitBars = [
 ]
 
 function toggleColorMode(): void {
-  colorMode.preference = colorMode.value === 'dark' ? 'light' : 'dark'
+  colorMode.preference = colorMode.value === 'dark'
+    ? 'light'
+    : 'dark'
 }
 
 type Rgb = [number, number, number]
@@ -38,10 +51,27 @@ interface Swatch {
   ratios: Array<{ against: string, ratio: number }>
 }
 
-const surfaceTokens = ['--ui-bg', '--ui-bg-muted', '--ui-bg-elevated', '--ui-bg-accented', '--ui-bg-inverted']
-const textTokens = ['--ui-text', '--ui-text-toned', '--ui-text-muted', '--ui-text-dimmed', '--ui-text-inverted']
+const surfaceTokens = [
+  '--ui-bg',
+  '--ui-bg-muted',
+  '--ui-bg-elevated',
+  '--ui-bg-accented',
+  '--ui-bg-inverted',
+]
+const textTokens = [
+  '--ui-text',
+  '--ui-text-toned',
+  '--ui-text-muted',
+  '--ui-text-dimmed',
+  '--ui-text-inverted',
+]
 const borderTokens = ['--ui-border', '--ui-border-accented']
-const semanticTokens = ['--ui-primary', '--ui-success', '--ui-warning', '--ui-error']
+const semanticTokens = [
+  '--ui-primary',
+  '--ui-success',
+  '--ui-warning',
+  '--ui-error',
+]
 const statusClasses = ['status-success', 'status-warning', 'status-error']
 
 const surfaces = ref<Swatch[]>([])
@@ -53,13 +83,18 @@ const statuses = ref<Swatch[]>([])
 function luminance([r, g, b]: Rgb): number {
   const channel = (v: number): number => {
     const c = v / 255
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    return c <= 0.04045
+      ? c / 12.92
+      : ((c + 0.055) / 1.055) ** 2.4
   }
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
 }
 
 function contrast(a: Rgb, b: Rgb): number {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number]
+  const [hi, lo] = [
+    luminance(a),
+    luminance(b),
+  ].sort((x, y) => y - x) as [number, number]
   return Math.round(((hi + 0.05) / (lo + 0.05)) * 100) / 100
 }
 
@@ -102,28 +137,94 @@ function measure(): void {
   const bgElevated = token('--ui-bg-elevated')
   const text = token('--ui-text')
   const textInverted = token('--ui-text-inverted')
-  const steps: Array<[string, Rgb]> = [['bg', bg], ['muted', bgMuted], ['elevated', bgElevated]]
+  const steps: Array<[string, Rgb]> = [
+    ['bg', bg],
+    ['muted', bgMuted],
+    ['elevated', bgElevated],
+  ]
 
   surfaces.value = surfaceTokens.map((name) => {
     const rgb = token(name)
-    const foreground = name === '--ui-bg-inverted' ? textInverted : text
-    return { name, hex: toHex(rgb), ratios: [{ against: name === '--ui-bg-inverted' ? 'text-inverted' : 'text', ratio: contrast(rgb, foreground) }] }
+    const foreground = name === '--ui-bg-inverted'
+      ? textInverted
+      : text
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: [
+        {
+          against: name === '--ui-bg-inverted'
+            ? 'text-inverted'
+            : 'text',
+          ratio: contrast(rgb, foreground),
+        },
+      ],
+    }
   })
   texts.value = textTokens.map((name) => {
     const rgb = token(name)
-    if (name === '--ui-text-inverted')
-      return { name, hex: toHex(rgb), ratios: [{ against: 'primary', ratio: contrast(rgb, token('--ui-primary')) }] }
-    return { name, hex: toHex(rgb), ratios: steps.map(([against, step]) => ({ against, ratio: contrast(rgb, step) })) }
+    if (name === '--ui-text-inverted') {
+      return {
+        name,
+        hex: toHex(rgb),
+        ratios: [
+          {
+            against: 'primary',
+            ratio: contrast(rgb, token('--ui-primary')),
+          },
+        ],
+      }
+    }
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: steps.map(([against, step]) => ({
+        against,
+        ratio: contrast(rgb, step),
+      })),
+    }
   })
   borders.value = borderTokens.map((name) => {
     const rgb = token(name)
-    return { name, hex: toHex(rgb), ratios: [{ against: 'elevated', ratio: contrast(rgb, bgElevated) }] }
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: [
+        {
+          against: 'elevated',
+          ratio: contrast(rgb, bgElevated),
+        },
+      ],
+    }
   })
   semantics.value = semanticTokens.map((name) => {
     const rgb = token(name)
-    if (name === '--ui-primary')
-      return { name, hex: toHex(rgb), ratios: [{ against: 'text-inverted', ratio: contrast(rgb, textInverted) }] }
-    return { name, hex: toHex(rgb), ratios: [{ against: 'bg', ratio: contrast(rgb, bg) }, { against: 'elevated', ratio: contrast(rgb, bgElevated) }] }
+    if (name === '--ui-primary') {
+      return {
+        name,
+        hex: toHex(rgb),
+        ratios: [
+          {
+            against: 'text-inverted',
+            ratio: contrast(rgb, textInverted),
+          },
+        ],
+      }
+    }
+    return {
+      name,
+      hex: toHex(rgb),
+      ratios: [
+        {
+          against: 'bg',
+          ratio: contrast(rgb, bg),
+        },
+        {
+          against: 'elevated',
+          ratio: contrast(rgb, bgElevated),
+        },
+      ],
+    }
   })
   statuses.value = statusClasses.map((className) => {
     const rgb = probe(className)
@@ -132,9 +233,18 @@ function measure(): void {
       name: `.${className}`,
       hex: toHex(rgb),
       ratios: [
-        { against: 'tint on elevated', ratio: contrast(rgb, tint(base, 0.1, bgElevated)) },
-        { against: 'tint on bg', ratio: contrast(rgb, tint(base, 0.1, bg)) },
-        { against: 'bg', ratio: contrast(rgb, bg) },
+        {
+          against: 'tint on elevated',
+          ratio: contrast(rgb, tint(base, 0.1, bgElevated)),
+        },
+        {
+          against: 'tint on bg',
+          ratio: contrast(rgb, tint(base, 0.1, bg)),
+        },
+        {
+          against: 'bg',
+          ratio: contrast(rgb, bg),
+        },
       ],
     }
   })
@@ -200,7 +310,12 @@ const menuItems: DropdownMenuItem[][] = [
 
 const details: DetailItem[] = [
   { term: 'Session', value: 'ses_01J9X4K2', mono: true },
-  { term: 'Commit', value: '2670f98e', mono: true, href: 'https://github.com/harlan-zw/harlan-agent-kit/commit/2670f98e' },
+  {
+    term: 'Commit',
+    value: '2670f98e',
+    mono: true,
+    href: 'https://github.com/harlan-zw/harlan-agent-kit/commit/2670f98e',
+  },
   { term: 'Phase', value: 'Repair' },
   { term: 'Elapsed', value: '04:12', mono: true },
 ]
@@ -224,9 +339,34 @@ const watchingColumns: TableColumn<WatchingRow>[] = [
 ]
 
 const historyRows = [
-  { work: 'adversarial_review', title: 'feat(dashboard): board columns', repository: 'harlan-zw/harlan-agent-kit', number: 124, tone: 'success', outcome: 'READY', confidence: 92, at: '3m ago' },
-  { work: 'review_fix', title: 'fix(sitemap): trailing slash on index', repository: 'harlan-zw/nuxt-seo', number: 611, tone: 'warning', outcome: 'PENDING', at: '18m ago' },
-  { work: 'issue_work', title: 'chore(deps): bump unhead', repository: 'harlan-zw/unhead', number: 402, tone: 'error', outcome: 'BLOCKED', at: '1h ago' },
+  {
+    work: 'adversarial_review',
+    title: 'feat(dashboard): board columns',
+    repository: 'harlan-zw/harlan-agent-kit',
+    number: 124,
+    tone: 'success',
+    outcome: 'READY',
+    confidence: 92,
+    at: '3m ago',
+  },
+  {
+    work: 'review_fix',
+    title: 'fix(sitemap): trailing slash on index',
+    repository: 'harlan-zw/nuxt-seo',
+    number: 611,
+    tone: 'warning',
+    outcome: 'PENDING',
+    at: '18m ago',
+  },
+  {
+    work: 'issue_work',
+    title: 'chore(deps): bump unhead',
+    repository: 'harlan-zw/unhead',
+    number: 402,
+    tone: 'error',
+    outcome: 'BLOCKED',
+    at: '1h ago',
+  },
 ] as const
 </script>
 

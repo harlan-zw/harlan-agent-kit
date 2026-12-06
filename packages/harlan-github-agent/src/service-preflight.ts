@@ -79,11 +79,16 @@ export async function loadServiceInputs(
     return githubPrivateKey
 
   const dashboardPassword = await dependencies.loadDashboardPassword(dashboardPasswordPath(configPath))
-  if (dashboardPassword._tag === 'Err')
-    return err([{ path: '$.server.dashboardPassword', message: dashboardPassword.error }])
+  if (dashboardPassword._tag === 'Err') {
+    return err([
+      { path: '$.server.dashboardPassword', message: dashboardPassword.error },
+    ])
+  }
 
   const webhook = validated.value.webhook
-  const webhookSecret = webhook._tag === 'Enabled' ? await dependencies.loadWebhookSecret(webhook.secretPath) : null
+  const webhookSecret = webhook._tag === 'Enabled'
+    ? await dependencies.loadWebhookSecret(webhook.secretPath)
+    : null
   if (webhookSecret?._tag === 'Err')
     return webhookSecret
 
@@ -95,15 +100,22 @@ export async function loadServiceInputs(
     return classificationToken
 
   const gitIdentity = await dependencies.loadGitIdentity()
-  if (gitIdentity._tag === 'Err')
-    return err([{ path: '$.git.identity', message: gitIdentity.error }])
+  if (gitIdentity._tag === 'Err') {
+    return err([
+      { path: '$.git.identity', message: gitIdentity.error },
+    ])
+  }
 
   return ok({
     config: validated.value,
     githubPrivateKey: githubPrivateKey.value,
     dashboardPassword: dashboardPassword.value,
-    webhookSecret: webhookSecret === null ? null : webhookSecret.value,
-    classificationToken: classificationToken === null ? null : classificationToken.value,
+    webhookSecret: webhookSecret === null
+      ? null
+      : webhookSecret.value,
+    classificationToken: classificationToken === null
+      ? null
+      : classificationToken.value,
     gitIdentity: gitIdentity.value,
   })
 }

@@ -11,9 +11,33 @@ const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).reverse().forEach(cleanup => cleanup()))
 
 const gates: ReviewGates = {
-  merge: { _tag: 'Passed', evidence: [{ label: 'merge', sha256: 'a'.repeat(64) }] },
-  review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'b'.repeat(64) }] },
-  ci: { _tag: 'Passed', evidence: [{ label: 'ci', sha256: 'c'.repeat(64) }] },
+  merge: {
+    _tag: 'Passed',
+    evidence: [
+      {
+        label: 'merge',
+        sha256: 'a'.repeat(64),
+      },
+    ],
+  },
+  review: {
+    _tag: 'Passed',
+    evidence: [
+      {
+        label: 'review',
+        sha256: 'b'.repeat(64),
+      },
+    ],
+  },
+  ci: {
+    _tag: 'Passed',
+    evidence: [
+      {
+        label: 'ci',
+        sha256: 'c'.repeat(64),
+      },
+    ],
+  },
 }
 const ready = {
   repository: 'harlan-zw/example',
@@ -32,20 +56,34 @@ const ready = {
 }
 
 describe('review target branch authority', () => {
-  it.each(['current', 'Pause', 'Dismissal', 'review disabled', 'writes disabled'] as const)('retargets a merged parent child only while authority is %s', async (authority) => {
+  it.each([
+    'current',
+    'Pause',
+    'Dismissal',
+    'review disabled',
+    'writes disabled',
+  ] as const)('retargets a merged parent child only while authority is %s', async (authority) => {
     const store = openJournalStore(':memory:', true)
     cleanups.push(() => store.close())
     const repository = repositoryMapping()
     const child = pullRequestItem({ autoMerge: true, mergeState: 'clean', baseRef: 'fix/parent' })
     store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
     store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordObservation({ externalId: 'merged-parent-child', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: child })
+    store.recordObservation({
+      externalId: 'merged-parent-child',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: child,
+    })
     if (authority === 'Pause')
       store.setRepositoryPaused(repository.github, true)
     if (authority === 'Dismissal')
       store.dismissItem({ repository: repository.github, itemNumber: child.number, at: '2026-08-13T01:01:00.000Z' })
-    if (authority === 'review disabled')
-      store.syncRepositories([repositoryMapping({ pullRequestReview: false })], '2026-08-13T01:01:00.000Z')
+    if (authority === 'review disabled') {
+      store.syncRepositories([
+        repositoryMapping({ pullRequestReview: false }),
+      ], '2026-08-13T01:01:00.000Z')
+    }
     if (authority === 'writes disabled')
       store.setRepositoryWritesEnabled(repository.github, false)
     const retargets: string[] = []
@@ -64,7 +102,9 @@ describe('review target branch authority', () => {
       },
     })
     await controller.reconcile(repository, child, new AbortController().signal)
-    expect(retargets).toEqual(authority === 'current' ? [child.headSha] : [])
+    expect(retargets).toEqual(authority === 'current'
+      ? [child.headSha]
+      : [])
   })
 
   it('requires a new Review after retargeting, including after restart', async () => {
@@ -72,11 +112,21 @@ describe('review target branch authority', () => {
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
     const path = join(directory, 'journal.sqlite')
     const repository = repositoryMapping()
-    const child = pullRequestItem({ mergeState: 'clean', autoMerge: true, baseRef: 'fix/parent', baseSha: 'parent-v1' })
+    const child = pullRequestItem({
+      mergeState: 'clean',
+      autoMerge: true,
+      baseRef: 'fix/parent',
+      baseSha: 'parent-v1',
+    })
     const before = openJournalStore(path, true)
     before.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
     before.setRepositoryWritesEnabled(repository.github, true)
-    before.recordObservation({ externalId: 'before', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: child })
+    before.recordObservation({
+      externalId: 'before',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: child,
+    })
     const task = before.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:00:30.000Z', 60 * 60_000)
     if (task === null)
       throw new Error('Expected the first Review.')
@@ -102,7 +152,12 @@ describe('review target branch authority', () => {
     // restores that file in its diff against main. Its old Review cannot cover it.
     const retargeted = { ...child, baseRef: 'main', baseSha: 'squashed-parent-v2' }
     const observed = openJournalStore(path, true)
-    observed.recordObservation({ externalId: 'retargeted', observedAt: '2026-08-13T02:00:00.000Z', source: 'poll', subject: retargeted })
+    observed.recordObservation({
+      externalId: 'retargeted',
+      observedAt: '2026-08-13T02:00:00.000Z',
+      source: 'poll',
+      subject: retargeted,
+    })
     observed.close()
     const restarted = openJournalStore(path, true)
     cleanups.push(() => restarted.close())
@@ -117,7 +172,10 @@ describe('review target branch authority', () => {
         retargetMergedParent: async () => ({ _tag: 'Ok', value: false }),
         merge: async (input) => {
           merges.push(input.expectedHeadSha)
-          return { _tag: 'Ok', value: { _tag: 'Merged', sha: 'merged-child' } }
+          return {
+            _tag: 'Ok',
+            value: { _tag: 'Merged', sha: 'merged-child' },
+          }
         },
       },
     })
@@ -129,7 +187,12 @@ describe('review target branch authority', () => {
     expect(fresh?.pullRequest.baseRef).toBe('main')
     if (fresh === null)
       throw new Error('Expected a new Review of the target branch.')
-    expect(restarted.recordReviewRun({ ...ready, id: 'main-review', revisionId: fresh.revisionId, completedAt: '2026-08-13T02:02:00.000Z' })._tag).toBe('Inserted')
+    expect(restarted.recordReviewRun({
+      ...ready,
+      id: 'main-review',
+      revisionId: fresh.revisionId,
+      completedAt: '2026-08-13T02:02:00.000Z',
+    })._tag).toBe('Inserted')
     const staged = restarted.stageReviewStatus({
       taskKind: 'adversarial_review',
       phase: 'terminal',
@@ -147,7 +210,14 @@ describe('review target branch authority', () => {
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
     const publication = restarted.claimReviewStatus(staged.commandId, 'publisher', '2026-08-13T02:03:00.000Z', 60_000)!
-    expect(restarted.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:03:01.000Z', commentId: 43, url: `${child.url}#issuecomment-43` })).toBe(true)
+    expect(restarted.completeReviewStatus({
+      commandId: publication.id,
+      workerId: publication.workerId,
+      fence: publication.fence,
+      at: '2026-08-13T02:03:01.000Z',
+      commentId: 43,
+      url: `${child.url}#issuecomment-43`,
+    })).toBe(true)
     await controller.reconcile(repository, retargeted, new AbortController().signal)
     expect(merges).toEqual([child.headSha])
   })
@@ -160,15 +230,38 @@ describe('review target branch authority', () => {
     const child = pullRequestItem({ mergeState: 'clean', autoMerge: true, baseRef: 'fix/parent' })
     const before = openJournalStore(path)
     before.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    before.recordObservation({ externalId: 'legacy-parent', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: child })
+    before.recordObservation({
+      externalId: 'legacy-parent',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: child,
+    })
     const task = before.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:00:30.000Z', 60 * 60_000)
     if (task === null)
       throw new Error('Expected the parent Review.')
     before.recordReviewRun({ ...ready, id: 'legacy-review', revisionId: task.revisionId })
-    before.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: ready.completedAt, evidence: 'legacy-review', resolution: { _tag: 'Reviewed', reviewRunId: 'legacy-review' } })
-    before.recordReviewPublication({ id: 'legacy-publication', reviewRunId: 'legacy-review', body: '### READY', at: ready.completedAt, result: { _tag: 'Published', githubCommentId: 42, url: `${child.url}#issuecomment-42` } })
+    before.completeReviewTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: ready.completedAt,
+      evidence: 'legacy-review',
+      resolution: { _tag: 'Reviewed', reviewRunId: 'legacy-review' },
+    })
+    before.recordReviewPublication({
+      id: 'legacy-publication',
+      reviewRunId: 'legacy-review',
+      body: '### READY',
+      at: ready.completedAt,
+      result: { _tag: 'Published', githubCommentId: 42, url: `${child.url}#issuecomment-42` },
+    })
     const main = { ...child, baseRef: 'main' }
-    const retargeted = before.recordObservation({ externalId: 'legacy-main', observedAt: '2026-08-13T02:00:00.000Z', source: 'poll', subject: main })
+    const retargeted = before.recordObservation({
+      externalId: 'legacy-main',
+      observedAt: '2026-08-13T02:00:00.000Z',
+      source: 'poll',
+      subject: main,
+    })
     if (retargeted._tag !== 'Inserted')
       throw new Error('Expected the new target Revision.')
     before.close()
@@ -198,7 +291,10 @@ describe('review target branch authority', () => {
         retargetMergedParent: async () => ({ _tag: 'Ok', value: false }),
         merge: async (input) => {
           merges.push(input.expectedHeadSha)
-          return { _tag: 'Ok', value: { _tag: 'Merged', sha: 'merged-child' } }
+          return {
+            _tag: 'Ok',
+            value: { _tag: 'Merged', sha: 'merged-child' },
+          }
         },
       },
     })
@@ -207,7 +303,12 @@ describe('review target branch authority', () => {
     expect(upgraded.listReviewGateRefreshes()).toEqual([])
     await controller.reconcile(repository, main, new AbortController().signal)
     expect(merges).toEqual([])
-    upgraded.recordObservation({ externalId: 'upgraded-main', observedAt: '2026-08-13T03:00:00.000Z', source: 'poll', subject: main })
+    upgraded.recordObservation({
+      externalId: 'upgraded-main',
+      observedAt: '2026-08-13T03:00:00.000Z',
+      source: 'poll',
+      subject: main,
+    })
     expect(upgraded.claimNextAdversarialReviewTask('fresh-reviewer', '2026-08-13T03:00:30.000Z', 60_000)?.pullRequest.baseRef).toBe('main')
   })
 
@@ -219,35 +320,74 @@ describe('review target branch authority', () => {
     const child = pullRequestItem({
       mergeState: 'clean',
       baseRef: 'fix/parent',
-      priorAutomatedReview: { _tag: 'Found', authorLogin: 'harlan-zw', state: 'complete', url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' },
+      priorAutomatedReview: {
+        _tag: 'Found',
+        authorLogin: 'harlan-zw',
+        state: 'complete',
+        url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
+      },
     })
     const before = openJournalStore(path)
     before.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    before.recordObservation({ externalId: 'comment-parent', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: child })
-    before.recordObservation({ externalId: 'comment-main', observedAt: '2026-08-13T02:00:00.000Z', source: 'poll', subject: { ...child, baseRef: 'main' } })
+    before.recordObservation({
+      externalId: 'comment-parent',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: child,
+    })
+    before.recordObservation({
+      externalId: 'comment-main',
+      observedAt: '2026-08-13T02:00:00.000Z',
+      source: 'poll',
+      subject: { ...child, baseRef: 'main' },
+    })
     if (legacyCompletion) {
       const task = before.claimNextAdversarialReviewTask('legacy-reviewer', '2026-08-13T02:00:01.000Z', 60_000)
       if (task === null)
         throw new Error('Expected the Review Task.')
-      before.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: '2026-08-13T02:00:02.000Z', evidence: 'Trusted comment', resolution: { _tag: 'ExistingReview', url: child.url } })
+      before.completeReviewTask({
+        taskId: task.id,
+        workerId: task.state.workerId,
+        fence: task.state.fence,
+        at: '2026-08-13T02:00:02.000Z',
+        evidence: 'Trusted comment',
+        resolution: { _tag: 'ExistingReview', url: child.url },
+      })
     }
     before.close()
     const restarted = openJournalStore(path)
     cleanups.push(() => restarted.close())
-    restarted.recordObservation({ externalId: 'comment-restart', observedAt: '2026-08-13T02:00:03.000Z', source: 'poll', subject: { ...child, baseRef: 'main' } })
+    restarted.recordObservation({
+      externalId: 'comment-restart',
+      observedAt: '2026-08-13T02:00:03.000Z',
+      source: 'poll',
+      subject: { ...child, baseRef: 'main' },
+    })
     expect(restarted.claimNextAdversarialReviewTask('fresh-reviewer', '2026-08-13T02:00:30.000Z', 60_000)?.pullRequest.baseRef).toBe('main')
   })
 
   it('rejects a running Review result when its target branch changed', () => {
     const store = openJournalStore(':memory:')
     cleanups.push(() => store.close())
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const child = pullRequestItem({ mergeState: 'clean', baseRef: 'fix/parent' })
-    store.recordObservation({ externalId: 'running', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: child })
+    store.recordObservation({
+      externalId: 'running',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: child,
+    })
     const task = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:00:30.000Z', 60 * 60_000)
     if (task === null)
       throw new Error('Expected the running Review.')
-    store.recordObservation({ externalId: 'changed', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject: { ...child, baseRef: 'main' } })
+    store.recordObservation({
+      externalId: 'changed',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject: { ...child, baseRef: 'main' },
+    })
     expect(store.recordReviewRun({ ...ready, id: 'late-review', revisionId: task.revisionId })).toEqual({
       _tag: 'Rejected',
       reason: { _tag: 'RevisionMismatch' },

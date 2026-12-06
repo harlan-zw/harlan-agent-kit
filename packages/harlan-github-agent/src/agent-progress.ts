@@ -143,5 +143,8 @@ export function agentEventPhase(event: AgentEvent, work: AgentProgressWork): Age
 export function advancedPhase(current: AgentPhase, next: AgentPhase): AgentPhase | undefined {
   if (next._tag === current._tag && next.percent <= current.percent)
     return undefined
-  return { ...next, percent: Math.max(current.percent, next.percent) }
+  return {
+    ...next,
+    percent: Math.max(current.percent, next.percent),
+  }
 }

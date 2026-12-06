@@ -8,7 +8,12 @@ const reset = new Date('2026-10-10T07:04:50Z')
 function failure(headers: Record<string, string>, status = 403, message = 'API rate limit exceeded.') {
   return new RequestError(message, status, {
     request: { method: 'GET', url: 'https://api.github.com/installation/repositories', headers: {} },
-    response: { status, url: 'https://api.github.com/installation/repositories', headers, data: { message } },
+    response: {
+      status,
+      url: 'https://api.github.com/installation/repositories',
+      headers,
+      data: { message },
+    },
   })
 }
 
@@ -24,7 +29,12 @@ describe('startup GitHub reads', () => {
       'x-ratelimit-reset': String(reset.getTime() / 1000),
     })).mockResolvedValue(repositories)
     const onHold = vi.fn()
-    const result = readAfterGitHubRateLimit({ read, now: () => new Date(), wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), onHold })
+    const result = readAfterGitHubRateLimit({
+      read,
+      now: () => new Date(),
+      wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+      onHold,
+    })
     const settled = vi.fn()
     void result.then(settled, settled)
 
@@ -38,13 +48,22 @@ describe('startup GitHub reads', () => {
   })
 
   it.each([
-    [{ 'retry-after': '30' }, 403, 30_000],
+    [
+      { 'retry-after': '30' },
+      403,
+      30_000,
+    ],
     [{}, 429, 60_000],
   ])('waits for secondary quota without restarting', async (headers, status, delay) => {
     vi.useFakeTimers()
     vi.setSystemTime(start)
     const read = vi.fn().mockRejectedValueOnce(failure(headers, status)).mockResolvedValue(['complete'])
-    const result = readAfterGitHubRateLimit({ read, now: () => new Date(), wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), onHold: vi.fn() })
+    const result = readAfterGitHubRateLimit({
+      read,
+      now: () => new Date(),
+      wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+      onHold: vi.fn(),
+    })
 
     await vi.advanceTimersByTimeAsync(delay - 1)
     expect(read).toHaveBeenCalledTimes(1)
@@ -57,20 +76,40 @@ describe('startup GitHub reads', () => {
     vi.setSystemTime(start)
     const read = vi.fn().mockRejectedValueOnce(failure({ 'retry-after': '1' })).mockRejectedValueOnce(failure({ 'retry-after': '2' })).mockResolvedValue(['complete'])
     const onHold = vi.fn()
-    const result = readAfterGitHubRateLimit({ read, now: () => new Date(), wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), onHold })
+    const result = readAfterGitHubRateLimit({
+      read,
+      now: () => new Date(),
+      wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+      onHold,
+    })
 
     await vi.advanceTimersByTimeAsync(2999)
     expect(read).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(await result).toEqual(['complete'])
-    expect(onHold.mock.calls).toEqual([[new Date(start.getTime() + 1000)], [new Date(start.getTime() + 3000)]])
+    expect(onHold.mock.calls).toEqual([
+      [
+        new Date(start.getTime() + 1000),
+      ],
+      [
+        new Date(start.getTime() + 3000),
+      ],
+    ])
   })
 
   it('backs off when GitHub returns a reset time in the past', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(reset)
-    const read = vi.fn().mockRejectedValueOnce(failure({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(start.getTime() / 1000) })).mockResolvedValue(['complete'])
-    const result = readAfterGitHubRateLimit({ read, now: () => new Date(), wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), onHold: vi.fn() })
+    const read = vi.fn().mockRejectedValueOnce(failure({
+      'x-ratelimit-remaining': '0',
+      'x-ratelimit-reset': String(start.getTime() / 1000),
+    })).mockResolvedValue(['complete'])
+    const result = readAfterGitHubRateLimit({
+      read,
+      now: () => new Date(),
+      wait: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
+      onHold: vi.fn(),
+    })
 
     await vi.advanceTimersByTimeAsync(999)
     expect(read).toHaveBeenCalledTimes(1)
@@ -88,7 +127,12 @@ describe('startup GitHub reads', () => {
     const read = async () => {
       throw error
     }
-    await expect(readAfterGitHubRateLimit({ read, now: () => start, wait, onHold })).rejects.toBe(error)
+    await expect(readAfterGitHubRateLimit({
+      read,
+      now: () => start,
+      wait,
+      onHold,
+    })).rejects.toBe(error)
     expect(wait).not.toHaveBeenCalled()
     expect(onHold).not.toHaveBeenCalled()
   })

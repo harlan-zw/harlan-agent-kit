@@ -32,15 +32,17 @@ const details: HogwildStatus = {
       memoryBytes: 24 * 1024 ** 3,
       memoryHeadroomBytes: 6 * 1024 ** 3,
     },
-    pools: [{
-      cpuPerRunner: 8,
-      live: 2,
-      maximum: 4,
-      memoryLimitBytes: 9 * 1024 ** 3,
-      memoryReservationBytes: 5 * 1024 ** 3,
-      queue: { _tag: 'Available', jobs: 1 },
-      running: 2,
-    }],
+    pools: [
+      {
+        cpuPerRunner: 8,
+        live: 2,
+        maximum: 4,
+        memoryLimitBytes: 9 * 1024 ** 3,
+        memoryReservationBytes: 5 * 1024 ** 3,
+        queue: { _tag: 'Available', jobs: 1 },
+        running: 2,
+      },
+    ],
     updatedAt: 1_787_899_378_238,
   },
   services: [
@@ -57,8 +59,14 @@ const details: HogwildStatus = {
         },
       },
     },
-    { name: 'AdGuard Home', state: { _tag: 'Inactive' } },
-    { name: 'Cloudflare Tunnel', state: { _tag: 'Unavailable' } },
+    {
+      name: 'AdGuard Home',
+      state: { _tag: 'Inactive' },
+    },
+    {
+      name: 'Cloudflare Tunnel',
+      state: { _tag: 'Unavailable' },
+    },
   ],
   temperatures: {
     _tag: 'Available',
@@ -108,7 +116,10 @@ describe('hogwild status boundary', () => {
     expect(parseHogwildStatus('{')).toEqual({ _tag: 'Err', reason: 'Hogwild sent invalid JSON.' })
     expect(parseHogwildStatus(JSON.stringify({
       ...activeStatus,
-      privateDetails: { ...activeStatus.privateDetails, load: [0.2, 0.4] },
+      privateDetails: {
+        ...activeStatus.privateDetails,
+        load: [0.2, 0.4],
+      },
     }))).toEqual({ _tag: 'Err', reason: 'Hogwild sent an unsupported status payload.' })
   })
 
@@ -153,13 +164,23 @@ describe('hogwild status boundary', () => {
             },
           }
         : service),
-      temperatures: { _tag: 'Available', values: [{ celsius: 42, name: 'CPU' }, { celsius: 55.1, name: 'Storage' }] },
+      temperatures: {
+        _tag: 'Available',
+        values: [
+          { celsius: 42, name: 'CPU' },
+          { celsius: 55.1, name: 'Storage' },
+        ],
+      },
       updatedAt: details.updatedAt + 15_000,
     }
     let history = appendHogwildSample(emptyHogwildHistory(), details, 2)
     history = appendHogwildSample(history, details, 2)
     history = appendHogwildSample(history, next, 2)
-    history = appendHogwildSample(history, { ...next, load: [0.6, 0.7, 0.8], updatedAt: next.updatedAt + 15_000 }, 2)
+    history = appendHogwildSample(history, {
+      ...next,
+      load: [0.6, 0.7, 0.8],
+      updatedAt: next.updatedAt + 15_000,
+    }, 2)
 
     expect(history.load).toEqual([0.4, 0.6])
     expect(history.temperatures.CPU).toEqual([42, 42])
@@ -231,16 +252,18 @@ describe('hogwild status boundary', () => {
       memoryReservedGiB: 14,
       memoryBudgetGiB: 52,
       memoryHeadroomGiB: 8,
-      heldPools: [{
-        name: 'gscdump-com-ci',
-        repository: 'harlan-zw/gscdump.com',
-        label: 'Memory budget',
-        detail: '48 GiB / 52 GiB reserved, needs 6 GiB',
-        tone: 'warning',
-        queued: 3,
-        live: 2,
-        maximum: 4,
-      }],
+      heldPools: [
+        {
+          name: 'gscdump-com-ci',
+          repository: 'harlan-zw/gscdump.com',
+          label: 'Memory budget',
+          detail: '48 GiB / 52 GiB reserved, needs 6 GiB',
+          tone: 'warning',
+          queued: 3,
+          live: 2,
+          maximum: 4,
+        },
+      ],
     })
   })
 })

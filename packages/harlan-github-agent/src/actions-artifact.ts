@@ -52,7 +52,9 @@ function inflate(method: number, data: Buffer): Buffer | null {
 
 /** Pure. Keeps the last `budget` characters of each text file, where a failure is written. */
 export function readArtifactText(archive: Buffer, budget: number): ArtifactText {
-  const end = archive.length >= 22 ? endOfDirectory(archive) : -1
+  const end = archive.length >= 22
+    ? endOfDirectory(archive)
+    : -1
   if (end < 0)
     return { _tag: 'Unreadable', reason: 'The artifact is not a zip archive.' }
   const count = archive.readUInt16LE(end + 10)
@@ -81,7 +83,11 @@ export function readArtifactText(archive: Buffer, budget: number): ArtifactText 
     }
     const text = bytes.toString('utf8')
     files.push(text.length > budget
-      ? { path, text: text.slice(-budget), truncated: true }
+      ? {
+          path,
+          text: text.slice(-budget),
+          truncated: true,
+        }
       : { path, text, truncated: false })
   }
   return { _tag: 'Read', files }

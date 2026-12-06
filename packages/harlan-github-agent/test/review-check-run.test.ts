@@ -37,7 +37,13 @@ describe('review check run update', () => {
     expect(update?._tag).toBe('Running')
   })
 
-  it.each(['BLOCKED', 'PENDING', 'WAITING', 'EXISTING', 'SKIPPED'] as const)(
+  it.each([
+    'BLOCKED',
+    'PENDING',
+    'WAITING',
+    'EXISTING',
+    'SKIPPED',
+  ] as const)(
     'completes a %s review as neutral, never failure',
     (desiredOutcome) => {
       const update = reviewCheckRunUpdate({

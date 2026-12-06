@@ -71,21 +71,34 @@ export async function runClaimedTask<Task extends PublicationTask>(task: Task, o
       .catch((error: unknown) => {
         if (!executionController.signal.aborted)
           options.onError(error)
-        return err(error instanceof Error ? error.message : 'The agent failed unexpectedly.')
+        return err(error instanceof Error
+          ? error.message
+          : 'The agent failed unexpectedly.')
       })
       .finally(() => clearInterval(heartbeat))
     if (executionController.signal.aborted)
       return { _tag: 'Aborted' }
     const at = options.now().toISOString()
-    const fenced = { taskId: task.id, workerId: options.workerId, fence: task.state.fence, at }
+    const fenced = {
+      taskId: task.id,
+      workerId: options.workerId,
+      fence: task.state.fence,
+      at,
+    }
     if (result._tag === 'Err') {
       options.store.failTask({ ...fenced, reason: result.error })
       return { _tag: 'Failed', reason: result.error }
     }
     const outcome = result.value
-    const usage = outcome.usage === undefined ? {} : { usage: outcome.usage }
+    const usage = outcome.usage === undefined
+      ? {}
+      : { usage: outcome.usage }
     if (outcome._tag === 'Superseded') {
-      options.store.supersedeTask({ ...fenced, reason: outcome.reason, ...usage })
+      options.store.supersedeTask({
+        ...fenced,
+        reason: outcome.reason,
+        ...usage,
+      })
       return { _tag: 'Superseded' }
     }
     if (outcome._tag === 'Completed') {
@@ -93,14 +106,21 @@ export async function runClaimedTask<Task extends PublicationTask>(task: Task, o
       return { _tag: 'Completed' }
     }
     if (outcome._tag === 'ActionRequired') {
-      options.store.needsAttentionTask({ ...fenced, reason: outcome.reason, evidence: outcome.evidence, ...usage })
+      options.store.needsAttentionTask({
+        ...fenced,
+        reason: outcome.reason,
+        evidence: outcome.evidence,
+        ...usage,
+      })
       return { _tag: 'ActionRequired', reason: outcome.reason }
     }
     const staged = options.store.stagePublication({
       ...fenced,
       publication: outcome.publication,
       ...usage,
-      ...(outcome.evidence === undefined ? {} : { evidence: outcome.evidence }),
+      ...(outcome.evidence === undefined
+        ? {}
+        : { evidence: outcome.evidence }),
     })
     if (staged._tag !== 'Rejected')
       return { _tag: 'Publishing' }

@@ -21,10 +21,30 @@ export async function prepareReviewProofSandbox(input: ReviewProofLaunch, limits
   const workspace = await realpath(input.workspace)
   const source = await realpath(input.sourcePath)
   const filter = reviewProofSeccomp(process.arch)
-  const args = ['--die-with-parent', '--unshare-user', '--unshare-pid', '--as-pid-1', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup', '--unshare-net', '--cap-drop', 'ALL']
-  for (const path of ['/usr', '/lib', '/lib64', '/bin', '/sbin']) {
-    if (await stat(path).then(() => true).catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? false : Promise.reject(error)))
+  const args = [
+    '--die-with-parent',
+    '--unshare-user',
+    '--unshare-pid',
+    '--as-pid-1',
+    '--unshare-ipc',
+    '--unshare-uts',
+    '--unshare-cgroup',
+    '--unshare-net',
+    '--cap-drop',
+    'ALL',
+  ]
+  for (const path of [
+    '/usr',
+    '/lib',
+    '/lib64',
+    '/bin',
+    '/sbin',
+  ]) {
+    if (await stat(path).then(() => true).catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT'
+      ? false
+      : Promise.reject(error))) {
       args.push('--ro-bind', path, path)
+    }
   }
   args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run', '--dir', '/tmp/home', '--dir', '/run/proof')
   args.push('--ro-bind', await realpath(process.execPath), '/run/proof/node', '--ro-bind', source, '/run/proof/proof.ts', '--ro-bind', workspace, workspace)
@@ -38,22 +58,38 @@ export async function prepareReviewProofSandbox(input: ReviewProofLaunch, limits
     await rm(temporary, { recursive: true, force: true })
     throw error
   })
-  return { binary: '/usr/bin/systemd-run', arguments: ['--user', '--scope', '--quiet', '--collect', `--unit=${unit}`, `--property=MemoryMax=${limits.memoryMaxBytes}`, '--property=MemorySwapMax=0', '/usr/bin/bwrap', ...args], environment, extraFileDescriptors: [descriptor.fd], release: async () => {
-    try {
-      await promisify(execFile)('/usr/bin/systemctl', ['--user', 'stop', unit], { env: environment, timeout: 5000 }).catch((error: { code?: number, stderr?: string }) => {
-        // --collect removes completed scopes before cleanup reaches this call.
-        if ((error.code === 1 || error.code === 5) && (error.stderr ?? '').includes(`Unit ${unit} not loaded`))
-          return
-        throw error
-      })
-    }
-    finally {
+  return {
+    binary: '/usr/bin/systemd-run',
+    arguments: [
+      '--user',
+      '--scope',
+      '--quiet',
+      '--collect',
+      `--unit=${unit}`,
+      `--property=MemoryMax=${limits.memoryMaxBytes}`,
+      '--property=MemorySwapMax=0',
+      '/usr/bin/bwrap',
+      ...args,
+    ],
+    environment,
+    extraFileDescriptors: [descriptor.fd],
+    release: async () => {
       try {
-        await descriptor.close()
+        await promisify(execFile)('/usr/bin/systemctl', ['--user', 'stop', unit], { env: environment, timeout: 5000 }).catch((error: { code?: number, stderr?: string }) => {
+        // --collect removes completed scopes before cleanup reaches this call.
+          if ((error.code === 1 || error.code === 5) && (error.stderr ?? '').includes(`Unit ${unit} not loaded`))
+            return
+          throw error
+        })
       }
       finally {
-        await rm(temporary, { recursive: true, force: true })
+        try {
+          await descriptor.close()
+        }
+        finally {
+          await rm(temporary, { recursive: true, force: true })
+        }
       }
-    }
-  } }
+    },
+  }
 }

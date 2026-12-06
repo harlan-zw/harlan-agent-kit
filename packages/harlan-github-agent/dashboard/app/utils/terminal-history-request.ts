@@ -47,11 +47,21 @@ export function terminalEarlierRequest(options: {
       const offset = options.history
         ? Math.max(0, options.history.offset - historyPageLimit)
         : options.reading?.offset ?? null
-      return { type: 'History', snapshot, offset, limit: historyPageLimit }
+      return {
+        type: 'History',
+        snapshot,
+        offset,
+        limit: historyPageLimit,
+      }
     }
     if (!options.screen)
       return undefined
-    return { type: 'History', snapshot: null, offset: null, limit: historyPageLimit }
+    return {
+      type: 'History',
+      snapshot: null,
+      offset: null,
+      limit: historyPageLimit,
+    }
   }
   if (!options.screen || options.screen.scrollbackLength === 0 || options.history?.lines?.length === 0)
     return undefined

@@ -58,7 +58,12 @@ function validTask(value: unknown, repository: string, number: number): boolean 
   const task = value as Record<string, unknown>
   if (typeof task.id !== 'string' || typeof task.revisionId !== 'string' || typeof task.updatedAt !== 'string'
     || task.repository !== repository || task.pullRequestNumber !== number
-    || !['resolve_conflict', 'review_fix', 'baseline_repair', 'adversarial_review'].includes(String(task.kind))
+    || ![
+      'resolve_conflict',
+      'review_fix',
+      'baseline_repair',
+      'adversarial_review',
+    ].includes(String(task.kind))
     || typeof task.state !== 'object' || task.state === null) {
     return false
   }
@@ -82,7 +87,10 @@ export function parsePullRequestWatchTarget(value: unknown): Result<PullRequestW
     || !Number.isSafeInteger(input.number) || Number(input.number) < 1) {
     return err('Provide a repository and positive pull request number.')
   }
-  return ok({ repository: input.repository, number: Number(input.number) })
+  return ok({
+    repository: input.repository,
+    number: Number(input.number),
+  })
 }
 
 export function parsePullRequestWatchState(value: unknown): Result<PullRequestWatchState, string> {
@@ -106,14 +114,29 @@ export function parsePullRequestWatchState(value: unknown): Result<PullRequestWa
     || !Array.isArray(input.tasks) || !input.tasks.every(task => validTask(task, pull.repository!, pull.number!))
     || (input.agentStart !== undefined && (typeof input.agentStart !== 'object' || input.agentStart === null
       || typeof (input.agentStart as Record<string, unknown>)._tag !== 'string'
-      || !['Available', 'Paused', 'RestartRequested', 'WritesDisabled', 'ReserveReached', 'CapacityUnavailable'].includes(String((input.agentStart as Record<string, unknown>)._tag))))
-    || !['Open', 'Ready', 'PendingClosure', 'Merged', 'Closed', 'Dismissed', 'ActionRequired'].includes(String(input._tag))
-    || (input._tag === 'ActionRequired' && typeof input.reason !== 'string')
-    || ((input._tag === 'Open' || input._tag === 'Ready') && pull.state !== 'open')
-    || ((input._tag === 'Dismissed' || input._tag === 'ActionRequired') && pull.state !== 'open')
-    || (input._tag === 'PendingClosure' && pull.state !== 'closed')
-    || (input._tag === 'Merged' && (pull.state !== 'closed' || pull.mergedAt === null))
-    || (input._tag === 'Closed' && (pull.state !== 'closed' || pull.mergedAt !== null))) {
+      || ![
+        'Available',
+        'Paused',
+        'RestartRequested',
+        'WritesDisabled',
+        'ReserveReached',
+        'CapacityUnavailable',
+      ].includes(String((input.agentStart as Record<string, unknown>)._tag))))
+      || ![
+        'Open',
+        'Ready',
+        'PendingClosure',
+        'Merged',
+        'Closed',
+        'Dismissed',
+        'ActionRequired',
+      ].includes(String(input._tag))
+      || (input._tag === 'ActionRequired' && typeof input.reason !== 'string')
+      || ((input._tag === 'Open' || input._tag === 'Ready') && pull.state !== 'open')
+      || ((input._tag === 'Dismissed' || input._tag === 'ActionRequired') && pull.state !== 'open')
+      || (input._tag === 'PendingClosure' && pull.state !== 'closed')
+      || (input._tag === 'Merged' && (pull.state !== 'closed' || pull.mergedAt === null))
+      || (input._tag === 'Closed' && (pull.state !== 'closed' || pull.mergedAt !== null))) {
     return err('The service returned an invalid pull request state.')
   }
   return ok(input as unknown as PullRequestWatchState)
@@ -188,8 +211,17 @@ async function watchPullRequestOnce(input: WatchInput, seen: { previous: string 
   const controller = new AbortController()
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
   let connectedAt: number | undefined
-  const dropped = (message: string): WatchAttempt => ({ _tag: 'Dropped', error: { _tag: 'NetworkFailure', message }, connectedMilliseconds: connectedAt === undefined ? 0 : Date.now() - connectedAt })
-  const invalid = (message: string): WatchAttempt => ({ _tag: 'Failed', error: { _tag: 'InvalidResponse', message } })
+  const dropped = (message: string): WatchAttempt => ({
+    _tag: 'Dropped',
+    error: { _tag: 'NetworkFailure', message },
+    connectedMilliseconds: connectedAt === undefined
+      ? 0
+      : Date.now() - connectedAt,
+  })
+  const invalid = (message: string): WatchAttempt => ({
+    _tag: 'Failed',
+    error: { _tag: 'InvalidResponse', message },
+  })
   const abort = () => {
     controller.abort()
     void reader?.cancel().catch(() => {
@@ -211,8 +243,16 @@ async function watchPullRequestOnce(input: WatchInput, seen: { previous: string 
         // Non-JSON proxy errors retain their HTTP status below.
         return undefined
       }) as { message?: unknown } | undefined
-      const error: ControlApiError = { _tag: 'HttpFailure', status: response.status, message: typeof body?.message === 'string' ? body.message : `The service returned HTTP ${response.status}.` }
-      return gatewayStatuses.has(response.status) ? { _tag: 'Dropped', error, connectedMilliseconds: 0 } : { _tag: 'Failed', error }
+      const error: ControlApiError = {
+        _tag: 'HttpFailure',
+        status: response.status,
+        message: typeof body?.message === 'string'
+          ? body.message
+          : `The service returned HTTP ${response.status}.`,
+      }
+      return gatewayStatuses.has(response.status)
+        ? { _tag: 'Dropped', error, connectedMilliseconds: 0 }
+        : { _tag: 'Failed', error }
     }
     if (!response.headers.get('content-type')?.includes('text/event-stream') || response.body === null)
       return invalid('The service did not return a pull request event stream.')
@@ -244,7 +284,9 @@ async function watchPullRequestOnce(input: WatchInput, seen: { previous: string 
             const state = parsePullRequestWatchState(value.value)
             if (state._tag === 'Err')
               return invalid(state.error)
-            const target = state.value._tag === 'NotObserved' ? state.value : state.value.pullRequest
+            const target = state.value._tag === 'NotObserved'
+              ? state.value
+              : state.value.pullRequest
             if (target.repository.toLowerCase() !== input.target.repository.toLowerCase() || target.number !== input.target.number)
               return invalid('The service returned another pull request.')
             if (json !== seen.previous) {
@@ -271,7 +313,9 @@ async function watchPullRequestOnce(input: WatchInput, seen: { previous: string 
   catch (error) {
     if (controller.signal.aborted)
       return { _tag: 'Cancelled' }
-    return dropped(error instanceof Error ? error.message : 'The pull request event stream failed.')
+    return dropped(error instanceof Error
+      ? error.message
+      : 'The pull request event stream failed.')
   }
   finally {
     controller.abort()

@@ -2,7 +2,9 @@
 import type { ContributorAnalysisStatus, ContributorTrustChange } from '../../../src/contributor-analysis.ts'
 
 const status = shallowRef<ContributorAnalysisStatus>({ _tag: 'Off' })
-const pilot = computed(() => status.value._tag === 'Enabled' ? status.value : undefined)
+const pilot = computed(() => status.value._tag === 'Enabled'
+  ? status.value
+  : undefined)
 const login = ref('')
 const pending = ref(false)
 const requestError = ref('')

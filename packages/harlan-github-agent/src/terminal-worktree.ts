@@ -40,7 +40,9 @@ export function createTerminalWorktreeAdapter(
         path,
         '--session',
         `terminal-${sessionId}`,
-        ...(action === 'acquire' ? ['--durable'] : []),
+        ...(action === 'acquire'
+          ? ['--durable']
+          : []),
       ],
       { timeout: 10000 },
     )
@@ -57,7 +59,13 @@ export function createTerminalWorktreeAdapter(
         if (!path) {
           await run(
             'wt',
-            ['switch', '--create', branch, '--base', 'origin/main'],
+            [
+              'switch',
+              '--create',
+              branch,
+              '--base',
+              'origin/main',
+            ],
             { cwd: project.path, timeout: 240000, maxBuffer: 4 * 1024 * 1024 },
           )
           path = await find(project, branch)
@@ -69,7 +77,9 @@ export function createTerminalWorktreeAdapter(
       }
       const previous = preparing.get(project.id)
       // Each caller receives its own failure. A failed preparation does not prevent the next independent request.
-      const next = previous ? previous.then(task, task) : task()
+      const next = previous
+        ? previous.then(task, task)
+        : task()
       preparing.set(project.id, next)
       return next
     },

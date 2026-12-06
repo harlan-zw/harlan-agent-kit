@@ -6,7 +6,9 @@ import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 function stagedStore() {
   const store = openJournalStore(':memory:')
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   store.recordObservation({
     externalId: 'conflicting',
     observedAt: '2026-08-13T01:00:00.000Z',
@@ -42,7 +44,9 @@ function stagedStore() {
 
 function stagedIssueStore() {
   const store = openJournalStore(':memory:')
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'issue',
     observedAt: '2026-08-13T01:00:00.000Z',
@@ -52,8 +56,19 @@ function stagedIssueStore() {
   const triage = store.claimNextIssueTriageTask('triage', '2026-08-13T01:01:00.000Z', 60_000)
   if (triage === null || observed._tag !== 'Inserted')
     throw new Error('Expected issue triage.')
-  store.completeWorkerTask({ taskId: triage.id, workerId: 'triage', fence: triage.state.fence, at: '2026-08-13T01:01:01.000Z', evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }) })
-  store.approveIssue({ repository: 'harlan-zw/example', issueNumber: 12, revisionId: observed.revisionId, at: '2026-08-13T01:01:02.000Z' })
+  store.completeWorkerTask({
+    taskId: triage.id,
+    workerId: 'triage',
+    fence: triage.state.fence,
+    at: '2026-08-13T01:01:01.000Z',
+    evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
+  })
+  store.approveIssue({
+    repository: 'harlan-zw/example',
+    issueNumber: 12,
+    revisionId: observed.revisionId,
+    at: '2026-08-13T01:01:02.000Z',
+  })
   const task = store.claimNextIssueWorkTask('worker', '2026-08-13T01:01:03.000Z', 60_000)
   if (task === null)
     throw new Error('Expected issue work.')
@@ -231,7 +246,9 @@ describe('publication scheduler', () => {
       publisher: {
         finalize: () => Promise.resolve(ok({ evidence: 'Opened pull request #7.', pullRequestNumber: 7 })),
         // The branch survives from an attempt that never opened a pull request.
-        getHeadSha: () => Promise.resolve(ok(calls.includes('push') ? 'issue-commit' : 'orphan-commit')),
+        getHeadSha: () => Promise.resolve(ok(calls.includes('push')
+          ? 'issue-commit'
+          : 'orphan-commit')),
         push: () => {
           calls.push('push')
           return Promise.resolve(ok(undefined))
@@ -266,7 +283,9 @@ describe('publication scheduler', () => {
         finalize: () => Promise.resolve(ok({ evidence: 'Published commit123.' })),
         getHeadSha: () => {
           reads += 1
-          return Promise.resolve(reads === 1 ? ok('abc123') : err('network unavailable'))
+          return Promise.resolve(reads === 1
+            ? ok('abc123')
+            : err('network unavailable'))
         },
         push: () => {
           pushes += 1

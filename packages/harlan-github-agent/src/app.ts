@@ -85,7 +85,15 @@ export interface AgentAppOptions {
 }
 
 /** Prerendered dashboard routes below `/`, each with its own payload. */
-const DASHBOARD_PAGES = ['timeline', 'sessions', 'history', 'watching', 'routines', 'flow', 'stats'] as const
+const DASHBOARD_PAGES = [
+  'timeline',
+  'sessions',
+  'history',
+  'watching',
+  'routines',
+  'flow',
+  'stats',
+] as const
 
 const securityHeaders = {
   'cache-control': 'no-store',
@@ -95,9 +103,16 @@ const securityHeaders = {
 
 /** Framing headers: `frame-ancestors` is the source of truth; `x-frame-options` only backs up the default deny. */
 function framingHeaders(frameAncestors: readonly string[]): { securityHeaders: Record<string, string>, frameAncestors: string } {
-  if (frameAncestors.length === 0)
-    return { securityHeaders: { ...securityHeaders, 'x-frame-options': 'DENY' }, frameAncestors: '\'none\'' }
-  return { securityHeaders, frameAncestors: ['\'self\'', ...frameAncestors].join(' ') }
+  if (frameAncestors.length === 0) {
+    return {
+      securityHeaders: { ...securityHeaders, 'x-frame-options': 'DENY' },
+      frameAncestors: '\'none\'',
+    }
+  }
+  return {
+    securityHeaders,
+    frameAncestors: ['\'self\'', ...frameAncestors].join(' '),
+  }
 }
 
 const contentTypes: Record<string, string> = {
@@ -123,7 +138,22 @@ function defaultDashboardRoot(): string {
  * They only meet here, on the way out to the dashboard.
  */
 function dashboardSnapshot(options: AgentAppOptions): DashboardSnapshot {
-  const snapshot: DashboardSnapshot = { ...options.store.getDashboardSnapshot(options.now().toISOString()), ...(options.hostCapacity === undefined ? {} : { hostCapacity: options.hostCapacity() }), ...(options.agentSlots === undefined ? {} : { agentSlots: options.agentSlots }), ...(options.desktop === undefined ? {} : { desktop: options.desktop.read() }) }
+  const snapshot: DashboardSnapshot = {
+    ...options.store.getDashboardSnapshot(options.now().toISOString()),
+    ...(options.hostCapacity === undefined
+      ? {}
+      : {
+          hostCapacity: options.hostCapacity(),
+        }),
+    ...(options.agentSlots === undefined
+      ? {}
+      : { agentSlots: options.agentSlots }),
+    ...(options.desktop === undefined
+      ? {}
+      : {
+          desktop: options.desktop.read(),
+        }),
+  }
   const activityLog = options.activityLog
   if (options.hostTasks !== undefined)
     snapshot.hostTasks = options.hostTasks()
@@ -132,7 +162,12 @@ function dashboardSnapshot(options: AgentAppOptions): DashboardSnapshot {
   return {
     ...snapshot,
     agents: snapshot.agents.map(agent => agent._tag === 'ActiveAgent'
-      ? { ...agent, activity: privateActivity(agent.repository) ? [] : activityLog?.read(agent.id) ?? agent.activity }
+      ? {
+          ...agent,
+          activity: privateActivity(agent.repository)
+            ? []
+            : activityLog?.read(agent.id) ?? agent.activity,
+        }
       : agent),
     routineRuns: snapshot.routineRuns.map(run => ({ ...run, activity: activityLog?.read(run.id) ?? run.activity })),
   }
@@ -143,7 +178,9 @@ async function setRepositoryWrites(options: AgentAppOptions, event: { req: { jso
     // Malformed JSON receives the same 400 response as a missing repository.
     return undefined
   })
-  const github = typeof body === 'object' && body !== null && 'repository' in body ? (body as { repository: unknown }).repository : undefined
+  const github = typeof body === 'object' && body !== null && 'repository' in body
+    ? (body as { repository: unknown }).repository
+    : undefined
   if (typeof github !== 'string' || !/^[^/]+\/[^/]+$/.test(github))
     throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid repository is required.' })
   if (!options.store.setRepositoryWritesEnabled(github, writesEnabled))
@@ -156,7 +193,9 @@ async function setRepositoryPaused(options: AgentAppOptions, event: { req: { jso
     // Malformed JSON receives the same 400 response as an invalid repository.
     return undefined
   })
-  const github = typeof body === 'object' && body !== null && 'repository' in body ? (body as { repository: unknown }).repository : undefined
+  const github = typeof body === 'object' && body !== null && 'repository' in body
+    ? (body as { repository: unknown }).repository
+    : undefined
   if (typeof github !== 'string' || !/^[^/]+\/[^/]+$/.test(github))
     throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid repository is required.' })
   if (!options.store.setRepositoryPaused(github, paused))
@@ -209,7 +248,9 @@ function dashboardHtml(assets: ReadonlyMap<string, Buffer>, root: string, reques
   const html = readDashboardAsset(assets, root, requestPath).toString('utf8')
   return new Response(
     html.replaceAll('<script', `<script nonce="${nonce}"`).replaceAll('<style', `<style nonce="${nonce}"`),
-    { headers: { 'content-type': 'text/html; charset=utf-8' } },
+    {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    },
   )
 }
 
@@ -220,8 +261,12 @@ function hasDashboardAccess(request: Request, password: string): boolean {
 
   const supplied = Buffer.from(authorization.slice(6), 'base64').toString('utf8')
   const separator = supplied.indexOf(':')
-  const username = separator === -1 ? '' : supplied.slice(0, separator)
-  const suppliedPassword = separator === -1 ? '' : supplied.slice(separator + 1)
+  const username = separator === -1
+    ? ''
+    : supplied.slice(0, separator)
+  const suppliedPassword = separator === -1
+    ? ''
+    : supplied.slice(separator + 1)
   const expectedBuffer = Buffer.from(password)
   const suppliedBuffer = Buffer.from(suppliedPassword)
   return username === 'agent'
@@ -267,7 +312,9 @@ function cancelTaskRequest(value: unknown): CancelTaskRequest | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
     return undefined
   const taskId = (value as Record<string, unknown>).taskId
-  return typeof taskId === 'string' && /^(?:logged-finding:)?[a-f\d]{64}$/.test(taskId) ? { taskId } : undefined
+  return typeof taskId === 'string' && /^(?:logged-finding:)?[a-f\d]{64}$/.test(taskId)
+    ? { taskId }
+    : undefined
 }
 
 function reviewRerunRequest(value: unknown): ReviewRerunRequest | undefined {
@@ -287,7 +334,9 @@ function reviewRerunRequest(value: unknown): ReviewRerunRequest | undefined {
     repository: body.repository,
     pullRequestNumber: body.pullRequestNumber as number,
     revisionId: body.revisionId,
-    ...(resumeStoppedHead === undefined ? {} : { resumeStoppedHead }),
+    ...(resumeStoppedHead === undefined
+      ? {}
+      : { resumeStoppedHead }),
   }
 }
 
@@ -362,8 +411,14 @@ async function changeDismissal(options: AgentAppOptions, event: { req: Request }
     || !Number.isSafeInteger(body.itemNumber) || (body.itemNumber as number) < 1) {
     throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid repository and item number are required.' })
   }
-  const input = { repository: body.repository, itemNumber: body.itemNumber as number, at: options.now().toISOString() }
-  const result = action === 'dismiss' ? options.store.dismissItem(input) : options.store.restoreItem(input)
+  const input = {
+    repository: body.repository,
+    itemNumber: body.itemNumber as number,
+    at: options.now().toISOString(),
+  }
+  const result = action === 'dismiss'
+    ? options.store.dismissItem(input)
+    : options.store.restoreItem(input)
   if (result._tag === 'Rejected')
     throw createError({ status: 404, statusText: 'Not Found', message: 'The item is no longer tracked.' })
   return result
@@ -383,7 +438,13 @@ function desktopInput<Value>(parse: (value: unknown) => Value, value: unknown): 
     return parse(value)
   }
   catch (error) {
-    throw createError({ status: 400, statusText: 'Bad Request', message: error instanceof Error ? error.message : 'Desktop input is invalid.' })
+    throw createError({
+      status: 400,
+      statusText: 'Bad Request',
+      message: error instanceof Error
+        ? error.message
+        : 'Desktop input is invalid.',
+    })
   }
 }
 
@@ -400,13 +461,23 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     return hasDashboardAccess(request, options.dashboardPassword)
   }
   function browserStream(request: Request, revoked: () => void) {
-    if (machineDashboardAccess(request))
-      return { valid: () => true, close: () => {} }
-    const authority = request.headers.get('x-harlan-agent-ingress') === 'public' ? options.browserAuth?.public : options.browserAuth?.private
+    if (machineDashboardAccess(request)) {
+      return {
+        valid: () => true,
+        close: () => {},
+      }
+    }
+    const authority = request.headers.get('x-harlan-agent-ingress') === 'public'
+      ? options.browserAuth?.public
+      : options.browserAuth?.private
     const session = authority?.session(request.headers)
     const valid = () => Boolean(authority?.session(request.headers))
-    if (!session || !authority)
-      return { valid, close: () => {} }
+    if (!session || !authority) {
+      return {
+        valid,
+        close: () => {},
+      }
+    }
     const unsubscribe = authority.onSessionRevocation((hash) => {
       if (hash === session.hash)
         revoked()
@@ -416,10 +487,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
         revoked()
     }, 1000)
     interval.unref()
-    return { valid, close() {
-      unsubscribe()
-      clearInterval(interval)
-    } }
+    return {
+      valid,
+      close() {
+        unsubscribe()
+        clearInterval(interval)
+      },
+    }
   }
   const app = new H3({
     onRequest(event) {
@@ -443,7 +517,11 @@ export function createAgentApp(options: AgentAppOptions): H3 {
           status: 401,
           statusText: 'Unauthorized',
           message: 'Dashboard credentials are required.',
-          ...(options.browserAuth ? {} : { headers: { 'www-authenticate': 'Basic realm="harlan-github-agent", charset="UTF-8"' } }),
+          ...(options.browserAuth
+            ? {}
+            : {
+                headers: { 'www-authenticate': 'Basic realm="harlan-github-agent", charset="UTF-8"' },
+              }),
         })
       }
       // Desktop turns carry private prompts and Worktrees. Browser sessions cannot own them.
@@ -501,8 +579,14 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       if (command._tag === 'Err')
         throw createError({ status: 400, message: command.error })
       const result = handoffs.postControl(command.value)
-      if (result._tag === 'Err')
-        throw createError({ status: result.error._tag === 'RequestConflict' ? 409 : 404, message: result.error.message })
+      if (result._tag === 'Err') {
+        throw createError({
+          status: result.error._tag === 'RequestConflict'
+            ? 409
+            : 404,
+          message: result.error.message,
+        })
+      }
       return result.value
     })
   }
@@ -512,7 +596,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       if (headers.get('x-harlan-agent-ingress') !== 'public')
         return null
       const authority = options.browserAuth?.public
-      return authority?.bootstrapKind === 'passkey' ? authority.session(headers)?.credentialId ?? null : null
+      return authority?.bootstrapKind === 'passkey'
+        ? authority.session(headers)?.credentialId ?? null
+        : null
     })
   }
 
@@ -537,29 +623,66 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       issues: snapshot.items.filter(item => item.kind === 'issue').length,
       pullRequests: snapshot.items.filter(item => item.kind === 'pull_request').length,
       tasks: snapshot.tasks.length,
-    }, { status: snapshot.status === 'ready' ? 200 : 503 })
+    }, {
+      status: snapshot.status === 'ready'
+        ? 200
+        : 503,
+    })
   })
 
   app.get('/api/state', () => dashboardSnapshot(options))
 
-  app.get('/api/tasks', () => ({ tasks: options.store.listTasks(), completionTasks: options.store.listCompletionTasks() }))
-  app.get('/api/incidents', () => ({ incidents: options.store.listIncidents() }))
+  app.get('/api/tasks', () => ({
+    tasks: options.store.listTasks(),
+    completionTasks: options.store.listCompletionTasks(),
+  }))
+  app.get('/api/incidents', () => ({
+    incidents: options.store.listIncidents(),
+  }))
   app.get('/api/tasks/activity', (event) => {
     const taskId = new URL(event.req.url).searchParams.get('task')
     if (taskId === null || taskId.length === 0 || taskId.length > 128)
       throw createError({ status: 400, message: 'Provide one Task ID.' })
     const task = options.store.getTask(taskId)
-    if (task === null)
-      return { _tag: 'Err', error: { _tag: 'TaskNotFound', taskId, message: 'The Service has no record of this Task.' } }
+    if (task === null) {
+      return {
+        _tag: 'Err',
+        error: { _tag: 'TaskNotFound', taskId, message: 'The Service has no record of this Task.' },
+      }
+    }
     if (options.handoffs?.allows(task.repository.toLowerCase())
       && (event.req.headers.get('x-harlan-agent-ingress') === 'public' || !machineDashboardAccess(event.req))) {
       throw createError({ status: 401, statusText: 'Unauthorized' })
     }
-    if (task.state._tag !== 'Running' && task.state._tag !== 'Publishing')
-      return { _tag: 'Err', error: { _tag: 'TaskActivityUnavailable', taskId, state: task.state._tag, message: `This Task is ${task.state._tag}. Live activity is available while a Task runs.` } }
-    if (options.activityLog === undefined)
-      return { _tag: 'Err', error: { _tag: 'TaskActivityUnavailable', taskId, state: task.state._tag, message: 'Live activity is unavailable for this Task.' } }
-    return { _tag: 'Ok', value: { taskId, activity: options.activityLog.read(taskId) } }
+    if (task.state._tag !== 'Running' && task.state._tag !== 'Publishing') {
+      return {
+        _tag: 'Err',
+        error: {
+          _tag: 'TaskActivityUnavailable',
+          taskId,
+          state: task.state._tag,
+          message: `This Task is ${task.state._tag}. Live activity is available while a Task runs.`,
+        },
+      }
+    }
+    if (options.activityLog === undefined) {
+      return {
+        _tag: 'Err',
+        error: {
+          _tag: 'TaskActivityUnavailable',
+          taskId,
+          state: task.state._tag,
+          message: 'Live activity is unavailable for this Task.',
+        },
+      }
+    }
+    return {
+      _tag: 'Ok',
+      value: {
+        taskId,
+        activity: options.activityLog.read(taskId),
+      },
+    }
   })
 
   app.get('/api/items/pull-request-diff', async (event) => {
@@ -626,7 +749,12 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       : report.protocol >= 16
         ? (policy.desktopMaintenanceReserve ?? Math.min(1, policy.desktop))
         : Math.min(1, policy.desktop)
-    return { ...options.desktop.report(report), ...(policy === undefined ? {} : { agentSlots: policy.desktop, maintenanceReserve }) }
+    return {
+      ...options.desktop.report(report),
+      ...(policy === undefined
+        ? {}
+        : { agentSlots: policy.desktop, maintenanceReserve }),
+    }
   })
   app.post('/api/desktop/claim', () => options.desktop?.claim() ?? null)
   app.post('/api/desktop/defer', async (event) => {
@@ -649,7 +777,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
   })
   app.post('/api/desktop/complete', async (event) => {
     const body = await desktopBody(event)
-    const result = body.result === null ? null : desktopInput(parseDesktopWorktree, body.result)
+    const result = body.result === null
+      ? null
+      : desktopInput(parseDesktopWorktree, body.result)
     const failure = desktopInput(parseDesktopFailure, body.failure ?? null)
     return { accepted: typeof body.id === 'string' && options.desktop?.complete(body.id, result, failure) === true }
   })
@@ -667,7 +797,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       request = parseAgentSlots(body, limits)
     }
     catch (error) {
-      throw createError({ status: 400, statusText: 'Bad Request', message: error instanceof Error ? error.message : 'The Agent slot request is invalid.' })
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: error instanceof Error
+          ? error.message
+          : 'The Agent slot request is invalid.',
+      })
     }
     return write(request.host, request.slots)
   })
@@ -684,12 +820,18 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       catch {
         // Resume still accepts an empty body from older clients.
       }
-      const input = value !== null && typeof value === 'object' ? value as { source?: unknown, confirmGlobal?: unknown } : undefined
+      const input = value !== null && typeof value === 'object'
+        ? value as { source?: unknown, confirmGlobal?: unknown }
+        : undefined
       if (action === 'pause' && input?.confirmGlobal !== true)
         throw createError({ status: 400, message: 'Use the current CLI, dashboard or tray to confirm global Pause.' })
       const source = input?.source
-      options.logAgentControlRequest?.(action, source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper' ? source : 'unknown')
-      const control = action === 'pause' ? options.pauseAgents ?? options.store.pauseAgents : options.resumeAgents ?? options.store.resumeAgents
+      options.logAgentControlRequest?.(action, source === 'dashboard' || source === 'tray' || source === 'cli' || source === 'helper'
+        ? source
+        : 'unknown')
+      const control = action === 'pause'
+        ? options.pauseAgents ?? options.store.pauseAgents
+        : options.resumeAgents ?? options.store.resumeAgents
       return control(at)
     })
   }
@@ -734,14 +876,24 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const update = options.store.getDashboardSnapshot(options.now().toISOString()).serviceUpdate
     if (body.targetCommit === undefined && update._tag !== 'Available')
       throw createError({ status: 409, statusText: 'Conflict', message: 'No service update is available.' })
-    const targetCommit = typeof body.targetCommit === 'string' ? body.targetCommit : update._tag === 'Available' ? update.latestCommit : undefined
+    const targetCommit = typeof body.targetCommit === 'string'
+      ? body.targetCommit
+      : update._tag === 'Available'
+        ? update.latestCommit
+        : undefined
     if (targetCommit === undefined)
       throw new Error('The Update target was not resolved.')
     const requestId = randomUUID()
     const request = options.store.requestRestart({
       id: requestId,
       source: body.source,
-      operation: { _tag: 'Update', targetCommit, preparation: body.preparation === 'Pending' ? 'Pending' : 'Ready' },
+      operation: {
+        _tag: 'Update',
+        targetCommit,
+        preparation: body.preparation === 'Pending'
+          ? 'Pending'
+          : 'Ready',
+      },
       at: options.now().toISOString(),
     })
     if (body.preparation === 'Pending' && request.id !== requestId)
@@ -764,7 +916,12 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const at = options.now().toISOString()
     const request = options.store.finishUpdatePreparation(body._tag === 'Ready'
       ? { id: body.id, _tag: 'Ready', at }
-      : { id: body.id, _tag: 'Failed', reason: body.reason as string, at })
+      : {
+          id: body.id,
+          _tag: 'Failed',
+          reason: body.reason as string,
+          at,
+        })
     if (request === null)
       throw createError({ status: 409, statusText: 'Conflict', message: 'This Update no longer owns preparation.' })
     return request
@@ -799,7 +956,15 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     // A manual run answers the current minute. The cron instant that follows it
     // today is newer, so it still opens on its own.
     const scheduledFor = new Date(Math.floor(at.getTime() / 60_000) * 60_000).toISOString()
-    const run = options.store.openRoutineRun({ routineId: routine.id, scheduledFor, specSha: routine.specSha, at: at.toISOString(), ...(agentSelection === undefined ? {} : { agentSelection }) })
+    const run = options.store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor,
+      specSha: routine.specSha,
+      at: at.toISOString(),
+      ...(agentSelection === undefined
+        ? {}
+        : { agentSelection }),
+    })
     if (run === null)
       throw createError({ status: 409, statusText: 'Conflict', message: 'A run already exists for this minute. Try again in a minute.' })
     setResponseStatus(event, 202)
@@ -813,7 +978,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }) as { mode?: unknown } | undefined
     if (body?.mode !== 'auto' && body?.mode !== 'manual')
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Selection mode must be auto or manual.' })
-    return { selectionMode: options.store.setSelectionMode(body.mode) }
+    return {
+      selectionMode: options.store.setSelectionMode(body.mode),
+    }
   })
 
   app.post('/api/agents/select', async (event) => {
@@ -838,7 +1005,9 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const pullRequestNumber = Number(query.get('pull_request'))
     if (repository === null || !/^[^/]+\/[^/]+$/.test(repository) || !Number.isSafeInteger(pullRequestNumber) || pullRequestNumber < 1)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Valid repository and pull_request query values are required.' })
-    return { runs: options.store.listReviewRuns(repository, pullRequestNumber) }
+    return {
+      runs: options.store.listReviewRuns(repository, pullRequestNumber),
+    }
   })
 
   app.post('/api/reviews/feedback', async (event) => {
@@ -848,7 +1017,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (input._tag === 'Err')
       throw createError({ status: 400, statusText: 'Bad Request', message: input.error })
-    const result = options.store.recordAgentFeedback({ ...input.value, at: options.now().toISOString() })
+    const result = options.store.recordAgentFeedback({
+      ...input.value,
+      at: options.now().toISOString(),
+    })
     if (result._tag === 'Rejected')
       throw createError({ status: 404, statusText: 'Not Found', message: 'The review was not found.' })
     return result
@@ -861,8 +1033,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       to: query.get('to') ?? undefined,
       timeZone: query.get('time_zone') ?? undefined,
     })
-    if (range._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: statsRangeMessage(range.error) })
+    if (range._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: statsRangeMessage(range.error),
+      })
+    }
     return options.store.getStats(range.value, options.now().toISOString())
   })
 
@@ -873,8 +1050,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       to: query.get('to') ?? undefined,
       timeZone: query.get('time_zone') ?? undefined,
     })
-    if (range._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: statsRangeMessage(range.error) })
+    if (range._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: statsRangeMessage(range.error),
+      })
+    }
     return buildPayback({
       turns: options.store.listAgentTurns(range.value),
       tasks: options.store.listPaybackTasks(range.value),
@@ -888,8 +1070,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const query = new URL(event.req.url).searchParams
     const now = options.now().getTime()
     const window = parseTimelineWindow({ from: query.get('from') ?? undefined, to: query.get('to') ?? undefined }, now)
-    if (window._tag === 'Err')
-      throw createError({ status: 400, statusText: 'Bad Request', message: timelineWindowMessage(window.error) })
+    if (window._tag === 'Err') {
+      throw createError({
+        status: 400,
+        statusText: 'Bad Request',
+        message: timelineWindowMessage(window.error),
+      })
+    }
     return options.store.getTimelineHistory({ ...window.value, now })
   })
 
@@ -914,24 +1101,32 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     if (stream !== null && !allowed.has(stream))
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Select a valid workflow event stream.' })
     const rawLimit = query.get('limit')
-    const limit = rawLimit === null ? 200 : Number(rawLimit)
+    const limit = rawLimit === null
+      ? 200
+      : Number(rawLimit)
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1_000)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Set limit from 1 to 1000.' })
     return {
       events: options.store.listWorkflowEvents({
-        ...(stream === null ? {} : { stream: stream as WorkflowEventStream }),
+        ...(stream === null
+          ? {}
+          : { stream: stream as WorkflowEventStream }),
         limit,
       }),
     }
   })
 
   app.get('/api/contributor-analysis', (event) => {
-    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public'
+      ? undefined
+      : options.contributorAnalysis
     return pilot?.status() ?? { _tag: 'Off' }
   })
 
   app.post('/api/contributor-analysis/trust', async (event) => {
-    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public' ? undefined : options.contributorAnalysis
+    const pilot = event.req.headers.get('x-harlan-agent-ingress') === 'public'
+      ? undefined
+      : options.contributorAnalysis
     if (pilot === undefined)
       throw createError({ status: 404, statusText: 'Not Found', message: 'Contributor analysis is unavailable.' })
     assertBodySize(event, 1024)
@@ -941,7 +1136,13 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (change === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid GitHub account for contributor trust.' })
-    const signal = AbortSignal.any([event.req.signal, AbortSignal.timeout(15_000), ...(options.shutdownSignal ? [options.shutdownSignal] : [])])
+    const signal = AbortSignal.any([
+      event.req.signal,
+      AbortSignal.timeout(15_000),
+      ...(options.shutdownSignal
+        ? [options.shutdownSignal]
+        : []),
+    ])
     const result = await pilot.change(change, signal)
     if (result._tag === 'Err')
       throw createError({ status: 409, statusText: 'Conflict', message: result.error })
@@ -976,9 +1177,17 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid pull request Approval is required.' })
-    const result = options.store.approvePullRequest({ ...body, at: options.now().toISOString() })
-    if (result._tag === 'Rejected')
-      throw createError({ status: 409, statusText: 'Conflict', message: approvalRejectionMessage(result) })
+    const result = options.store.approvePullRequest({
+      ...body,
+      at: options.now().toISOString(),
+    })
+    if (result._tag === 'Rejected') {
+      throw createError({
+        status: 409,
+        statusText: 'Conflict',
+        message: approvalRejectionMessage(result),
+      })
+    }
     return result
   })
 
@@ -989,7 +1198,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid issue Approval is required.' })
-    const result = options.store.approveIssue({ ...body, at: options.now().toISOString() })
+    const result = options.store.approveIssue({
+      ...body,
+      at: options.now().toISOString(),
+    })
     if (result._tag !== 'Rejected')
       return result
     switch (result.reason._tag) {
@@ -1008,9 +1220,16 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid repository, issue number, and Revision ID.' })
-    const result = options.store.requestIssueTriageRerun({ ...body, at: options.now().toISOString() })
-    if (result._tag !== 'Rejected')
-      return new Response(JSON.stringify(result), { status: 202, headers: { 'content-type': 'application/json' } })
+    const result = options.store.requestIssueTriageRerun({
+      ...body,
+      at: options.now().toISOString(),
+    })
+    if (result._tag !== 'Rejected') {
+      return new Response(JSON.stringify(result), {
+        status: 202,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
     switch (result.reason._tag) {
       case 'ItemNotFound': throw createError({ status: 404, statusText: 'Not Found', message: 'The issue is no longer open.' })
       case 'RevisionMismatch': throw createError({ status: 409, statusText: 'Conflict', message: 'The issue changed. Refresh before rerunning triage.' })
@@ -1032,7 +1251,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'A valid task ID is required.' })
-    const result = options.store.cancelTask({ ...body, at: options.now().toISOString() })
+    const result = options.store.cancelTask({
+      ...body,
+      at: options.now().toISOString(),
+    })
     if (result._tag !== 'Rejected')
       return result
     if (result.reason._tag === 'TaskNotFound')
@@ -1064,7 +1286,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body._tag === 'Err')
       throw createError({ status: 400, message: body.error })
-    const result = options.store.resolveIncident({ ...body.value, at: options.now().toISOString() })
+    const result = options.store.resolveIncident({
+      ...body.value,
+      at: options.now().toISOString(),
+    })
     if (result._tag === 'Ok')
       return result.value
     const message = result.error._tag === 'NotFound'
@@ -1072,7 +1297,12 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       : result.error._tag === 'TaskActive'
         ? 'The owning Task is active. Wait for it to finish.'
         : 'The incident changed. Read it again before resolving it.'
-    throw createError({ status: result.error._tag === 'NotFound' ? 404 : 409, message })
+    throw createError({
+      status: result.error._tag === 'NotFound'
+        ? 404
+        : 409,
+      message,
+    })
   })
 
   app.post('/api/tasks/register-completion', async (event) => {
@@ -1097,7 +1327,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     }))
     if (body === undefined)
       throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid repository, pull request number, and head commit.' })
-    const result = options.store.stopReviewForHead({ ...body, at: options.now().toISOString() })
+    const result = options.store.stopReviewForHead({
+      ...body,
+      at: options.now().toISOString(),
+    })
     if (result._tag !== 'Rejected')
       return result
     if (result.reason === 'ItemNotFound')
@@ -1139,7 +1372,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     if (watch === undefined)
       throw createError({ status: 503, message: 'Pull request watching is unavailable.' })
     const query = new URL(event.req.url).searchParams
-    const target = parsePullRequestWatchTarget({ repository: query.get('repository'), number: Number(query.get('number')) })
+    const target = parsePullRequestWatchTarget({
+      repository: query.get('repository'),
+      number: Number(query.get('number')),
+    })
     if (target._tag === 'Err')
       throw createError({ status: 400, message: target.error })
     const { repository, number } = target.value
@@ -1153,7 +1389,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     if (initial === null)
       throw createError({ status: 404, message: 'The repository is not enabled in this service.' })
     if (initial._tag === 'NotObserved' || initial._tag === 'PendingClosure') {
-      const observed = await watch.observe(target.value, AbortSignal.any([event.req.signal, AbortSignal.timeout(60_000)]))
+      const observed = await watch.observe(target.value, AbortSignal.any([
+        event.req.signal,
+        AbortSignal.timeout(60_000),
+      ]))
       if (observed._tag === 'Err')
         throw createError({ status: 502, message: observed.error })
       initial = readState()
@@ -1219,7 +1458,10 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       }
       await stream.push(sample.observable === previous
         ? { event: 'heartbeat', data: sample.heartbeat }
-        : { event: 'state', data: sample.serialize() })
+        : {
+            event: 'state',
+            data: sample.serialize(),
+          })
       previous = sample.observable
     }, () => stop())
     const update = delivery.push

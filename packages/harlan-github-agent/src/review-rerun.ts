@@ -31,7 +31,9 @@ export function parsePullRequestCommand(body: string): ParsedPullRequestCommand 
     return { _tag: 'Rerun' }
   const text = body.trim()
   const match = /^(?:\/harlan-agent|@harlan-agent|@harlan-github-agent(?:\[bot\])?)(?=\s)/i.exec(text)
-  const instruction = match === null ? undefined : text.slice(match[0].length).trim()
+  const instruction = match === null
+    ? undefined
+    : text.slice(match[0].length).trim()
   if (instruction === undefined || instruction === '')
     return null
   return /^stop$/i.test(instruction)

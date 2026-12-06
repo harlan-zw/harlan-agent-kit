@@ -5,9 +5,48 @@ import { open, realpath } from 'node:fs/promises'
 import { createReviewStaticReader } from './review-static.ts'
 
 export const REVIEW_TOOLS = [
-  { name: 'review_read', description: 'Page workspace files or immutable exact revision evidence. Use revision diff with empty path for text patches and all changed-file metadata. Base means the triple-dot merge base. Follow nextOffset until truncated is false. Binary and symlink revisions return metadata instead of text.', inputSchema: { type: 'object', properties: { path: { type: 'string', maxLength: 500 }, revision: { type: 'string', enum: ['workspace', 'diff', 'base', 'head'] }, offset: { type: 'integer', minimum: 0, maximum: 32_000_000 } }, required: ['path'], additionalProperties: false } },
-  { name: 'review_search', description: 'Search bounded worktree files for literal text.', inputSchema: { type: 'object', properties: { text: { type: 'string', minLength: 1, maxLength: 200 } }, required: ['text'], additionalProperties: false } },
-  { name: 'review_proof', description: 'Spend this Review Task one controller Node invocation. Failure cannot be edited or retried. Use a standalone TypeScript probe of a workspace exported API. Setup and other runtimes are unsupported.', inputSchema: { type: 'object', properties: { planId: { const: 'node-typescript', type: 'string' }, source: { type: 'string', minLength: 1, maxLength: 20_000 } }, required: ['planId', 'source'], additionalProperties: false } },
+  {
+    name: 'review_read',
+    description: 'Page workspace files or immutable exact revision evidence. Use revision diff with empty path for text patches and all changed-file metadata. Base means the triple-dot merge base. Follow nextOffset until truncated is false. Binary and symlink revisions return metadata instead of text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', maxLength: 500 },
+        revision: {
+          type: 'string',
+          enum: ['workspace', 'diff', 'base', 'head'],
+        },
+        offset: { type: 'integer', minimum: 0, maximum: 32_000_000 },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'review_search',
+    description: 'Search bounded worktree files for literal text.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', minLength: 1, maxLength: 200 },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'review_proof',
+    description: 'Spend this Review Task one controller Node invocation. Failure cannot be edited or retried. Use a standalone TypeScript probe of a workspace exported API. Setup and other runtimes are unsupported.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        planId: { const: 'node-typescript', type: 'string' },
+        source: { type: 'string', minLength: 1, maxLength: 20_000 },
+      },
+      required: ['planId', 'source'],
+      additionalProperties: false,
+    },
+  },
 ] as const
 
 export function createReviewTools(options: { workspace: string, evidencePath?: string, proof: (input: unknown) => Promise<unknown> }): { call: (name: unknown, input: unknown) => Promise<unknown> } {
@@ -43,7 +82,11 @@ export function createReviewTools(options: { workspace: string, evidencePath?: s
         const content = artifact.files[record.path]?.[record.revision as 'base' | 'head']
         if (content?._tag === 'Binary' || content?._tag === 'Symlink')
           return { _tag: 'Unavailable', reason: `Review cannot read this ${content._tag.toLowerCase()} revision as source text.`, content }
-        const text = record.revision === 'diff' && record.path === '' ? artifact.diff : content?._tag === 'Text' ? content.text : undefined
+        const text = record.revision === 'diff' && record.path === ''
+          ? artifact.diff
+          : content?._tag === 'Text'
+            ? content.text
+            : undefined
         if (text === undefined)
           return { _tag: 'Refused', reason: 'This revision has no supported changed file at that path.' }
         const bytes = Buffer.from(text)
@@ -51,7 +94,17 @@ export function createReviewTools(options: { workspace: string, evidencePath?: s
         while (end > Number(offset) && end < bytes.length && (bytes[end]! & 0xC0) === 0x80)
           end--
         const truncated = end < bytes.length
-        return { _tag: 'Read', text: bytes.subarray(Number(offset), end).toString('utf8'), truncated, ...(truncated ? { nextOffset: end } : {}), baseSha: artifact.baseSha, headSha: artifact.headSha, mergeBaseSha: artifact.mergeBaseSha }
+        return {
+          _tag: 'Read',
+          text: bytes.subarray(Number(offset), end).toString('utf8'),
+          truncated,
+          ...(truncated
+            ? { nextOffset: end }
+            : {}),
+          baseSha: artifact.baseSha,
+          headSha: artifact.headSha,
+          mergeBaseSha: artifact.mergeBaseSha,
+        }
       }
       if (name === 'review_search')
         return reader.search(record.text)

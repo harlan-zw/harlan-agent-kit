@@ -63,7 +63,15 @@ describe('agy provider mapping and flags', () => {
     expect(AGY_AGENT_PROFILE.roles.issue_work.model).toBe('gemini-3.8-flash-medium')
 
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'agy' })
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'agy', model: null, reasoningEffort: null } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'agy',
+        model: null,
+        reasoningEffort: null,
+      },
+    })
 
     const resolved = resolveAgentProfile({ provider: 'agy', model: null, reasoningEffort: null }, AGY_AGENT_PROFILE.maximumActiveAgents)
     expect(resolved.roles.adversarial_review.model).toBe('gemini-4-hydrogen-high')
@@ -74,7 +82,13 @@ describe('agy provider mapping and flags', () => {
     const args = agyArguments({
       model: 'gemini-4-hydrogen-high',
       reasoningEffort: 'low',
-      outputSchema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          ok: { type: 'boolean' },
+        },
+        required: ['ok'],
+      },
       sessionId: 'conv-123',
       workspace: '/home/harlan/sites/example',
     }, true)
@@ -106,7 +120,12 @@ describe('agy provider mapping and flags', () => {
       event: 'step_update',
       step_update: {
         state: 'DONE',
-        usage: { input_tokens: 120, cache_read_tokens: 800, output_tokens: 45, thinking_tokens: 15 },
+        usage: {
+          input_tokens: 120,
+          cache_read_tokens: 800,
+          output_tokens: 45,
+          thinking_tokens: 15,
+        },
       },
     })).toEqual({
       _tag: 'Available',
@@ -119,12 +138,29 @@ describe('agy provider mapping and flags', () => {
 
     expect(agyAgentEvent({
       event: 'step_update',
-      step_update: { state: 'DONE', step_type: 'tool', tool_name: 'write_to_file', tool_info: { name: 'write_to_file', parameters: { TargetFile: 'src/a.ts' } } },
-    })).toEqual({ _tag: 'FileChanged', changes: [{ path: 'src/a.ts', kind: 'add' }] })
+      step_update: {
+        state: 'DONE',
+        step_type: 'tool',
+        tool_name: 'write_to_file',
+        tool_info: {
+          name: 'write_to_file',
+          parameters: { TargetFile: 'src/a.ts' },
+        },
+      },
+    })).toEqual({
+      _tag: 'FileChanged',
+      changes: [
+        { path: 'src/a.ts', kind: 'add' },
+      ],
+    })
 
     expect(agyAgentEvent({
       event: 'result',
-      result: { status: 'SUCCESS', structured_output: { ok: true }, response: 'noise\n{"ok":true}' },
+      result: {
+        status: 'SUCCESS',
+        structured_output: { ok: true },
+        response: 'noise\n{"ok":true}',
+      },
     }, { type: 'object' })).toEqual({ _tag: 'Message', text: '{"ok":true}' })
 
     const limitEvent = agyAgentEvent({
@@ -152,19 +188,31 @@ describe('agy provider mapping and flags', () => {
                 state: 'DONE',
                 step_type: 'thought',
                 thinking_delta: 'Checking files.',
-                usage: { input_tokens: 100, cache_read_tokens: 800, output_tokens: 20, thinking_tokens: 10 },
+                usage: {
+                  input_tokens: 100,
+                  cache_read_tokens: 800,
+                  output_tokens: 20,
+                  thinking_tokens: 10,
+                },
               },
             })}\n`)
             return
           }
           handle.stdout.write(`${JSON.stringify({
             event: 'result',
-            result: { conversation_id: 'conv-1', status: 'SUCCESS', structured_output: { outcome: 'Ready' } },
+            result: {
+              conversation_id: 'conv-1',
+              status: 'SUCCESS',
+              structured_output: { outcome: 'Ready' },
+            },
           })}\n`)
           handle.stdout.end()
           handle.emit('exit', 0, null)
         })
-        return { child: child as unknown as ChildProcess, release: async () => undefined }
+        return {
+          child: child as unknown as ChildProcess,
+          release: async () => undefined,
+        }
       },
     })
 
@@ -180,9 +228,24 @@ describe('agy provider mapping and flags', () => {
     expect(events).toEqual([
       { _tag: 'SessionStarted', sessionId: 'conv-1' },
       { _tag: 'Reasoning', text: 'Checking files.' },
-      { _tag: 'ContextBudgetWarned', cachedTokensRead: 800, delivery: { _tag: 'Sent' } },
+      {
+        _tag: 'ContextBudgetWarned',
+        cachedTokensRead: 800,
+        delivery: { _tag: 'Sent' },
+      },
       { _tag: 'Message', text: '{"outcome":"Ready"}' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 900, cachedInput: 800, cacheWrite: 0, output: 20, reasoning: 10 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 900,
+          cachedInput: 800,
+          cacheWrite: 0,
+          output: 20,
+          reasoning: 10,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
   })
@@ -201,7 +264,10 @@ describe('agy provider mapping and flags', () => {
             },
           })}\n`)
         })
-        return { child: child as unknown as ChildProcess, release: async () => undefined }
+        return {
+          child: child as unknown as ChildProcess,
+          release: async () => undefined,
+        }
       },
     })
     const events = await collect(provider.runTurn({
@@ -214,7 +280,18 @@ describe('agy provider mapping and flags', () => {
     }))
     expect(events).toEqual([
       { _tag: 'SessionStarted', sessionId: 'conv-2' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 1250, cachedInput: 1200, cacheWrite: 0, output: 5, reasoning: 0 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 1250,
+          cachedInput: 1200,
+          cacheWrite: 0,
+          output: 5,
+          reasoning: 0,
+        },
+      },
       { _tag: 'ContextBudgetExhausted', cachedTokensRead: 1200 },
     ])
   })

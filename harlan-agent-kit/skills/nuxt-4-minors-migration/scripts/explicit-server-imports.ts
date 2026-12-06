@@ -73,7 +73,13 @@ export function run(options: RunOptions, ts: typeof TS): RunResult {
         continue
       if (options.write && edit.code !== code)
         writeFileSync(file, edit.code)
-      files.push({ file: relative(options.root, file), added: edit.added, kept: edit.kept, unmapped: edit.unmapped, portable: edit.portable })
+      files.push({
+        file: relative(options.root, file),
+        added: edit.added,
+        kept: edit.kept,
+        unmapped: edit.unmapped,
+        portable: edit.portable,
+      })
     }
   }
   return { _tag: 'Ok', scanned, files }
@@ -95,13 +101,17 @@ function packageSubpathReader(): ResolveContext['packageSubpath'] {
   return (file) => {
     const at = file.lastIndexOf('/node_modules/')
     const segments = file.slice(at + '/node_modules/'.length).split('/')
-    const name = segments[0]?.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
+    const name = segments[0]?.startsWith('@')
+      ? segments.slice(0, 2).join('/')
+      : segments[0]
     if (at < 0 || !name)
       return undefined
     const pkgRoot = `${file.slice(0, at)}/node_modules/${name}`
     if (!manifests.has(pkgRoot)) {
       const manifest = join(pkgRoot, 'package.json')
-      manifests.set(pkgRoot, existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')) : undefined)
+      manifests.set(pkgRoot, existsSync(manifest)
+        ? JSON.parse(readFileSync(manifest, 'utf8'))
+        : undefined)
     }
     const pkg = manifests.get(pkgRoot)
     return pkg && findExportSubpath(pkg, pkgRoot, file)
@@ -117,7 +127,9 @@ function readNitroRuntimeExports(dts: string, typesDir: string): Set<string> | u
   if (!match?.[1])
     return undefined
   const index = join(resolve(typesDir, match[1]), 'dist', 'runtime', 'index.d.ts')
-  return existsSync(index) ? parseExportNames(readFileSync(index, 'utf8')) : undefined
+  return existsSync(index)
+    ? parseExportNames(readFileSync(index, 'utf8'))
+    : undefined
 }
 
 function summarize(result: Extract<RunResult, { _tag: 'Ok' }>, write: boolean): string {
@@ -151,7 +163,10 @@ function summarize(result: Extract<RunResult, { _tag: 'Ok' }>, write: boolean): 
 function main(): void {
   const { values } = parseArgs({
     options: {
-      'root': { type: 'string', default: process.cwd() },
+      'root': {
+        type: 'string',
+        default: process.cwd(),
+      },
       'server-dir': { type: 'string', multiple: true },
       'shared-dir': { type: 'string', multiple: true },
       'write': { type: 'boolean', default: false },
@@ -172,7 +187,9 @@ function main(): void {
     console.error(result.message)
     process.exit(2)
   }
-  console.log(values.json ? JSON.stringify(result, null, 2) : summarize(result, values.write))
+  console.log(values.json
+    ? JSON.stringify(result, null, 2)
+    : summarize(result, values.write))
   if (result.files.some(file => file.unmapped.length))
     process.exitCode = 1
 }

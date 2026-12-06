@@ -44,8 +44,14 @@ export async function findPullRequestDiagramReference(start = fileURLToPath(impo
   let directory = dirname(start)
   while (true) {
     const root = join(directory, referencePath)
-    const reference = { guide: join(root, 'graph-document.md'), example: join(root, 'example.graph.json') }
-    const present = await Promise.all([isFile(reference.guide), isFile(reference.example)])
+    const reference = {
+      guide: join(root, 'graph-document.md'),
+      example: join(root, 'example.graph.json'),
+    }
+    const present = await Promise.all([
+      isFile(reference.guide),
+      isFile(reference.example),
+    ])
     if (present.every(Boolean))
       return reference
     const parent = dirname(directory)
@@ -94,26 +100,41 @@ export function drawPullRequestDiagram(document: string, provenance: PullRequest
     value = JSON.parse(document)
   }
   catch (error: unknown) {
-    return err(`the document is not JSON: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`the document is not JSON: ${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
   const parsed = safeParseGraphDoc(withProvenance(value, provenance))
-  if (!parsed.ok)
-    return err(`${parsed.error.message}${parsed.error.issues.length === 0 ? '' : `\n${formatIssues(parsed.error.issues)}`}`)
+  if (!parsed.ok) {
+    return err(`${parsed.error.message}${parsed.error.issues.length === 0
+      ? ''
+      : `\n${formatIssues(parsed.error.issues)}`}`)
+  }
   const issues = graphIntegrityIssues(parsed.value)
   if (issues.length > 0)
     return err(formatIssues(issues))
   const view = topView(parsed.value)
-  const lens = view?.lens ?? (parsed.value.lenses.includes('architecture') ? 'architecture' : parsed.value.lenses[0])
+  const lens = view?.lens ?? (parsed.value.lenses.includes('architecture')
+    ? 'architecture'
+    : parsed.value.lenses[0])
   if (lens === undefined)
     return err('the document declares no lens')
   // A document that validates but leaves the chosen lens nothing to draw is
   // the Agent's mistake to read about, never a thrown failure.
   let drawn: { svg: string }
   try {
-    drawn = render(parsed.value, { lens, theme: 'dark', ...(view === undefined ? {} : { view: view.id }) })
+    drawn = render(parsed.value, {
+      lens,
+      theme: 'dark',
+      ...(view === undefined
+        ? {}
+        : { view: view.id }),
+    })
   }
   catch (error: unknown) {
-    return err(`the document could not be drawn: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`the document could not be drawn: ${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
   return ok({ svg: drawn.svg, alt: view?.summary ?? parsed.value.summary ?? parsed.value.title })
 }
@@ -130,12 +151,16 @@ export async function readPullRequestDiagram(worktreePath: string, provenance: P
     .catch((error: unknown): Result<string | null, string> => {
       if (isMissingPath(error))
         return ok(null)
-      return err(error instanceof Error ? error.message : String(error))
+      return err(error instanceof Error
+        ? error.message
+        : String(error))
     })
   if (read._tag === 'Err')
     return { _tag: 'Invalid', reason: `the document could not be read: ${read.error}` }
   if (read.value === null)
     return { _tag: 'Absent' }
   const drawn = drawPullRequestDiagram(read.value, provenance)
-  return drawn._tag === 'Ok' ? { _tag: 'Drawn', diagram: drawn.value } : { _tag: 'Invalid', reason: drawn.error }
+  return drawn._tag === 'Ok'
+    ? { _tag: 'Drawn', diagram: drawn.value }
+    : { _tag: 'Invalid', reason: drawn.error }
 }

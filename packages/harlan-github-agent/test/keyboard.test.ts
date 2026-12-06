@@ -17,7 +17,11 @@ describe('isTypingTarget', () => {
 
 describe('overlayOpen', () => {
   it('reports an open dialog or menu from the given root', () => {
-    expect(overlayOpen({ querySelector: () => ({}) })).toBe(true)
-    expect(overlayOpen({ querySelector: () => null })).toBe(false)
+    expect(overlayOpen({
+      querySelector: () => ({}),
+    })).toBe(true)
+    expect(overlayOpen({
+      querySelector: () => null,
+    })).toBe(false)
   })
 })

@@ -46,20 +46,37 @@ export function createFindingThreadSyncController(options: {
           options.store.supersedeReviewFindingThreadSync(command, options.now().toISOString())
           continue
         }
-        const outcome = await mirrorReviewFindingThreads({ ...options.mirror, report: (_repository, result) => report(result) }, command.repositoryMapping, command.pullRequestNumber, command.headSha, command.findings, signal, () => {
+        const outcome = await mirrorReviewFindingThreads({
+          ...options.mirror,
+          report: (_repository, result) => report(result),
+        }, command.repositoryMapping, command.pullRequestNumber, command.headSha, command.findings, signal, () => {
           authorityLost = signal.aborted || !options.store.authorizeReviewFindingThreadSync(command, options.now().toISOString())
-          return authorityLost ? err('The finding thread sync lost its Publication authority.') : ok(undefined)
-        }, pull.state === 'closed' ? 'merged' : 'open', {
+          return authorityLost
+            ? err('The finding thread sync lost its Publication authority.')
+            : ok(undefined)
+        }, pull.state === 'closed'
+          ? 'merged'
+          : 'open', {
           baseRef: command.baseRef,
           ...(options.controls?.(command.repositoryMapping, pull) === true && canFileFollowUpIssue(command.repositoryMapping)
-            ? { controls: { repairOnHead: canRepairSelectedFindingOnHead(command.repositoryMapping, pull) } }
+            ? {
+                controls: {
+                  repairOnHead: canRepairSelectedFindingOnHead(command.repositoryMapping, pull),
+                },
+              }
             : {}),
           owned: new Set(command.ownedFollowUps),
           fixed: command.verifiedRepairs,
           repairStatus: command.repairStatus,
           recordInline: (receipts) => { inline = receipts },
         })
-        results.push({ repository: command.repository, number: command.pullRequestNumber, outcome: receiptSaved ? outcome : { _tag: 'Failed', message: 'The finding thread sync receipt lost its Publication lease.' } })
+        results.push({
+          repository: command.repository,
+          number: command.pullRequestNumber,
+          outcome: receiptSaved
+            ? outcome
+            : { _tag: 'Failed', message: 'The finding thread sync receipt lost its Publication lease.' },
+        })
       }
       return results
     },

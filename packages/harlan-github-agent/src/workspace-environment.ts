@@ -42,7 +42,13 @@ const REFUSED_NAMES = new Set([
   'XDG_CONFIG_HOME',
 ])
 
-const REFUSED_PREFIXES = ['DYLD_', 'GIT_', 'LD_', 'OPENCODE_', 'CODEX_']
+const REFUSED_PREFIXES = [
+  'DYLD_',
+  'GIT_',
+  'LD_',
+  'OPENCODE_',
+  'CODEX_',
+]
 
 /** Reads a `.env` file, the way the repository's tooling would. */
 export function parseEnvironmentFile(text: string): Record<string, string> {
@@ -93,7 +99,9 @@ export function parseEnvironmentFile(text: string): Record<string, string> {
  */
 function readEnvironmentValues(path: string): Record<string, string> {
   try {
-    return statSync(path).isFile() ? parseEnvironmentFile(readFileSync(path, 'utf8')) : {}
+    return statSync(path).isFile()
+      ? parseEnvironmentFile(readFileSync(path, 'utf8'))
+      : {}
   }
   catch {
     // An unreadable .env is the same as none: the turn still runs.
@@ -117,7 +125,9 @@ export function dailyCheckinDirectory(base: NodeJS.ProcessEnv, taskId?: string):
     return undefined
   const stateHome = base.XDG_STATE_HOME && isAbsolute(base.XDG_STATE_HOME)
     ? base.XDG_STATE_HOME
-    : base.HOME && isAbsolute(base.HOME) ? join(base.HOME, '.local', 'state') : undefined
+    : base.HOME && isAbsolute(base.HOME)
+      ? join(base.HOME, '.local', 'state')
+      : undefined
   if (!stateHome)
     throw new Error('Daily check-in needs an absolute HOME or XDG_STATE_HOME.')
   return join(stateHome, routine[3]!, routine[1]!, routine[2]!)
@@ -144,5 +154,11 @@ export function workspaceEnvironment(base: NodeJS.ProcessEnv, workspace: string,
     : repositoryPath
   if (Object.keys(values).length === 0 && PATH === base.PATH)
     return base
-  return { ...base, ...values, ...(PATH === undefined ? {} : { PATH }) }
+  return {
+    ...base,
+    ...values,
+    ...(PATH === undefined
+      ? {}
+      : { PATH }),
+  }
 }

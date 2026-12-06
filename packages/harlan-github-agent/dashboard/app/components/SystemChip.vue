@@ -14,11 +14,15 @@ const chip = computed(() => systemChipState(snapshot.value, now.value, lastLiveA
 const tone = computed(() => {
   if (chip.value._tag === 'Incident' || chip.value._tag === 'RepairRecovery')
     return 'error'
-  return chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired' ? 'warning' : 'neutral'
+  return chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired'
+    ? 'warning'
+    : 'neutral'
 })
 
 const incidentLabel = computed(() => chip.value._tag === 'Incident'
-  ? `${chip.value.incidents} ${chip.value.incidents === 1 ? 'Incident' : 'Incidents'}`
+  ? `${chip.value.incidents} ${chip.value.incidents === 1
+    ? 'Incident'
+    : 'Incidents'}`
   : undefined)
 const recoveryLabel = computed(() => chip.value._tag === 'RepairRecovery'
   ? `Repair recovery: ${chip.value.repairs}`

@@ -34,9 +34,14 @@ export async function replayTriage(input: TriageReplayInput, classification: Cla
   if (classification === null)
     return { _tag: 'Unavailable' }
   const result = await classification.classify({
-    state: { title: input.title, changedFiles: input.files.map(file => file.path).slice(0, 300) },
+    state: {
+      title: input.title,
+      changedFiles: input.files.map(file => file.path).slice(0, 300),
+    },
     questions: proseOnlyQuestions(),
-    ...(signal === undefined ? {} : { signal }),
+    ...(signal === undefined
+      ? {}
+      : { signal }),
   })
   if (result._tag === 'Err')
     return { _tag: 'Unavailable' }
@@ -114,7 +119,9 @@ export function summariseBand(replays: Array<{ replay: TriageReplay, stored: Tri
     unavailable,
     reviewsAdded,
     skipsAdded,
-    skipPrecision: skipTotal === 0 ? null : Math.round((skipAgreed / skipTotal) * 100) / 100,
+    skipPrecision: skipTotal === 0
+      ? null
+      : Math.round((skipAgreed / skipTotal) * 100) / 100,
   }
 }
 
@@ -129,7 +136,9 @@ export const TRIAGE_BANDS = [0.5, 0.6, 0.7, 0.8, 0.9, 0.95] as const
 export function suggestBand(replays: Array<{ replay: TriageReplay, stored: TriageReplayInput['stored'] }>): TriageBandSummary {
   const summaries = TRIAGE_BANDS.map(band => summariseBand(replays, band))
   const safe = summaries.filter(summary => summary.skipsAdded === 0)
-  const pool = safe.length > 0 ? safe : summaries
+  const pool = safe.length > 0
+    ? safe
+    : summaries
   return pool.reduce((best, candidate) => {
     if (candidate.agreed > best.agreed)
       return candidate
@@ -201,7 +210,9 @@ export async function replayStoredTriage(input: {
     }
     for (const band of TRIAGE_BANDS) {
       const summary = summariseBand(replays, band)
-      input.log(`Threshold ${band}: ${summary.agreed} matched, ${summary.reviewsAdded} additional reviews, ${summary.skipsAdded} reviews skipped${summary.skipPrecision === null ? '' : `, skip precision ${summary.skipPrecision}`}.`)
+      input.log(`Threshold ${band}: ${summary.agreed} matched, ${summary.reviewsAdded} additional reviews, ${summary.skipsAdded} reviews skipped${summary.skipPrecision === null
+        ? ''
+        : `, skip precision ${summary.skipPrecision}`}.`)
     }
     // Accuracy within probability bands, the check a threshold choice needs:
     // it shows where the model knows and where it guesses.
@@ -216,7 +227,9 @@ export async function replayStoredTriage(input: {
         entry.correct += 1
       buckets.set(bucket, entry)
     }
-    for (const [bucket, entry] of [...buckets.entries()].sort(([left], [right]) => left.localeCompare(right)))
+    for (const [bucket, entry] of [
+      ...buckets.entries(),
+    ].sort(([left], [right]) => left.localeCompare(right)))
       input.log(`Confidence ${bucket}: ${entry.correct}/${entry.total} agreed with the stored decision.`)
     const suggestion = suggestBand(replays)
     if (suggestion.classified < 100)
@@ -283,14 +296,24 @@ export function summariseIssueBand(replays: IssueTriageReplay[], band: number): 
       agreed += 1
     }
   }
-  return { band, agreed, unavailable, readyStalled, routedAsStored }
+  return {
+    band,
+    agreed,
+    unavailable,
+    readyStalled,
+    routedAsStored,
+  }
 }
 
 export function suggestIssueBand(replays: IssueTriageReplay[]): IssueBandSummary {
   const summaries = TRIAGE_BANDS.map(band => summariseIssueBand(replays, band))
   const safe = summaries.filter(summary => summary.readyStalled === 0)
-  const pool = safe.length > 0 ? safe : summaries
-  return pool.reduce((best, candidate) => (candidate.agreed > best.agreed ? candidate : best))
+  const pool = safe.length > 0
+    ? safe
+    : summaries
+  return pool.reduce((best, candidate) => (candidate.agreed > best.agreed
+    ? candidate
+    : best))
 }
 
 export interface StoredIssueTriageReplaySummary {

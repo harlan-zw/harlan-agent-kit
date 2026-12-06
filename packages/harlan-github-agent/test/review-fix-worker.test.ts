@@ -16,34 +16,61 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: { number: 1, limit: 3, prior: [] },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The parser drops buffered bytes.',
-      nextAction: 'Preserve all buffered bytes.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        location: { path: 'src/parser.ts', line: 42 },
-        proof: 'A split UTF-8 sequence loses its first byte.',
-        regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
+        summary: 'The parser drops buffered bytes.',
+        nextAction: 'Preserve all buffered bytes.',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          location: { path: 'src/parser.ts', line: 42 },
+          proof: 'A split UTF-8 sequence loses its first byte.',
+          regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+        },
       },
-    }]
+    ]
     const capture: ProviderCapture = { requests: [] }
     let committedMessage = ''
 
     const result = await createReviewFixWorker({
       github: {
-        getFailedJobContext: () => Promise.resolve(ok({ runId: 42, jobName: 'test', failedStep: 'focused test', logTail: ['Private controller log: missing generated inputs'], execution: [{ run: 'pnpm dev:prepare', shell: 'bash -e {0}', workingDirectory: 'packages/site' }] })),
+        getFailedJobContext: () => Promise.resolve(ok({
+          runId: 42,
+          jobName: 'test',
+          failedStep: 'focused test',
+          logTail: ['Private controller log: missing generated inputs'],
+          execution: [
+            { run: 'pnpm dev:prepare', shell: 'bash -e {0}', workingDirectory: 'packages/site' },
+          ],
+        })),
         findOpenPullRequestForBranch: () => Promise.resolve(ok(null)),
         getPullRequestReviewSnapshot: () => Promise.resolve(ok({
           baseChecks: { _tag: 'Available', checks: [] },
           body: '',
-          checks: { _tag: 'Available', checks: [{ id: 42, name: 'test', status: 'completed', conclusion: 'failure', failure: { _tag: 'StepFailed' }, source: { _tag: 'CheckRun', appId: 15368 } }] },
+          checks: {
+            _tag: 'Available',
+            checks: [
+              {
+                id: 42,
+                name: 'test',
+                status: 'completed',
+                conclusion: 'failure',
+                failure: { _tag: 'StepFailed' },
+                source: { _tag: 'CheckRun', appId: 15368 },
+              },
+            ],
+          },
           comments: [],
           priorAutomatedReview: { _tag: 'None' },
           pullRequest,
@@ -59,7 +86,9 @@ describe('review fix Worker', () => {
         checks: ['Compared the description with the head diff.'],
         commitMessage: 'fix(parser): preserve buffered bytes',
       }), capture)),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => findings,
         recordRepairReport: () => true,
@@ -89,7 +118,10 @@ describe('review fix Worker', () => {
     expect(result).toEqual(ok({
       _tag: 'ActionRequired',
       reason: 'Repair produced no file changes. Update the pull request description to match the severity routing.',
-      evidence: JSON.stringify({ findings, checks: ['Compared the description with the head diff.'] }),
+      evidence: JSON.stringify({
+        findings,
+        checks: ['Compared the description with the head diff.'],
+      }),
       usage: { _tag: 'Unavailable' },
     }))
     expect(committedMessage).toBe('')
@@ -99,59 +131,127 @@ describe('review fix Worker', () => {
 
   it.each([
     { merged: false, outcome: 'repaired', existing: false },
-    { merged: false, outcome: 'repaired', existing: false, pickup: true },
-    { merged: false, outcome: 'disputed', existing: false, pickup: true },
-    { merged: false, outcome: 'repaired', existing: false, ownerRequest: true },
-    { merged: false, outcome: 'disputed', existing: false, ownerRequest: true },
+    {
+      merged: false,
+      outcome: 'repaired',
+      existing: false,
+      pickup: true,
+    },
+    {
+      merged: false,
+      outcome: 'disputed',
+      existing: false,
+      pickup: true,
+    },
+    {
+      merged: false,
+      outcome: 'repaired',
+      existing: false,
+      ownerRequest: true,
+    },
+    {
+      merged: false,
+      outcome: 'disputed',
+      existing: false,
+      ownerRequest: true,
+    },
     { merged: true, outcome: 'repaired', existing: false },
     { merged: true, outcome: 'disputed', existing: false },
     { merged: true, outcome: 'blocked', existing: false },
     { merged: true, outcome: 'repaired', existing: true },
-    { merged: true, outcome: 'repaired', existing: false, pickup: true },
-    { merged: true, outcome: 'disputed', existing: false, pickup: true },
-    { merged: true, outcome: 'repaired', existing: true, pickup: true },
+    {
+      merged: true,
+      outcome: 'repaired',
+      existing: false,
+      pickup: true,
+    },
+    {
+      merged: true,
+      outcome: 'disputed',
+      existing: false,
+      pickup: true,
+    },
+    {
+      merged: true,
+      outcome: 'repaired',
+      existing: true,
+      pickup: true,
+    },
   ])('repairs stored findings: %j', async ({ merged, outcome, existing, pickup, ownerRequest }) => {
-    const pullRequest = pullRequestItem({ mergeState: 'clean', ...(merged ? { state: 'closed', mergedAt: '2026-08-13T00:59:00.000Z' } as const : {}) })
-    const mapping = repositoryMapping({ ownership: ownerRequest ? 'owned' : 'maintained' })
+    const pullRequest = pullRequestItem({
+      mergeState: 'clean',
+      ...(merged
+        ? { state: 'closed', mergedAt: '2026-08-13T00:59:00.000Z' } as const
+        : {}),
+    })
+    const mapping = repositoryMapping({
+      ownership: ownerRequest ? 'owned' : 'maintained',
+    })
     const task: ClaimedReviewFixTask = {
       id: 'repair-task',
       kind: 'review_fix',
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: { number: 1, limit: 3, prior: [] },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The parser drops buffered bytes.',
-      nextAction: 'Preserve all buffered bytes.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        location: { path: 'src/parser.ts', line: 42 },
-        proof: 'A split UTF-8 sequence loses its first byte.',
-        regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
-      },
-    }]
-    if (pickup) {
-      task.pickup = { _tag: 'LoggedFinding', ...(merged ? {} : { target: 'head' as const }), finding: {
-        _tag: 'Logged',
-        impact: 40,
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
         summary: 'The parser drops buffered bytes.',
-        details: { fingerprint: 'f'.repeat(64), identity: 'buffered bytes', location: { path: 'src/parser.ts', line: 42 }, proof: 'Split one UTF-8 sequence across two chunks and observe dropped bytes.' },
-      } }
+        nextAction: 'Preserve all buffered bytes.',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          location: { path: 'src/parser.ts', line: 42 },
+          proof: 'A split UTF-8 sequence loses its first byte.',
+          regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+        },
+      },
+    ]
+    if (pickup) {
+      task.pickup = {
+        _tag: 'LoggedFinding',
+        ...(merged
+          ? {}
+          : { target: 'head' as const }),
+        finding: {
+          _tag: 'Logged',
+          impact: 40,
+          summary: 'The parser drops buffered bytes.',
+          details: {
+            fingerprint: 'f'.repeat(64),
+            identity: 'buffered bytes',
+            location: { path: 'src/parser.ts', line: 42 },
+            proof: 'Split one UTF-8 sequence across two chunks and observe dropped bytes.',
+          },
+        },
+      }
     }
-    if (ownerRequest)
-      task.request = { _tag: 'OwnerComment', instruction: 'Change trailingSlash to false.', requestedBy: 'harlan-zw', requestId: 'comment:42' }
+    if (ownerRequest) {
+      task.request = {
+        _tag: 'OwnerComment',
+        instruction: 'Change trailingSlash to false.',
+        requestedBy: 'harlan-zw',
+        requestId: 'comment:42',
+      }
+    }
     const capture: ProviderCapture = { requests: [] }
     let committedMessage = ''
 
     const result = await createReviewFixWorker({
       github: {
-        findOpenPullRequestForBranch: () => Promise.resolve(ok(existing ? { number: 25, url: 'https://github.com/harlan-zw/example/pull/25' } : null)),
+        findOpenPullRequestForBranch: () => Promise.resolve(ok(existing
+          ? { number: 25, url: 'https://github.com/harlan-zw/example/pull/25' }
+          : null)),
         getPullRequestReviewSnapshot: () => Promise.resolve(ok({
           baseChecks: { _tag: 'Available', checks: [] },
           body: '',
@@ -171,12 +271,16 @@ describe('review fix Worker', () => {
         checks: ['pnpm vitest run test/parser.test.ts'],
         commitMessage: 'fix(parser): preserve buffered bytes',
       }), capture)),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => {
           if (pickup)
             throw new Error('Selected finding work must use its sealed scope.')
-          return ownerRequest ? [] : findings
+          return ownerRequest
+            ? []
+            : findings
         },
         recordRepairReport: () => true,
         getWorkerSession: () => 'review-session-must-not-resume',
@@ -187,7 +291,11 @@ describe('review fix Worker', () => {
       },
       validateMapping: () => Promise.resolve(ok(mapping)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/repair-worktree', baseSha: pullRequest.baseSha, headSha: merged ? pullRequest.baseSha : pullRequest.headSha })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/repair-worktree',
+          baseSha: pullRequest.baseSha,
+          headSha: merged ? pullRequest.baseSha : pullRequest.headSha,
+        })),
         verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 2 })),
         commit: (_task, _workspace, _patch, message) => {
           committedMessage = message
@@ -203,7 +311,11 @@ describe('review fix Worker', () => {
     }).run(task, new AbortController().signal)
 
     if (existing || outcome !== 'repaired') {
-      expect(result).toMatchObject(ok({ _tag: outcome === 'blocked' || ownerRequest || !merged ? 'ActionRequired' : 'Completed' }))
+      expect(result).toMatchObject(ok({
+        _tag: outcome === 'blocked' || ownerRequest || !merged
+          ? 'ActionRequired'
+          : 'Completed',
+      }))
       expect(committedMessage).toBe('')
       if (existing)
         expect(capture.requests).toEqual([])
@@ -212,14 +324,20 @@ describe('review fix Worker', () => {
     expect(result).toEqual(ok({
       _tag: 'Publish',
       usage: { _tag: 'Unavailable' },
-      publication: expect.objectContaining({ _tag: merged ? 'OpenPullRequest' : 'UpdatePullRequest', taskKind: 'review_fix', expectedHeadSha: merged ? pullRequest.baseSha : pullRequest.headSha }),
+      publication: expect.objectContaining({
+        _tag: merged ? 'OpenPullRequest' : 'UpdatePullRequest',
+        taskKind: 'review_fix',
+        expectedHeadSha: merged ? pullRequest.baseSha : pullRequest.headSha,
+      }),
     }))
     expect(committedMessage).toBe('fix(parser): preserve buffered bytes')
-    expect(capture.requests).toEqual([expect.objectContaining({
-      sessionId: null,
-      model: 'gpt-6.1-sol',
-      prompt: expect.stringContaining(ownerRequest ? 'Change trailingSlash to false.' : 'Split one UTF-8 sequence across two chunks'),
-    })])
+    expect(capture.requests).toEqual([
+      expect.objectContaining({
+        sessionId: null,
+        model: 'gpt-6.1-sol',
+        prompt: expect.stringContaining(ownerRequest ? 'Change trailingSlash to false.' : 'Split one UTF-8 sequence across two chunks'),
+      }),
+    ])
     if (ownerRequest) {
       expect(capture.requests[0]?.prompt).toContain('Remove changes and tests that the requested approach replaces.')
       return
@@ -239,34 +357,43 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-2',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: {
         number: 2,
         limit: 3,
-        prior: [{
-          number: 1,
-          revisionId: 'revision-1',
-          commitSha: 'a'.repeat(40),
-          summary: 'Widened the parser guard.',
-          checks: ['pnpm vitest run test/parser.test.ts'],
-          findings: ['The parser drops buffered bytes.'],
-        }],
+        prior: [
+          {
+            number: 1,
+            revisionId: 'revision-1',
+            commitSha: 'a'.repeat(40),
+            summary: 'Widened the parser guard.',
+            checks: ['pnpm vitest run test/parser.test.ts'],
+            findings: ['The parser drops buffered bytes.'],
+          },
+        ],
       },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The parser drops buffered bytes.',
-      nextAction: 'Preserve all buffered bytes.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        location: { path: 'src/parser.ts', line: 42 },
-        proof: 'A split UTF-8 sequence still loses its first byte after the widened guard.',
-        regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
+        summary: 'The parser drops buffered bytes.',
+        nextAction: 'Preserve all buffered bytes.',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          location: { path: 'src/parser.ts', line: 42 },
+          proof: 'A split UTF-8 sequence still loses its first byte after the widened guard.',
+          regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+        },
       },
-    }]
+    ]
     const capture: ProviderCapture = { requests: [] }
     const reports: Array<{ summary: string, checks: string[] }> = []
 
@@ -292,7 +419,9 @@ describe('review fix Worker', () => {
         checks: ['pnpm vitest run test/parser.test.ts'],
         commitMessage: 'fix(parser): buffer partial sequences',
       }), capture)),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => findings,
         getWorkerSession: () => null,
@@ -319,13 +448,21 @@ describe('review fix Worker', () => {
       },
     }).run(task, new AbortController().signal)
 
-    expect(result).toMatchObject({ _tag: 'Ok', value: { _tag: 'Publish' } })
+    expect(result).toMatchObject({
+      _tag: 'Ok',
+      value: { _tag: 'Publish' },
+    })
     const prompt = capture.requests[0]?.prompt ?? ''
     expect(prompt).toContain('This is Repair round 2 of 3.')
     expect(prompt).toContain(`Round 1 published commit ${'a'.repeat(40)}.`)
     expect(prompt).toContain('Its Repair Agent reported: Widened the parser guard.')
     expect(prompt).toContain('Treat every earlier approach as rejected.')
-    expect(reports).toEqual([{ summary: 'Buffered the partial sequence across chunks.', checks: ['pnpm vitest run test/parser.test.ts'] }])
+    expect(reports).toEqual([
+      {
+        summary: 'Buffered the partial sequence across chunks.',
+        checks: ['pnpm vitest run test/parser.test.ts'],
+      },
+    ])
   })
 
   it.each([
@@ -360,23 +497,30 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: { number: 1, limit: 3, prior: [] },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The history query has no limit.',
-      nextAction: 'Limit the history query.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        location: { path: 'src/store.ts', line: 42 },
-        proof: 'The false branch omits LIMIT 100.',
-        regressionTest: 'Seed old history and assert only 100 rows are read.',
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
+        summary: 'The history query has no limit.',
+        nextAction: 'Limit the history query.',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          location: { path: 'src/store.ts', line: 42 },
+          proof: 'The false branch omits LIMIT 100.',
+          regressionTest: 'Seed old history and assert only 100 rows are read.',
+        },
       },
-    }]
+    ]
     const reruns: unknown[] = []
     const requests: ProviderCapture = { requests: [] }
     const valid = JSON.stringify({
@@ -408,12 +552,19 @@ describe('review fix Worker', () => {
           requests.requests.push(request)
           return (async function* () {
             yield { _tag: 'SessionStarted' as const, sessionId: 'repair-session' }
-            yield { _tag: 'Message' as const, text: requests.requests.length === 1 ? response ?? valid : valid }
+            yield {
+              _tag: 'Message' as const,
+              text: requests.requests.length === 1
+                ? response ?? valid
+                : valid,
+            }
             yield { _tag: 'TurnCompleted' as const }
           })()
         },
       }),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => findings,
         recordRepairReport: () => true,
@@ -438,18 +589,25 @@ describe('review fix Worker', () => {
       _tag: 'ActionRequired',
       usage: { _tag: 'Unavailable' },
       reason: 'Repair disputed the finding. One fresh Review was queued: The false branch already adds LIMIT 100.',
-      evidence: JSON.stringify({ findings, checks: ['pnpm vitest run test/dashboard-history-limit.test.ts'] }),
+      evidence: JSON.stringify({
+        findings,
+        checks: ['pnpm vitest run test/dashboard-history-limit.test.ts'],
+      }),
     }))
-    expect(reruns).toEqual([{
-      repository: mapping.github,
-      pullRequestNumber: pullRequest.number,
-      revisionId: task.revisionId,
-      requestId: expect.stringMatching(/^repair-dispute:repair-task-disputed:[0-9a-f]{64}$/),
-      source: 'repair_dispute',
-      requestedBy: 'review_fix',
-      at: '2026-08-13T01:00:00.000Z',
-    }])
-    expect(requests.requests).toHaveLength(rejection === null ? 1 : 2)
+    expect(reruns).toEqual([
+      {
+        repository: mapping.github,
+        pullRequestNumber: pullRequest.number,
+        revisionId: task.revisionId,
+        requestId: expect.stringMatching(/^repair-dispute:repair-task-disputed:[0-9a-f]{64}$/),
+        source: 'repair_dispute',
+        requestedBy: 'review_fix',
+        at: '2026-08-13T01:00:00.000Z',
+      },
+    ])
+    expect(requests.requests).toHaveLength(rejection === null
+      ? 1
+      : 2)
     expect(requests.requests[0]?.sessionId).toBeNull()
     if (rejection !== null) {
       expect(requests.requests[1]?.sessionId).toBe('repair-session')
@@ -468,7 +626,12 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
@@ -499,7 +662,10 @@ describe('review fix Worker', () => {
     const run = async (findings: ReviewFinding[]) => {
       const reruns: string[] = []
       await createReviewFixWorker({
-        github: { findOpenPullRequestForBranch: () => Promise.resolve(ok(null)), getPullRequestReviewSnapshot: snapshot },
+        github: {
+          findOpenPullRequestForBranch: () => Promise.resolve(ok(null)),
+          getPullRequestReviewSnapshot: snapshot,
+        },
         now: () => new Date('2026-08-13T01:00:00.000Z'),
         runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
           outcome: 'disputed',
@@ -507,7 +673,9 @@ describe('review fix Worker', () => {
           checks: [],
           commitMessage: '',
         }))),
-        status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+        status: {
+          publishRepair: () => Promise.resolve(ok(undefined)),
+        },
         store: {
           getReviewFixFindings: () => findings,
           recordRepairReport: () => true,
@@ -530,9 +698,15 @@ describe('review fix Worker', () => {
       return reruns
     }
 
-    const firstDispute = await run([openFinding('a'.repeat(64))])
-    const repeatedDispute = await run([openFinding('a'.repeat(64))])
-    const secondDispute = await run([openFinding('b'.repeat(64))])
+    const firstDispute = await run([
+      openFinding('a'.repeat(64)),
+    ])
+    const repeatedDispute = await run([
+      openFinding('a'.repeat(64)),
+    ])
+    const secondDispute = await run([
+      openFinding('b'.repeat(64)),
+    ])
 
     expect(firstDispute[0]).toMatch(/^repair-dispute:repair-task-disputed:[0-9a-f]{64}$/)
     expect(secondDispute[0]).not.toBe(firstDispute[0])
@@ -548,23 +722,30 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: { number: 1, limit: 3, prior: [] },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The history query has no limit.',
-      nextAction: 'Limit the history query.',
-      details: {
-        fingerprint: 'b'.repeat(64),
-        location: { path: 'src/store.ts', line: 42 },
-        proof: 'The false branch omits LIMIT 100.',
-        regressionTest: null,
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
+        summary: 'The history query has no limit.',
+        nextAction: 'Limit the history query.',
+        details: {
+          fingerprint: 'b'.repeat(64),
+          location: { path: 'src/store.ts', line: 42 },
+          proof: 'The false branch omits LIMIT 100.',
+          regressionTest: null,
+        },
       },
-    }]
+    ]
 
     const result = await createReviewFixWorker({
       github: {
@@ -588,12 +769,17 @@ describe('review fix Worker', () => {
         checks: [],
         commitMessage: '',
       }))),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => findings,
         recordRepairReport: () => true,
         getWorkerSession: () => null,
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'DisputeCapReached' } }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'DisputeCapReached' },
+        }),
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
         updateAgentProgress: () => true,
@@ -623,23 +809,30 @@ describe('review fix Worker', () => {
       repository: mapping.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest,
       rounds: { number: 1, limit: 3, prior: [] },
     }
-    const findings: ReviewFinding[] = [{
-      _tag: 'Open',
-      summary: 'The parser drops buffered bytes.',
-      nextAction: 'Preserve all buffered bytes.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        location: { path: 'src/parser.ts', line: 42 },
-        proof: 'A split UTF-8 sequence loses its first byte.',
-        regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+    const findings: ReviewFinding[] = [
+      {
+        _tag: 'Open',
+        summary: 'The parser drops buffered bytes.',
+        nextAction: 'Preserve all buffered bytes.',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          location: { path: 'src/parser.ts', line: 42 },
+          proof: 'A split UTF-8 sequence loses its first byte.',
+          regressionTest: 'Split one UTF-8 sequence across two chunks and assert the original string.',
+        },
       },
-    }]
+    ]
     const capture: ProviderCapture = { requests: [] }
 
     const result = await createReviewFixWorker({
@@ -664,7 +857,9 @@ describe('review fix Worker', () => {
         checks: [],
         commitMessage: '',
       }), capture)),
-      status: { publishRepair: () => Promise.resolve(ok(undefined)) },
+      status: {
+        publishRepair: () => Promise.resolve(ok(undefined)),
+      },
       store: {
         getReviewFixFindings: () => findings,
         recordRepairReport: () => true,

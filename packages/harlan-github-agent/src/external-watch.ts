@@ -54,17 +54,25 @@ function defaultIssueRequest(repository: string, number: number, signal?: AbortS
     owner,
     repo,
     issue_number: number,
-    ...(signal === undefined ? {} : { request: { signal } }),
+    ...(signal === undefined
+      ? {}
+      : {
+          request: { signal },
+        }),
   }).then(({ data }) => ({
     number: data.number,
-    state: data.state === 'closed' ? 'closed' : 'open',
+    state: data.state === 'closed'
+      ? 'closed'
+      : 'open',
     title: data.title,
     author: data.user?.login ?? 'ghost',
     url: data.html_url,
     createdAt: data.created_at,
     updatedAt: data.updated_at,
     isPullRequest: data.pull_request !== undefined,
-    ...(data.user?.type === undefined ? {} : { authorType: data.user.type }),
+    ...(data.user?.type === undefined
+      ? {}
+      : { authorType: data.user.type }),
   }))
 }
 
@@ -76,17 +84,25 @@ function defaultIssueListRequest(repository: string, signal?: AbortSignal): Prom
     repo,
     state: 'open',
     per_page: 100,
-    ...(signal === undefined ? {} : { request: { signal } }),
+    ...(signal === undefined
+      ? {}
+      : {
+          request: { signal },
+        }),
   }).then(issues => issues.map(issue => ({
     number: issue.number,
-    state: issue.state === 'closed' ? 'closed' : 'open',
+    state: issue.state === 'closed'
+      ? 'closed'
+      : 'open',
     title: issue.title,
     author: issue.user?.login ?? 'ghost',
     url: issue.html_url,
     createdAt: issue.created_at,
     updatedAt: issue.updated_at,
     isPullRequest: issue.pull_request !== undefined,
-    ...(issue.user?.type === undefined ? {} : { authorType: issue.user.type }),
+    ...(issue.user?.type === undefined
+      ? {}
+      : { authorType: issue.user.type }),
   })))
 }
 
@@ -113,20 +129,23 @@ function issueItem(repository: string, issue: PublicIssueSnapshot): GitHubIssueI
 export function createExternalWatchController(options: ExternalWatchControllerOptions): ExternalWatchController {
   const requestIssue = options.requestIssue ?? defaultIssueRequest
   const requestIssues = options.requestIssues ?? defaultIssueListRequest
-  const states = new Map<string, { repository: RepositoryStatus, items: ItemSummary[] }>(options.watches.map(watch => [watch.github, {
-    repository: {
-      github: watch.github,
-      enabled: true,
-      writesEnabled: false,
-      ownership: 'external' as const,
-      lastAttemptAt: null,
-      lastSuccessAt: null,
-      paused: false,
-      lastError: null,
-      subjectCount: 0,
+  const states = new Map<string, { repository: RepositoryStatus, items: ItemSummary[] }>(options.watches.map(watch => [
+    watch.github,
+    {
+      repository: {
+        github: watch.github,
+        enabled: true,
+        writesEnabled: false,
+        ownership: 'external' as const,
+        lastAttemptAt: null,
+        lastSuccessAt: null,
+        paused: false,
+        lastError: null,
+        subjectCount: 0,
+      },
+      items: [] as ItemSummary[],
     },
-    items: [] as ItemSummary[],
-  }]))
+  ]))
 
   const poll: ExternalWatchController['poll'] = async signal => Promise.all(options.watches.map(async (watch) => {
     const at = options.now().toISOString()
@@ -149,7 +168,12 @@ export function createExternalWatchController(options: ExternalWatchControllerOp
             const subject = issueItem(watch.github, issue)
             const revisionId = createHash('sha256').update(JSON.stringify(subject)).digest('hex')
             // An external watch never queues work, so it is never dismissible.
-            return { ...subject, revisionId, observedAt: at, dismissed: false }
+            return {
+              ...subject,
+              revisionId,
+              observedAt: at,
+              dismissed: false,
+            }
           })
         current.items = subjects
         current.repository = {
@@ -161,7 +185,9 @@ export function createExternalWatchController(options: ExternalWatchControllerOp
         return { repository: watch.github, subjects: subjects.length }
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : 'Public GitHub request failed.'
+        const message = error instanceof Error
+          ? error.message
+          : 'Public GitHub request failed.'
         current.repository = { ...current.repository, lastError: message }
         return { repository: watch.github, subjects: current.items.length, error: message }
       })
@@ -170,8 +196,12 @@ export function createExternalWatchController(options: ExternalWatchControllerOp
   return {
     poll,
     snapshot: () => ({
-      repositories: [...states.values()].map(state => state.repository),
-      items: [...states.values()].flatMap(state => state.items),
+      repositories: [
+        ...states.values(),
+      ].map(state => state.repository),
+      items: [
+        ...states.values(),
+      ].flatMap(state => state.items),
     }),
   }
 }
@@ -190,10 +220,15 @@ export function createReloadableExternalWatchController(options: ExternalWatchCo
       if (failed?.error !== undefined)
         return err(`${failed.repository}: ${failed.error}`)
       active = candidate
-      return ok({ repositories: results.length, issues: results.reduce((count, result) => count + result.subjects, 0) })
+      return ok({
+        repositories: results.length,
+        issues: results.reduce((count, result) => count + result.subjects, 0),
+      })
     }
     const prior = pending
-    const result = prior === null ? run() : prior.then(run, run)
+    const result = prior === null
+      ? run()
+      : prior.then(run, run)
     const tail = result.finally(() => {
       if (pending === tail)
         pending = null
@@ -213,7 +248,10 @@ export function mergeExternalWatchSnapshot(snapshot: DashboardSnapshot, external
   const repositories = new Set(snapshot.repositories.map(repository => repository.github.toLowerCase()))
   const watchErrors = new Map(external.repositories
     .filter((repository): repository is RepositoryStatus & { lastError: string } => repository.lastError !== null)
-    .map(repository => [repository.github.toLowerCase(), repository.lastError]))
+    .map(repository => [
+      repository.github.toLowerCase(),
+      repository.lastError,
+    ]))
   const externalRepositories = external.repositories.filter(repository => !repositories.has(repository.github.toLowerCase()))
   const subjects = new Set(snapshot.items.map(subject => `${subject.repository.toLowerCase()}:${subject.kind}:${subject.number}`))
   const externalItems = external.items.filter(subject => !subjects.has(`${subject.repository.toLowerCase()}:${subject.kind}:${subject.number}`))
@@ -221,12 +259,22 @@ export function mergeExternalWatchSnapshot(snapshot: DashboardSnapshot, external
   // failed watch would otherwise vanish with the dropped external row.
   const maintainedWithWatchErrors = snapshot.repositories.map((repository) => {
     const watchError = watchErrors.get(repository.github.toLowerCase())
-    return watchError === undefined || repository.lastError !== null ? repository : { ...repository, lastError: watchError }
+    return watchError === undefined || repository.lastError !== null
+      ? repository
+      : { ...repository, lastError: watchError }
   })
   return {
     ...snapshot,
-    status: snapshot.status === 'ready' && external.repositories.some(repository => repository.lastError !== null) ? 'degraded' : snapshot.status,
-    repositories: [...maintainedWithWatchErrors, ...externalRepositories].sort((left, right) => left.github.localeCompare(right.github)),
-    items: [...snapshot.items, ...externalItems],
+    status: snapshot.status === 'ready' && external.repositories.some(repository => repository.lastError !== null)
+      ? 'degraded'
+      : snapshot.status,
+    repositories: [
+      ...maintainedWithWatchErrors,
+      ...externalRepositories,
+    ].sort((left, right) => left.github.localeCompare(right.github)),
+    items: [
+      ...snapshot.items,
+      ...externalItems,
+    ],
   }
 }

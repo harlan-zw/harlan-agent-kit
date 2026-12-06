@@ -48,10 +48,23 @@ ${JSON.stringify(evidence)}`
 }
 
 type Read = (path: string) => Promise<Result<unknown, string>>
-const workflowRunFields = ['id', 'name', 'path', 'head_sha', 'head_branch', 'status', 'conclusion', 'html_url', 'created_at', 'updated_at']
+const workflowRunFields = [
+  'id',
+  'name',
+  'path',
+  'head_sha',
+  'head_branch',
+  'status',
+  'conclusion',
+  'html_url',
+  'created_at',
+  'updated_at',
+]
 
 function metadataList(value: unknown, key: string): unknown {
-  return typeof value === 'object' && value !== null && key in value ? (value as Record<string, unknown>)[key] : null
+  return typeof value === 'object' && value !== null && key in value
+    ? (value as Record<string, unknown>)[key]
+    : null
 }
 
 function section(input: unknown, fields: readonly string[], excludePullRequests = false): Section {
@@ -61,11 +74,25 @@ function section(input: unknown, fields: readonly string[], excludePullRequests 
     return { _tag: 'Unavailable', reason: 'GitHub returned an invalid metadata entry.' }
   const entries: Record<string, unknown>[] = input.filter(value => !excludePullRequests || !('pull_request' in value))
   const identity = fields[0]!
-  if (entries.some(value => ['number', 'id'].includes(identity) ? typeof value[identity] !== 'number' || !Number.isSafeInteger(value[identity]) || (value[identity] as number) <= 0 : typeof value[identity] !== 'string'))
+  if (entries.some(value => ['number', 'id'].includes(identity)
+    ? typeof value[identity] !== 'number' || !Number.isSafeInteger(value[identity]) || (value[identity] as number) <= 0
+    : typeof value[identity] !== 'string')) {
     return { _tag: 'Unavailable', reason: 'GitHub returned an invalid metadata identity.' }
+  }
   const selected = entries.slice(0, maximumEntries).map((value: Record<string, unknown>) => Object.fromEntries(fields.flatMap<[string, string | number | null]>((field) => {
     const item = value[field]
-    return typeof item === 'string' ? [[field, safeText(item)]] : typeof item === 'number' || item === null ? [[field, item]] : []
+    return typeof item === 'string'
+      ? [
+          [
+            field,
+            safeText(item),
+          ],
+        ]
+      : typeof item === 'number' || item === null
+        ? [
+            [field, item],
+          ]
+        : []
   })))
   while (JSON.stringify(selected).length > 6_000)
     selected.pop()
@@ -78,27 +105,43 @@ function ownershipBody(body: unknown): OwnershipBody {
   if (typeof body !== 'string')
     return { _tag: 'Unavailable', reason: 'GitHub did not supply this body.' }
   const text = redactSecrets(body)
-  return { _tag: text.length > 3_000 ? 'Truncated' : 'Complete', text: text.slice(0, 3_000) }
+  return {
+    _tag: text.length > 3_000
+      ? 'Truncated'
+      : 'Complete',
+    text: text.slice(0, 3_000),
+  }
 }
 
 /** Reuses open-list responses. Body limits never hide list coverage or request more private reads. */
 function ownershipSection(result: Result<unknown, string>, excludePullRequests = false): OwnershipSection {
-  if (result._tag === 'Err')
-    return { _tag: 'Unavailable', reason: safeText(result.error) }
+  if (result._tag === 'Err') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(result.error),
+    }
+  }
   const selected = section(result.value, ['number'], excludePullRequests)
   if (selected._tag === 'Unavailable')
     return selected
   const rows = result.value as Array<Record<string, unknown>>
   return {
     _tag: 'Available',
-    entries: selected.entries.map(entry => ({ number: entry.number as number, body: ownershipBody(rows.find(row => row.number === entry.number)?.body) })),
+    entries: selected.entries.map(entry => ({
+      number: entry.number as number,
+      body: ownershipBody(rows.find(row => row.number === entry.number)?.body),
+    })),
     truncated: selected.truncated,
   }
 }
 
 async function collectWorkflowRuns(input: { repository: string, read: Read, workflowBranch?: string }, listed: Result<unknown, string>): Promise<Section> {
-  if (listed._tag === 'Err')
-    return { _tag: 'Unavailable', reason: safeText(listed.error) }
+  if (listed._tag === 'Err') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(listed.error),
+    }
+  }
   if (input.workflowBranch === undefined)
     return section(metadataList(listed.value, 'workflow_runs'), workflowRunFields)
   const workflows = metadataList(listed.value, 'workflows')
@@ -110,13 +153,18 @@ async function collectWorkflowRuns(input: { repository: string, read: Read, work
   const runs = await Promise.all(active.slice(0, maximumEntries).map(async (workflow) => {
     const result = await input.read(`/repos/${input.repository}/actions/workflows/${workflow.id}/runs?per_page=1&branch=${encodeURIComponent(input.workflowBranch!)}`)
     return result._tag === 'Err'
-      ? { _tag: 'Unavailable' as const, reason: safeText(result.error) }
+      ? {
+          _tag: 'Unavailable' as const,
+          reason: safeText(result.error),
+        }
       : section(metadataList(result.value, 'workflow_runs'), workflowRunFields)
   }))
   const unavailable = runs.find(run => run._tag === 'Unavailable')
   if (unavailable?._tag === 'Unavailable')
     return unavailable
-  const selected = runs.flatMap(run => run._tag === 'Available' ? run.entries.slice(0, 1) : [])
+  const selected = runs.flatMap(run => run._tag === 'Available'
+    ? run.entries.slice(0, 1)
+    : [])
     .sort((left, right) => String(right.created_at ?? '').localeCompare(String(left.created_at ?? '')))
   const result = section(selected, workflowRunFields)
   const total = metadataList(listed.value, 'total_count')
@@ -132,35 +180,80 @@ async function collectWorkflowRuns(input: { repository: string, read: Read, work
 /** Only allowlisted metadata reaches a Routine. An unreadable section never becomes an empty success. */
 export async function collectRoutineGitHubEvidence(input: { repository: string, read: Read, now: () => Date, readJob?: (id: number) => Promise<Result<FailedJobContext, string>>, includeSuccessfulJobs?: boolean, workflowBranch?: string, evidenceScope?: RoutineEvidenceScope }): Promise<RoutineGitHubEvidence> {
   const base = `/repos/${input.repository}`
-  const workflowPath = input.workflowBranch === undefined ? `${base}/actions/runs?per_page=21` : `${base}/actions/workflows?per_page=100`
-  const paths = [`${base}/issues?state=open&per_page=21`, `${base}/pulls?state=open&per_page=21`, workflowPath, `${base}/deployments?per_page=21`]
+  const workflowPath = input.workflowBranch === undefined
+    ? `${base}/actions/runs?per_page=21`
+    : `${base}/actions/workflows?per_page=100`
+  const paths = [
+    `${base}/issues?state=open&per_page=21`,
+    `${base}/pulls?state=open&per_page=21`,
+    workflowPath,
+    `${base}/deployments?per_page=21`,
+  ]
   const results = await Promise.all(paths.map(path => input.read(path)))
   const select = (index: number, fields: readonly string[], key?: string): Section => {
     const result = results[index]!
-    if (result._tag === 'Err')
-      return { _tag: 'Unavailable', reason: safeText(result.error) }
-    const value = key === undefined ? result.value : typeof result.value === 'object' && result.value !== null && key in result.value ? (result.value as Record<string, unknown>)[key] : null
+    if (result._tag === 'Err') {
+      return {
+        _tag: 'Unavailable',
+        reason: safeText(result.error),
+      }
+    }
+    const value = key === undefined
+      ? result.value
+      : typeof result.value === 'object' && result.value !== null && key in result.value
+        ? (result.value as Record<string, unknown>)[key]
+        : null
     return section(value, fields, index === 0)
   }
-  const deployments = select(3, ['id', 'sha', 'ref', 'environment', 'created_at'])
+  const deployments = select(3, [
+    'id',
+    'sha',
+    'ref',
+    'environment',
+    'created_at',
+  ])
   const deploymentStatuses = deployments._tag === 'Unavailable'
     ? []
     : await Promise.all(deployments.entries.slice(0, 5).map(async (entry) => {
         const result = await input.read(`${base}/deployments/${entry.id}/statuses?per_page=1`)
-        return { deploymentId: entry.id as number, evidence: result._tag === 'Err' ? { _tag: 'Unavailable' as const, reason: safeText(result.error) } : section(result.value, ['state', 'created_at', 'description']) }
+        return {
+          deploymentId: entry.id as number,
+          evidence: result._tag === 'Err'
+            ? {
+                _tag: 'Unavailable' as const,
+                reason: safeText(result.error),
+              }
+            : section(result.value, ['state', 'created_at', 'description']),
+        }
       }))
   const workflowRuns = await collectWorkflowRuns(input, results[2]!)
-  const jobLogs: JobLogSnapshot = input.readJob === undefined ? { _tag: 'NotRequested' } : await collectRoutineJobLogs(input, workflowRuns)
+  const jobLogs: JobLogSnapshot = input.readJob === undefined
+    ? { _tag: 'NotRequested' }
+    : await collectRoutineJobLogs(input, workflowRuns)
   return {
     observedAt: input.now().toISOString(),
-    issues: select(0, ['number', 'title', 'html_url', 'updated_at']),
-    pullRequests: select(1, ['number', 'title', 'html_url', 'updated_at']),
+    issues: select(0, [
+      'number',
+      'title',
+      'html_url',
+      'updated_at',
+    ]),
+    pullRequests: select(1, [
+      'number',
+      'title',
+      'html_url',
+      'updated_at',
+    ]),
     workflowRuns,
     deployments,
     deploymentStatuses,
     jobLogs,
     ownership: input.evidenceScope === 'ownership'
-      ? { _tag: 'Available', issues: ownershipSection(results[0]!, true), pullRequests: ownershipSection(results[1]!) }
+      ? {
+          _tag: 'Available',
+          issues: ownershipSection(results[0]!, true),
+          pullRequests: ownershipSection(results[1]!),
+        }
       : { _tag: 'NotRequested' },
   }
 }
@@ -173,7 +266,13 @@ async function collectRoutineJobLogs(input: { repository: string, read: Read, re
   for (const run of selected.slice(0, 3)) {
     const listed = await input.read(`/repos/${input.repository}/actions/runs/${run.id}/jobs?per_page=4`)
     if (listed._tag === 'Err') {
-      jobs.push({ runId: run.id as number, evidence: { _tag: 'Unavailable', reason: safeText(listed.error) } })
+      jobs.push({
+        runId: run.id as number,
+        evidence: {
+          _tag: 'Unavailable',
+          reason: safeText(listed.error),
+        },
+      })
       continue
     }
     const payload = listed.value as { jobs?: unknown }
@@ -184,25 +283,62 @@ async function collectRoutineJobLogs(input: { repository: string, read: Read, re
     }
     for (const entry of entries.entries.filter(job => typeof job.id === 'number').slice(0, 3 - jobs.length)) {
       const result = await input.readJob!(entry.id as number)
-      jobs.push({ runId: run.id as number, evidence: result._tag === 'Err' ? { _tag: 'Unavailable', reason: safeText(result.error) } : { _tag: 'Available', job: safeJob(result.value) } })
+      jobs.push({
+        runId: run.id as number,
+        evidence: result._tag === 'Err'
+          ? {
+              _tag: 'Unavailable',
+              reason: safeText(result.error),
+            }
+          : {
+              _tag: 'Available',
+              job: safeJob(result.value),
+            },
+      })
     }
     if (jobs.length >= 3)
       break
   }
-  return { _tag: 'Available', jobs, truncated: selected.length > 3 || jobs.length >= 3, logScope: 'Last 80 lines per job. This is bounded evidence, not complete log coverage.' }
+  return {
+    _tag: 'Available',
+    jobs,
+    truncated: selected.length > 3 || jobs.length >= 3,
+    logScope: 'Last 80 lines per job. This is bounded evidence, not complete log coverage.',
+  }
 }
 
 function safeJob(job: FailedJobContext): FailedJobContext {
   const log = job.logTail.map(line => redactSecrets(line)).join('\n')
-  const execution = job.execution?.slice(0, 20).map(entry => ({ run: redactSecrets(entry.run).slice(0, 1_000), shell: entry.shell === null ? null : safeText(entry.shell), workingDirectory: entry.workingDirectory === null ? null : safeText(entry.workingDirectory) }))
+  const execution = job.execution?.slice(0, 20).map(entry => ({
+    run: redactSecrets(entry.run).slice(0, 1_000),
+    shell: entry.shell === null
+      ? null
+      : safeText(entry.shell),
+    workingDirectory: entry.workingDirectory === null
+      ? null
+      : safeText(entry.workingDirectory),
+  }))
   return {
     runId: job.runId,
     jobName: safeText(job.jobName),
-    failedStep: job.failedStep === null ? null : safeText(job.failedStep),
+    failedStep: job.failedStep === null
+      ? null
+      : safeText(job.failedStep),
     logTail: log.slice(-8_000).split('\n').slice(-80),
     logTruncated: job.logTruncated === true || log.length > 8_000 || job.logTail.length > 80,
-    ...(execution === undefined ? {} : { execution, executionTruncated: job.executionTruncated === true || job.execution!.length > 20 || job.execution!.some(entry => entry.run.length > 1_000) }),
-    ...(job.workflow === undefined ? {} : { workflow: job.workflow._tag === 'Unavailable' ? { _tag: 'Unavailable' as const, reason: safeText(job.workflow.reason) } : job.workflow }),
+    ...(execution === undefined
+      ? {}
+      : { execution, executionTruncated: job.executionTruncated === true || job.execution!.length > 20 || job.execution!.some(entry => entry.run.length > 1_000) }),
+    ...(job.workflow === undefined
+      ? {}
+      : {
+          workflow: job.workflow._tag === 'Unavailable'
+            ? {
+                _tag: 'Unavailable' as const,
+                reason: safeText(job.workflow.reason),
+              }
+            : job.workflow,
+        }),
   }
 }
 
@@ -211,27 +347,59 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
     const repository = mapping.github
     const clients = new Map<GitHubRepositoryAccess, Promise<Result<Octokit, string>>>()
     return async (path) => {
-      const access = path.includes('/actions/') ? 'checks_read' : path.includes('/deployments') ? 'deployments_read' : 'read'
+      const access = path.includes('/actions/')
+        ? 'checks_read'
+        : path.includes('/deployments')
+          ? 'deployments_read'
+          : 'read'
       let pending = clients.get(access)
       if (pending === undefined) {
         pending = options.tokens.getToken(repository, access, signal).then(token => token._tag === 'Err'
           ? err(token.error.message)
-          : ok(createAuthenticatedClient({ tokens: options.tokens, repository, access, token: token.value.token, userAgent: 'harlan-github-agent', signal, ...(options.createClient === undefined ? {} : { createClient: options.createClient }) })))
+          : ok(createAuthenticatedClient({
+              tokens: options.tokens,
+              repository,
+              access,
+              token: token.value.token,
+              userAgent: 'harlan-github-agent',
+              signal,
+              ...(options.createClient === undefined
+                ? {}
+                : { createClient: options.createClient }),
+            })))
         clients.set(access, pending)
       }
       const client = await pending
       if (client._tag === 'Err')
         return client
-      return client.value.request({ method: 'GET', url: path, request: { signal } })
+      return client.value.request({
+        method: 'GET',
+        url: path,
+        request: { signal },
+      })
         .then(response => ok(response.data as unknown))
-        .catch((error: unknown) => err(error instanceof Error ? error.message : String(error)))
+        .catch((error: unknown) => err(error instanceof Error
+          ? error.message
+          : String(error)))
     }
   }
   return {
     async collect(mapping, signal, includeSuccessfulJobs, workflowBranch, evidenceScope) {
       const repository = mapping.github
       const read = repositoryRead(mapping, signal)
-      return collectRoutineGitHubEvidence({ repository, read, now: options.now, includeSuccessfulJobs: includeSuccessfulJobs ?? false, ...(workflowBranch === undefined ? {} : { workflowBranch }), ...(evidenceScope === undefined ? {} : { evidenceScope }), readJob: id => options.jobs.getFailedJobContext(mapping, id, signal) })
+      return collectRoutineGitHubEvidence({
+        repository,
+        read,
+        now: options.now,
+        includeSuccessfulJobs: includeSuccessfulJobs ?? false,
+        ...(workflowBranch === undefined
+          ? {}
+          : { workflowBranch }),
+        ...(evidenceScope === undefined
+          ? {}
+          : { evidenceScope }),
+        readJob: id => options.jobs.getFailedJobContext(mapping, id, signal),
+      })
     },
     async collectOwnership(mapping, signal) {
       const read = repositoryRead(mapping, signal)
@@ -241,9 +409,33 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
       ])
       return {
         observedAt: options.now().toISOString(),
-        issues: issues._tag === 'Err' ? { _tag: 'Unavailable', reason: safeText(issues.error) } : section(issues.value, ['number', 'title', 'html_url', 'updated_at'], true),
-        pullRequests: pullRequests._tag === 'Err' ? { _tag: 'Unavailable', reason: safeText(pullRequests.error) } : section(pullRequests.value, ['number', 'title', 'html_url', 'updated_at']),
-        ownership: { _tag: 'Available', issues: ownershipSection(issues, true), pullRequests: ownershipSection(pullRequests) },
+        issues: issues._tag === 'Err'
+          ? {
+              _tag: 'Unavailable',
+              reason: safeText(issues.error),
+            }
+          : section(issues.value, [
+              'number',
+              'title',
+              'html_url',
+              'updated_at',
+            ], true),
+        pullRequests: pullRequests._tag === 'Err'
+          ? {
+              _tag: 'Unavailable',
+              reason: safeText(pullRequests.error),
+            }
+          : section(pullRequests.value, [
+              'number',
+              'title',
+              'html_url',
+              'updated_at',
+            ]),
+        ownership: {
+          _tag: 'Available',
+          issues: ownershipSection(issues, true),
+          pullRequests: ownershipSection(pullRequests),
+        },
       }
     },
   }
@@ -258,7 +450,11 @@ export function jobExecutionContext(lines: readonly string[]): Array<{ run: stri
   for (const raw of lines) {
     const line = raw.replace(/^\S+Z\s+/, '')
     if (line.startsWith('##[group]Run ')) {
-      current = { run: safeText(line.slice('##[group]Run '.length)), shell: null, workingDirectory: null }
+      current = {
+        run: safeText(line.slice('##[group]Run '.length)),
+        shell: null,
+        workingDirectory: null,
+      }
       if (result.length >= 30)
         break
       result.push(current)
@@ -292,14 +488,30 @@ export async function collectRepairGitHubEvidence(input: {
   source: Pick<GitHubAgentSource, 'getFailedJobContext'>
   signal: AbortSignal
 }): Promise<RepairGitHubEvidence> {
-  if (input.snapshot._tag === 'Unavailable')
-    return { _tag: 'Unavailable', reason: safeText(input.snapshot.reason) }
+  if (input.snapshot._tag === 'Unavailable') {
+    return {
+      _tag: 'Unavailable',
+      reason: safeText(input.snapshot.reason),
+    }
+  }
   const failed = input.snapshot.checks.filter(check => check.source._tag === 'CheckRun' && ['failure', 'timed_out', 'cancelled'].includes(check.conclusion ?? ''))
   const jobs = await Promise.all(failed.slice(0, 5).map(async (check) => {
     const job = await input.source.getFailedJobContext(input.mapping, check.id, input.signal)
     return job._tag === 'Err'
-      ? { check: safeText(check.name), evidence: { _tag: 'Unavailable' as const, reason: safeText(job.error) } }
-      : { check: safeText(check.name), evidence: { _tag: 'Available' as const, job: safeJob(job.value) } }
+      ? {
+          check: safeText(check.name),
+          evidence: {
+            _tag: 'Unavailable' as const,
+            reason: safeText(job.error),
+          },
+        }
+      : {
+          check: safeText(check.name),
+          evidence: {
+            _tag: 'Available' as const,
+            job: safeJob(job.value),
+          },
+        }
   }))
   return { _tag: 'Available', jobs, truncated: failed.length > 5 }
 }

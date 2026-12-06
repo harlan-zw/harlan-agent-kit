@@ -22,7 +22,14 @@ function skipAnswer(): ClassificationSource {
   return {
     classify: <Q extends Questions>() => Promise.resolve(ok({
       model: 'jev-1.13.0',
-      answers: { review: { type: 'choice', choice: 'ADVERSARIAL_REVIEW_SKIPPED', confidence: 0.95, probabilities: {} } },
+      answers: {
+        review: {
+          type: 'choice',
+          choice: 'ADVERSARIAL_REVIEW_SKIPPED',
+          confidence: 0.95,
+          probabilities: {},
+        },
+      },
       usage: { input_tokens: 10, output_tokens: 0 },
     } as SystemOneResult<Q>)),
   }
@@ -40,7 +47,13 @@ async function pollTwice(input: { files: string[], pathRuleShadow: boolean, clas
   const pullRequestTriage = createPullRequestTriageController({
     classification: input.classification ?? null,
     github: {
-      listPullRequestFiles: () => Promise.resolve(ok(input.files.map(path => ({ path, status: 'modified' as const, additions: 1, deletions: 0, previousFilename: null })))),
+      listPullRequestFiles: () => Promise.resolve(ok(input.files.map(path => ({
+        path,
+        status: 'modified' as const,
+        additions: 1,
+        deletions: 0,
+        previousFilename: null,
+      })))),
       consumeApprovalLabel: () => Promise.resolve(ok(undefined)),
       stampAgentLabel: () => Promise.resolve(ok(undefined)),
       upsertReviewCheckRun: () => Promise.resolve(ok(undefined)),
@@ -52,7 +65,10 @@ async function pollTwice(input: { files: string[], pathRuleShadow: boolean, clas
     pathRuleShadow: input.pathRuleShadow,
   })
   const poll = () => reconcileRepository(repository, {
-    github: { ...noFinalRead, listOpenItems: () => Promise.resolve(ok([subject])) },
+    github: {
+      ...noFinalRead,
+      listOpenItems: () => Promise.resolve(ok([subject])),
+    },
     store,
     now,
     pullRequestTriage,
@@ -72,17 +88,31 @@ async function pollTwice(input: { files: string[], pathRuleShadow: boolean, clas
 
 describe('path rule shadow', () => {
   it('records a prose-only head once and still queues its Review', async () => {
-    const { events, review } = await pollTwice({ files: ['README.md', 'docs/guide.md'], pathRuleShadow: true })
+    const { events, review } = await pollTwice({
+      files: ['README.md', 'docs/guide.md'],
+      pathRuleShadow: true,
+    })
 
     expect(events).toHaveLength(1)
-    expect(events[0]).toMatchObject({ repository: 'harlan-zw/example', itemNumber: 24, from: null, to: 'ProseOnly' })
+    expect(events[0]).toMatchObject({
+      repository: 'harlan-zw/example',
+      itemNumber: 24,
+      from: null,
+      to: 'ProseOnly',
+    })
     expect(JSON.parse(events[0]!.reason!)).toEqual({ verdict: 'ProseOnly', fileCount: 2 })
     expect(review?.pullRequest.headSha).toBe(headSha)
   })
 
   it.each([
-    ['a lockfile-only change', ['pnpm-lock.yaml']],
-    ['a source change', ['README.md', 'src/index.ts']],
+    [
+      'a lockfile-only change',
+      ['pnpm-lock.yaml'],
+    ],
+    [
+      'a source change',
+      ['README.md', 'src/index.ts'],
+    ],
   ])('records nothing for %s, which the path rule sends to Review', async (_label, files) => {
     const { events, review } = await pollTwice({ files, pathRuleShadow: true })
 
@@ -91,7 +121,11 @@ describe('path rule shadow', () => {
   })
 
   it('records a prose-only head whose Review the manual label requested', async () => {
-    const { events, review } = await pollTwice({ files: ['README.md'], pathRuleShadow: true, approvalLabels: ['review'] })
+    const { events, review } = await pollTwice({
+      files: ['README.md'],
+      pathRuleShadow: true,
+      approvalLabels: ['review'],
+    })
 
     expect(events.map(event => event.to)).toEqual(['ProseOnly'])
     expect(review?.pullRequest.headSha).toBe(headSha)
@@ -99,7 +133,9 @@ describe('path rule shadow', () => {
 
   it('records one event when a second Revision of the same head carries the reading', () => {
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping()], '2026-11-17T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-11-17T00:00:00.000Z')
     const reading = { verdict: 'ProseOnly' as const, fileCount: 1 }
     const triage = { _tag: 'Required' as const, reason: 'rule: the classification service is not configured, so Review runs.', source: 'rule' as const }
     try {
@@ -108,7 +144,12 @@ describe('path rule shadow', () => {
           externalId: `revision-${index}`,
           observedAt: `2026-11-17T01:0${index}:00.000Z`,
           source: 'poll',
-          subject: pullRequestItem({ mergeState: 'clean', headSha, title, updatedAt: `2026-11-17T00:0${index}:00.000Z` }),
+          subject: pullRequestItem({
+            mergeState: 'clean',
+            headSha,
+            title,
+            updatedAt: `2026-11-17T00:0${index}:00.000Z`,
+          }),
           pullRequestTriage: triage,
           pathRuleShadow: reading,
         })
@@ -122,14 +163,21 @@ describe('path rule shadow', () => {
   })
 
   it('records nothing while the flag is off', async () => {
-    const { events, review } = await pollTwice({ files: ['README.md'], pathRuleShadow: false })
+    const { events, review } = await pollTwice({
+      files: ['README.md'],
+      pathRuleShadow: false,
+    })
 
     expect(events).toEqual([])
     expect(review?.pullRequest.headSha).toBe(headSha)
   })
 
   it('records nothing when Pull request triage already skipped Review', async () => {
-    const { events, review } = await pollTwice({ files: ['README.md'], pathRuleShadow: true, classification: skipAnswer() })
+    const { events, review } = await pollTwice({
+      files: ['README.md'],
+      pathRuleShadow: true,
+      classification: skipAnswer(),
+    })
 
     expect(events).toEqual([])
     expect(review).toBeNull()

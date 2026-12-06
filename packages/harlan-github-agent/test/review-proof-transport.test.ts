@@ -19,7 +19,9 @@ it('forwards only a proof request over its private socket', async () => {
   })
   try {
     expect(await requestReviewProof(socket, { planId: 'node-typescript', source: 'console.log(1)' })).toEqual({ _tag: 'Refused', reason: 'already reserved' })
-    expect(inputs).toEqual([{ planId: 'node-typescript', source: 'console.log(1)' }])
+    expect(inputs).toEqual([
+      { planId: 'node-typescript', source: 'console.log(1)' },
+    ])
   }
   finally {
     await server.close()

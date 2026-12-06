@@ -440,7 +440,9 @@ export function canRecoverFailure(signal: FailureSignal, recoveryAttempts: numbe
     return false
   if (failure.kind === 'agent_provider')
     return recoveryAttempts < MAXIMUM_PROVIDER_RECOVERY_ATTEMPTS
-  return recoveryAttempts < (failure.kind === 'resource_limit' ? 1 : MAXIMUM_RECOVERY_ATTEMPTS)
+  return recoveryAttempts < (failure.kind === 'resource_limit'
+    ? 1
+    : MAXIMUM_RECOVERY_ATTEMPTS)
 }
 
 const baseRecoveryDelayMilliseconds = 60_000
@@ -619,9 +621,15 @@ export async function classifyCheckFailureWithResidual(input: {
   if (classified._tag !== 'Repairable' || input.classification === null)
     return classified
   const result = await input.classification.classify({
-    state: { check: input.signal.name, conclusion: input.signal.conclusion, logTail: input.signal.logTail.slice(-30) },
+    state: {
+      check: input.signal.name,
+      conclusion: input.signal.conclusion,
+      logTail: input.signal.logTail.slice(-30),
+    },
     questions: checkFailureQuestions(input.signal.name),
-    ...(input.abort === undefined ? {} : { signal: input.abort }),
+    ...(input.abort === undefined
+      ? {}
+      : { signal: input.abort }),
   })
   if (result._tag === 'Err')
     return classified

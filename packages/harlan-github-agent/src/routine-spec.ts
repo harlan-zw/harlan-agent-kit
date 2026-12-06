@@ -10,7 +10,14 @@ export const ROUTINE_SPEC_PATH = '.github/routines.yml'
 export const ROUTINE_MODES = ['report', 'propose'] as const satisfies readonly RoutineMode[]
 
 /** Keys a repository spec entry may set. Anything else is refused by name. */
-const ALLOWED_ENTRY_KEYS = new Set(['name', 'on', 'timezone', 'mode', 'enabled', 'when'])
+const ALLOWED_ENTRY_KEYS = new Set([
+  'name',
+  'on',
+  'timezone',
+  'mode',
+  'enabled',
+  'when',
+])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -71,26 +78,46 @@ function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry, str
   if (crons._tag === 'Err')
     return err(`${name}: ${crons.error}`)
 
-  const timeZone = value.timezone === undefined ? 'UTC' : value.timezone
+  const timeZone = value.timezone === undefined
+    ? 'UTC'
+    : value.timezone
   if (typeof timeZone !== 'string' || !knowsTimeZone(timeZone))
     return err(`${name}: write a time zone this machine knows, for example Australia/Sydney.`)
 
-  const mode = value.mode === undefined ? 'report' : ROUTINE_MODES.find(candidate => candidate === value.mode)
+  const mode = value.mode === undefined
+    ? 'report'
+    : ROUTINE_MODES.find(candidate => candidate === value.mode)
   if (mode === undefined)
     return err(`${name}: set the mode to report or propose.`)
 
-  const enabled = value.enabled === undefined ? true : value.enabled
+  const enabled = value.enabled === undefined
+    ? true
+    : value.enabled
   if (typeof enabled !== 'boolean')
     return err(`${name}: set enabled to true or false.`)
 
-  if (value.when === undefined)
-    return ok({ name, crons: crons.value, timeZone, mode, enabled })
+  if (value.when === undefined) {
+    return ok({
+      name,
+      crons: crons.value,
+      timeZone,
+      mode,
+      enabled,
+    })
+  }
   // Only the check-in compares the site with its last Completed run.
   if (name !== 'daily-checkin')
     return err(`${name}: remove \`when\`. Only daily-checkin runs when the site changed.`)
   if (value.when !== 'changed')
     return err(`${name}: set when to changed, or remove it.`)
-  return ok({ name, crons: crons.value, timeZone, mode, enabled, when: 'changed' })
+  return ok({
+    name,
+    crons: crons.value,
+    timeZone,
+    mode,
+    enabled,
+    when: 'changed',
+  })
 }
 
 /**
@@ -110,7 +137,9 @@ export function parseRoutineSpec(text: string): Result<RoutineSpec, string> {
     document = parseYaml(text)
   }
   catch (error) {
-    return err(error instanceof Error ? error.message : 'The Routine spec is not valid YAML.')
+    return err(error instanceof Error
+      ? error.message
+      : 'The Routine spec is not valid YAML.')
   }
   if (document === null || document === undefined)
     return ok({ routines: [] })

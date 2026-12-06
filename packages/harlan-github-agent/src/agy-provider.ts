@@ -91,11 +91,15 @@ type AgyExit
     | { _tag: 'Exited', code: number | null, signal: NodeJS.Signals | null }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string'
+    ? value
+    : ''
 }
 
 function tokenCount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : 0
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -140,12 +144,16 @@ export function agyStepUsage(line: AgyLine): Extract<AgentTokenUsage, { _tag: 'A
 }
 
 function toolCommandText(toolInfo: NonNullable<AgyLine['step_update']>['tool_info']): string {
-  const parameters = record(toolInfo?.parameters) ? toolInfo.parameters : {}
+  const parameters = record(toolInfo?.parameters)
+    ? toolInfo.parameters
+    : {}
   return text(parameters.CommandLine) || text(parameters.command) || text(toolInfo?.name) || 'command'
 }
 
 function toolFilePath(toolInfo: NonNullable<AgyLine['step_update']>['tool_info']): string {
-  const parameters = record(toolInfo?.parameters) ? toolInfo.parameters : {}
+  const parameters = record(toolInfo?.parameters)
+    ? toolInfo.parameters
+    : {}
   return text(parameters.TargetFile) || text(parameters.target_file) || text(parameters.filePath) || text(parameters.path)
 }
 
@@ -155,25 +163,45 @@ export function agyAgentEvent(line: AgyLine, outputSchema?: unknown): AgentEvent
     const update = line.step_update
     if (update.step_type === 'thought') {
       const thought = text(update.thinking_delta) || text(update.text_delta)
-      return thought.trim() === '' ? undefined : { _tag: 'Reasoning', text: thought }
+      return thought.trim() === ''
+        ? undefined
+        : { _tag: 'Reasoning', text: thought }
     }
     if (update.step_type === 'tool' || update.step_type === 'tool_call') {
       const toolName = text(update.tool_name) || text(update.tool_info?.name)
-      if (update.state === 'ACTIVE' && commandTools.has(toolName))
-        return { _tag: 'CommandStarted', command: toolCommandText(update.tool_info) }
+      if (update.state === 'ACTIVE' && commandTools.has(toolName)) {
+        return {
+          _tag: 'CommandStarted',
+          command: toolCommandText(update.tool_info),
+        }
+      }
       if (update.state === 'DONE') {
         if (searchTools.has(toolName))
           return { _tag: 'WebSearch' }
         if (fileTools.has(toolName)) {
           const path = toolFilePath(update.tool_info)
-          return path === '' ? undefined : { _tag: 'FileChanged', changes: [{ path, kind: toolName === 'write_to_file' ? 'add' : 'update' }] }
+          return path === ''
+            ? undefined
+            : {
+                _tag: 'FileChanged',
+                changes: [
+                  {
+                    path,
+                    kind: toolName === 'write_to_file'
+                      ? 'add'
+                      : 'update',
+                  },
+                ],
+              }
         }
         if (commandTools.has(toolName)) {
           const failed = text(update.error) !== ''
           return {
             _tag: 'CommandCompleted',
             command: toolCommandText(update.tool_info),
-            output: failed ? text(update.error) : text(update.response) || text(update.text_delta),
+            output: failed
+              ? text(update.error)
+              : text(update.response) || text(update.text_delta),
             exitCode: failed ? 1 : 0,
           }
         }
@@ -185,13 +213,19 @@ export function agyAgentEvent(line: AgyLine, outputSchema?: unknown): AgentEvent
     const result = line.result
     if (result.status !== 'SUCCESS') {
       const reason = text(result.error) || text(result.response) || 'The agy session failed.'
-      return { _tag: 'Failed', reason: agentProviderFailureReason('agy', reason) }
+      return {
+        _tag: 'Failed',
+        reason: agentProviderFailureReason('agy', reason),
+      }
     }
     if (result.structured_output !== undefined && result.structured_output !== null)
       return agentTextEvent(JSON.stringify(result.structured_output))
     const rawText = text(result.response)
-    if (rawText.trim() !== '')
-      return agentTextEvent(outputSchema === undefined ? rawText : extractJsonObject(rawText))
+    if (rawText.trim() !== '') {
+      return agentTextEvent(outputSchema === undefined
+        ? rawText
+        : extractJsonObject(rawText))
+    }
     return { _tag: 'TurnCompleted' }
   }
   return undefined
@@ -210,7 +244,9 @@ export function agyReviewPermissions(workspace?: string): { allow: string[], den
       'write_file(*)',
       'read_url(*)',
       'execute_url(*)',
-      ...(workspace === undefined ? [] : [`read_file(${workspace})`]),
+      ...(workspace === undefined
+        ? []
+        : [`read_file(${workspace})`]),
       'read_file(/home/harlan)',
       'read_file(/home/agent/.config)',
       'read_file(/home/agent/.codex)',
@@ -241,7 +277,9 @@ export function resolveAgyModelSelection(
   const [, base, current] = match
   if (reasoningEffort === undefined || reasoningEffort === 'none' || reasoningEffort === current)
     return { model }
-  const mapped = reasoningEffort === 'max' ? 'xhigh' : reasoningEffort
+  const mapped = reasoningEffort === 'max'
+    ? 'xhigh'
+    : reasoningEffort
   const candidate = `${base}-${mapped}`
   if (agyModelSet.has(candidate))
     return { model: candidate }
@@ -266,7 +304,11 @@ export function agyArguments(
     useG1Credits: false,
     enableTerminalSandbox: false,
     toolPermission: 'always-proceed',
-    ...(reviewMode ? { permissions: agyReviewPermissions(request.workspace) } : {}),
+    ...(reviewMode
+      ? {
+          permissions: agyReviewPermissions(request.workspace),
+        }
+      : {}),
   }
   return [
     '--output-format',
@@ -275,14 +317,25 @@ export function agyArguments(
     'stream-json',
     '--model',
     selection.model,
-    ...(selection.effort === undefined ? [] : ['--effort', selection.effort]),
+    ...(selection.effort === undefined
+      ? []
+      : ['--effort', selection.effort]),
     '--disable-slash-commands',
     '--dangerously-skip-permissions',
-    ...(reviewMode ? ['--mode', 'plan'] : []),
-    ...(request.outputSchema === undefined ? [] : ['--json-schema', JSON.stringify(request.outputSchema)]),
+    ...(reviewMode
+      ? ['--mode', 'plan']
+      : []),
+    ...(request.outputSchema === undefined
+      ? []
+      : [
+          '--json-schema',
+          JSON.stringify(request.outputSchema),
+        ]),
     '--settings',
     JSON.stringify(settings),
-    ...(request.sessionId === null ? [] : ['--conversation', request.sessionId]),
+    ...(request.sessionId === null
+      ? []
+      : ['--conversation', request.sessionId]),
     '-p=',
   ]
 }
@@ -301,7 +354,11 @@ function agyPromptText(
     ...(mediaPaths.length === 0
       ? []
       : [`Attached image files (read with your file reader if needed):\n${mediaPaths.map(path => `- ${path}`).join('\n')}`]),
-    ...(request.vitalsComparison === undefined ? [] : [vitalsEvidenceInstructions(request.vitalsComparison)]),
+    ...(request.vitalsComparison === undefined
+      ? []
+      : [
+          vitalsEvidenceInstructions(request.vitalsComparison),
+        ]),
   ].join('\n\n')
   return agentSkillCatalogPrompt(sections, skillCatalogPath)
 }
@@ -322,7 +379,10 @@ function writeStreamInput(child: ChildProcess, content: string): Promise<void> {
       reject(new Error('The agy input stream is closed.'))
       return
     }
-    child.stdin.write(`${JSON.stringify({ event: 'user', message: { content } })}\n`, (error) => {
+    child.stdin.write(`${JSON.stringify({
+      event: 'user',
+      message: { content },
+    })}\n`, (error) => {
       if (error)
         reject(error)
       else
@@ -355,25 +415,57 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
           args,
           workspace: request.workspace,
           environment,
-          readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
-          ...(taskId === undefined ? {} : { taskId }),
-          ...(review === undefined ? {} : { review }),
-          ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
-          ...(request.routineContext === undefined ? {} : { routineContext: request.routineContext }),
-        }).then(value => ({ _tag: 'Ok' as const, value })).catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The agy isolation failed: ${error instanceof Error ? error.message : String(error)}` }))
+          readOnlyPaths: [
+            ...mediaPaths,
+            ...(request.instructionPaths ?? []),
+            ...(review?.readOnlyPaths ?? []),
+          ],
+          ...(taskId === undefined
+            ? {}
+            : { taskId }),
+          ...(review === undefined
+            ? {}
+            : { review }),
+          ...(vitalsEvidenceDirectory === undefined
+            ? {}
+            : { vitalsEvidenceDirectory }),
+          ...(request.routineContext === undefined
+            ? {}
+            : { routineContext: request.routineContext }),
+        }).then(value => ({ _tag: 'Ok' as const, value })).catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The agy isolation failed: ${error instanceof Error
+          ? error.message
+          : String(error)}` }))
       : await (async () => {
           sandbox = await prepareAgentSandbox({
             workspace: request.workspace,
             environment,
             provider: 'agy',
-            ...(options.memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
-            readOnlyPaths: [...mediaPaths, ...(request.instructionPaths ?? []), ...(review?.readOnlyPaths ?? [])],
-            ...(taskId === undefined ? {} : { taskId }),
-            ...(review === undefined ? {} : { reviewHome: review.home, readOnly: true }),
-            ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }),
-            ...(request.routineContext === undefined ? {} : { routineContext: request.routineContext }),
+            ...(options.memoryPerAgentGiB === undefined
+              ? {}
+              : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
+            readOnlyPaths: [
+              ...mediaPaths,
+              ...(request.instructionPaths ?? []),
+              ...(review?.readOnlyPaths ?? []),
+            ],
+            ...(taskId === undefined
+              ? {}
+              : { taskId }),
+            ...(review === undefined
+              ? {}
+              : { reviewHome: review.home, readOnly: true }),
+            ...(vitalsEvidenceDirectory === undefined
+              ? {}
+              : { vitalsEvidenceDirectory }),
+            ...(request.routineContext === undefined
+              ? {}
+              : { routineContext: request.routineContext }),
           })
-          const child = spawn(sandbox.binary, [...sandbox.args, sandbox.providerBinary, ...args], {
+          const child = spawn(sandbox.binary, [
+            ...sandbox.args,
+            sandbox.providerBinary,
+            ...args,
+          ], {
             cwd: request.workspace,
             env: sandbox.environment,
             stdio: ['pipe', 'pipe', 'pipe'],
@@ -387,7 +479,9 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
               release: sandbox.release,
             },
           }
-        })().catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The agy isolation failed: ${error instanceof Error ? error.message : String(error)}` }))
+        })().catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The agy isolation failed: ${error instanceof Error
+          ? error.message
+          : String(error)}` }))
 
     if (launched._tag === 'Err') {
       await sandbox?.release()
@@ -422,7 +516,9 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
       stop('SIGKILL')
     })
 
-    const fullPrompt = agyPromptText(request, prompt, mediaPaths, review === undefined ? skillCatalogPath : undefined)
+    const fullPrompt = agyPromptText(request, prompt, mediaPaths, review === undefined
+      ? skillCatalogPath
+      : undefined)
     void writeStreamInput(child, fullPrompt).catch((error: Error) => {
       inputError = error
       stop('SIGKILL')
@@ -443,7 +539,14 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
     let failed = false
     let completed = false
     let cachedTokensRead = 0
-    let usage: Extract<AgentTokenUsage, { _tag: 'Available' }> = { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 }
+    let usage: Extract<AgentTokenUsage, { _tag: 'Available' }> = {
+      _tag: 'Available',
+      input: 0,
+      cachedInput: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+    }
     let usageAvailable = false
     let budget: ContextBudgetPhase = { _tag: 'Normal' }
 
@@ -493,7 +596,9 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
         if (event !== undefined) {
           if (event._tag === 'Failed') {
             failed = true
-            yield (await memoryExceeded?.()) ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' } : event
+            yield (await memoryExceeded?.())
+              ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
+              : event
           }
           else if (event._tag !== 'TurnCompleted') {
             yield event
@@ -514,7 +619,12 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
         if (advanced.action._tag === 'Warn') {
           const delivered = await writeStreamInput(child, contextBudgetWrapUpPrompt(cachedTokensRead, cachedContextBudget))
             .then(() => ({ _tag: 'Sent' as const }))
-            .catch((error: unknown) => ({ _tag: 'Failed' as const, reason: error instanceof Error ? error.message : String(error) }))
+            .catch((error: unknown) => ({
+              _tag: 'Failed' as const,
+              reason: error instanceof Error
+                ? error.message
+                : String(error),
+            }))
           yield { _tag: 'ContextBudgetWarned', cachedTokensRead, delivery: delivered }
         }
       }
@@ -531,7 +641,10 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
         return
       }
       if (exit._tag === 'SpawnFailed') {
-        yield { _tag: 'Failed', reason: agentProviderFailureReason('agy', exit.error.message) }
+        yield {
+          _tag: 'Failed',
+          reason: agentProviderFailureReason('agy', exit.error.message),
+        }
         return
       }
       if (budget._tag === 'Exhausted') {
@@ -554,7 +667,10 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
         yield { _tag: 'TurnCompleted' }
       }
       else if (exit.code !== 0 && !failed) {
-        yield { _tag: 'Failed', reason: agyFailureReason(standardError, exit) }
+        yield {
+          _tag: 'Failed',
+          reason: agyFailureReason(standardError, exit),
+        }
       }
       else if (!failed && !completed) {
         yield { _tag: 'Failed', reason: 'The agy session finished without a result.' }
@@ -587,9 +703,16 @@ export function createAgyProvider(options: AgyProviderOptions = {}): AgentProvid
             yield { _tag: 'Failed', reason: 'The Review requires its controller proof authority.' }
             return
           }
-          const prepared = await createReviewRuntime({ request, provider: 'agy', environment, authority: options.reviewProofAuthority })
+          const prepared = await createReviewRuntime({
+            request,
+            provider: 'agy',
+            environment,
+            authority: options.reviewProofAuthority,
+          })
             .then(value => ({ _tag: 'Ok' as const, value }))
-            .catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The Review tools failed to start: ${error instanceof Error ? error.message : String(error)}` }))
+            .catch((error: unknown) => ({ _tag: 'Err' as const, reason: `The Review tools failed to start: ${error instanceof Error
+              ? error.message
+              : String(error)}` }))
           if (prepared._tag === 'Err') {
             yield { _tag: 'Failed', reason: prepared.reason }
             return

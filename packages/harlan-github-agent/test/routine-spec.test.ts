@@ -26,7 +26,14 @@ routines:
     timezone: Australia/Melbourne
     mode: propose
 `)
-  expect(result).toMatchObject({ _tag: 'Ok', value: { routines: [{ name, timeZone: 'Australia/Melbourne', mode: 'propose' }] } })
+  expect(result).toMatchObject({
+    _tag: 'Ok',
+    value: {
+      routines: [
+        { name, timeZone: 'Australia/Melbourne', mode: 'propose' },
+      ],
+    },
+  })
 })
 
 describe('parsing a repository Routine spec', () => {
@@ -34,13 +41,15 @@ describe('parsing a repository Routine spec', () => {
     expect(parseRoutineSpec(validSpec)).toEqual({
       _tag: 'Ok',
       value: {
-        routines: [{
-          name: 'sentry-checkin',
-          crons: ['0 7 * * *'],
-          timeZone: 'Australia/Sydney',
-          mode: 'propose',
-          enabled: true,
-        }],
+        routines: [
+          {
+            name: 'sentry-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'Australia/Sydney',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
       },
     })
   })
@@ -57,7 +66,11 @@ routines:
 
     expect(parsed).toMatchObject({
       _tag: 'Ok',
-      value: { routines: [{ timeZone: 'UTC', mode: 'report', enabled: true }] },
+      value: {
+        routines: [
+          { timeZone: 'UTC', mode: 'report', enabled: true },
+        ],
+      },
     })
   })
 
@@ -72,15 +85,30 @@ routines:
         - cron: "0 17 * * 5"
 `)
 
-    expect(parsed).toMatchObject({ _tag: 'Ok', value: { routines: [{ crons: ['0 9 * * 1', '0 17 * * 5'] }] } })
+    expect(parsed).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        routines: [
+          {
+            crons: ['0 9 * * 1', '0 17 * * 5'],
+          },
+        ],
+      },
+    })
   })
 
   it('treats an empty file as no routines, which is the default', () => {
-    expect(parseRoutineSpec('')).toEqual({ _tag: 'Ok', value: { routines: [] } })
+    expect(parseRoutineSpec('')).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
   })
 
   it('treats a spec with no routines list as no routines', () => {
-    expect(parseRoutineSpec('version: 1')).toEqual({ _tag: 'Ok', value: { routines: [] } })
+    expect(parseRoutineSpec('version: 1')).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
   })
 })
 
@@ -241,7 +269,14 @@ ${extra}
 `)
 
   it('reads when: changed on the daily check-in', () => {
-    expect(checkin('    when: changed')).toMatchObject({ _tag: 'Ok', value: { routines: [{ name: 'daily-checkin', when: 'changed' }] } })
+    expect(checkin('    when: changed')).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        routines: [
+          { name: 'daily-checkin', when: 'changed' },
+        ],
+      },
+    })
   })
 
   it('refuses when on a Routine that cannot honour it', () => {
@@ -255,10 +290,30 @@ ${extra}
   it('stores when, and clears it when the spec drops it', () => {
     const store = openJournalStore(':memory:')
     try {
-      const entry = { name: 'daily-checkin' as const, crons: ['40 8 * * *'], timeZone: 'UTC', mode: 'propose' as const, enabled: true }
-      expect(store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries: [{ ...entry, when: 'changed' }], at: '2026-08-27T00:00:00.000Z' }))
-        .toMatchObject([{ name: 'daily-checkin', when: 'changed' }])
-      expect(store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'def', entries: [entry], at: '2026-08-27T01:00:00.000Z' })[0])
+      const entry = {
+        name: 'daily-checkin' as const,
+        crons: ['40 8 * * *'],
+        timeZone: 'UTC',
+        mode: 'propose' as const,
+        enabled: true,
+      }
+      expect(store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries: [
+          { ...entry, when: 'changed' },
+        ],
+        at: '2026-08-27T00:00:00.000Z',
+      }))
+        .toMatchObject([
+          { name: 'daily-checkin', when: 'changed' },
+        ])
+      expect(store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'def',
+        entries: [entry],
+        at: '2026-08-27T01:00:00.000Z',
+      })[0])
         .not
         .toHaveProperty('when')
     }
@@ -269,13 +324,15 @@ ${extra}
 })
 
 describe('storing Routines and their runs', () => {
-  const entries = [{
-    name: 'sentry-checkin' as const,
-    crons: ['0 7 * * *'],
-    timeZone: 'Australia/Sydney',
-    mode: 'propose' as const,
-    enabled: true,
-  }]
+  const entries = [
+    {
+      name: 'sentry-checkin' as const,
+      crons: ['0 7 * * *'],
+      timeZone: 'Australia/Sydney',
+      mode: 'propose' as const,
+      enabled: true,
+    },
+  ]
 
   it('stores what the spec declares, with the commit it was read from', () => {
     const store = openJournalStore(':memory:')
@@ -287,15 +344,17 @@ describe('storing Routines and their runs', () => {
         at: '2026-08-27T00:00:00.000Z',
       })
 
-      expect(routines).toMatchObject([{
-        id: 'harlan-zw/example:sentry-checkin',
-        repository: 'harlan-zw/example',
-        name: 'sentry-checkin',
-        crons: ['0 7 * * *'],
-        timeZone: 'Australia/Sydney',
-        specSha: 'abc123',
-        lastRunAt: null,
-      }])
+      expect(routines).toMatchObject([
+        {
+          id: 'harlan-zw/example:sentry-checkin',
+          repository: 'harlan-zw/example',
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'Australia/Sydney',
+          specSha: 'abc123',
+          lastRunAt: null,
+        },
+      ])
     }
     finally {
       store.close()
@@ -305,7 +364,12 @@ describe('storing Routines and their runs', () => {
   it('drops a Routine the spec stopped declaring', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+      store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries,
+        at: '2026-08-27T00:00:00.000Z',
+      })
       const after = store.syncRoutines({
         repository: 'harlan-zw/example',
         specSha: 'def',
@@ -323,7 +387,12 @@ describe('storing Routines and their runs', () => {
   it('retires a removed Routine without deleting its Run history', () => {
     const store = openJournalStore(':memory:')
     try {
-      const [routine] = store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+      const [routine] = store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries,
+        at: '2026-08-27T00:00:00.000Z',
+      })
       if (routine === undefined)
         throw new Error('Expected a stored Routine.')
       const run = store.openRoutineRun({
@@ -335,7 +404,12 @@ describe('storing Routines and their runs', () => {
       if (run === null)
         throw new Error('Expected a stored Routine run.')
 
-      store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'def', entries: [], at: '2026-08-27T08:00:00.000Z' })
+      store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'def',
+        entries: [],
+        at: '2026-08-27T08:00:00.000Z',
+      })
 
       expect(store.listRoutines('harlan-zw/example')).toEqual([])
       expect(store.listRoutineRuns(routine.id)).toEqual([
@@ -350,11 +424,15 @@ describe('storing Routines and their runs', () => {
   it('claims a queued Run with its pinned mode after the Routine changes', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([repositoryMapping()], '2026-08-27T00:00:00.000Z')
+      store.syncRepositories([
+        repositoryMapping(),
+      ], '2026-08-27T00:00:00.000Z')
       const [routine] = store.syncRoutines({
         repository: 'harlan-zw/example',
         specSha: 'report-sha',
-        entries: [{ ...entries[0]!, mode: 'report' }],
+        entries: [
+          { ...entries[0]!, mode: 'report' },
+        ],
         at: '2026-08-27T00:00:00.000Z',
       })
       if (routine === undefined)
@@ -368,7 +446,9 @@ describe('storing Routines and their runs', () => {
       store.syncRoutines({
         repository: 'harlan-zw/example',
         specSha: 'propose-sha',
-        entries: [{ ...entries[0]!, mode: 'propose' }],
+        entries: [
+          { ...entries[0]!, mode: 'propose' },
+        ],
         at: '2026-08-27T07:01:00.000Z',
       })
 
@@ -385,7 +465,12 @@ describe('storing Routines and their runs', () => {
   it('keeps the last run across a schedule edit, so an edit fires no catch-up', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+      store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries,
+        at: '2026-08-27T00:00:00.000Z',
+      })
       store.openRoutineRun({
         routineId: 'harlan-zw/example:sentry-checkin',
         scheduledFor: '2026-08-27T07:00:00.000Z',
@@ -395,7 +480,12 @@ describe('storing Routines and their runs', () => {
       const edited = store.syncRoutines({
         repository: 'harlan-zw/example',
         specSha: 'def',
-        entries: [{ ...entries[0]!, crons: ['0 9 * * *'] }],
+        entries: [
+          {
+            ...entries[0]!,
+            crons: ['0 9 * * *'],
+          },
+        ],
         at: '2026-08-27T08:00:00.000Z',
       })
 
@@ -410,7 +500,12 @@ describe('storing Routines and their runs', () => {
   it('opens one run per instant, so a backlog cannot exist', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+      store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries,
+        at: '2026-08-27T00:00:00.000Z',
+      })
       const input = {
         routineId: 'harlan-zw/example:sentry-checkin',
         scheduledFor: '2026-08-27T07:00:00.000Z',
@@ -421,7 +516,10 @@ describe('storing Routines and their runs', () => {
       const first = store.openRoutineRun(input)
       const second = store.openRoutineRun(input)
 
-      expect(first).toMatchObject({ scheduledFor: '2026-08-27T07:00:00.000Z', state: { _tag: 'Queued' } })
+      expect(first).toMatchObject({
+        scheduledFor: '2026-08-27T07:00:00.000Z',
+        state: { _tag: 'Queued' },
+      })
       expect(second).toBeNull()
     }
     finally {
@@ -432,7 +530,12 @@ describe('storing Routines and their runs', () => {
   it('records a skipped instant, so a run that did not happen stays visible', () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+      store.syncRoutines({
+        repository: 'harlan-zw/example',
+        specSha: 'abc',
+        entries,
+        at: '2026-08-27T00:00:00.000Z',
+      })
       const skipped = store.skipRoutineRun({
         routineId: 'harlan-zw/example:sentry-checkin',
         scheduledFor: '2026-08-25T07:00:00.000Z',
@@ -454,17 +557,24 @@ describe('storing Routines and their runs', () => {
 })
 
 describe('the Candidate ledger', () => {
-  const entries = [{
-    name: 'pr-triage' as const,
-    crons: ['0 9 * * *'],
-    timeZone: 'UTC',
-    mode: 'propose' as const,
-    enabled: true,
-  }]
+  const entries = [
+    {
+      name: 'pr-triage' as const,
+      crons: ['0 9 * * *'],
+      timeZone: 'UTC',
+      mode: 'propose' as const,
+      enabled: true,
+    },
+  ]
   const routineId = 'harlan-zw/example:pr-triage'
 
   function seed(store: ReturnType<typeof openJournalStore>): string {
-    store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'abc', entries, at: '2026-08-27T00:00:00.000Z' })
+    store.syncRoutines({
+      repository: 'harlan-zw/example',
+      specSha: 'abc',
+      entries,
+      at: '2026-08-27T00:00:00.000Z',
+    })
     const run = store.openRoutineRun({
       routineId,
       scheduledFor: '2026-08-27T09:00:00.000Z',
@@ -487,9 +597,19 @@ describe('the Candidate ledger', () => {
     const store = openJournalStore(':memory:')
     try {
       const runId = seed(store)
-      const recorded = store.recordCandidates({ routineId, runId, candidates: [candidate], at: '2026-08-27T09:05:00.000Z' })
+      const recorded = store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [candidate],
+        at: '2026-08-27T09:05:00.000Z',
+      })
 
-      expect(recorded).toMatchObject([{ fingerprint: candidate.fingerprint, result: { _tag: 'Proposed' } }])
+      expect(recorded).toMatchObject([
+        {
+          fingerprint: candidate.fingerprint,
+          result: { _tag: 'Proposed' },
+        },
+      ])
     }
     finally {
       store.close()
@@ -500,7 +620,12 @@ describe('the Candidate ledger', () => {
     const store = openJournalStore(':memory:')
     try {
       const runId = seed(store)
-      store.recordCandidates({ routineId, runId, candidates: [candidate], at: '2026-08-27T09:05:00.000Z' })
+      store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [candidate],
+        at: '2026-08-27T09:05:00.000Z',
+      })
 
       const secondRun = store.openRoutineRun({
         routineId,
@@ -527,11 +652,19 @@ describe('the Candidate ledger', () => {
     const store = openJournalStore(':memory:')
     try {
       const runId = seed(store)
-      store.recordCandidates({ routineId, runId, candidates: [candidate], at: '2026-08-27T09:05:00.000Z' })
+      store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [candidate],
+        at: '2026-08-27T09:05:00.000Z',
+      })
       const mixed = store.recordCandidates({
         routineId,
         runId,
-        candidates: [candidate, { ...candidate, fingerprint: 'src/github.ts#unused' }],
+        candidates: [
+          candidate,
+          { ...candidate, fingerprint: 'src/github.ts#unused' },
+        ],
         at: '2026-08-27T09:06:00.000Z',
       })
 

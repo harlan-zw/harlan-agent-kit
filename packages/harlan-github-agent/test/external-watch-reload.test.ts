@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ok } from '../src/result.ts'
 import { createExternalWatchReload } from '../src/service.ts'
 
-const silentLogger = { info: (() => undefined) as unknown as ConsolaInstance['info'] }
+const silentLogger = {
+  info: (() => undefined) as unknown as ConsolaInstance['info'],
+}
 
 const temporaryDirectories: string[] = []
 
@@ -84,8 +86,16 @@ describe('external watch reload', () => {
 
     const result = await reload()
 
-    expect(result).toEqual({ _tag: 'Ok', value: { repositories: 1, issues: 9 } })
-    expect(reloads[0]?.watches).toEqual([{ github: 'nuxt-modules/robots', issues: [658] }])
+    expect(result).toEqual({
+      _tag: 'Ok',
+      value: { repositories: 1, issues: 9 },
+    })
+    expect(reloads[0]?.watches).toEqual([
+      {
+        github: 'nuxt-modules/robots',
+        issues: [658],
+      },
+    ])
     expect(reloads[0]?.issueCutoff).toBe('2026-07-14')
   })
 

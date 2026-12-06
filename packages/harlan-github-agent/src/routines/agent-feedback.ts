@@ -7,7 +7,9 @@ const skillTarget = /^harlan-agent-kit\/skills\/([a-z0-9-]+)\/SKILL\.md$/
 
 function replayPaths(target: string): string[] | null {
   const skill = skillTarget.exec(target)?.[1]
-  return skill ? [target, `harlan-agent-kit/evals/feedback-${skill}/prompt.md`, `harlan-agent-kit/evals/feedback-${skill}/graders/criteria.md`] : null
+  return skill
+    ? [target, `harlan-agent-kit/evals/feedback-${skill}/prompt.md`, `harlan-agent-kit/evals/feedback-${skill}/graders/criteria.md`]
+    : null
 }
 
 /**
@@ -16,8 +18,16 @@ function replayPaths(target: string): string[] | null {
  */
 function correctiveSignals(evidence: RoutineEvidence) {
   return [
-    ...evidence.listImplicitSignals({ kinds: ['HumanCommit', 'ClosedUnmerged'], limitPerKind: 5, origin: 'ServiceOpened' }),
-    ...evidence.listImplicitSignals({ kinds: ['LoggedFindingPickedUp'], limitPerKind: 5, origin: 'Any' }),
+    ...evidence.listImplicitSignals({
+      kinds: ['HumanCommit', 'ClosedUnmerged'],
+      limitPerKind: 5,
+      origin: 'ServiceOpened',
+    }),
+    ...evidence.listImplicitSignals({
+      kinds: ['LoggedFindingPickedUp'],
+      limitPerKind: 5,
+      origin: 'Any',
+    }),
   ].sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
 }
 

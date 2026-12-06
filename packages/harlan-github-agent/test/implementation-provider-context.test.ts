@@ -11,7 +11,9 @@ vi.mock('../src/agent-sandbox.ts', () => ({
 afterEach(() => vi.clearAllMocks())
 
 it.each(['codex', 'opencode'] as const)('passes trusted issue context to the %s tool sandbox', async (name) => {
-  const provider = name === 'codex' ? createCodexProvider() : createOpencodeProvider()
+  const provider = name === 'codex'
+    ? createCodexProvider()
+    : createOpencodeProvider()
   const routineContext = { repository: 'owner/site', routineName: 'seo-review' as const }
   const events = []
   for await (const event of provider.runTurn({

@@ -7,5 +7,10 @@ import { assertDevMock } from '../../utils/mock.ts'
  */
 export default defineEventHandler((event) => {
   assertDevMock(event)
-  return { authenticated: true, bootstrapKind: 'passkey', surface: { _tag: 'Dashboard' }, passkeys: true }
+  return {
+    authenticated: true,
+    bootstrapKind: 'passkey',
+    surface: { _tag: 'Dashboard' },
+    passkeys: true,
+  }
 })

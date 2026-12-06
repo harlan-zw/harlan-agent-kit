@@ -92,7 +92,9 @@ function barPct(item: T): number {
   if (!barValue)
     return 0
   const total = computedBarTotal.value
-  return total > 0 ? (barValue(item) / total) * 100 : 0
+  return total > 0
+    ? (barValue(item) / total) * 100
+    : 0
 }
 
 const titleClass = computed(() => subtle ? 'text-sm font-medium text-muted' : 'text-sm font-medium')

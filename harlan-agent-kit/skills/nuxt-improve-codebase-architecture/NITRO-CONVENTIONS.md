@@ -49,7 +49,10 @@ export function defineValidator<S extends z.ZodTypeAny>(schema: S, source: Sourc
 import { z } from 'zod'
 
 export const validateCreateOrder = defineValidator(z.object({
-  items: z.array(z.object({ sku: z.string(), qty: z.number().int().positive() })).min(1),
+  items: z.array(z.object({
+    sku: z.string(),
+    qty: z.number().int().positive()
+  })).min(1),
   couponCode: z.string().optional(),
 }))
 ```
@@ -172,7 +175,9 @@ export class DomainError extends Error {
 
 export class NotFoundError extends DomainError {
   constructor(resource: string, id?: string) {
-    super(`${resource}${id ? ` ${id}` : ''} not found`, 404)
+    super(`${resource}${id
+      ? ` ${id}`
+      : ''} not found`, 404)
   }
 }
 
@@ -267,7 +272,10 @@ export default defineNuxtModule<BillingModuleOptions>({
     }
 
     addServerPlugin(resolve('./runtime/server/plugin'))
-    addServerHandler({ route: options.webhookPath, handler: resolve('./runtime/server/webhook.post') })
+    addServerHandler({
+      route: options.webhookPath,
+      handler: resolve('./runtime/server/webhook.post')
+    })
   },
 })
 ```

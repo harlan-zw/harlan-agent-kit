@@ -31,23 +31,48 @@ const agentAnswer = {
   ],
   commitMessage: 'merge: reconcile the parser with main',
   unavailableCheck: { command: '', error: '' },
-  failures: [{ command: renderCheck, paths: ['test/render.test.ts'] }],
+  failures: [
+    {
+      command: renderCheck,
+      paths: ['test/render.test.ts'],
+    },
+  ],
 }
 
 function check(name: string, conclusion: 'success' | 'failure'): GitHubCheck {
-  return { id: 1, name, status: 'completed', conclusion, source: { _tag: 'CheckRun', appId: 1 }, failure: { _tag: 'Unknown', reason: 'The job steps were not read.' } }
+  return {
+    id: 1,
+    name,
+    status: 'completed',
+    conclusion,
+    source: { _tag: 'CheckRun', appId: 1 },
+    failure: { _tag: 'Unknown', reason: 'The job steps were not read.' },
+  }
 }
 
 function reviewSnapshot(pullRequest: GitHubPullRequestItem, testConclusion: 'success' | 'failure'): PullRequestReviewSnapshot {
   return {
-    baseChecks: { _tag: 'Available', checks: [check('test', 'success')] },
+    baseChecks: {
+      _tag: 'Available',
+      checks: [
+        check('test', 'success'),
+      ],
+    },
     body: '',
-    checks: { _tag: 'Available', checks: [check('test', testConclusion)] },
+    checks: {
+      _tag: 'Available',
+      checks: [
+        check('test', testConclusion),
+      ],
+    },
     comments: [],
     findingDiscussions: [],
     priorAutomatedReview: { _tag: 'None' },
     pullRequest,
-    requiredChecks: { _tag: 'Declared', contexts: ['test'] },
+    requiredChecks: {
+      _tag: 'Declared',
+      contexts: ['test'],
+    },
     reviews: [],
   }
 }
@@ -62,23 +87,52 @@ async function pushedMergeUnderReview() {
   const mapping = repositoryMapping()
   store.syncRepositories([mapping], at(0))
   store.setRepositoryWritesEnabled(mapping.github, true)
-  const conflicting = pullRequestItem({ headSha: 'head-before-merge', baseSha: 'base-1', mergeState: 'conflicting', updatedAt: at(1) })
-  if (store.recordObservation({ externalId: 'conflicting', observedAt: at(1), source: 'poll', subject: conflicting })._tag !== 'Inserted')
+  const conflicting = pullRequestItem({
+    headSha: 'head-before-merge',
+    baseSha: 'base-1',
+    mergeState: 'conflicting',
+    updatedAt: at(1),
+  })
+  if (store.recordObservation({
+    externalId: 'conflicting',
+    observedAt: at(1),
+    source: 'poll',
+    subject: conflicting,
+  })._tag !== 'Inserted') {
     throw new Error('Expected the conflicting pull request.')
+  }
   const task = store.claimNextConflictTask('conflict-agent', at(2), 600_000)
   if (task === null)
     throw new Error('Expected the conflict Task.')
 
   const worker = createConflictWorker({
-    github: { getPullRequest: () => Promise.resolve(ok(conflicting)), isBranchProtected: () => Promise.resolve(ok(false)) },
+    github: {
+      getPullRequest: () => Promise.resolve(ok(conflicting)),
+      isBranchProtected: () => Promise.resolve(ok(false)),
+    },
     now: () => new Date(at(3)),
     runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(agentAnswer))),
     store,
     validateMapping: validated => Promise.resolve(ok(validated)),
     worktrees: {
-      prepare: () => Promise.resolve(ok({ _tag: 'Conflicted' as const, worktree: { path: '/tmp/worktree', headSha: 'head-before-merge', baseSha: 'base-1', conflictedFiles: ['src/parser.ts'], writablePaths: ['src/parser.ts'] } })),
+      prepare: () => Promise.resolve(ok({
+        _tag: 'Conflicted' as const,
+        worktree: {
+          path: '/tmp/worktree',
+          headSha: 'head-before-merge',
+          baseSha: 'base-1',
+          conflictedFiles: ['src/parser.ts'],
+          writablePaths: ['src/parser.ts'],
+        },
+      })),
       verify: () => Promise.resolve(ok({ digest: 'digest', changedFiles: 1 })),
-      commit: () => Promise.resolve(ok({ commitSha: 'merge-commit', baseSha: 'base-1', artifactRef: 'refs/harlan-github-agent/publications/merge', digest: 'digest', changedFiles: 1 })),
+      commit: () => Promise.resolve(ok({
+        commitSha: 'merge-commit',
+        baseSha: 'base-1',
+        artifactRef: 'refs/harlan-github-agent/publications/merge',
+        digest: 'digest',
+        changedFiles: 1,
+      })),
     },
   })
   expect(await runClaimedTask(task, {
@@ -97,18 +151,49 @@ async function pushedMergeUnderReview() {
   if (publication === null)
     throw new Error('Expected the conflict Publication.')
   expect(publication).toEqual(expect.objectContaining({ _tag: 'UpdatePullRequest', taskKind: 'resolve_conflict', commitSha: 'merge-commit' }))
-  expect(store.completePublication({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: at(5), evidence: 'Published merge-commit.' })).toBe(true)
+  expect(store.completePublication({
+    commandId: publication.id,
+    workerId: publication.workerId,
+    fence: publication.fence,
+    at: at(5),
+    evidence: 'Published merge-commit.',
+  })).toBe(true)
 
-  const pushed = pullRequestItem({ headSha: 'merge-commit', baseSha: 'base-1', mergeState: 'clean', autoMerge: true, updatedAt: at(6) })
-  const observed = store.recordObservation({ externalId: 'pushed', observedAt: at(6), source: 'poll', subject: pushed })
+  const pushed = pullRequestItem({
+    headSha: 'merge-commit',
+    baseSha: 'base-1',
+    mergeState: 'clean',
+    autoMerge: true,
+    updatedAt: at(6),
+  })
+  const observed = store.recordObservation({
+    externalId: 'pushed',
+    observedAt: at(6),
+    source: 'poll',
+    subject: pushed,
+  })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected the pushed head to start a new Revision.')
 
   const review = store.claimNextAdversarialReviewTask('reviewer', at(7), 600_000)
   if (review?.pullRequest.headSha !== 'merge-commit')
     throw new Error('Expected the Review of the pushed head.')
-  store.completeWorkerTask({ taskId: review.id, workerId: review.state.workerId, fence: review.state.fence, at: at(8), evidence: 'review-of-merge' })
-  const passed = (label: string) => ({ _tag: 'Passed' as const, evidence: [{ label, sha256: 'a'.repeat(64) }] })
+  store.completeWorkerTask({
+    taskId: review.id,
+    workerId: review.state.workerId,
+    fence: review.state.fence,
+    at: at(8),
+    evidence: 'review-of-merge',
+  })
+  const passed = (label: string) => ({
+    _tag: 'Passed' as const,
+    evidence: [
+      {
+        label,
+        sha256: 'a'.repeat(64),
+      },
+    ],
+  })
   expect(store.recordReviewRun({
     id: 'review-of-merge',
     repository: mapping.github,
@@ -123,7 +208,11 @@ async function pushedMergeUnderReview() {
     startedAt: at(7),
     completedAt: at(9),
     usage: { _tag: 'Unavailable' },
-    gates: { merge: passed('mergeability'), review: passed('review'), ci: { _tag: 'Pending', reason: 'test is running.', evidence: [] } },
+    gates: {
+      merge: passed('mergeability'),
+      review: passed('review'),
+      ci: { _tag: 'Pending', reason: 'test is running.', evidence: [] },
+    },
     confidence: 95,
     findings: [],
   })).toEqual({ _tag: 'Inserted', reviewRunId: 'review-of-merge' })
@@ -173,7 +262,12 @@ describe('a conflict merge pushed with a failing check', () => {
       _tag: 'MergedWithFailingChecks',
       commitSha: 'merge-commit',
       baseRef: 'main',
-      failures: [{ command: renderCheck, paths: ['test/render.test.ts'] }],
+      failures: [
+        {
+          command: renderCheck,
+          paths: ['test/render.test.ts'],
+        },
+      ],
     })
     expect(store.mergedWithFailingChecks(mapping.github, pushed.number, 'repair-commit')).toBeNull()
   })
@@ -184,7 +278,9 @@ describe('a conflict merge pushed with a failing check', () => {
 
     const { body, results } = await settleReview(setup, reviewSnapshot(pushed, 'failure'))
 
-    expect(results).toEqual([ok(expect.objectContaining({ _tag: 'PublicationQueued', outcome: 'BLOCKED' }))])
+    expect(results).toEqual([
+      ok(expect.objectContaining({ _tag: 'PublicationQueued', outcome: 'BLOCKED' })),
+    ])
     expect(body).toContain(failingSentence)
     expect(body).toContain('Required check "test" fails on the pull request head commit.')
     expect(body).toContain('Repair round 1 of 3 starts.')
@@ -207,7 +303,9 @@ describe('a conflict merge pushed with a failing check', () => {
       live.requiredChecks = { _tag: 'Declared', contexts: [] }
     }
     const { results } = await settleReview(setup, live)
-    expect(results).toEqual([ok(expect.objectContaining({ _tag: 'PublicationQueued', outcome: 'READY' }))])
+    expect(results).toEqual([
+      ok(expect.objectContaining({ _tag: 'PublicationQueued', outcome: 'READY' })),
+    ])
     const merges: string[] = []
     const controller = createAutoMergeController({
       changedLines: changedLinesSource(),
@@ -227,22 +325,59 @@ describe('a conflict merge pushed with a failing check', () => {
     await controller.reconcile(mapping, pushed, new AbortController().signal)
 
     expect(merges).toEqual([])
-    expect(store.listTrialAutoMergeHolds({ from: at(0), to: at(60) }).holds).toEqual([
+    expect(store.listTrialAutoMergeHolds({
+      from: at(0),
+      to: at(60),
+    }).holds).toEqual([
       expect.objectContaining({ headSha: 'merge-commit', cause: 'MergedWithFailingChecks', heldOnlyByLabel: false }),
     ])
 
     // The next head commit, such as a Repair push, needs only its own published READY Review.
-    const repaired = { ...pushed, headSha: 'repair-commit', updatedAt: at(44) }
-    const observation = store.recordObservation({ externalId: 'repaired', observedAt: at(44), source: 'poll', subject: repaired })
+    const repaired = {
+      ...pushed,
+      headSha: 'repair-commit',
+      updatedAt: at(44),
+    }
+    const observation = store.recordObservation({
+      externalId: 'repaired',
+      observedAt: at(44),
+      source: 'poll',
+      subject: repaired,
+    })
     if (observation._tag !== 'Inserted')
       throw new Error('Expected the repaired head Revision.')
     const prior = store.listReviewRuns(mapping.github, pushed.number)[0]!
-    expect(store.recordReviewRun({ ...prior, id: 'review-of-repair', headSha: repaired.headSha, revisionId: observation.revisionId, startedAt: at(45), completedAt: at(46), confidence: 95 })).toEqual({ _tag: 'Inserted', reviewRunId: 'review-of-repair' })
-    store.stageReviewGateStatus({ reviewRunId: 'review-of-repair', repository: mapping.github, pullRequestNumber: repaired.number, revisionId: observation.revisionId, expectedHeadSha: repaired.headSha, gates: prior.gates, body: 'READY', desiredOutcome: 'READY', at: at(47) })
+    expect(store.recordReviewRun({
+      ...prior,
+      id: 'review-of-repair',
+      headSha: repaired.headSha,
+      revisionId: observation.revisionId,
+      startedAt: at(45),
+      completedAt: at(46),
+      confidence: 95,
+    })).toEqual({ _tag: 'Inserted', reviewRunId: 'review-of-repair' })
+    store.stageReviewGateStatus({
+      reviewRunId: 'review-of-repair',
+      repository: mapping.github,
+      pullRequestNumber: repaired.number,
+      revisionId: observation.revisionId,
+      expectedHeadSha: repaired.headSha,
+      gates: prior.gates,
+      body: 'READY',
+      desiredOutcome: 'READY',
+      at: at(47),
+    })
     const repairedStatus = store.claimNextTerminalReviewStatus('status-publisher', at(48), 60_000)
     if (repairedStatus === null)
       throw new Error('Expected the repaired head Review status.')
-    expect(store.completeReviewStatus({ commandId: repairedStatus.id, workerId: repairedStatus.workerId, fence: repairedStatus.fence, at: at(49), commentId: 42, url: repaired.url })).toBe(true)
+    expect(store.completeReviewStatus({
+      commandId: repairedStatus.id,
+      workerId: repairedStatus.workerId,
+      fence: repairedStatus.fence,
+      at: at(49),
+      commentId: 42,
+      url: repaired.url,
+    })).toBe(true)
 
     await controller.reconcile(mapping, repaired, new AbortController().signal)
 
@@ -269,7 +404,15 @@ describe('terminalComment for a conflict merge with failing checks', () => {
         _tag: 'MergedWithFailingChecks',
         commitSha: 'merge-commit',
         baseRef: 'feat/parent',
-        failures: ['pnpm lint', 'pnpm typecheck', 'pnpm vitest run `a`', 'pnpm build'].map(command => ({ command, paths: ['src/a.ts'] })),
+        failures: [
+          'pnpm lint',
+          'pnpm typecheck',
+          'pnpm vitest run `a`',
+          'pnpm build',
+        ].map(command => ({
+          command,
+          paths: ['src/a.ts'],
+        })),
       },
     })
 
@@ -277,7 +420,15 @@ describe('terminalComment for a conflict merge with failing checks', () => {
   })
 
   it('says nothing about a merge for any other head', () => {
-    const body = terminalComment({ headSha: 'merge-commit', baseSha: 'base-1', gates, findings: [], confidence: undefined, reportedChecks: [], mergedWithFailingChecks: null })
+    const body = terminalComment({
+      headSha: 'merge-commit',
+      baseSha: 'base-1',
+      gates,
+      findings: [],
+      confidence: undefined,
+      reportedChecks: [],
+      mergedWithFailingChecks: null,
+    })
 
     expect(body).not.toContain('Conflict resolution')
   })

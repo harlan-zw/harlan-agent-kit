@@ -41,7 +41,9 @@ function legacySource(initialBody = oldBody) {
     publicText: testPublicText,
     actorLogin: () => 'harlan-github-agent[bot]',
     ownAppId: 98114,
-    createClient: token => token === 'user-token' ? client(userUpdate) : client(appUpdate),
+    createClient: token => token === 'user-token'
+      ? client(userUpdate)
+      : client(appUpdate),
     legacyActor: {
       login: 'harlan-zw',
       tokens: {
@@ -54,7 +56,12 @@ function legacySource(initialBody = oldBody) {
       invalidate: () => undefined,
     },
   })
-  return { appUpdate, comment, source, userUpdate }
+  return {
+    appUpdate,
+    comment,
+    source,
+    userUpdate,
+  }
 }
 
 describe('review status actor handoff', () => {

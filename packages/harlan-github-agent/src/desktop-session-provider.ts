@@ -41,7 +41,11 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
       const environment = workspaceEnvironment(options.environment, request.workspace)
       const publicShim = join(options.environment.HOME ?? '', '.local/share/harlan-agent-kit/github-bin')
       // Interactive sessions inherit the desktop's normal GitHub credentials.
-      const sessionEnvironment = { ...environment, [SESSION_PROCESS_OWNER]: options.environment[SESSION_PROCESS_OWNER], PATH: environment.PATH?.split(delimiter).filter(path => path !== publicShim).join(delimiter) }
+      const sessionEnvironment = {
+        ...environment,
+        [SESSION_PROCESS_OWNER]: options.environment[SESSION_PROCESS_OWNER],
+        PATH: environment.PATH?.split(delimiter).filter(path => path !== publicShim).join(delimiter),
+      }
       if (options.provider === 'codex') {
         const env = Object.fromEntries(Object.entries(sessionEnvironment).filter((entry): entry is [string, string] => entry[1] !== undefined))
         const codex = options.createCodex?.(env) ?? new Codex({ env })
@@ -51,7 +55,9 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           sandboxMode: 'danger-full-access',
           approvalPolicy: 'never',
           webSearchMode: 'live',
-          ...(request.reasoningEffort === undefined ? {} : { modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']> }),
+          ...(request.reasoningEffort === undefined
+            ? {}
+            : { modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']> }),
         }
         const thread = request.sessionId === null
           ? codex.startThread(threadOptions)
@@ -61,7 +67,18 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           const event = codexAgentEvent(raw)
           if (raw.type === 'turn.completed') {
             const usage = raw.usage
-            yield { _tag: 'Usage', scope: 'Session', usage: { _tag: 'Available', input: usage.input_tokens, output: usage.output_tokens, cachedInput: usage.cached_input_tokens, cacheWrite: usage.cache_write_input_tokens ?? 0, reasoning: usage.reasoning_output_tokens ?? 0 } }
+            yield {
+              _tag: 'Usage',
+              scope: 'Session',
+              usage: {
+                _tag: 'Available',
+                input: usage.input_tokens,
+                output: usage.output_tokens,
+                cachedInput: usage.cached_input_tokens,
+                cacheWrite: usage.cache_write_input_tokens ?? 0,
+                reasoning: usage.reasoning_output_tokens ?? 0,
+              },
+            }
           }
           if (event !== undefined)
             yield event
@@ -69,12 +86,34 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
         return
       }
       const isAgy = options.provider === 'agy'
-      const model = `${request.model}${request.reasoningEffort === undefined ? '' : `#${request.reasoningEffort}`}`
+      const model = `${request.model}${request.reasoningEffort === undefined
+        ? ''
+        : `#${request.reasoningEffort}`}`
       const args = isAgy
-        ? agyArguments({ model: request.model, reasoningEffort: request.reasoningEffort, outputSchema: undefined, sessionId: request.sessionId }, false)
-        : ['run', '--standalone', '--format', 'json', '--auto', '--model', model, ...(request.sessionId === null ? [] : ['--session', request.sessionId])]
+        ? agyArguments({
+            model: request.model,
+            reasoningEffort: request.reasoningEffort,
+            outputSchema: undefined,
+            sessionId: request.sessionId,
+          }, false)
+        : [
+            'run',
+            '--standalone',
+            '--format',
+            'json',
+            '--auto',
+            '--model',
+            model,
+            ...(request.sessionId === null
+              ? []
+              : ['--session', request.sessionId]),
+          ]
       // The desktop executor owns this process group and recovers it after crashes.
-      const childOptions: SpawnOptionsWithoutStdio = { cwd: request.workspace, env: sessionEnvironment, stdio: ['pipe', 'pipe', 'pipe'] }
+      const childOptions: SpawnOptionsWithoutStdio = {
+        cwd: request.workspace,
+        env: sessionEnvironment,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }
       const child = isAgy
         ? (options.launchAgy?.(args, childOptions) ?? spawn('agy', args, childOptions))
         : (options.launchOpencode?.(args, childOptions) ?? spawn('opencode', args, childOptions))
@@ -112,10 +151,15 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
       })
       if (request.signal.aborted)
         stop()
-      if (isAgy)
-        child.stdin?.write(`${JSON.stringify({ event: 'user', message: { content: request.prompt } })}\n`)
-      else
+      if (isAgy) {
+        child.stdin?.write(`${JSON.stringify({
+          event: 'user',
+          message: { content: request.prompt },
+        })}\n`)
+      }
+      else {
         child.stdin?.end(request.prompt)
+      }
       let completed = false
       let answered = false
       let failed = false
@@ -147,11 +191,20 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
               sessionId = conversationId
               yield { _tag: 'SessionStarted', sessionId }
             }
-            const usage = agyStepUsage(value) ?? (value.event === 'result' && turnUsage === undefined ? agyUsageFromRaw(value.result?.usage) : undefined)
+            const usage = agyStepUsage(value) ?? (value.event === 'result' && turnUsage === undefined
+              ? agyUsageFromRaw(value.result?.usage)
+              : undefined)
             if (usage !== undefined) {
               turnUsage = turnUsage === undefined
                 ? usage
-                : { _tag: 'Available', input: turnUsage.input + usage.input, cachedInput: turnUsage.cachedInput + usage.cachedInput, cacheWrite: turnUsage.cacheWrite + usage.cacheWrite, output: turnUsage.output + usage.output, reasoning: turnUsage.reasoning + usage.reasoning }
+                : {
+                    _tag: 'Available',
+                    input: turnUsage.input + usage.input,
+                    cachedInput: turnUsage.cachedInput + usage.cachedInput,
+                    cacheWrite: turnUsage.cacheWrite + usage.cacheWrite,
+                    output: turnUsage.output + usage.output,
+                    reasoning: turnUsage.reasoning + usage.reasoning,
+                  }
               yield { _tag: 'Usage', usage: turnUsage, scope: 'Turn' }
             }
             if (value.event === 'result') {
@@ -187,7 +240,14 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           if (usage !== undefined) {
             turnUsage = turnUsage === undefined
               ? usage
-              : { _tag: 'Available', input: turnUsage.input + usage.input, cachedInput: turnUsage.cachedInput + usage.cachedInput, cacheWrite: turnUsage.cacheWrite + usage.cacheWrite, output: turnUsage.output + usage.output, reasoning: turnUsage.reasoning + usage.reasoning }
+              : {
+                  _tag: 'Available',
+                  input: turnUsage.input + usage.input,
+                  cachedInput: turnUsage.cachedInput + usage.cachedInput,
+                  cacheWrite: turnUsage.cacheWrite + usage.cacheWrite,
+                  output: turnUsage.output + usage.output,
+                  reasoning: turnUsage.reasoning + usage.reasoning,
+                }
             yield { _tag: 'Usage', usage: turnUsage, scope: 'Turn' }
           }
           if (event?._tag === 'TurnCompleted') {
@@ -203,8 +263,12 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
           request.signal.throwIfAborted()
         // V2 reconciles text before a successful exit even when its final step event arrives late.
         if (exit.code !== 0 || pipeError !== undefined || (!completed && !answered)) {
-          if (!failed)
-            yield { _tag: 'Failed', reason: agentProviderFailureReason(providerLabel, exit.error ?? pipeError ?? (stderr.trim() || `Exited with status ${exit.code ?? 'unknown'} before completing the turn.`)) }
+          if (!failed) {
+            yield {
+              _tag: 'Failed',
+              reason: agentProviderFailureReason(providerLabel, exit.error ?? pipeError ?? (stderr.trim() || `Exited with status ${exit.code ?? 'unknown'} before completing the turn.`)),
+            }
+          }
         }
         else if (!failed) {
           yield { _tag: 'TurnCompleted' }

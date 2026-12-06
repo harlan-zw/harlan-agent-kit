@@ -13,11 +13,21 @@ it('keeps closed-PR reconciliation responsive with unrelated publication history
   const at = '2026-08-13T01:00:00.000Z'
   const repository = repositoryMapping()
   store.syncRepositories([repository], at)
-  const observed = store.recordObservation({ externalId: 'published-history', observedAt: at, source: 'poll', subject: pullRequestItem({ number: 1 }) })
+  const observed = store.recordObservation({
+    externalId: 'published-history',
+    observedAt: at,
+    source: 'poll',
+    subject: pullRequestItem({ number: 1 }),
+  })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a publication-history Revision.')
   for (let number = 2; number <= 201; number++) {
-    store.recordObservation({ externalId: `closed-${number}`, observedAt: at, source: 'poll', subject: pullRequestItem({ number, state: 'closed' }) })
+    store.recordObservation({
+      externalId: `closed-${number}`,
+      observedAt: at,
+      source: 'poll',
+      subject: pullRequestItem({ number, state: 'closed' }),
+    })
   }
   const database = new DatabaseSync(path)
   const insert = database.prepare(`

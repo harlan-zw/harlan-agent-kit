@@ -11,7 +11,13 @@ it.each([
 })
 
 it('keeps sibling keys and quoted punctuation as ordinary JSON data', () => {
-  const value = { checks: [{ name: 'first' }, { name: 'second' }], summary: '"checks":[] with \\ escapes and {braces}' }
+  const value = {
+    checks: [
+      { name: 'first' },
+      { name: 'second' },
+    ],
+    summary: '"checks":[] with \\ escapes and {braces}',
+  }
 
   expect(parseAgentJson(JSON.stringify(value))).toEqual(ok(value))
 })

@@ -45,14 +45,24 @@ function quoteReleaseNote(text: string): string {
     .replace(/<!--/g, '&lt;!--')
     .trim()
     .split('\n')
-  const longestBackticks = Math.max(0, ...lines.flatMap(line => [...line.matchAll(/`+/g)].map(run => run[0].length)))
+  const longestBackticks = Math.max(0, ...lines.flatMap(line => [
+    ...line.matchAll(/`+/g),
+  ].map(run => run[0].length)))
   const fence = '`'.repeat(Math.max(3, longestBackticks + 1))
-  return [`${fence}markdown`, ...lines, fence].map(line => line.trim() === '' ? '>' : `> ${line}`).join('\n')
+  return [`${fence}markdown`, ...lines, fence].map(line => line.trim() === ''
+    ? '>'
+    : `> ${line}`).join('\n')
 }
 
 /** The draft folded under one summary line. Every draft line stays quoted, so it cannot start a control. */
 function foldedDraft(summary: string, text: string): string[] {
-  return [`<details><summary>${summary}</summary>`, '', quoteReleaseNote(text), '', '</details>']
+  return [
+    `<details><summary>${summary}</summary>`,
+    '',
+    quoteReleaseNote(text),
+    '',
+    '</details>',
+  ]
 }
 
 /** What happened to the release note draft, below the Published line. */
@@ -64,13 +74,29 @@ function releaseNoteStatus(note: ReleaseNote | null): string[] {
     case 'Running':
       return ['Drafting a release note.']
     case 'Drafted':
-      return [...foldedDraft('Release note draft · the GitHub release is unchanged', note.state.text), '', `- [ ] ${RELEASE_NOTE_APPLY_LABEL}`]
+      return [
+        ...foldedDraft('Release note draft · the GitHub release is unchanged', note.state.text),
+        '',
+        `- [ ] ${RELEASE_NOTE_APPLY_LABEL}`,
+      ]
     case 'Approved':
-      return [...foldedDraft('Release note draft · adding it to the GitHub release', note.state.text), '', `- [x] ${RELEASE_NOTE_APPLY_LABEL}`]
+      return [
+        ...foldedDraft('Release note draft · adding it to the GitHub release', note.state.text),
+        '',
+        `- [x] ${RELEASE_NOTE_APPLY_LABEL}`,
+      ]
     case 'Applied':
-      return [`Added the release note draft to the [GitHub release](${note.state.url}).`, '', ...foldedDraft('Release note draft', note.state.text)]
+      return [
+        `Added the release note draft to the [GitHub release](${note.state.url}).`,
+        '',
+        ...foldedDraft('Release note draft', note.state.text),
+      ]
     case 'ApplyFailed':
-      return [`Could not add the draft to the GitHub release: ${cleanLine(publicFailureCause(note.state.reason))} Copy it by hand if you still want it.`, '', ...foldedDraft('Release note draft', note.state.text)]
+      return [
+        `Could not add the draft to the GitHub release: ${cleanLine(publicFailureCause(note.state.reason))} Copy it by hand if you still want it.`,
+        '',
+        ...foldedDraft('Release note draft', note.state.text),
+      ]
     case 'Failed':
       return [`No release note draft: ${cleanLine(publicFailureCause(note.state.reason))}`]
   }
@@ -98,7 +124,9 @@ export function packageReleaseStatus(record: PackageReleaseRecord, note: Release
     case 'Completed':
       return releaseComment(statusLine('done', `Published [${name}](${record.state.url})`), releaseNoteStatus(note))
     case 'Blocked':
-      return releaseComment(statusLine('act', 'Release blocked', `${name} · needs Harlan`), [cleanLine(record.state.reason)])
+      return releaseComment(statusLine('act', 'Release blocked', `${name} · needs Harlan`), [
+        cleanLine(record.state.reason),
+      ])
   }
 }
 
@@ -139,7 +167,9 @@ export async function reconcilePackageReleases(options: {
     return { ...record, state, plan }
   }
   const report = async (record: PackageReleaseRecord): Promise<void> => {
-    const body = packageReleaseStatus(record, record.state._tag === 'Completed' ? store.getReleaseNote(record.repository, record.plan.version) : null)
+    const body = packageReleaseStatus(record, record.state._tag === 'Completed'
+      ? store.getReleaseNote(record.repository, record.plan.version)
+      : null)
     if (isPublishedForm(record.body, body))
       return
     assertLease()
@@ -176,7 +206,12 @@ export async function reconcilePackageReleases(options: {
         const offer = await source.inspect(record.pullRequestNumber)
         assertLease()
         if (offer._tag !== 'Available' || !samePlan(offer, record.plan)) {
-          record = transition(record, { _tag: 'Blocked', reason: offer._tag === 'ManualMajor' ? offer.reason : 'The release range changed. Request a new release after reviewing it.' })
+          record = transition(record, {
+            _tag: 'Blocked',
+            reason: offer._tag === 'ManualMajor'
+              ? offer.reason
+              : 'The release range changed. Request a new release after reviewing it.',
+          })
         }
         else {
           const prepared = await source.prepare({ ...record, plan: record.plan })
@@ -200,17 +235,33 @@ export async function reconcilePackageReleases(options: {
             (error: unknown) => {
               if (error === paused || signal.aborted)
                 throw error
-              return { _tag: 'Unavailable' as const, reason: cleanLine(error instanceof Error ? error.message : 'The pull request read failed.') }
+              return {
+                _tag: 'Unavailable' as const,
+                reason: cleanLine(error instanceof Error
+                  ? error.message
+                  : 'The pull request read failed.'),
+              }
             },
           )
           record = transition(record, { _tag: 'Completed', url })
-          store.queueReleaseNote({ repository: record.repository, pullRequestNumber: record.pullRequestNumber, packageName: publishing.plan.packageName, version: publishing.plan.version, tag: publishing.state.tag, previousTag: publishing.plan.previousTag, sha: publishing.state.sha, pullRequests })
+          store.queueReleaseNote({
+            repository: record.repository,
+            pullRequestNumber: record.pullRequestNumber,
+            packageName: publishing.plan.packageName,
+            version: publishing.plan.version,
+            tag: publishing.state.tag,
+            previousTag: publishing.plan.previousTag,
+            sha: publishing.state.sha,
+            pullRequests,
+          })
         }
         else if (url !== null) {
           record = transition(record, url)
         }
       }
-      const note = record.state._tag === 'Completed' ? store.getReleaseNote(record.repository, record.plan.version) : null
+      const note = record.state._tag === 'Completed'
+        ? store.getReleaseNote(record.repository, record.plan.version)
+        : null
       if (note?.state._tag === 'Approved') {
         // Harlan ticked the draft on this exact comment. A refused edit settles
         // with its reason. Any other failure logs and retries next pass. Neither
@@ -224,11 +275,15 @@ export async function reconcilePackageReleases(options: {
         }, (error: unknown) => {
           if (error === paused || signal.aborted)
             throw error
-          const reason = cleanLine(error instanceof Error ? error.message : String(error))
+          const reason = cleanLine(error instanceof Error
+            ? error.message
+            : String(error))
           options.logger.error(`${repository.github}#${approved.number}: the approved release note could not be added: ${reason}`)
           // A refused edit fails the same way on every retry. GitHub sends rate
           // limits as 403 or 429, and a 401 can clear after a token refresh.
-          const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number' ? error.status : null
+          const status = typeof error === 'object' && error !== null && 'status' in error && typeof error.status === 'number'
+            ? error.status
+            : null
           if (status !== null && status >= 400 && status < 500 && status !== 401 && status !== 429 && parseRateLimit(error) === null) {
             assertLease()
             store.failReleaseNoteApply({ repository: approved.repository, version: approved.version, reason }, fence, now())
@@ -246,7 +301,9 @@ export async function reconcilePackageReleases(options: {
         await report(completed).catch((error: unknown) => {
           if (error === paused || signal.aborted)
             throw error
-          options.logger.error(`${repository.github}#${completed.pullRequestNumber}: the published release comment could not change: ${error instanceof Error ? error.message : String(error)}`)
+          options.logger.error(`${repository.github}#${completed.pullRequestNumber}: the published release comment could not change: ${error instanceof Error
+            ? error.message
+            : String(error)}`)
         })
       }
       else {
@@ -258,7 +315,11 @@ export async function reconcilePackageReleases(options: {
     const currentRecords = store.listPackageReleases(repository.github)
     const commands = store.listPackageReleaseCommands(repository.github)
     const manualReleases = new Set<number>()
-    const candidates = new Set([...commands.map(command => command.pullRequestNumber), ...await source.candidates(), ...currentRecords.filter(record => record.state._tag === 'Available').map(record => record.pullRequestNumber)])
+    const candidates = new Set([
+      ...commands.map(command => command.pullRequestNumber),
+      ...await source.candidates(),
+      ...currentRecords.filter(record => record.state._tag === 'Available').map(record => record.pullRequestNumber),
+    ])
     for (const number of candidates) {
       assertLease()
       const existing = currentRecords.find(record => record.pullRequestNumber === number)
@@ -289,13 +350,27 @@ export async function reconcilePackageReleases(options: {
         ? { id: existing.commentId, body: existing.body }
         : await source.comment(number, body, existing?.commentId)
       assertLease()
-      store.saveReleaseOffer({ repository: repository.github, pullRequestNumber: number, plan, commentId: published.id, body: published.body, policy })
+      store.saveReleaseOffer({
+        repository: repository.github,
+        pullRequestNumber: number,
+        plan,
+        commentId: published.id,
+        body: published.body,
+        policy,
+      })
     }
     for (const command of commands) {
       assertLease()
       const offer = store.listPackageReleases(repository.github).find(record => record.pullRequestNumber === command.pullRequestNumber)
       if (offer?.state._tag === 'Available' && (command.bump === 'auto' || command.bump === offer.plan.bump)) {
-        store.requestPackageRelease({ ...command, commentId: offer.commentId, before: offer.body, commentAuthor: '', requestId: `comment:${command.commentId}`, selected: true })
+        store.requestPackageRelease({
+          ...command,
+          commentId: offer.commentId,
+          before: offer.body,
+          commentAuthor: '',
+          requestId: `comment:${command.commentId}`,
+          selected: true,
+        })
       }
       else if (offer === undefined && !manualReleases.has(command.pullRequestNumber)) {
         await source.comment(command.pullRequestNumber, releaseComment(statusLine('work', 'No release', 'no matching patch or minor release is available')))
@@ -309,7 +384,9 @@ export async function reconcilePackageReleases(options: {
       return paused
     const active = store.listPackageReleases(repository.github).find(record => ['Queued', 'Prepared', 'Publishing'].includes(record.state._tag))
     if (active !== undefined && !signal.aborted && options.mayPublish()) {
-      const message = cleanLine(error instanceof Error ? error.message : 'The release request failed.')
+      const message = cleanLine(error instanceof Error
+        ? error.message
+        : 'The release request failed.')
       const body = releaseComment(statusLine('work', `Publishing ${releaseName(active.plan.packageName, active.plan.version)}`, 'retrying'), [`Last attempt: ${message} Retries keep this version.`])
       if (!isPublishedForm(active.body, body)) {
         await (async () => {

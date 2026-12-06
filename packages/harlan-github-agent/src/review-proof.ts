@@ -32,8 +32,14 @@ export const REVIEW_PROOF_TIMEOUT_MILLISECONDS = 30_000
 
 function safeOutcome(outcome: ReviewProofOutcome): ReviewProofOutcome {
   return outcome._tag === 'LaunchFailed'
-    ? { ...outcome, reason: redactSecrets(outcome.reason).slice(0, 500) }
-    : { ...outcome, output: redactSecrets(outcome.output).slice(-maximumOutputCharacters) }
+    ? {
+        ...outcome,
+        reason: redactSecrets(outcome.reason).slice(0, 500),
+      }
+    : {
+        ...outcome,
+        output: redactSecrets(outcome.output).slice(-maximumOutputCharacters),
+      }
 }
 
 export function createReviewProof(options: ReviewProofOptions): { run: (input: unknown) => Promise<ReviewProofResult>, receipt: () => Promise<ReviewProofReceipt | null> } {
@@ -51,7 +57,12 @@ export function createReviewProof(options: ReviewProofOptions): { run: (input: u
       const source = record.source
       const startedAt = options.now().toISOString()
       const sourceSha256 = createHash('sha256').update(source).digest('hex')
-      const reserved = await options.authority.reserve({ taskId: options.taskId, headSha: options.headSha, sourceSha256, startedAt })
+      const reserved = await options.authority.reserve({
+        taskId: options.taskId,
+        headSha: options.headSha,
+        sourceSha256,
+        startedAt,
+      })
       if (reserved._tag === 'Refused')
         return reserved
       // The central reservation precedes every effect. A crash spends the attempt across both hosts.
@@ -63,10 +74,22 @@ export function createReviewProof(options: ReviewProofOptions): { run: (input: u
         return options.launch({
           sourcePath,
           workspace: options.workspace,
-          nodeArguments: ['--disable-sigusr1', '--experimental-strip-types', '--permission', `--allow-fs-read=${options.workspace}`, '--allow-fs-read=/run/proof/proof.ts', '/run/proof/proof.ts'],
+          nodeArguments: [
+            '--disable-sigusr1',
+            '--experimental-strip-types',
+            '--permission',
+            `--allow-fs-read=${options.workspace}`,
+            '--allow-fs-read=/run/proof/proof.ts',
+            '/run/proof/proof.ts',
+          ],
           timeoutMilliseconds: REVIEW_PROOF_TIMEOUT_MILLISECONDS,
         })
-      })().catch((error: unknown): ReviewProofOutcome => ({ _tag: 'LaunchFailed', reason: error instanceof Error ? error.message : String(error) }))
+      })().catch((error: unknown): ReviewProofOutcome => ({
+        _tag: 'LaunchFailed',
+        reason: error instanceof Error
+          ? error.message
+          : String(error),
+      }))
       const receipt: ReviewProofReceipt = {
         taskId: options.taskId,
         headSha: options.headSha,

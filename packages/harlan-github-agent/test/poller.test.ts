@@ -31,7 +31,11 @@ describe('independent controller passes', () => {
     let staged = false
     let published = 0
     const pollers = createIndependentPollers([
-      { intervalMilliseconds: 300_000, poll: () => recovery, onError: (error) => { throw error } },
+      {
+        intervalMilliseconds: 300_000,
+        poll: () => recovery,
+        onError: (error) => { throw error },
+      },
       {
         intervalMilliseconds: 60_000,
         random: () => 0,
@@ -132,7 +136,11 @@ describe('poller', () => {
     await started
     const next = poller.runNow()
     await poller.stop()
-    await Promise.all([initial, next, poller.runNow()])
+    await Promise.all([
+      initial,
+      next,
+      poller.runNow(),
+    ])
     expect(signals).toHaveLength(1)
     expect(signals[0]!.aborted).toBe(true)
   })
@@ -156,7 +164,9 @@ describe('poller', () => {
     const poll = vi.fn(async () => {})
     const poller = createPoller({
       intervalMilliseconds: 3_600_000,
-      ...(maxIntervalMilliseconds === undefined ? {} : { maxIntervalMilliseconds }),
+      ...(maxIntervalMilliseconds === undefined
+        ? {}
+        : { maxIntervalMilliseconds }),
       random: () => 0,
       onError: (error) => { throw error },
       poll,

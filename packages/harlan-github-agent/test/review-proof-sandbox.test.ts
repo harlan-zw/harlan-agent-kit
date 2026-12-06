@@ -55,7 +55,12 @@ for (const endpoint of [${JSON.stringify(socketPath)}, 9229]) {
 console.log('OS boundaries held')
 `, { mode: 0o400 })
     // Omitting --permission tests OS isolation independently of Node's permission model.
-    const result = await createReviewProofLauncher(prepareReviewProofSandbox)({ workspace, sourcePath, nodeArguments: ['--disable-sigusr1', '--experimental-strip-types', '/run/proof/proof.ts'], timeoutMilliseconds: 5000 })
+    const result = await createReviewProofLauncher(prepareReviewProofSandbox)({
+      workspace,
+      sourcePath,
+      nodeArguments: ['--disable-sigusr1', '--experimental-strip-types', '/run/proof/proof.ts'],
+      timeoutMilliseconds: 5000,
+    })
     expect(result._tag, JSON.stringify(result)).toBe('Exited')
     if (result._tag === 'Exited') {
       expect(result.exitCode, result.output).toBe(0)
@@ -78,7 +83,18 @@ it('terminates the whole Bubblewrap group when an infinite proof reaches its dea
     await mkdir(workspace)
     const sourcePath = join(root, 'source.ts')
     await writeFile(sourcePath, 'console.log("started"); while (true) {}', { mode: 0o400 })
-    const result = await createReviewProofLauncher(prepareReviewProofSandbox)({ workspace, sourcePath, nodeArguments: ['--disable-sigusr1', '--experimental-strip-types', '--permission', '--allow-fs-read=/run/proof/proof.ts', '/run/proof/proof.ts'], timeoutMilliseconds: 2_000 })
+    const result = await createReviewProofLauncher(prepareReviewProofSandbox)({
+      workspace,
+      sourcePath,
+      nodeArguments: [
+        '--disable-sigusr1',
+        '--experimental-strip-types',
+        '--permission',
+        '--allow-fs-read=/run/proof/proof.ts',
+        '/run/proof/proof.ts',
+      ],
+      timeoutMilliseconds: 2_000,
+    })
     expect(result).toEqual({ _tag: 'TimedOut', output: 'started\n' })
   }
   finally {
@@ -94,9 +110,22 @@ it('contains a bounded native allocation in a controller-owned low-memory scope'
     const sourcePath = join(root, 'source.ts')
     await writeFile(sourcePath, 'console.log("allocating bounded fixture"); const bytes = Buffer.alloc(96 * 1024 * 1024, 1); console.log(bytes.length)', { mode: 0o400 })
     const launch = createReviewProofLauncher(input => prepareReviewProofSandbox(input, { memoryMaxBytes: 64 * 1024 * 1024 }))
-    const result = await launch({ workspace, sourcePath, nodeArguments: ['--disable-sigusr1', '--experimental-strip-types', '--permission', '--allow-fs-read=/run/proof/proof.ts', '/run/proof/proof.ts'], timeoutMilliseconds: 5000 })
+    const result = await launch({
+      workspace,
+      sourcePath,
+      nodeArguments: [
+        '--disable-sigusr1',
+        '--experimental-strip-types',
+        '--permission',
+        '--allow-fs-read=/run/proof/proof.ts',
+        '/run/proof/proof.ts',
+      ],
+      timeoutMilliseconds: 5000,
+    })
     // The scope launcher can die with its child or report the child's shell exit.
-    expect(result._tag === 'Signaled' ? ['SIGKILL', 'SIGTERM'].includes(result.signal) : result._tag === 'Exited' && result.exitCode === 137, JSON.stringify(result)).toBe(true)
+    expect(result._tag === 'Signaled'
+      ? ['SIGKILL', 'SIGTERM'].includes(result.signal)
+      : result._tag === 'Exited' && result.exitCode === 137, JSON.stringify(result)).toBe(true)
     expect(result).toEqual(expect.objectContaining({ output: 'allocating bounded fixture\n' }))
   }
   finally {

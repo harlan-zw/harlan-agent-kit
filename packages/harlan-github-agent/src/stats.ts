@@ -192,7 +192,11 @@ export function parseStatsRange(input: {
   catch {
     return err({ _tag: 'InvalidTimeZone' })
   }
-  return ok({ from: from.toISOString(), to: to.toISOString(), timeZone })
+  return ok({
+    from: from.toISOString(),
+    to: to.toISOString(),
+    timeZone,
+  })
 }
 
 function median(values: number[]): number | null {
@@ -209,7 +213,9 @@ function durations(facts: Array<{ at: string, startedAt: string | null }>): numb
   return facts.flatMap((fact) => {
     if (fact.startedAt === null)
       return []
-    return [Math.max(0, Date.parse(fact.at) - Date.parse(fact.startedAt))]
+    return [
+      Math.max(0, Date.parse(fact.at) - Date.parse(fact.startedAt)),
+    ]
   })
 }
 
@@ -247,8 +253,13 @@ function summary(facts: StatsFact[]) {
   const fixes = publications(facts, 'review_fix')
   const conflicts = publications(facts, 'conflict_resolution')
   const opened = facts.filter(fact => fact._tag === 'Publication' && (fact.work === 'baseline_repair' || fact.work === 'issue_work'))
-  const changed = new Set([...fixes, ...conflicts].map(fact => `${fact.repository}:${fact.itemNumber}`))
-  const findings = facts.reduce((total, fact) => total + (fact._tag === 'Review' ? fact.findings : 0), 0)
+  const changed = new Set([
+    ...fixes,
+    ...conflicts,
+  ].map(fact => `${fact.repository}:${fact.itemNumber}`))
+  const findings = facts.reduce((total, fact) => total + (fact._tag === 'Review'
+    ? fact.findings
+    : 0), 0)
   return {
     changedPullRequests: changed.size,
     conflictResolutions: conflicts.length,
@@ -258,7 +269,13 @@ function summary(facts: StatsFact[]) {
   }
 }
 
-const TASK_WORK: StatsTaskKind[] = ['review_fix', 'conflict_resolution', 'baseline_repair', 'issue_triage', 'issue_work']
+const TASK_WORK: StatsTaskKind[] = [
+  'review_fix',
+  'conflict_resolution',
+  'baseline_repair',
+  'issue_triage',
+  'issue_work',
+]
 
 export function buildStats(input: {
   facts: StatsFact[]
@@ -274,13 +291,16 @@ export function buildStats(input: {
   const currentSummary = summary(currentFacts)
   const previousSummary = summary(previousFacts)
 
-  const daysByDate = new Map(dateLabels(input.range).map(date => [date, {
+  const daysByDate = new Map(dateLabels(input.range).map(date => [
     date,
-    conflictResolutions: 0,
-    fixCommits: 0,
-    openedPullRequests: 0,
-    reviewFindings: 0,
-  } satisfies StatsDay]))
+{
+  date,
+  conflictResolutions: 0,
+  fixCommits: 0,
+  openedPullRequests: 0,
+  reviewFindings: 0,
+} satisfies StatsDay,
+  ]))
   currentFacts.forEach((fact) => {
     const day = daysByDate.get(dateKey(fact.at, input.range.timeZone))
     if (day === undefined)
@@ -301,7 +321,9 @@ export function buildStats(input: {
   const reviewFacts = currentFacts.filter((fact): fact is Extract<StatsFact, { _tag: 'Review' }> => fact._tag === 'Review')
   const taskWork: TaskWorkStats[] = TASK_WORK.map((work) => {
     const taskFacts = currentFacts.filter((fact): fact is Extract<StatsFact, { _tag: 'Task' }> => fact._tag === 'Task' && fact.work === work)
-    const workPublications = publications(currentFacts, work === 'issue_triage' ? 'issue_work' : work)
+    const workPublications = publications(currentFacts, work === 'issue_triage'
+      ? 'issue_work'
+      : work)
       .filter(() => work !== 'issue_triage')
     return {
       _tag: 'Task',
@@ -321,7 +343,10 @@ export function buildStats(input: {
   return {
     generatedAt: input.generatedAt,
     range: input.range,
-    previousRange: { from: new Date(previousFrom).toISOString(), to: input.range.from },
+    previousRange: {
+      from: new Date(previousFrom).toISOString(),
+      to: input.range.from,
+    },
     coverage: {
       pullRequestTriage: Date.parse(input.triageCoverageStartedAt) <= from
         ? { _tag: 'Complete' }
@@ -334,8 +359,12 @@ export function buildStats(input: {
       openedPullRequests: comparison(currentSummary.openedPullRequests, previousSummary.openedPullRequests),
       reviewFindings: comparison(currentSummary.reviewFindings, previousSummary.reviewFindings),
     },
-    days: [...daysByDate.values()],
-    repositories: [...Map.groupBy(currentFacts, fact => fact.repository)]
+    days: [
+      ...daysByDate.values(),
+    ],
+    repositories: [
+      ...Map.groupBy(currentFacts, fact => fact.repository),
+    ]
       .map(([repository, facts]) => ({
         repository,
         runs: facts.filter(fact => fact._tag !== 'Publication').length,

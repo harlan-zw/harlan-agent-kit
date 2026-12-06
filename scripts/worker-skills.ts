@@ -47,7 +47,9 @@ async function checkSource(path: string, root: string, ancestors: readonly strin
 
 async function makePrivate(path: string): Promise<void> {
   const info = await lstat(path)
-  await chmod(path, info.isDirectory() || (info.mode & 0o111) !== 0 ? 0o700 : 0o600)
+  await chmod(path, info.isDirectory() || (info.mode & 0o111) !== 0
+    ? 0o700
+    : 0o600)
   if (info.isDirectory()) {
     for (const name of await readdir(path)) await makePrivate(join(path, name))
   }
@@ -55,7 +57,9 @@ async function makePrivate(path: string): Promise<void> {
 
 /** Refresh declared Skill copies and the direct PR summary link after active Agents drain. */
 export async function refreshWorkerSkills(input: WorkerSkillInput, move: typeof rename = rename): Promise<Result<readonly string[], string>> {
-  const names = [...new Set(input.skills)]
+  const names = [
+    ...new Set(input.skills),
+  ]
   if (names.some(name => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)))
     return err('Each declared Skill must use its directory name.')
   if (!isAbsolute(input.sourceRoot) || !isAbsolute(input.workerHome))
@@ -68,7 +72,9 @@ export async function refreshWorkerSkills(input: WorkerSkillInput, move: typeof 
   const directPath = names.includes(PULL_REQUEST_SUMMARY_SKILL)
     ? join(workerHome, WORKER_DIRECT_SKILLS, PULL_REQUEST_SUMMARY_SKILL)
     : undefined
-  const roots = directPath === undefined ? [WORKER_SKILL_STORE] : [WORKER_SKILL_STORE, WORKER_DIRECT_SKILLS]
+  const roots = directPath === undefined
+    ? [WORKER_SKILL_STORE]
+    : [WORKER_SKILL_STORE, WORKER_DIRECT_SKILLS]
   for (const root of roots) {
     let current = workerHome
     for (const name of root.split('/')) {
@@ -117,7 +123,10 @@ export async function refreshWorkerSkills(input: WorkerSkillInput, move: typeof 
       const staged = join(prepared, name)
       await cp(join(sourceRoot, name), staged, { recursive: true, dereference: true })
       await makePrivate(staged)
-      installs.push({ path: join(destination, name), staged })
+      installs.push({
+        path: join(destination, name),
+        staged,
+      })
     }
     if (directLink !== undefined) {
       const staged = join(staging, 'direct-link')
@@ -125,7 +134,12 @@ export async function refreshWorkerSkills(input: WorkerSkillInput, move: typeof 
       installs.push({ path: directLink.path, staged })
     }
     for (const [index, { path, staged }] of installs.entries()) {
-      const change = { path, backup: join(staging, 'previous', String(index)), previous: false, installed: false }
+      const change = {
+        path,
+        backup: join(staging, 'previous', String(index)),
+        previous: false,
+        installed: false,
+      }
       changes.push(change)
       if (await metadata(change.path) !== undefined) {
         await move(change.path, change.backup)
@@ -176,7 +190,9 @@ export async function refreshConfiguredWorkerSkills(input: {
   if (parsed === null || typeof parsed !== 'object' || !('home' in parsed) || typeof parsed.home !== 'string')
     return err('The Agent worker configuration requires its home path.')
   const refreshed = await refreshWorkerSkills({ sourceRoot: input.sourceRoot, workerHome: parsed.home, skills: input.skills })
-  return refreshed._tag === 'Err' ? refreshed : ok({ _tag: 'Refreshed', skills: refreshed.value })
+  return refreshed._tag === 'Err'
+    ? refreshed
+    : ok({ _tag: 'Refreshed', skills: refreshed.value })
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

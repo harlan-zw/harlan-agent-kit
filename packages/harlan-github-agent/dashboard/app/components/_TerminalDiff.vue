@@ -19,7 +19,9 @@ const chosenStyle = ref<'split' | 'unified'>()
 const scroll = useTemplateRef<HTMLElement>('scroll')
 const { width: paneWidth } = useElementSize(scroll)
 const style = computed({
-  get: () => chosenStyle.value ?? (paneWidth.value > 0 && paneWidth.value < 640 ? 'unified' : 'split'),
+  get: () => chosenStyle.value ?? (paneWidth.value > 0 && paneWidth.value < 640
+    ? 'unified'
+    : 'split'),
   set: (value: 'split' | 'unified') => { chosenStyle.value = value },
 })
 const content = useTemplateRef<HTMLElement>('content')
@@ -33,12 +35,18 @@ let virtualizer: Virtualizer | undefined
 let renderEpoch = 0
 let mounted = false
 
-const files = computed(() => inventory.value._tag === 'Ready' ? inventory.value.value.files : [])
+const files = computed(() => inventory.value._tag === 'Ready'
+  ? inventory.value.value.files
+  : [])
 const { list: visibleFiles, containerProps, wrapperProps, scrollTo } = useVirtualList(files, { itemHeight: 44, overscan: 8 })
 const incomplete = computed(() => inventory.value._tag === 'Ready' && 'coverage' in inventory.value.value && inventory.value.value.coverage._tag === 'Incomplete')
 const loading = computed(() => inventory.value._tag === 'Loading' || file.value._tag === 'Loading')
 const error = computed(() => {
-  const reason = inventory.value._tag === 'Failure' ? inventory.value.error : file.value._tag === 'Failure' ? file.value.error : undefined
+  const reason = inventory.value._tag === 'Failure'
+    ? inventory.value.error
+    : file.value._tag === 'Failure'
+      ? file.value.error
+      : undefined
   if (!reason)
     return ''
   if (reason === 'Changed')
@@ -60,7 +68,13 @@ function cleanRenderer(): void {
 function endpoint(query: Record<string, string>): string {
   if (target._tag === 'Session')
     return `/api/terminal/sessions/${encodeURIComponent(target.sessionId)}/diff?${new URLSearchParams(query)}`
-  return `${terminalHost.controllerPath('/api/items/pull-request-diff')}?${new URLSearchParams({ ...query, repository: target.repository, number: String(target.number), base: target.base, head: target.head })}`
+  return `${terminalHost.controllerPath('/api/items/pull-request-diff')}?${new URLSearchParams({
+    ...query,
+    repository: target.repository,
+    number: String(target.number),
+    base: target.base,
+    head: target.head,
+  })}`
 }
 async function read(url: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(url, { signal, credentials: 'same-origin', cache: 'no-store' })
@@ -83,9 +97,29 @@ async function renderFile(value: TerminalDiffContent): Promise<void> {
   // Pierre owns its custom element and styles. Vue retains the surrounding mount.
   const fileContainer = document.createElement(library.DIFFS_TAG_NAME)
   content.value.append(fileContainer)
-  renderer = new library.VirtualizedFileDiff({ diffStyle: style.value, themeType: colorMode.value === 'dark' ? 'dark' : 'light', disableFileHeader: true, lineDiffType: 'none', tokenizeMaxLength: 0, tokenizeMaxLineLength: 0, disableErrorHandling: true }, virtualizer)
-  const oldFile = { name: value.path, contents: value.oldText, lang: 'text' as const, cacheKey: `${value.generation}:old` }
-  const newFile = { name: value.path, contents: value.newText, lang: 'text' as const, cacheKey: `${value.generation}:new` }
+  renderer = new library.VirtualizedFileDiff({
+    diffStyle: style.value,
+    themeType: colorMode.value === 'dark'
+      ? 'dark'
+      : 'light',
+    disableFileHeader: true,
+    lineDiffType: 'none',
+    tokenizeMaxLength: 0,
+    tokenizeMaxLineLength: 0,
+    disableErrorHandling: true,
+  }, virtualizer)
+  const oldFile = {
+    name: value.path,
+    contents: value.oldText,
+    lang: 'text' as const,
+    cacheKey: `${value.generation}:old`,
+  }
+  const newFile = {
+    name: value.path,
+    contents: value.newText,
+    lang: 'text' as const,
+    cacheKey: `${value.generation}:new`,
+  }
   let diff
   try {
     diff = library.parseDiffFromFile(oldFile, newFile, terminalDiffParseOptions)
@@ -144,14 +178,18 @@ async function reload(): Promise<void> {
   selectedPath.value = ''
   const request = new AbortController()
   listRequest = request
-  const query: Record<string, string> = { source: source.value._tag.toLowerCase() }
+  const query: Record<string, string> = {
+    source: source.value._tag.toLowerCase(),
+  }
   if (source.value._tag === 'Comparison') {
     query.base = source.value.base
     query.head = source.value.head
   }
   try {
     const response = await read(endpoint(query), request.signal)
-    const result = target._tag === 'Session' ? parseTerminalDiffInventory(response) : parsePullRequestDiffInventory(response)
+    const result = target._tag === 'Session'
+      ? parseTerminalDiffInventory(response)
+      : parsePullRequestDiffInventory(response)
     if (request.signal.aborted || !mounted)
       return
     if (result._tag === 'Err') {
@@ -175,15 +213,24 @@ async function reload(): Promise<void> {
   }
 }
 watch(targetKey, () => {
-  const base = target._tag === 'PullRequest' ? target.base : target.comparison?.base
-  const head = target._tag === 'PullRequest' ? target.head : target.comparison?.head
-  source.value = base && head ? { _tag: 'Comparison', base, head } : { _tag: 'Working' }
+  const base = target._tag === 'PullRequest'
+    ? target.base
+    : target.comparison?.base
+  const head = target._tag === 'PullRequest'
+    ? target.head
+    : target.comparison?.head
+  source.value = base && head
+    ? { _tag: 'Comparison', base, head }
+    : { _tag: 'Working' }
 }, { immediate: true })
 watch([targetKey, source], () => {
   if (mounted)
     void reload()
 })
-watch([style, () => colorMode.value], () => {
+watch([
+  style,
+  () => colorMode.value,
+], () => {
   if (file.value._tag === 'Ready') {
     const pending = renderFile(file.value.value)
     const epoch = renderEpoch

@@ -58,14 +58,21 @@ export interface ServiceReviewReport extends Omit<ReviewReport, 'plan'> {
   plan?: ReviewPlanSummary
 }
 
-const PULLD_SUPPORTED_ROLES = new Set(['correctness', 'security', 'regression', 'maintainability'])
+const PULLD_SUPPORTED_ROLES = new Set([
+  'correctness',
+  'security',
+  'regression',
+  'maintainability',
+])
 
 /**
  * Resolves the reviewer pool for a ReviewPolicy: `strict` fans out a 3-agent pool
  * (`correctness`, `security`, `regression`), while other presets run a single agent (`correctness`).
  */
 export function resolveReviewPool(policy: ReviewPolicy = BUILTIN_REVIEW_POLICIES.balanced): ReviewPoolConfig {
-  const reviewers = policy.reviewers.length > 0 ? [...policy.reviewers] : ['correctness' as const]
+  const reviewers = policy.reviewers.length > 0
+    ? [...policy.reviewers]
+    : ['correctness' as const]
   return {
     reviewers,
     multiAgentPool: policy.multiAgentPool || reviewers.length > 1,
@@ -75,11 +82,15 @@ export function resolveReviewPool(policy: ReviewPolicy = BUILTIN_REVIEW_POLICIES
 function toPulldReviewerRoles(reviewers: readonly SpecialistRole[]): string[] {
   const mapped: string[] = []
   for (const role of reviewers) {
-    const candidate = role === 'perf' ? 'regression' : role
+    const candidate = role === 'perf'
+      ? 'regression'
+      : role
     if (PULLD_SUPPORTED_ROLES.has(candidate) && !mapped.includes(candidate))
       mapped.push(candidate)
   }
-  return mapped.length > 0 ? mapped : ['correctness']
+  return mapped.length > 0
+    ? mapped
+    : ['correctness']
 }
 
 /**
@@ -160,14 +171,36 @@ export interface ServiceProviderAdapterOptions {
 const PULLD_DIRECTION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['score', 'verdict', 'basis', 'reason', 'alternative', 'citedDoc'],
+  required: [
+    'score',
+    'verdict',
+    'basis',
+    'reason',
+    'alternative',
+    'citedDoc',
+  ],
   properties: {
     score: { type: 'integer' },
-    verdict: { type: 'string', enum: ['aligned', 'reconsider', 'misaligned'] },
-    basis: { type: ['string', 'null'], enum: ['vision', 'architecture', 'simplicity', null] },
+    verdict: {
+      type: 'string',
+      enum: ['aligned', 'reconsider', 'misaligned'],
+    },
+    basis: {
+      type: ['string', 'null'],
+      enum: [
+        'vision',
+        'architecture',
+        'simplicity',
+        null,
+      ],
+    },
     reason: { type: 'string' },
-    alternative: { type: ['string', 'null'] },
-    citedDoc: { type: ['string', 'null'] },
+    alternative: {
+      type: ['string', 'null'],
+    },
+    citedDoc: {
+      type: ['string', 'null'],
+    },
   },
 } as const
 
@@ -176,14 +209,22 @@ const PULLD_VERIFY_SCHEMA = {
   additionalProperties: false,
   required: ['accepted'],
   properties: {
-    accepted: { type: 'array', items: { type: 'string' } },
+    accepted: {
+      type: 'array',
+      items: { type: 'string' },
+    },
   },
 } as const
 
 const PULLD_REVIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['confidence', 'premise', 'mergeRisk', 'findings'],
+  required: [
+    'confidence',
+    'premise',
+    'mergeRisk',
+    'findings',
+  ],
   properties: {
     confidence: { type: 'integer' },
     premise: {
@@ -191,7 +232,10 @@ const PULLD_REVIEW_SCHEMA = {
       additionalProperties: false,
       required: ['verdict', 'reason'],
       properties: {
-        verdict: { type: 'string', enum: ['sound', 'wrong'] },
+        verdict: {
+          type: 'string',
+          enum: ['sound', 'wrong'],
+        },
         reason: { type: 'string' },
       },
     },
@@ -200,7 +244,10 @@ const PULLD_REVIEW_SCHEMA = {
       additionalProperties: false,
       required: ['verdict', 'reason'],
       properties: {
-        verdict: { type: 'string', enum: ['contained', 'reviewable', 'sensitive'] },
+        verdict: {
+          type: 'string',
+          enum: ['contained', 'reviewable', 'sensitive'],
+        },
         reason: { type: 'string' },
       },
     },
@@ -209,20 +256,47 @@ const PULLD_REVIEW_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['path', 'side', 'line', 'title', 'body', 'evidence', 'severity', 'confidence', 'impact', 'suggestion', 'identity', 'regressionTest'],
+        required: [
+          'path',
+          'side',
+          'line',
+          'title',
+          'body',
+          'evidence',
+          'severity',
+          'confidence',
+          'impact',
+          'suggestion',
+          'identity',
+          'regressionTest',
+        ],
         properties: {
           path: { type: 'string' },
-          side: { type: 'string', enum: ['LEFT', 'RIGHT'] },
+          side: {
+            type: 'string',
+            enum: ['LEFT', 'RIGHT'],
+          },
           line: { type: 'integer' },
           title: { type: 'string' },
           body: { type: 'string' },
           evidence: { type: 'string' },
-          severity: { type: 'string', enum: ['critical', 'high', 'medium', 'low'] },
+          severity: {
+            type: 'string',
+            enum: ['critical', 'high', 'medium', 'low'],
+          },
           confidence: { type: 'integer' },
-          impact: { type: ['integer', 'null'] },
-          suggestion: { type: ['string', 'null'] },
-          identity: { type: ['string', 'null'] },
-          regressionTest: { type: ['string', 'null'] },
+          impact: {
+            type: ['integer', 'null'],
+          },
+          suggestion: {
+            type: ['string', 'null'],
+          },
+          identity: {
+            type: ['string', 'null'],
+          },
+          regressionTest: {
+            type: ['string', 'null'],
+          },
         },
       },
     },
@@ -250,7 +324,9 @@ function cleanOptionalRegressionTest(value: unknown): string | null {
   if (typeof value !== 'string')
     return null
   const trimmed = value.trim()
-  return trimmed.length === 0 ? null : trimmed.slice(0, 1_000)
+  return trimmed.length === 0
+    ? null
+    : trimmed.slice(0, 1_000)
 }
 
 /**
@@ -317,7 +393,11 @@ function normalizeReviewJsonForPulld(raw: string, schema: unknown): {
       return finding
     })
   }
-  return { text: JSON.stringify(record), confidence, findingMetadata }
+  return {
+    text: JSON.stringify(record),
+    confidence,
+    findingMetadata,
+  }
 }
 
 /**
@@ -334,9 +414,16 @@ export function adaptServiceProviderToPulld(options: ServiceProviderAdapterOptio
     id: `service:${options.provider.name}`,
     inputTokenOverhead: 512,
     async generate(request) {
-      const effectiveSignal = options.signal ? AbortSignal.any([request.signal, options.signal]) : request.signal
-      if (effectiveSignal.aborted)
-        return pulldErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+      const effectiveSignal = options.signal
+        ? AbortSignal.any([request.signal, options.signal])
+        : request.signal
+      if (effectiveSignal.aborted) {
+        return pulldErr({
+          _tag: 'Authorization',
+          message: 'The review worker was cancelled before this turn started.',
+          usage: { inputTokens: 0, outputTokens: 0, costUsd: null },
+        })
+      }
 
       const previousTurn = turnQueue
       let releaseTurn!: () => void
@@ -345,8 +432,13 @@ export function adaptServiceProviderToPulld(options: ServiceProviderAdapterOptio
       })
       try {
         await previousTurn
-        if (effectiveSignal.aborted)
-          return pulldErr({ _tag: 'Authorization', message: 'The review worker was cancelled while waiting for its turn.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+        if (effectiveSignal.aborted) {
+          return pulldErr({
+            _tag: 'Authorization',
+            message: 'The review worker was cancelled while waiting for its turn.',
+            usage: { inputTokens: 0, outputTokens: 0, costUsd: null },
+          })
+        }
 
         const startedAt = now().toISOString()
         const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
@@ -368,10 +460,18 @@ export function adaptServiceProviderToPulld(options: ServiceProviderAdapterOptio
             model: options.model,
             outputSchema,
             prompt,
-            ...(options.reasoningEffort ? { reasoningEffort: options.reasoningEffort } : {}),
-            ...(options.toolPolicy ? { toolPolicy: options.toolPolicy } : {}),
-            ...(options.media && options.media.length > 0 ? { media: options.media } : {}),
-            ...(options.taskId ? { taskId: options.taskId } : {}),
+            ...(options.reasoningEffort
+              ? { reasoningEffort: options.reasoningEffort }
+              : {}),
+            ...(options.toolPolicy
+              ? { toolPolicy: options.toolPolicy }
+              : {}),
+            ...(options.media && options.media.length > 0
+              ? { media: options.media }
+              : {}),
+            ...(options.taskId
+              ? { taskId: options.taskId }
+              : {}),
             sessionId: null,
             signal: effectiveSignal,
             workspace: request.workspace ?? options.workspace,
@@ -423,7 +523,9 @@ export function adaptServiceProviderToPulld(options: ServiceProviderAdapterOptio
             startedAt,
             completedAt: now().toISOString(),
             outcome: answered ? 'Answered' : 'Failed',
-            usage: lastUsage === null ? { _tag: 'Unavailable' } : { _tag: 'Available', ...lastUsage },
+            usage: lastUsage === null
+              ? { _tag: 'Unavailable' }
+              : { _tag: 'Available', ...lastUsage },
             sessionId: lastSessionId,
           })
         }
@@ -458,8 +560,12 @@ const DEFAULT_SERVICE_REVIEW_DRAIN_TIMEOUT_MS = 15 * 60_000
 export async function runPulldServiceReview(options: RunPulldServiceReviewOptions): Promise<Result<ServiceReviewReport, string>> {
   const now = options.now ?? (() => new Date())
   const store = openStore({ path: ':memory:', now })
-  const policyPool = options.reviewPolicy ? resolveReviewPool(options.reviewPolicy) : undefined
-  const policyRoles = policyPool ? toPulldReviewerRoles(policyPool.reviewers) : undefined
+  const policyPool = options.reviewPolicy
+    ? resolveReviewPool(options.reviewPolicy)
+    : undefined
+  const policyRoles = policyPool
+    ? toPulldReviewerRoles(policyPool.reviewers)
+    : undefined
   const effectiveRepoContext = options.repoContext
     ? policyRoles
       ? {
@@ -477,7 +583,9 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
   try {
     const taskTypes = createReviewTaskTypes({
       provider: options.provider,
-      snapshots: { read: async () => pulldOk(options.snapshot) },
+      snapshots: {
+        read: async () => pulldOk(options.snapshot),
+      },
       ...(options.workspace
         ? {
             prepareWorkspace: async () => pulldOk({
@@ -488,10 +596,14 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
           }
         : {}),
       ...(effectiveRepoContext
-        ? { loadRepoContext: async () => pulldOk(effectiveRepoContext) }
+        ? {
+            loadRepoContext: async () => pulldOk(effectiveRepoContext),
+          }
         : {}),
       ...(options.projectValues
-        ? { loadProjectValues: async () => pulldOk(options.projectValues!) }
+        ? {
+            loadProjectValues: async () => pulldOk(options.projectValues!),
+          }
         : {}),
     })
     const runner = createRunner({
@@ -508,11 +620,16 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
     const useGate = options.useGate === true
       || effectiveRepoContext?.config.gate?.enabled === true
       || (effectiveRepoContext?.config.checks?.length ?? 0) > 0
-    const preset = useGate ? gatedReviewPreset() : adversarialReviewPreset()
+    const preset = useGate
+      ? gatedReviewPreset()
+      : adversarialReviewPreset()
     const tasks = preset.tasks
       .filter(task => task.uses !== 'review.publish')
       .map(task => policyRoles && (task.uses === 'review.adversarial' || task.uses === 'review.planned')
-        ? { ...task, with: { ...task.with, roles: policyRoles } }
+        ? {
+            ...task,
+            with: { ...task.with, roles: policyRoles },
+          }
         : task)
     const started = runner.start({
       event: {
@@ -522,14 +639,23 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
         action: 'service_review',
         repository: { id: 1, fullName: options.repository, installationId: 1 },
         actor: null,
-        target: { _tag: 'PullRequest', number: options.pullRequestNumber, headSha: options.snapshot.headSha, baseSha: options.snapshot.baseSha },
+        target: {
+          _tag: 'PullRequest',
+          number: options.pullRequestNumber,
+          headSha: options.snapshot.headSha,
+          baseSha: options.snapshot.baseSha,
+        },
         occurredAt: now().toISOString(),
         receivedAt: now().toISOString(),
         semanticKey: `service:${options.repository}:${options.pullRequestNumber}:${options.snapshot.headSha}`,
         data: {},
       },
       workflow: { ...preset, tasks },
-      policy: { enabled: true, capabilities: ['repository:read', 'agent:invoke'], maxConcurrency: 1 },
+      policy: {
+        enabled: true,
+        capabilities: ['repository:read', 'agent:invoke'],
+        maxConcurrency: 1,
+      },
       configuration: { source: 'harlan-github-agent', sha: options.snapshot.baseSha, digest: 'service-bridge-v1' },
       requestId: `service-${options.pullRequestNumber}-${options.snapshot.headSha}`,
     })
@@ -551,12 +677,16 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
     const enrichedPlan: ReviewPlanSummary | undefined = report.value.plan
       ? {
           ...report.value.plan,
-          ...(policyPool ? { reviewers: policyPool.reviewers, multiAgentPool: policyPool.multiAgentPool } : {}),
+          ...(policyPool
+            ? { reviewers: policyPool.reviewers, multiAgentPool: policyPool.multiAgentPool }
+            : {}),
         }
       : undefined
     return ok({
       ...report.value,
-      ...(enrichedPlan === undefined ? {} : { plan: enrichedPlan }),
+      ...(enrichedPlan === undefined
+        ? {}
+        : { plan: enrichedPlan }),
     })
   }
   finally {
@@ -582,9 +712,15 @@ export async function loadPaybackRatesFromModelsDev(options: {
   now?: () => Date
 }): Promise<Result<Record<string, PaybackRateEntry>, string>> {
   const catalog = await loadModelCatalog({
-    ...(options.cachePath ? { cachePath: options.cachePath } : {}),
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.now ? { now: options.now } : {}),
+    ...(options.cachePath
+      ? { cachePath: options.cachePath }
+      : {}),
+    ...(options.fetch
+      ? { fetch: options.fetch }
+      : {}),
+    ...(options.now
+      ? { now: options.now }
+      : {}),
   })
   if (catalog._tag === 'Err')
     return err(catalog.error.message)
@@ -674,7 +810,9 @@ async function runHardenedGit(
   const { stdout } = await execFileAsync('git', hardenedGitArgs(workspacePath, args), {
     env: hardenedGitEnv(),
     maxBuffer: options.maxBuffer,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.signal === undefined
+      ? {}
+      : { signal: options.signal }),
   })
   return stdout
 }
@@ -688,7 +826,9 @@ async function runHardenedGitBuffer(
     env: hardenedGitEnv(),
     encoding: 'buffer',
     maxBuffer: options.maxBuffer,
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.signal === undefined
+      ? {}
+      : { signal: options.signal }),
   })
   return stdout
 }
@@ -714,7 +854,9 @@ async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promi
       : ''
     if (stderr.includes('not a git repository'))
       return ok(false)
-    return err(`Could not probe Git worktree for Pulld policy in ${workspacePath}: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`Could not probe Git worktree for Pulld policy in ${workspacePath}: ${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
 }
 
@@ -725,7 +867,12 @@ async function resolveTrustedCommit(workspacePath: string, trustedRef: string, s
       ? `${trustedRef}^{commit}`
       : `refs/remotes/origin/${trustedRef}^{commit}`
   try {
-    const stdout = await runHardenedGit(workspacePath, ['rev-parse', '--verify', '--quiet', candidate], {
+    const stdout = await runHardenedGit(workspacePath, [
+      'rev-parse',
+      '--verify',
+      '--quiet',
+      candidate,
+    ], {
       maxBuffer: 4096,
       signal,
     })
@@ -741,14 +888,21 @@ async function resolveTrustedCommit(workspacePath: string, trustedRef: string, s
 
 async function gitPathExistsInTree(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<Result<boolean, string>> {
   try {
-    const stdout = await runHardenedGit(workspacePath, ['ls-tree', trustedSha, '--', `:(literal)${filePath}`], {
+    const stdout = await runHardenedGit(workspacePath, [
+      'ls-tree',
+      trustedSha,
+      '--',
+      `:(literal)${filePath}`,
+    ], {
       maxBuffer: 16_384,
       signal,
     })
     return ok(stdout.trim().length > 0)
   }
   catch (error) {
-    return err(`Could not inspect trusted tree ${trustedSha} for ${filePath}: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`Could not inspect trusted tree ${trustedSha} for ${filePath}: ${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
 }
 
@@ -766,7 +920,9 @@ async function readTrustedGitFile(workspacePath: string, trustedSha: string, fil
     return pulldOk(stdout)
   }
   catch (error) {
-    return pulldErr({ _tag: 'Transient', message: `Could not read trusted base file ${filePath}: ${error instanceof Error ? error.message : String(error)}` })
+    return pulldErr({ _tag: 'Transient', message: `Could not read trusted base file ${filePath}: ${error instanceof Error
+      ? error.message
+      : String(error)}` })
   }
 }
 
@@ -777,14 +933,21 @@ async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirP
   if (!exists.value)
     return pulldOk([])
   try {
-    const stdout = await runHardenedGit(workspacePath, ['ls-tree', '-z', '--name-only', `${trustedSha}:${dirPath}`], {
+    const stdout = await runHardenedGit(workspacePath, [
+      'ls-tree',
+      '-z',
+      '--name-only',
+      `${trustedSha}:${dirPath}`,
+    ], {
       maxBuffer: 262_144,
       signal,
     })
     return pulldOk(stdout.split('\0').filter(Boolean))
   }
   catch (error) {
-    return pulldErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}` })
+    return pulldErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error
+      ? error.message
+      : String(error)}` })
   }
 }
 
@@ -853,8 +1016,11 @@ function mapGitStatus(code: string): string {
 
 function extractUnifiedPatch(rawDiff: string): string | null {
   const hunkStart = rawDiff.indexOf('\n@@ ')
-  if (hunkStart === -1)
-    return rawDiff.startsWith('@@ ') ? rawDiff : null
+  if (hunkStart === -1) {
+    return rawDiff.startsWith('@@ ')
+      ? rawDiff
+      : null
+  }
   return rawDiff.slice(hunkStart + 1)
 }
 
@@ -870,8 +1036,12 @@ function parseNulSeparatedNumstat(raw: string): Map<string, { additions: number,
     }
     const parts = token.split('\t')
     const binary = parts[0] === '-' || parts[1] === '-'
-    const added = parts[0] === '-' ? 0 : Number.parseInt(parts[0] ?? '0', 10) || 0
-    const deleted = parts[1] === '-' ? 0 : Number.parseInt(parts[1] ?? '0', 10) || 0
+    const added = parts[0] === '-'
+      ? 0
+      : Number.parseInt(parts[0] ?? '0', 10) || 0
+    const deleted = parts[1] === '-'
+      ? 0
+      : Number.parseInt(parts[1] ?? '0', 10) || 0
     const inlinePath = parts.slice(2).join('\t')
     if (inlinePath.length > 0) {
       counts.set(inlinePath, { additions: added, deletions: deleted, binary })
@@ -917,14 +1087,31 @@ function parseNulSeparatedRawDiff(raw: string): RawGitDiffEntry[] {
     if (code!.startsWith('R') || code!.startsWith('C')) {
       const previousPath = tokens[index + 1]
       const path = tokens[index + 2]
-      if (previousPath && path)
-        entries.push({ status: mapGitStatus(code!), previousPath, path, oldMode: oldMode!, newMode: newMode!, oldOid: oldOid!, newOid: newOid! })
+      if (previousPath && path) {
+        entries.push({
+          status: mapGitStatus(code!),
+          previousPath,
+          path,
+          oldMode: oldMode!,
+          newMode: newMode!,
+          oldOid: oldOid!,
+          newOid: newOid!,
+        })
+      }
       index += 3
     }
     else {
       const path = tokens[index + 1]
-      if (path)
-        entries.push({ status: mapGitStatus(code!), path, oldMode: oldMode!, newMode: newMode!, oldOid: oldOid!, newOid: newOid! })
+      if (path) {
+        entries.push({
+          status: mapGitStatus(code!),
+          path,
+          oldMode: oldMode!,
+          newMode: newMode!,
+          oldOid: oldOid!,
+          newOid: newOid!,
+        })
+      }
       index += 2
     }
   }
@@ -983,14 +1170,37 @@ export async function buildPulldSnapshotFromGit(
     if (!HEX_SHA_PATTERN.test(mergeBaseSha))
       return err('Could not determine a valid Git merge base for Pulld review.')
     const [raw, num] = await Promise.all([
-      runHardenedGit(workspacePath, ['diff', '--raw', '--no-abbrev', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 8 * 1024 * 1024, signal }),
-      runHardenedGit(workspacePath, ['diff', '--numstat', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 4 * 1024 * 1024, signal }),
+      runHardenedGit(workspacePath, [
+        'diff',
+        '--raw',
+        '--no-abbrev',
+        '-M',
+        '-z',
+        '--no-ext-diff',
+        '--no-textconv',
+        mergeBaseSha,
+        input.headSha,
+        '--',
+      ], { maxBuffer: 8 * 1024 * 1024, signal }),
+      runHardenedGit(workspacePath, [
+        'diff',
+        '--numstat',
+        '-M',
+        '-z',
+        '--no-ext-diff',
+        '--no-textconv',
+        mergeBaseSha,
+        input.headSha,
+        '--',
+      ], { maxBuffer: 4 * 1024 * 1024, signal }),
     ])
     rawDiff = raw
     numstatRaw = num
   }
   catch (error) {
-    return err(`Could not read Git diff for Pulld review: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`Could not read Git diff for Pulld review: ${error instanceof Error
+      ? error.message
+      : String(error)}`)
   }
 
   const counts = parseNulSeparatedNumstat(numstatRaw)
@@ -1021,13 +1231,26 @@ export async function buildPulldSnapshotFromGit(
       }
     }
 
-    const diffPaths = (entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]).map(path => `:(literal)${path}`)
+    const diffPaths = (entry.previousPath
+      ? [entry.previousPath, entry.path]
+      : [entry.path]).map(path => `:(literal)${path}`)
     if (index < maxPatchedFiles && remainingPatchBytes > 0) {
       if (isTextChange) {
         try {
           const stdout = await runHardenedGit(
             workspacePath,
-            ['diff', '--text', '-M', '-U3', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--', ...diffPaths],
+            [
+              'diff',
+              '--text',
+              '-M',
+              '-U3',
+              '--no-ext-diff',
+              '--no-textconv',
+              mergeBaseSha,
+              input.headSha,
+              '--',
+              ...diffPaths,
+            ],
             { maxBuffer: 1_048_576, signal },
           )
           const extracted = extractUnifiedPatch(stdout)
@@ -1057,7 +1280,18 @@ export async function buildPulldSnapshotFromGit(
         try {
           const stdout = await runHardenedGit(
             workspacePath,
-            ['diff', '--text', '-M', '-U0', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--', ...diffPaths],
+            [
+              'diff',
+              '--text',
+              '-M',
+              '-U0',
+              '--no-ext-diff',
+              '--no-textconv',
+              mergeBaseSha,
+              input.headSha,
+              '--',
+              ...diffPaths,
+            ],
             { maxBuffer: 1_048_576, signal },
           )
           const extracted = extractUnifiedPatch(stdout)
@@ -1075,7 +1309,9 @@ export async function buildPulldSnapshotFromGit(
 
     files.push({
       path: entry.path,
-      ...(entry.previousPath === undefined ? {} : { previousPath: entry.previousPath }),
+      ...(entry.previousPath === undefined
+        ? {}
+        : { previousPath: entry.previousPath }),
       status: entry.status,
       patch,
       truncated,
@@ -1157,10 +1393,14 @@ export function adaptPulldReportToReviewResponse(
       identity: matched?.identity ?? `${finding.path}:${finding.fingerprint.slice(0, 12)}`,
       impact: finding.impact ?? severityImpact(finding.severity),
       line: finding.line,
-      nextAction: finding.suggestion ? `Apply suggested fix:\n${finding.suggestion}` : finding.body,
+      nextAction: finding.suggestion
+        ? `Apply suggested fix:\n${finding.suggestion}`
+        : finding.body,
       path: finding.path,
       proof: finding.evidence,
-      regressionTest: premise.verdict === 'sound' ? (matched?.regressionTest ?? null) : null,
+      regressionTest: premise.verdict === 'sound'
+        ? (matched?.regressionTest ?? null)
+        : null,
       summary: finding.title,
     }
   })
@@ -1221,7 +1461,9 @@ export function adaptPulldReportToReviewResponse(
     ? options.confidence
     : undefined
 
-  const policyPool = options?.reviewPolicy ? resolveReviewPool(options.reviewPolicy) : undefined
+  const policyPool = options?.reviewPolicy
+    ? resolveReviewPool(options.reviewPolicy)
+    : undefined
   const reportPlan = report.plan as ReviewPlanSummary | undefined
   const plan: ReviewPlanSummary | null = reportPlan
     ? {
@@ -1240,7 +1482,9 @@ export function adaptPulldReportToReviewResponse(
     confidence: assessedConfidence,
     findings,
     premise,
-    ...(mergeRisk === undefined ? {} : { mergeRisk }),
+    ...(mergeRisk === undefined
+      ? {}
+      : { mergeRisk }),
     direction: report.direction ?? null,
     directionMode: report.directionMode ?? null,
     plan,

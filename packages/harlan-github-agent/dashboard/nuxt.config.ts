@@ -1,21 +1,43 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-08-13',
   future: { compatibilityVersion: 5 },
-  app: { head: { viewport: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' } },
-  pages: { pattern: ['**/*.vue', '!**/_*.vue'] },
+  app: {
+    head: { viewport: 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content' },
+  },
+  pages: {
+    pattern: ['**/*.vue', '!**/_*.vue'],
+  },
   css: ['~/assets/css/main.css'],
   colorMode: { preference: 'dark', fallback: 'dark' },
   devtools: { enabled: true },
-  modules: ['@nuxt/ui', '@nuxt/fonts', '@nuxt/icon', '@vueuse/nuxt', 'nuxt-skew-protection'],
+  modules: [
+    '@nuxt/ui',
+    '@nuxt/fonts',
+    '@nuxt/icon',
+    '@vueuse/nuxt',
+    'nuxt-skew-protection',
+  ],
   skewProtection: {
     updateStrategy: 'polling',
     reloadStrategy: 'prompt',
   },
   fonts: {
     families: [
-      { name: 'Geist', provider: 'google', weights: [400, 500, 600] },
-      { name: 'Geist Mono', provider: 'google', weights: [400, 500] },
-      { name: 'JetBrains Mono', provider: 'google', weights: [400, 500] },
+      {
+        name: 'Geist',
+        provider: 'google',
+        weights: [400, 500, 600],
+      },
+      {
+        name: 'Geist Mono',
+        provider: 'google',
+        weights: [400, 500],
+      },
+      {
+        name: 'JetBrains Mono',
+        provider: 'google',
+        weights: [400, 500],
+      },
     ],
   },
   icon: {
@@ -49,7 +71,13 @@ export default defineNuxtConfig({
   },
   ui: {
     theme: {
-      colors: ['primary', 'success', 'warning', 'error', 'neutral'],
+      colors: [
+        'primary',
+        'success',
+        'warning',
+        'error',
+        'neutral',
+      ],
     },
   },
   nitro: {
@@ -61,7 +89,16 @@ export default defineNuxtConfig({
     },
     prerender: {
       // `/kit` stays out on purpose. It is a dev page and nothing links to it.
-      routes: ['/', '/timeline', '/sessions', '/history', '/stats', '/watching', '/routines', '/flow'],
+      routes: [
+        '/',
+        '/timeline',
+        '/sessions',
+        '/history',
+        '/stats',
+        '/watching',
+        '/routines',
+        '/flow',
+      ],
       ignore: ['/kit'],
     },
   },

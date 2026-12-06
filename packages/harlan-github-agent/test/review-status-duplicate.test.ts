@@ -12,7 +12,12 @@ it('returns the confirmed receipt when the same Review progress is published twi
     const at = '2026-08-13T01:00:00.000Z'
     store.syncRepositories([repository], at)
     store.setRepositoryWritesEnabled(repository.github, true)
-    store.recordObservation({ externalId: 'duplicate-progress', observedAt: at, source: 'poll', subject: pullRequest })
+    store.recordObservation({
+      externalId: 'duplicate-progress',
+      observedAt: at,
+      source: 'poll',
+      subject: pullRequest,
+    })
     const task = store.claimNextAdversarialReviewTask('reviewer', at, 60_000)
     if (task === null)
       throw new Error('Expected a Review Task.')

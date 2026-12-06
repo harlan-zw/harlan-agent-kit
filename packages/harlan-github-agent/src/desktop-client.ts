@@ -82,7 +82,13 @@ async function main(): Promise<void> {
   // queues that many turns. This loop claims each one and runs them together,
   // so an Agent slot count above one is real work rather than a queue.
   const running = new Set<Promise<void>>()
-  const historyReport = createDesktopSessionClient({ transport: createSessionHttpTransport(api), host: 'desktop', root, capacity, signal: shutdown.signal })
+  const historyReport = createDesktopSessionClient({
+    transport: createSessionHttpTransport(api),
+    host: 'desktop',
+    root,
+    capacity,
+    signal: shutdown.signal,
+  })
   while (!shutdown.signal.aborted) {
     try {
       try {
@@ -132,9 +138,21 @@ export async function runDesktopTurn(turn: DesktopTurn, options: {
   const input = join(directory, 'turn.json')
   await writeFile(input, JSON.stringify(turn), { mode: 0o600 })
   await rm(join(directory, 'result.json'), { force: true })
-  const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
+  const extension = fileURLToPath(import.meta.url).endsWith('.ts')
+    ? 'ts'
+    : 'mjs'
   const executable = join(dirname(fileURLToPath(import.meta.url)), `desktop-execute.${extension}`)
-  const child = spawn(capacity, ['run', turn.id, String(DESKTOP_MEMORY_PER_AGENT_GIB), process.execPath, '--experimental-strip-types', executable, input], { stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(capacity, [
+    'run',
+    turn.id,
+    String(DESKTOP_MEMORY_PER_AGENT_GIB),
+    process.execPath,
+    '--experimental-strip-types',
+    executable,
+    input,
+  ], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  })
   let stderr = ''
   child.stderr.on('data', (chunk) => {
     stderr = (stderr + String(chunk)).slice(-8000)
@@ -148,13 +166,19 @@ export async function runDesktopTurn(turn: DesktopTurn, options: {
   })
   shutdown.signal.addEventListener('abort', stop, { once: true })
   const heartbeat = new AbortController()
-  const lease = createDesktopTurnLease({ signal: shutdown.signal, stop, now: () => performance.now() })
+  const lease = createDesktopTurnLease({
+    signal: shutdown.signal,
+    stop,
+    now: () => performance.now(),
+  })
   const watching = (async () => {
     while (!heartbeat.signal.aborted && !lease.signal.aborted) {
       await lease.heartbeat(() => api<{ active: boolean }>('/api/desktop/heartbeat', { id: turn.id }))
       if (lease.signal.aborted)
         return
-      await delay(3000, undefined, { signal: AbortSignal.any([heartbeat.signal, lease.signal]) }).catch((error: unknown) => {
+      await delay(3000, undefined, {
+        signal: AbortSignal.any([heartbeat.signal, lease.signal]),
+      }).catch((error: unknown) => {
         if (!heartbeat.signal.aborted && !lease.signal.aborted)
           throw error
       })
@@ -180,7 +204,12 @@ export async function runDesktopTurn(turn: DesktopTurn, options: {
       if (proof !== null) {
         const answer = await api<unknown>('/api/desktop/proof', { id: turn.id, action: proof.action, input: proof.input })
           .then(result => ({ id: proof.id, result }))
-          .catch((error: unknown) => ({ id: proof.id, error: error instanceof Error ? error.message.slice(0, 500) : 'The controller proof callback failed.' }))
+          .catch((error: unknown) => ({
+            id: proof.id,
+            error: error instanceof Error
+              ? error.message.slice(0, 500)
+              : 'The controller proof callback failed.',
+          }))
         child.stdin.write(`${JSON.stringify(answer)}\n`)
         continue
       }
@@ -192,7 +221,11 @@ export async function runDesktopTurn(turn: DesktopTurn, options: {
         setup = { _tag: 'SetupFailed', reason: event.reason }
         continue
       }
-      const answer = await lease.request(() => api<{ accepted: boolean }>('/api/desktop/events', { id: turn.id, events: [event], sequence }))
+      const answer = await lease.request(() => api<{ accepted: boolean }>('/api/desktop/events', {
+        id: turn.id,
+        events: [event],
+        sequence,
+      }))
       if (!answer?.accepted)
         stop()
       sequence += 1

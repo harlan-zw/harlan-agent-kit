@@ -12,9 +12,24 @@ interface HostNode {
 }
 
 const renderer = createRenderer<HostNode, HostNode>({
-  createElement: type => ({ type, text: '', props: {}, children: [] }),
-  createText: text => ({ type: '#text', text, props: {}, children: [] }),
-  createComment: text => ({ type: '#comment', text, props: {}, children: [] }),
+  createElement: type => ({
+    type,
+    text: '',
+    props: {},
+    children: [],
+  }),
+  createText: text => ({
+    type: '#text',
+    text,
+    props: {},
+    children: [],
+  }),
+  createComment: text => ({
+    type: '#comment',
+    text,
+    props: {},
+    children: [],
+  }),
   setText: (node, text) => { node.text = text },
   setElementText(node, text) {
     node.children = []
@@ -23,7 +38,9 @@ const renderer = createRenderer<HostNode, HostNode>({
   patchProp: (node, key, _prior, value) => { node.props[key] = value },
   insert(node, parent, anchor) {
     node.parent = parent
-    const index = anchor ? parent.children.indexOf(anchor) : -1
+    const index = anchor
+      ? parent.children.indexOf(anchor)
+      : -1
     if (index < 0)
       parent.children.push(node)
     else
@@ -42,7 +59,10 @@ const renderer = createRenderer<HostNode, HostNode>({
 })
 
 const stateFallback = defineComponent({
-  props: { state: { type: String, required: true }, retry: { type: Function, required: false } },
+  props: {
+    state: { type: String, required: true },
+    retry: { type: Function, required: false },
+  },
   setup(props) {
     return () => props.state === 'loading'
       ? h('p', { role: 'status' }, 'Opening Sessions…')
@@ -87,14 +107,23 @@ describe('retryable Sessions screen imports', () => {
   it('shows a pending state until the screen chunk resolves', async () => {
     const pending = deferred<Component>()
     const Screen = createRetryableSessionScreen(() => pending.promise, stateFallback, vi.fn())
-    const root: HostNode = { type: 'root', text: '', props: {}, children: [] }
-    const app = renderer.createApp({ render: () => h(Screen) })
+    const root: HostNode = {
+      type: 'root',
+      text: '',
+      props: {},
+      children: [],
+    }
+    const app = renderer.createApp({
+      render: () => h(Screen),
+    })
 
     app.mount(root)
     await nextTick()
     expect(textContent(root)).toContain('Opening Sessions…')
 
-    pending.resolve(defineComponent({ setup: () => () => h('p', 'Workspace ready') }))
+    pending.resolve(defineComponent({
+      setup: () => () => h('p', 'Workspace ready'),
+    }))
     await settle()
     expect(textContent(root)).toContain('Workspace ready')
     app.unmount()
@@ -105,8 +134,15 @@ describe('retryable Sessions screen imports', () => {
     const reload = vi.fn()
     const loader = vi.fn(() => first.promise)
     const Screen = createRetryableSessionScreen(loader, stateFallback, reload)
-    const root: HostNode = { type: 'root', text: '', props: {}, children: [] }
-    const app = renderer.createApp({ render: () => h(Screen) })
+    const root: HostNode = {
+      type: 'root',
+      text: '',
+      props: {},
+      children: [],
+    }
+    const app = renderer.createApp({
+      render: () => h(Screen),
+    })
 
     app.mount(root)
     first.reject(new Error('chunk unavailable'))
@@ -115,12 +151,14 @@ describe('retryable Sessions screen imports', () => {
 
     const retry = findNode(root, node => node.type === 'button')?.props.onClick
     if (typeof retry !== 'function')
-      throw new Error('Retry action is missing')
+      throw new TypeError('Retry action is missing')
     retry()
     await settle()
     expect(reload).toHaveBeenCalledOnce()
     expect(loader).toHaveBeenCalledOnce()
-    first.resolve(defineComponent({ setup: () => () => h('p', 'Late stale screen') }))
+    first.resolve(defineComponent({
+      setup: () => () => h('p', 'Late stale screen'),
+    }))
     await settle()
     expect(textContent(root)).toContain('Could not open Sessions. Retry.')
     expect(textContent(root)).not.toContain('Late stale screen')
@@ -132,8 +170,15 @@ describe('retryable Sessions screen imports', () => {
     const reload = vi.fn()
     const loader = vi.fn(() => first.promise)
     const Screen = createRetryableSessionScreen(loader, stateFallback, reload, 10)
-    const root: HostNode = { type: 'root', text: '', props: {}, children: [] }
-    const app = renderer.createApp({ render: () => h(Screen) })
+    const root: HostNode = {
+      type: 'root',
+      text: '',
+      props: {},
+      children: [],
+    }
+    const app = renderer.createApp({
+      render: () => h(Screen),
+    })
     vi.useFakeTimers()
 
     try {
@@ -146,13 +191,15 @@ describe('retryable Sessions screen imports', () => {
 
       const retry = findNode(root, node => node.type === 'button')?.props.onClick
       if (typeof retry !== 'function')
-        throw new Error('Retry action is missing')
+        throw new TypeError('Retry action is missing')
       retry()
       await settle()
       expect(reload).toHaveBeenCalledOnce()
       expect(loader).toHaveBeenCalledOnce()
 
-      first.resolve(defineComponent({ setup: () => () => h('p', 'Late stale screen') }))
+      first.resolve(defineComponent({
+        setup: () => () => h('p', 'Late stale screen'),
+      }))
       await settle()
       expect(textContent(root)).toContain('Could not open Sessions. Retry.')
       expect(textContent(root)).not.toContain('Late stale screen')

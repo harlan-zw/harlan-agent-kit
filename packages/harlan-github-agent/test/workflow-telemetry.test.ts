@@ -9,7 +9,9 @@ afterEach(() => stores.splice(0).forEach(store => store.close()))
 function createStore() {
   const store = openJournalStore(':memory:')
   stores.push(store)
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   return store
 }
 
@@ -103,8 +105,20 @@ describe('workflow telemetry', () => {
     })
 
     expect(store.listWorkflowEvents({ stream: 'issue_triage_status', limit: 10 })).toMatchObject([
-      { event: 'Published', from: 'Running', to: 'Published', attempt: 2, durationMilliseconds: 10_000 },
-      { event: 'Claimed', from: 'Pending', to: 'Running', attempt: 2, durationMilliseconds: 10_000 },
+      {
+        event: 'Published',
+        from: 'Running',
+        to: 'Published',
+        attempt: 2,
+        durationMilliseconds: 10_000,
+      },
+      {
+        event: 'Claimed',
+        from: 'Pending',
+        to: 'Running',
+        attempt: 2,
+        durationMilliseconds: 10_000,
+      },
       {
         event: 'Deferred',
         from: 'Running',
@@ -113,7 +127,13 @@ describe('workflow telemetry', () => {
         durationMilliseconds: 10_000,
         reason: 'GitHub timed out with token ghp_***.',
       },
-      { event: 'Claimed', from: 'Pending', to: 'Running', attempt: 1, durationMilliseconds: 10_000 },
+      {
+        event: 'Claimed',
+        from: 'Pending',
+        to: 'Running',
+        attempt: 1,
+        durationMilliseconds: 10_000,
+      },
       {
         event: 'Staged',
         entityId: staged.commandId,
@@ -233,13 +253,27 @@ describe('workflow telemetry', () => {
       fence: task.state.fence,
       at: '2026-08-13T00:01:20.000Z',
       evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-      usage: { _tag: 'Available', input: 80, cachedInput: 40, cacheWrite: 0, output: 12, reasoning: 4 },
+      usage: {
+        _tag: 'Available',
+        input: 80,
+        cachedInput: 40,
+        cacheWrite: 0,
+        output: 12,
+        reasoning: 4,
+      },
     })
 
     expect(store.listWorkflowEvents({ stream: 'worker_task', limit: 1 })[0]).toMatchObject({
       event: 'Completed',
       entityId: task.id,
-      usage: { _tag: 'Available', input: 80, cachedInput: 40, cacheWrite: 0, output: 12, reasoning: 4 },
+      usage: {
+        _tag: 'Available',
+        input: 80,
+        cachedInput: 40,
+        cacheWrite: 0,
+        output: 12,
+        reasoning: 4,
+      },
     })
   })
 
@@ -293,8 +327,20 @@ describe('workflow telemetry', () => {
     })
 
     expect(store.listWorkflowEvents({ stream: 'review_status', limit: 10 })).toMatchObject([
-      { event: 'Published', from: 'Running', to: 'Published', attempt: 2, durationMilliseconds: 10_000 },
-      { event: 'Claimed', from: 'Pending', to: 'Running', attempt: 2, durationMilliseconds: 10_000 },
+      {
+        event: 'Published',
+        from: 'Running',
+        to: 'Published',
+        attempt: 2,
+        durationMilliseconds: 10_000,
+      },
+      {
+        event: 'Claimed',
+        from: 'Pending',
+        to: 'Running',
+        attempt: 2,
+        durationMilliseconds: 10_000,
+      },
       {
         event: 'Deferred',
         from: 'Running',
@@ -303,7 +349,13 @@ describe('workflow telemetry', () => {
         durationMilliseconds: 10_000,
         reason: 'GitHub timed out with token ghp_***.',
       },
-      { event: 'Claimed', from: 'Pending', to: 'Running', attempt: 1, durationMilliseconds: 10_000 },
+      {
+        event: 'Claimed',
+        from: 'Pending',
+        to: 'Running',
+        attempt: 1,
+        durationMilliseconds: 10_000,
+      },
       {
         event: 'Staged',
         entityId: staged.commandId,
@@ -324,7 +376,15 @@ describe('workflow telemetry', () => {
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'spec-1',
-      entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T01:00:00.000Z',
     })
     if (routine === undefined)
@@ -356,18 +416,62 @@ describe('workflow telemetry', () => {
       fence: second.state.fence,
       at: '2026-08-13T07:00:50.000Z',
       evidence: '0 Candidates',
-      usage: { _tag: 'Available', input: 100, cachedInput: 50, cacheWrite: 0, output: 20, reasoning: 10 },
+      usage: {
+        _tag: 'Available',
+        input: 100,
+        cachedInput: 50,
+        cacheWrite: 0,
+        output: 20,
+        reasoning: 10,
+      },
     })
 
     expect(store.getRoutineRun(run.id)).toMatchObject({
-      usage: { _tag: 'Available', input: 100, cachedInput: 50, cacheWrite: 0, output: 20, reasoning: 10 },
+      usage: {
+        _tag: 'Available',
+        input: 100,
+        cachedInput: 50,
+        cacheWrite: 0,
+        output: 20,
+        reasoning: 10,
+      },
     })
     expect(store.listWorkflowEvents({ stream: 'routine_run', limit: 10 })).toMatchObject([
-      { event: 'Completed', from: 'Running', to: 'Completed', attempt: 2, durationMilliseconds: 20_000 },
-      { event: 'Claimed', from: 'Queued', to: 'Running', attempt: 2, durationMilliseconds: 10_000 },
-      { event: 'Retrying', from: 'Running', to: 'Queued', attempt: 1, durationMilliseconds: 10_000 },
-      { event: 'Claimed', from: 'Queued', to: 'Running', attempt: 1, durationMilliseconds: 10_000 },
-      { event: 'Opened', from: null, to: 'Queued', attempt: 0, durationMilliseconds: null },
+      {
+        event: 'Completed',
+        from: 'Running',
+        to: 'Completed',
+        attempt: 2,
+        durationMilliseconds: 20_000,
+      },
+      {
+        event: 'Claimed',
+        from: 'Queued',
+        to: 'Running',
+        attempt: 2,
+        durationMilliseconds: 10_000,
+      },
+      {
+        event: 'Retrying',
+        from: 'Running',
+        to: 'Queued',
+        attempt: 1,
+        durationMilliseconds: 10_000,
+      },
+      {
+        event: 'Claimed',
+        from: 'Queued',
+        to: 'Running',
+        attempt: 1,
+        durationMilliseconds: 10_000,
+      },
+      {
+        event: 'Opened',
+        from: null,
+        to: 'Queued',
+        attempt: 0,
+        durationMilliseconds: null,
+      },
     ])
     expect(store.listWorkflowEvents({ stream: 'routine_run', limit: 1 })[0]?.usage).toEqual({
       _tag: 'Available',

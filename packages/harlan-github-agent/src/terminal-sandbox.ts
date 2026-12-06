@@ -13,8 +13,15 @@ export function withCodexProjectTrust(argv: string[], cwd: string): string[] {
   const delimiter = argv.indexOf('--')
   const options = ['-c', `projects={${JSON.stringify(cwd)}={trust_level="trusted"}}`]
   return delimiter < 0
-    ? [...argv, ...options]
-    : [...argv.slice(0, delimiter), ...options, ...argv.slice(delimiter)]
+    ? [
+        ...argv,
+        ...options,
+      ]
+    : [
+        ...argv.slice(0, delimiter),
+        ...options,
+        ...argv.slice(delimiter),
+      ]
 }
 const preparationClaim = '/tmp/harlan-terminal-preparation/worktree-claim.sh'
 const isolation = [
@@ -83,7 +90,15 @@ export async function prepareTerminalSandbox(options: {
     if (!(await lstat(claudeConfigDirectory)).isDirectory() || await realpath(claudeConfigDirectory) !== claudeConfigDirectory)
       throw new Error('Claude state requires an ordinary host directory')
   }
-  const args = [...isolation, '--bind', cwd, cwd, '--bind', packageManagerHome, packageManagerHome]
+  const args = [
+    ...isolation,
+    '--bind',
+    cwd,
+    cwd,
+    '--bind',
+    packageManagerHome,
+    packageManagerHome,
+  ]
   // Host resolver symlinks commonly enter /run. Preserve only their read-only file, never its directory.
   const resolver = await realpath('/etc/resolv.conf')
   if (resolver.startsWith('/run/') || resolver.startsWith('/tmp/'))
@@ -152,7 +167,9 @@ export async function prepareTerminalSandbox(options: {
   for (const path of [
     ...(options.denied ?? []),
     join(home, '.ssh'),
-    ...(options.environment.SSH_AUTH_SOCK ? [options.environment.SSH_AUTH_SOCK] : []),
+    ...(options.environment.SSH_AUTH_SOCK
+      ? [options.environment.SSH_AUTH_SOCK]
+      : []),
     join(home, '.codex/app-server-daemon'),
     join(home, '.config/harlan-github-agent'),
     join(home, '.local/share/harlan-github-agent'),
@@ -183,8 +200,16 @@ export async function prepareTerminalSandbox(options: {
     PNPM_HOME: packageManagerHome,
     // pnpm layouts use either PNPM_HOME or its bin directory for updated provider launchers.
     PATH: (options.provider
-      ? [join(packageManagerHome, 'bin'), packageManagerHome, options.environment.PATH ?? '/usr/bin:/bin']
-      : [options.environment.PATH ?? '/usr/bin:/bin', join(packageManagerHome, 'bin'), packageManagerHome]).join(':'),
+      ? [
+          join(packageManagerHome, 'bin'),
+          packageManagerHome,
+          options.environment.PATH ?? '/usr/bin:/bin',
+        ]
+      : [
+          options.environment.PATH ?? '/usr/bin:/bin',
+          join(packageManagerHome, 'bin'),
+          packageManagerHome,
+        ]).join(':'),
   }
   if (useDefaultClaudeConfig)
     environment.CLAUDE_CONFIG_DIR = claudeConfigDirectory
@@ -209,7 +234,10 @@ export async function prepareTerminalSandbox(options: {
     delete environment[name]
   let executable = options.executable
   if (options.provider) {
-    for (const directory of [join(packageManagerHome, 'bin'), packageManagerHome]) {
+    for (const directory of [
+      join(packageManagerHome, 'bin'),
+      packageManagerHome,
+    ]) {
       const candidate = join(directory, options.provider)
       const available = await access(candidate, constants.X_OK).then(() => true).catch((cause: NodeJS.ErrnoException) => {
         if (cause.code === 'ENOENT' || cause.code === 'EACCES' || cause.code === 'ENOTDIR')
@@ -231,7 +259,10 @@ function preparationGitEnvironment(environment: NodeJS.ProcessEnv): NodeJS.Proce
   if (!/^(?:0|[1-9]\d*)$/.test(rawCount) || !Number.isSafeInteger(Number(rawCount) + 2))
     throw new Error('Terminal preparation requires a valid Git configuration count')
   const count = Number(rawCount)
-  const result: NodeJS.ProcessEnv = { ...environment, GIT_CONFIG_COUNT: String(count + 2) }
+  const result: NodeJS.ProcessEnv = {
+    ...environment,
+    GIT_CONFIG_COUNT: String(count + 2),
+  }
   // Worktrunk fetch hooks cannot use the host SSH identity. Existing HTTPS helpers remain available.
   for (const [offset, prefix] of ['git@github.com:', 'ssh://git@github.com/'].entries()) {
     result[`GIT_CONFIG_KEY_${count + offset}`] = 'url.https://github.com/.insteadOf'
@@ -270,7 +301,14 @@ export async function createTerminalPreparationRunner(
     const sandbox = await prepareTerminalSandbox({
       cwd: settings.cwd ?? project,
       executable: '/usr/bin/env',
-      argv: [file === claimScript ? preparationClaim : file, ...args.map((argument, index) => index === 0 && argument === claimScript ? preparationClaim : argument)],
+      argv: [
+        file === claimScript
+          ? preparationClaim
+          : file,
+        ...args.map((argument, index) => index === 0 && argument === claimScript
+          ? preparationClaim
+          : argument),
+      ],
       environment: preparationGitEnvironment(environment),
       writable,
       denied,

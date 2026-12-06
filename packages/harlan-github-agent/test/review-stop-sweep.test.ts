@@ -40,14 +40,28 @@ const stoppedRepair: StoppedReview = {
   taskKind: 'review_fix',
   reason: 'The Repair Agent found an unsafe scope.',
   findings: [
-    { _tag: 'Open', summary: 'First exact finding.', nextAction: 'Fix the first boundary.', resolution: 'Repair' },
-    { _tag: 'Open', summary: 'Second exact finding.', nextAction: 'Fix the second boundary.', resolution: 'Repair' },
+    {
+      _tag: 'Open',
+      summary: 'First exact finding.',
+      nextAction: 'Fix the first boundary.',
+      resolution: 'Repair',
+    },
+    {
+      _tag: 'Open',
+      summary: 'Second exact finding.',
+      nextAction: 'Fix the second boundary.',
+      resolution: 'Repair',
+    },
   ],
 }
 
 it.each([
   ['path', '/private-checkouts/repo', []],
-  ['host', 'https://private-host.test/work', [700, 500]],
+  [
+    'host',
+    'https://private-host.test/work',
+    [700, 500],
+  ],
 ] as const)('keeps stopped Review %s details out of comments and every check payload', async (_kind, detail, runIds) => {
   const review = { ...stopped, reason: `Cannot access ${detail}` }
   let remoteBody = review.publishedBody
@@ -55,19 +69,39 @@ it.each([
   const titles: string[] = []
   const writeCheck = (input: { output: { title: string } }) => {
     titles.push(input.output.title)
-    return Promise.resolve({ data: { id: 900 } })
+    return Promise.resolve({
+      data: { id: 900 },
+    })
   }
-  const comment = () => ({ id: review.commentId, body: remoteBody, user: { login: 'agent[bot]' }, html_url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })
+  const comment = () => ({
+    id: review.commentId,
+    body: remoteBody,
+    user: { login: 'agent[bot]' },
+    html_url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
+  })
   const client = {
-    paginate: () => Promise.resolve(runIds.map(id => ({ id, name: 'harlan-agent-kit / Review', status: 'in_progress', app: { id: 98114 } }))),
+    paginate: () => Promise.resolve(runIds.map(id => ({
+      id,
+      name: 'harlan-agent-kit / Review',
+      status: 'in_progress',
+      app: { id: 98114 },
+    }))),
     rest: {
-      checks: { listForRef: () => undefined, create: writeCheck, update: writeCheck },
+      checks: {
+        listForRef: () => undefined,
+        create: writeCheck,
+        update: writeCheck,
+      },
       issues: {
-        getComment: () => Promise.resolve({ data: comment() }),
+        getComment: () => Promise.resolve({
+          data: comment(),
+        }),
         updateComment: (input: { body: string }) => {
           comments.push(input.body)
           remoteBody = input.body
-          return Promise.resolve({ data: comment() })
+          return Promise.resolve({
+            data: comment(),
+          })
         },
       },
     },
@@ -76,14 +110,29 @@ it.each([
     actorLogin: () => 'agent[bot]',
     createClient: () => client,
     ownAppId: 98114,
-    publicText: { details: { paths: ['/private-checkouts'], hosts: ['private-host.test'] }, report: () => {} },
-    tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+    publicText: {
+      details: {
+        paths: ['/private-checkouts'],
+        hosts: ['private-host.test'],
+      },
+      report: () => {},
+    },
+    tokens: {
+      getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+      invalidate: () => undefined,
+    },
   })
   const result = await publishStoppedReviews({
-    github: { ...source, clearAgentLabels: githubStatus.clearAgentLabels, getPullRequestReviewSnapshot: async () => snapshot() },
+    github: {
+      ...source,
+      clearAgentLabels: githubStatus.clearAgentLabels,
+      getPullRequestReviewSnapshot: async () => snapshot(),
+    },
     now: () => new Date('2026-11-23T00:00:00.000Z'),
     reportCheckRun: () => {},
-    repositories: [repositoryMapping()],
+    repositories: [
+      repositoryMapping(),
+    ],
     store: {
       ...reviewClosureStore,
       listStoppedReviews: () => [review],
@@ -92,10 +141,15 @@ it.each([
     },
   }, new AbortController().signal)
 
-  expect(result.results).toEqual([ok({ _tag: 'Published', repository: review.repository, pullRequestNumber: 24 })])
+  expect(result.results).toEqual([
+    ok({ _tag: 'Published', repository: review.repository, pullRequestNumber: 24 }),
+  ])
   expect(comments).toHaveLength(1)
   expect(titles).toHaveLength(runIds.length || 1)
-  for (const payload of [...comments, ...titles])
+  for (const payload of [
+    ...comments,
+    ...titles,
+  ])
     expect(payload).not.toContain(detail)
   // The removed line is the stop reason. The Stuck Status line and the check title it feeds stay whole.
   expect(comments[0]).toContain('🟠 **Stuck** · the review stopped\n\n_One line removed: it named a private path or host._')
@@ -122,15 +176,27 @@ describe('stoppedReviewComment', () => {
     impact: 40,
     summary: 'The fallback needs more detail.',
     nextAction: 'Name the missing setting.',
-    details: { fingerprint: 'f'.repeat(64), identity: 'fallback', location: { path: 'src/config.ts', line: 1 }, proof: 'The fallback omits the setting.' },
+    details: {
+      fingerprint: 'f'.repeat(64),
+      identity: 'fallback',
+      location: { path: 'src/config.ts', line: 1 },
+      proof: 'The fallback omits the setting.',
+    },
   }
 
   it.each(['Merged', 'Repair'] as const)('keeps a follow-up row when closing %s work', (mode) => {
     const body = stoppedReviewComment({
       ...stopped,
-      taskKind: mode === 'Repair' ? 'review_fix' : 'adversarial_review',
-      findings: [followUp, { ...followUp, impact: 12, summary: 'A comment has a typo.' }],
-    }, '2026-08-15T04:00:00.000Z', mode === 'Merged' ? { _tag: 'Merged' } : { _tag: 'Stopped' })
+      taskKind: mode === 'Repair'
+        ? 'review_fix'
+        : 'adversarial_review',
+      findings: [
+        followUp,
+        { ...followUp, impact: 12, summary: 'A comment has a typo.' },
+      ],
+    }, '2026-08-15T04:00:00.000Z', mode === 'Merged'
+      ? { _tag: 'Merged' }
+      : { _tag: 'Stopped' })
     expect(body).toContain('- `40` The fallback needs more detail. · [`config.ts:1`](https://github.com/harlan-zw/example/blob/abc123/src/config.ts#L1)')
     expect(body).not.toContain('A comment has a typo.')
   })
@@ -154,12 +220,20 @@ describe('stoppedReviewComment', () => {
   })
 
   it.each([
-    ['Merged', { _tag: 'Merged' } as const],
-    ['Repair', { _tag: 'Stopped' } as const],
+    [
+      'Merged',
+      { _tag: 'Merged' } as const,
+    ],
+    [
+      'Repair',
+      { _tag: 'Stopped' } as const,
+    ],
   ])('never prints the provider error on %s work', (mode, disposition) => {
     const body = stoppedReviewComment({
       ...stopped,
-      taskKind: mode === 'Repair' ? 'review_fix' : 'adversarial_review',
+      taskKind: mode === 'Repair'
+        ? 'review_fix'
+        : 'adversarial_review',
       reason: 'The opencode session failed: Unexpected server error.',
     }, '2026-11-22T04:00:00.000Z', disposition)
 
@@ -205,23 +279,27 @@ describe('stoppedReviewComment', () => {
   it('keeps each unfixed issue\'s code link and fix after merge', () => {
     const body = stoppedReviewComment({
       ...stopped,
-      findings: [{
-        _tag: 'Open',
-        impact: 82,
-        summary: 'The queue can drop events.',
-        nextAction: 'Preserve pending events.',
-        details: {
-          fingerprint: 'queue-events',
-          location: { path: 'src/queue.ts', line: 42 },
-          proof: 'The queue resets before sending.',
-          regressionTest: 'Send two events.',
+      findings: [
+        {
+          _tag: 'Open',
+          impact: 82,
+          summary: 'The queue can drop events.',
+          nextAction: 'Preserve pending events.',
+          details: {
+            fingerprint: 'queue-events',
+            location: { path: 'src/queue.ts', line: 42 },
+            proof: 'The queue resets before sending.',
+            regressionTest: 'Send two events.',
+          },
         },
-      }, {
-        _tag: 'Open',
-        summary: 'The draft path is unused.',
-        nextAction: 'Remove it.',
-        resolution: 'Dismissal',
-      }, followUp],
+        {
+          _tag: 'Open',
+          summary: 'The draft path is unused.',
+          nextAction: 'Remove it.',
+          resolution: 'Dismissal',
+        },
+        followUp,
+      ],
     }, '2026-08-15T04:00:00.000Z', { _tag: 'Merged' })
 
     expect(body).toContain([
@@ -261,7 +339,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -287,7 +367,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -299,7 +381,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(edited?.commentId).toBe(42)
     expect(edited?.body).toContain('⚪ **Review skipped**')
     expect(recorded).toBe(1)
@@ -317,7 +401,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: (input) => {
@@ -332,9 +418,18 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Retired', repository: 'harlan-zw/example', pullRequestNumber: 24, reason })])
+    expect(results).toEqual([
+      ok({
+        _tag: 'Retired',
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 24,
+        reason,
+      }),
+    ])
     expect(recorded).toBe(0)
-    expect(retired).toEqual([{ commentId: 42, reason }])
+    expect(retired).toEqual([
+      { commentId: 42, reason },
+    ])
   })
 
   it('does not finish while stale Agent labels remain', async () => {
@@ -348,7 +443,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -360,7 +457,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([err('harlan-zw/example#24: GitHub did not clear the labels.')])
+    expect(results).toEqual([
+      err('harlan-zw/example#24: GitHub did not clear the labels.'),
+    ])
     expect(recorded).toBe(0)
   })
 
@@ -386,7 +485,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -395,7 +496,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(body).toContain('🟣 **Merged**')
     expect(body).not.toContain('REVIEWING')
     expect(labelsCleared).toBe(1)
@@ -415,19 +518,28 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordReviewClosure: (input) => {
           closure = input
           return true
         },
         recordDeletedReviewComment: () => true,
-        listStoppedReviews: () => [{ ...stopped, disposition: { _tag: 'Merged' } }],
+        listStoppedReviews: () => [
+          {
+            ...stopped,
+            disposition: { _tag: 'Merged' },
+          },
+        ],
         recordStoppedReviewStatus: () => true,
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(body).toContain('🟣 **Merged**')
     expect(closure).toEqual(expect.objectContaining({
       repository: 'harlan-zw/example',
@@ -452,7 +564,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordReviewClosure: () => {
           closures += 1
@@ -462,12 +576,19 @@ describe('publishStoppedReviews', () => {
           retired += 1
           return true
         },
-        listStoppedReviews: () => [{ ...stopped, disposition: { _tag: 'Merged' } }],
+        listStoppedReviews: () => [
+          {
+            ...stopped,
+            disposition: { _tag: 'Merged' },
+          },
+        ],
         recordStoppedReviewStatus: () => true,
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([err('harlan-zw/example#24: GitHub did not clear the labels.')])
+    expect(results).toEqual([
+      err('harlan-zw/example#24: GitHub did not clear the labels.'),
+    ])
     expect(closures).toBe(0)
     expect(retired).toBe(0)
   })
@@ -495,7 +616,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date(clock),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -519,7 +642,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -544,7 +669,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: (input) => {
@@ -559,7 +686,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'CommentGone', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'CommentGone', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(recorded).toBe(0)
     expect(retired).toEqual([42])
   })
@@ -580,7 +709,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -589,13 +720,25 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
-    expect(checkRuns).toEqual([{ headSha: 'abc123', conclusion: 'neutral', title: '⚪ Review skipped · the pull request is not ready for review' }])
+    expect(results).toEqual([
+      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
+    expect(checkRuns).toEqual([
+      { headSha: 'abc123', conclusion: 'neutral', title: '⚪ Review skipped · the pull request is not ready for review' },
+    ])
   })
 
   it.each([
-    ['its own head', 'abc123', { conclusion: 'success', title: '🟢 Ready · 94/100' }],
-    ['an earlier head', 'fed987', { conclusion: 'neutral', title: '⚪ Closed · no further reviews' }],
+    [
+      'its own head',
+      'abc123',
+      { conclusion: 'success', title: '🟢 Ready · 94/100' },
+    ],
+    [
+      'an earlier head',
+      'fed987',
+      { conclusion: 'neutral', title: '⚪ Closed · no further reviews' },
+    ],
   ])('settles a closed pull request\'s check run as success only for a Ready verdict on %s', async (_case, verdictHead, expected) => {
     const verdict = [
       '<!-- harlan-agent-kit:pr-triage -->',
@@ -618,17 +761,27 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
         // The stopped Task reviewed abc123. The newest canonical write may answer another head.
-        listStoppedReviews: () => [{ ...stopped, disposition: { _tag: 'Closed' }, publishedBody: verdict }],
+        listStoppedReviews: () => [
+          {
+            ...stopped,
+            disposition: { _tag: 'Closed' },
+            publishedBody: verdict,
+          },
+        ],
         recordStoppedReviewStatus: () => true,
       },
     }, new AbortController().signal)
 
-    expect(checkRuns).toEqual([{ headSha: 'abc123', ...expected }])
+    expect(checkRuns).toEqual([
+      { headSha: 'abc123', ...expected },
+    ])
   })
 
   it('completes the Review check run even when a person deleted the comment', async () => {
@@ -647,7 +800,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -656,7 +811,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(checkRuns).toEqual([{ headSha: 'abc123', conclusion: 'neutral' }])
+    expect(checkRuns).toEqual([
+      { headSha: 'abc123', conclusion: 'neutral' },
+    ])
   })
 
   it('settles a stopped review when the installation refuses its check run', async () => {
@@ -671,7 +828,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: (_repository, outcome) => reports.push(outcome),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -698,7 +857,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: (input) => {
@@ -710,7 +871,9 @@ describe('publishStoppedReviews', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(retired).toEqual([42])
   })
 
@@ -727,7 +890,9 @@ describe('publishStoppedReviews', () => {
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         ...reviewClosureStore,
         recordDeletedReviewComment: () => true,
@@ -737,6 +902,8 @@ describe('publishStoppedReviews', () => {
     }, new AbortController().signal)
 
     expect(writes).toBe(0)
-    expect(results).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
   })
 })

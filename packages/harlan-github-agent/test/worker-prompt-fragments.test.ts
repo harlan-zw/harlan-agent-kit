@@ -19,7 +19,12 @@ function issueWorkTask(): ClaimedIssueWorkTask {
     repository: mapping.github,
     issueNumber: issue.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     issue,
@@ -35,7 +40,12 @@ function reviewFixTask(): ClaimedReviewFixTask {
     repository: mapping.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'repair-worker',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     pullRequest,
@@ -52,7 +62,12 @@ function conflictTask(): ClaimedConflictResolutionTask {
     repository: mapping.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     pullRequest,
@@ -67,11 +82,13 @@ const conflictWorktree: PreparedConflictWorktree = {
   writablePaths: ['src/a.ts'],
 }
 
-const findings: ReviewFinding[] = [{
-  _tag: 'Open',
-  summary: 'The parser drops buffered bytes.',
-  nextAction: 'Preserve all buffered bytes.',
-}]
+const findings: ReviewFinding[] = [
+  {
+    _tag: 'Open',
+    summary: 'The parser drops buffered bytes.',
+    nextAction: 'Preserve all buffered bytes.',
+  },
+]
 
 /**
  * Every prompt an Agent turn receives, with the fragments its contract earns.
@@ -96,7 +113,11 @@ const prompts = {
     writesTests: true,
   },
   reviewFix: {
-    build: () => reviewFixPrompt({ task: reviewFixTask(), findings, instructionFiles: [] }),
+    build: () => reviewFixPrompt({
+      task: reviewFixTask(),
+      findings,
+      instructionFiles: [],
+    }),
     checkBudget: CHECK_SCOPES.changedFiles,
     writesTests: true,
   },
@@ -104,11 +125,25 @@ const prompts = {
     build: () => baselineRepairPrompt({
       repository: 'harlan-zw/example',
       baseSha: 'base-sha',
-      repairable: [{
-        _tag: 'Available',
-        check: { id: 1, failure: { _tag: 'NotAsked' }, source: { _tag: 'CheckRun', appId: 15368 }, name: 'test', status: 'completed', conclusion: 'failure' },
-        job: { runId: 1, jobName: 'test', failedStep: 'Run pnpm test', logTail: ['FAIL test/parser.test.ts'] },
-      }],
+      repairable: [
+        {
+          _tag: 'Available',
+          check: {
+            id: 1,
+            failure: { _tag: 'NotAsked' },
+            source: { _tag: 'CheckRun', appId: 15368 },
+            name: 'test',
+            status: 'completed',
+            conclusion: 'failure',
+          },
+          job: {
+            runId: 1,
+            jobName: 'test',
+            failedStep: 'Run pnpm test',
+            logTail: ['FAIL test/parser.test.ts'],
+          },
+        },
+      ],
       infrastructure: [],
       workspace: { hasAgentsFile: false, nodeOptions: null },
     }),
@@ -121,14 +156,29 @@ const prompts = {
     writesTests: false,
   },
   routineScan: {
-    build: () => getRoutine('pr-triage').scanPrompt({ mode: 'propose', name: 'pr-triage', priorCandidates: [], repository: 'harlan-zw/example' }),
+    build: () => getRoutine('pr-triage').scanPrompt({
+      mode: 'propose',
+      name: 'pr-triage',
+      priorCandidates: [],
+      repository: 'harlan-zw/example',
+    }),
     checkBudget: null,
     writesTests: false,
   },
   batchPlan: {
     build: () => batchPlanPrompt({
       repository: 'harlan-zw/example',
-      issues: [{ taskId: 't1', issueNumber: 101, title: 'A', body: 'Body A', triageSummary: 'Summary A', relatedIssues: [], target: 'src/a.ts' }],
+      issues: [
+        {
+          taskId: 't1',
+          issueNumber: 101,
+          title: 'A',
+          body: 'Body A',
+          triageSummary: 'Summary A',
+          relatedIssues: [],
+          target: 'src/a.ts',
+        },
+      ],
     }),
     checkBudget: null,
     writesTests: false,
@@ -141,7 +191,9 @@ describe('agent prompt fragments', () => {
       expect(worker.build()).toContain(TOOLCHAIN_LINES)
     })
 
-    it(`gives the ${name} turn ${worker.checkBudget === null ? 'no check budget' : 'its own check budget'}`, () => {
+    it(`gives the ${name} turn ${worker.checkBudget === null
+      ? 'no check budget'
+      : 'its own check budget'}`, () => {
       const prompt = worker.build()
       if (worker.checkBudget === null)
         expect(prompt).not.toContain('Check budget:')
@@ -160,7 +212,11 @@ describe('agent prompt fragments', () => {
 
   it('gives each check budget the scope its own work defines', () => {
     expect(conflictResolutionPrompt(conflictTask(), conflictWorktree)).not.toContain(CHECK_SCOPES.changedFiles)
-    expect(reviewFixPrompt({ task: reviewFixTask(), findings, instructionFiles: [] })).not.toContain(CHECK_SCOPES.failingCheck)
+    expect(reviewFixPrompt({
+      task: reviewFixTask(),
+      findings,
+      instructionFiles: [],
+    })).not.toContain(CHECK_SCOPES.failingCheck)
   })
 
   it('prefers narrow checks while allowing broader checks when needed to prove a change', () => {
@@ -183,7 +239,14 @@ describe('agent prompt fragments', () => {
       body: 'vitals-review requires local before-and-after builds. Grant permission.',
       comments: [],
       template: '### Description',
-      routineSource: routineName === null ? null : { routineName, target: 'nuxt.config.ts', fingerprint: 'fixture', claim: 'fixture' },
+      routineSource: routineName === null
+        ? null
+        : {
+            routineName,
+            target: 'nuxt.config.ts',
+            fingerprint: 'fixture',
+            claim: 'fixture',
+          },
       triage: null,
       instructionFiles: [],
     })

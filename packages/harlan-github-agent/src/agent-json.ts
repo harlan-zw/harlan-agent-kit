@@ -15,7 +15,10 @@ export function parseAgentJson(text: string): Result<unknown, 'malformed' | 'dup
   for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]/g)) {
     const token = match[0]
     if (token === '{') {
-      stack.push({ keys: new Set(), keyExpected: true })
+      stack.push({
+        keys: new Set(),
+        keyExpected: true,
+      })
     }
     else if (token === '[') {
       stack.push(null)

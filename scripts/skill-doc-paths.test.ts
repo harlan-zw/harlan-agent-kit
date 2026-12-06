@@ -27,7 +27,10 @@ it('resolves every repository path quoted in a skill to a file in this repositor
 
 it('resolves local Markdown links from Skills and References', () => {
   const missing: string[] = []
-  for (const directory of [skillsDir, join(repoRoot, 'harlan-agent-kit/references')]) {
+  for (const directory of [
+    skillsDir,
+    join(repoRoot, 'harlan-agent-kit/references'),
+  ]) {
     for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
       const source = join(entry.parentPath, entry.name)
       const pathInDirectory = relative(directory, source)
@@ -91,7 +94,9 @@ it('claims no enforcement of the root docs contract that the contract disclaims'
   const enforcement = contract.split('## Enforcement')[1] ?? ''
   if (!/nothing enforces this contract yet/i.test(enforcement))
     return
-  const claimants = [...agents.matchAll(/([^\s`]+)`?\s+enforces?\s+it\b/gi)]
+  const claimants = [
+    ...agents.matchAll(/([^\s`]+)`?\s+enforces?\s+it\b/gi),
+  ]
     .map(match => match[1])
     .filter(subject => !/^(?:nothing|nobody|no one|none)$/i.test(subject))
   expect(claimants).toEqual([])

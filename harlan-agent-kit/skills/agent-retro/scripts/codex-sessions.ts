@@ -25,7 +25,9 @@ interface CodexSession {
 }
 
 function record(value: unknown): Record<string, any> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, any> : undefined
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, any>
+    : undefined
 }
 
 function codexParser(includeParts: boolean) {
@@ -34,8 +36,13 @@ function codexParser(includeParts: boolean) {
   const seen = new Set<string>()
   const calls = new Map<string, Part>()
   const append = (data: unknown, time: number, role = 'assistant') => {
-    if (session !== undefined && includeParts)
-      session.parts.push({ data: JSON.stringify(data), mdata: JSON.stringify({ role }), time_created: time })
+    if (session !== undefined && includeParts) {
+      session.parts.push({
+        data: JSON.stringify(data),
+        mdata: JSON.stringify({ role }),
+        time_created: time,
+      })
+    }
   }
   function accept(raw: string) {
     if (!raw.trim())
@@ -60,7 +67,22 @@ function codexParser(includeParts: boolean) {
         malformed++
         return
       }
-      session = { id: payload.id, provider: 'codex', title: payload.id, directory: payload.cwd, model: '{}', time_created: time, time_updated: time, parent_id: payload.parent_thread_id ?? null, tokens_input: 0, tokens_output: 0, tokens_reasoning: 0, tokens_cache_read: 0, end_reason: 'incomplete', parts: [] }
+      session = {
+        id: payload.id,
+        provider: 'codex',
+        title: payload.id,
+        directory: payload.cwd,
+        model: '{}',
+        time_created: time,
+        time_updated: time,
+        parent_id: payload.parent_thread_id ?? null,
+        tokens_input: 0,
+        tokens_output: 0,
+        tokens_reasoning: 0,
+        tokens_cache_read: 0,
+        end_reason: 'incomplete',
+        parts: [],
+      }
       return
     }
     if (session === undefined)
@@ -95,9 +117,20 @@ function codexParser(includeParts: boolean) {
           return
         seen.add(item.id)
         const command = Array.isArray(item.command)
-          ? (['-c', '-lc'].includes(item.command[1]) ? item.command.slice(2) : item.command).join(' ')
+          ? (['-c', '-lc'].includes(item.command[1])
+              ? item.command.slice(2)
+              : item.command).join(' ')
           : String(item.command ?? '')
-        append({ type: 'tool', tool: 'bash', state: { input: { command }, output: item.aggregated_output ?? '', status: item.status ?? 'completed', metadata: { exit: item.exit_code } } }, time)
+        append({
+          type: 'tool',
+          tool: 'bash',
+          state: {
+            input: { command },
+            output: item.aggregated_output ?? '',
+            status: item.status ?? 'completed',
+            metadata: { exit: item.exit_code },
+          },
+        }, time)
       }
       if (payload.type === 'item_completed' && item?.type === 'AgentMessage' && typeof item.text === 'string')
         append({ type: 'text', text: item.text }, time)
@@ -107,19 +140,38 @@ function codexParser(includeParts: boolean) {
     if ((payload.type === 'function_call' || payload.type === 'custom_tool_call') && typeof payload.call_id === 'string') {
       let input: unknown
       try {
-        input = payload.type === 'custom_tool_call' ? { code: payload.input } : JSON.parse(payload.arguments)
+        input = payload.type === 'custom_tool_call'
+          ? { code: payload.input }
+          : JSON.parse(payload.arguments)
       }
       catch {
         malformed++
         return
       }
       const command = record(input)?.cmd ?? record(input)?.command
-      calls.set(payload.call_id, { data: JSON.stringify({ type: 'tool', tool: typeof command === 'string' ? 'bash' : payload.name, state: { input: typeof command === 'string' ? { command } : input, status: 'running' } }), mdata: '{"role":"assistant"}', time_created: time })
+      calls.set(payload.call_id, {
+        data: JSON.stringify({
+          type: 'tool',
+          tool: typeof command === 'string'
+            ? 'bash'
+            : payload.name,
+          state: {
+            input: typeof command === 'string'
+              ? { command }
+              : input,
+            status: 'running',
+          },
+        }),
+        mdata: '{"role":"assistant"}',
+        time_created: time,
+      })
     }
     if ((payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') && calls.has(payload.call_id)) {
       const part = calls.get(payload.call_id)!
       const data = JSON.parse(part.data)
-      data.state.output = typeof payload.output === 'string' ? payload.output : JSON.stringify(payload.output)
+      data.state.output = typeof payload.output === 'string'
+        ? payload.output
+        : JSON.stringify(payload.output)
       data.state.status = 'completed'
       part.data = JSON.stringify(data)
     }
@@ -129,12 +181,18 @@ function codexParser(includeParts: boolean) {
         append({ type: 'text', text }, time, payload.role)
     }
   }
-  return { accept, finish() {
-    if (session !== undefined && includeParts)
-      session.parts.push(...[...calls.entries()].filter(([id]) => !seen.has(id)).map(([, part]) => part))
-    session?.parts.sort((a, b) => a.time_created - b.time_created)
-    return { session, malformed }
-  } }
+  return {
+    accept,
+    finish() {
+      if (session !== undefined && includeParts) {
+        session.parts.push(...[
+          ...calls.entries(),
+        ].filter(([id]) => !seen.has(id)).map(([, part]) => part))
+      }
+      session?.parts.sort((a, b) => a.time_created - b.time_created)
+      return { session, malformed }
+    },
+  }
 }
 
 export function parseCodexSession(text: string) {
@@ -145,7 +203,10 @@ export function parseCodexSession(text: string) {
 
 async function readSession(path: string, includeParts: boolean) {
   const parser = codexParser(includeParts)
-  for await (const line of createInterface({ input: createReadStream(path), crlfDelay: Infinity })) parser.accept(line)
+  for await (const line of createInterface({
+    input: createReadStream(path),
+    crlfDelay: Infinity,
+  })) parser.accept(line)
   return parser.finish()
 }
 
@@ -168,7 +229,7 @@ async function main(args: string[]) {
   }
   const since = Number(args[0])
   if (!Number.isFinite(since))
-    throw new Error('Set the earliest session timestamp in milliseconds.')
+    throw new TypeError('Set the earliest session timestamp in milliseconds.')
   const roots = args.slice(1)
   if (roots.length === 0)
     roots.push(join(homedir(), '.codex/sessions'), join(homedir(), '.local/share/harlan-agent-kit/worker-home/.codex/sessions'))
@@ -188,12 +249,19 @@ async function main(args: string[]) {
         sessions.set(session.id, { ...session, file })
     }
   }
-  console.log(JSON.stringify({ sessions: [...sessions.values()], malformed }))
+  console.log(JSON.stringify({
+    sessions: [
+      ...sessions.values(),
+    ],
+    malformed,
+  }))
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   main(process.argv.slice(2)).catch((error: unknown) => {
-    console.error(error instanceof Error ? error.message : 'Codex transcript export failed.')
+    console.error(error instanceof Error
+      ? error.message
+      : 'Codex transcript export failed.')
     process.exitCode = 1
   })
 }

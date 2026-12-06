@@ -52,7 +52,15 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
   const ownsTurn = (entry: PendingTurn | undefined): entry is PendingTurn => entry?.state === 'running' && !entry.signal.aborted && options.now() < entry.leaseExpiresAt
   return {
     available: () => connected() && current() && report !== null && report.memoryGiB - report.reservedGiB >= DESKTOP_MEMORY_PER_AGENT_GIB,
-    read: () => ({ connected: connected(), current: current(), protocol: DESKTOP_PROTOCOL, report, seenAt: report === null ? null : seenAt }),
+    read: () => ({
+      connected: connected(),
+      current: current(),
+      protocol: DESKTOP_PROTOCOL,
+      report,
+      seenAt: report === null
+        ? null
+        : seenAt,
+    }),
     report: (value: DesktopReport) => {
       report = value
       seenAt = options.now()
@@ -61,7 +69,9 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
     claim: (): DesktopTurn | null => {
       if (!connected() || !current())
         return null
-      const entry = [...pending.values()].find(entry => entry.state === 'queued')
+      const entry = [
+        ...pending.values(),
+      ].find(entry => entry.state === 'queued')
       if (entry === undefined)
         return null
       entry.state = 'running'
@@ -75,7 +85,10 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
       // A lost deferral acknowledgement may be replayed after another claim.
       // Give that claim a new identity before returning the turn to the Queue.
       pending.delete(id)
-      entry.turn = { ...entry.turn, id: randomUUID() }
+      entry.turn = {
+        ...entry.turn,
+        id: randomUUID(),
+      }
       entry.nextSequence = 0
       entry.leaseExpiresAt = 0
       entry.state = 'queued'
@@ -101,14 +114,22 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
         || !('fence' in policy) || !Number.isSafeInteger(policy.fence)) {
         throw new Error('The desktop proof no longer owns an active Review turn.')
       }
-      const ownership: ReviewProofOwnership = { taskId: request.taskId, headSha: policy.headSha, workerId: policy.workerId, fence: Number(policy.fence) }
+      const ownership: ReviewProofOwnership = {
+        taskId: request.taskId,
+        headSha: policy.headSha,
+        workerId: policy.workerId,
+        fence: Number(policy.fence),
+      }
       const authority = options.reviewProofAuthority(ownership)
       if (action === 'reserve')
         return authority.reserve(parseReviewProofReservation(input))
       if (action === 'finish' && typeof input === 'object' && input !== null && 'reservationId' in input
         && typeof input.reservationId === 'string' && input.reservationId.length <= 100 && 'receipt' in input
         && Object.keys(input).length === 2) {
-        await authority.finish({ reservationId: input.reservationId, receipt: parseReviewProofReceipt(input.receipt) })
+        await authority.finish({
+          reservationId: input.reservationId,
+          receipt: parseReviewProofReceipt(input.receipt),
+        })
         return { _tag: 'Recorded' }
       }
       throw new Error('The desktop proof callback is invalid.')
@@ -143,12 +164,29 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
         try {
           const worktree = await exportDesktopWorktree(request.workspace, temporary, { signal: request.signal })
           const { signal, ...input } = request
-          entry = { turn: { id, provider: name, request: input, worktree }, events: [], state: 'queued', result: null, failure: null, leaseExpiresAt: 0, nextSequence: 0, signal }
+          entry = {
+            turn: {
+              id,
+              provider: name,
+              request: input,
+              worktree,
+            },
+            events: [],
+            state: 'queued',
+            result: null,
+            failure: null,
+            leaseExpiresAt: 0,
+            nextSequence: 0,
+            signal,
+          }
           pending.set(id, entry)
           while (entry.state !== 'completed') {
             signal.throwIfAborted()
-            if (entry.state === 'queued' ? !connected() : !ownsTurn(entry))
+            if (entry.state === 'queued'
+              ? !connected()
+              : !ownsTurn(entry)) {
               throw new Error('Desktop disconnected during the Agent turn.')
+            }
             for (const event of entry.events.splice(0))
               yield event
             await delay(100, undefined, { signal })
@@ -157,8 +195,13 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
             yield event
           if (entry.result !== null)
             await importDesktopWorktree(request.workspace, worktree, entry.result, temporary, signal)
-          if (entry.failure !== null)
-            throw new Error(entry.failure.reason, { cause: entry.failure._tag === 'SetupFailed' ? 'desktop-setup' : 'desktop-execution' })
+          if (entry.failure !== null) {
+            throw new Error(entry.failure.reason, {
+              cause: entry.failure._tag === 'SetupFailed'
+                ? 'desktop-setup'
+                : 'desktop-execution',
+            })
+          }
           if (entry.result === null)
             throw new Error('Desktop returned no Worktree.')
         }
@@ -167,7 +210,9 @@ export function createDesktopBroker(options: { now: () => number, reviewProofAut
           // keeps its own cause, so the host pool runs the turn on Hogwild
           // instead of failing the Task.
           const cause: DesktopErrorCause = desktopErrorCause(error) ?? 'desktop-execution'
-          throw new Error(error instanceof Error ? error.message : 'Desktop execution failed.', { cause })
+          throw new Error(error instanceof Error
+            ? error.message
+            : 'Desktop execution failed.', { cause })
         }
         finally {
           if (entry !== undefined)

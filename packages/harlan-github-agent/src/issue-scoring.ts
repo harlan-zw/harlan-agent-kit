@@ -120,7 +120,9 @@ export function evaluateIssueScore(input: IssueScoreInput): IssueScore {
     visionFit = 'Reconsider'
 
   const isReject = visionFit === 'Misaligned' || input.worth === 0
-  const value = isReject ? 0 : worthToValue(input.worth, visionFit)
+  const value = isReject
+    ? 0
+    : worthToValue(input.worth, visionFit)
 
   const make = (
     route: IssueScoringRoute,

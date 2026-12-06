@@ -20,11 +20,27 @@ export function queueRecommendation(entry: QueueEntry, snapshot: DashboardSnapsh
   const context: RecommendationContext = { owner: attention.owner, blocker: attention.blocker, summary: attention.summary }
   switch (attention._tag) {
     case 'Approval':
-      return { ...context, _tag: 'Approve', label: approvalActionLabel(entry)!, description: approvalConsequence(entry) }
+      return {
+        ...context,
+        _tag: 'Approve',
+        label: approvalActionLabel(entry)!,
+        description: approvalConsequence(entry),
+      }
     case 'Dismissal':
-      return { ...context, _tag: 'Dismiss', label: 'Dismiss', description: attention.instructions }
+      return {
+        ...context,
+        _tag: 'Dismiss',
+        label: 'Dismiss',
+        description: attention.instructions,
+      }
     case 'Checks':
-      return { ...context, _tag: 'OpenGitHub', label: 'View checks', description: attention.summary, url: `${entry.subjectUrl}/checks` }
+      return {
+        ...context,
+        _tag: 'OpenGitHub',
+        label: 'View checks',
+        description: attention.summary,
+        url: `${entry.subjectUrl}/checks`,
+      }
     case 'ConflictApproval':
       return {
         ...context,

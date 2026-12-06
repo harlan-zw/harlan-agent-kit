@@ -67,7 +67,10 @@ export function isRoutineTrackingIssue(input: {
     const routineName = label.slice(prefix.length)
     return routineName.length > 0
       && input.title.toLowerCase() === `${routineName}: run log for ${input.repository}`.toLowerCase()
-      && [trackingIssueBodyText(routineName), legacyTrackingIssueBodyText(routineName)]
+      && [
+        trackingIssueBodyText(routineName),
+        legacyTrackingIssueBodyText(routineName),
+      ]
         .some(body => input.body === body || input.body === githubAccountBody(body, input.account))
   })
 }
@@ -91,7 +94,9 @@ function dailyCheckinStatus(report: RoutineRunReport): 'CLEAR' | 'ACTION NEEDED'
     return 'BLOCKED'
   if (report.verdict.coverage === 'incomplete')
     return 'BLOCKED'
-  return report.verdict.severity === 'GREEN' ? 'CLEAR' : 'ACTION NEEDED'
+  return report.verdict.severity === 'GREEN'
+    ? 'CLEAR'
+    : 'ACTION NEEDED'
 }
 
 const CLEAR_DAILY_HEADING = /^# \[CLEAR\] (Daily check-in: \d{4}-\d{2}-\d{2})$/m
@@ -160,15 +165,21 @@ function candidateDetails(candidates: readonly Candidate[]): string {
 
 **Verify with:** \`${candidate.verification}\`
 
-Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1 ? 'file' : 'files'}.`).join('\n\n---\n\n')}`
+Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1
+  ? 'file'
+  : 'files'}.`).join('\n\n---\n\n')}`
 }
 
 export function routineReportBody(run: Pick<RoutineRun, 'scheduledFor'>, report: RoutineRunReport, candidates: readonly Candidate[] = []): string {
-  const headline = report._tag === 'Failed' ? `Failed. ${report.reason}` : report.evidence
+  const headline = report._tag === 'Failed'
+    ? `Failed. ${report.reason}`
+    : report.evidence
   // GitHub caps a comment at 65536 characters, and the Candidates follow.
   const detail = report._tag === 'Scanned' && report.detail !== undefined && report.detail !== ''
     ? `\n\n${report.detail.slice(0, MAXIMUM_REPORT_DETAIL_LENGTH)}`
-    : report._tag === 'ReadyDigest' ? `\n\n${report.list}` : ''
+    : report._tag === 'ReadyDigest'
+      ? `\n\n${report.list}`
+      : ''
   return `**${run.scheduledFor}** — ${headline}${detail}${candidateDetails(candidates)}`
 }
 
@@ -179,7 +190,16 @@ const BARE_HOST = /(?<![\w.@/-])((?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z][a-z\d-
 const IPV4 = /(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?!\d)/g
 const ADDRESS = /^\d{1,3}(?:\.\d{1,3}){3}$/
 /** Suffixes that only name hosts on a private network. */
-const PRIVATE_SUFFIXES = ['localhost', 'local', 'internal', 'lan', 'home.arpa', 'ts.net', 'corp', 'intranet'] as const
+const PRIVATE_SUFFIXES = [
+  'localhost',
+  'local',
+  'internal',
+  'lan',
+  'home.arpa',
+  'ts.net',
+  'corp',
+  'intranet',
+] as const
 
 function isPrivateAddress(address: string): boolean {
   const [a = -1, b = -1] = address.split('.').map(Number)
@@ -191,7 +211,10 @@ function isPrivateHost(host: string, privateHosts: readonly string[]): boolean {
   const name = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '')
   if (name === '::1' || (ADDRESS.test(name) && isPrivateAddress(name)))
     return true
-  return [...PRIVATE_SUFFIXES, ...privateHosts.map(entry => entry.toLowerCase())]
+  return [
+    ...PRIVATE_SUFFIXES,
+    ...privateHosts.map(entry => entry.toLowerCase()),
+  ]
     .some(suffix => name === suffix || name.endsWith(`.${suffix}`))
 }
 
@@ -207,12 +230,19 @@ function isPrivateHost(host: string, privateHosts: readonly string[]): boolean {
 function isPrivateLine(line: string, privateHosts: readonly string[]): boolean {
   if (PRIVATE_PATH.test(line))
     return true
-  const linked = [...line.matchAll(URL_HOST)].map(match => match[1]!)
+  const linked = [
+    ...line.matchAll(URL_HOST),
+  ].map(match => match[1]!)
   if (linked.some(host => !host.includes('.') || isPrivateHost(host, privateHosts)))
     return true
-  if ([...line.matchAll(IPV4)].some(match => isPrivateAddress(match[1]!)))
+  if ([
+    ...line.matchAll(IPV4),
+  ].some(match => isPrivateAddress(match[1]!))) {
     return true
-  return [...line.matchAll(BARE_HOST)].some(match => isPrivateHost(match[1]!, privateHosts))
+  }
+  return [
+    ...line.matchAll(BARE_HOST),
+  ].some(match => isPrivateHost(match[1]!, privateHosts))
 }
 
 /**
@@ -229,7 +259,9 @@ function runLogEntry(report: RoutineRunReport): RunLogEntry {
       return {
         _tag: 'Scanned',
         ...report.tally,
-        fingerprints: [...new Set(report.tally.fingerprints)],
+        fingerprints: [
+          ...new Set(report.tally.fingerprints),
+        ],
         verdict: report.verdict ?? null,
       }
     case 'ReadyDigest':
@@ -266,20 +298,35 @@ export function parseRunLogEntry(text: string | null): RunLogEntry | null {
     return null
   switch (value._tag) {
     case 'Failed':
-      return typeof value.reason === 'string' ? { _tag: 'Failed', reason: value.reason } : null
+      return typeof value.reason === 'string'
+        ? { _tag: 'Failed', reason: value.reason }
+        : null
     case 'ReadyDigest':
-      return isCount(value.total) && typeof value.list === 'string' ? { _tag: 'ReadyDigest', total: value.total, list: value.list } : null
+      return isCount(value.total) && typeof value.list === 'string'
+        ? { _tag: 'ReadyDigest', total: value.total, list: value.list }
+        : null
     case 'Scanned': {
       const { found, fresh, known, outsideScope, oversized, fingerprints } = value
       const verdict = parseVerdict(value.verdict)
       const limit = oversized === null
         ? null
-        : isRecord(oversized) && isCount(oversized.limit) && isCount(oversized.count) ? { limit: oversized.limit, count: oversized.count } : undefined
+        : isRecord(oversized) && isCount(oversized.limit) && isCount(oversized.count)
+          ? { limit: oversized.limit, count: oversized.count }
+          : undefined
       if (!isCount(found) || !isCount(fresh) || !isCount(known) || !isCount(outsideScope) || limit === undefined || verdict === undefined
         || !Array.isArray(fingerprints) || !fingerprints.every(fingerprint => typeof fingerprint === 'string')) {
         return null
       }
-      return { _tag: 'Scanned', found, fresh, known, outsideScope, oversized: limit, fingerprints, verdict }
+      return {
+        _tag: 'Scanned',
+        found,
+        fresh,
+        known,
+        outsideScope,
+        oversized: limit,
+        fingerprints,
+        verdict,
+      }
     }
     default:
       return null
@@ -300,7 +347,9 @@ export function routineReportCommand(input: {
     runId: input.run.id,
     repository: input.repository,
     routineName: input.routineName,
-    verdict: input.report._tag === 'Scanned' ? input.report.verdict ?? null : null,
+    verdict: input.report._tag === 'Scanned'
+      ? input.report.verdict ?? null
+      : null,
     body: `${routineRunMarker(input.run.id)}\n${input.routineName === 'daily-checkin'
       ? `# [${dailyCheckinStatus(input.report)}] Daily check-in: ${input.run.scheduledFor.slice(0, 10)}\n\n`
       : ''}${routineReportBody(input.run, input.report)}`,
@@ -315,7 +364,20 @@ const RUN_LOG_FOOTER = `<sub>${KIT_LINK} posted this automated Routine report, n
 /** 🟠 when a person must act on the run; ⚪ for a quiet run. */
 const DOT = { act: '🟠', quiet: '⚪' } as const
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const
 
 /** `2026-11-22T23:00:00.000Z` → `Nov 22, 23:00 UTC`. GitHub dates the comment, so the year adds nothing. */
 function utcLabel(iso: string): string {
@@ -327,7 +389,9 @@ function utcLabel(iso: string): string {
 }
 
 function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`
+  return `${count} ${count === 1
+    ? one
+    : many}`
 }
 
 /** A `#123` or `@login` written by an Agent would link or notify every week. */
@@ -342,14 +406,18 @@ const REFERENCE = /(?<![\w/])(?:[\w.-]+\/[\w.-]+)?#\d+|\B@[\w-]+/g
 function tableText(value: string): string {
   return cleanLine(value)
     .split(/(`[^`]*`)/)
-    .map((part, index) => index % 2 === 1 ? part : part.replaceAll(REFERENCE, match => `\`${match}\``))
+    .map((part, index) => index % 2 === 1
+      ? part
+      : part.replaceAll(REFERENCE, match => `\`${match}\``))
     .join('')
     .replaceAll('|', '\\|')
 }
 
 /** A cell whose text names a private path or host prints the fallback instead. */
 function publicCell(value: string | null, privateHosts: readonly string[], fallback: string): string {
-  return value === null || cleanLine(value) === '' || isPrivateLine(cleanLine(value), privateHosts) ? fallback : tableText(value)
+  return value === null || cleanLine(value) === '' || isPrivateLine(cleanLine(value), privateHosts)
+    ? fallback
+    : tableText(value)
 }
 
 /** Who holds one Candidate now. A filed issue wins, because it carries the evidence. */
@@ -358,7 +426,9 @@ function ownerCell(candidate: ReportedCandidate): string {
     return `#${candidate.issue.number}`
   switch (candidate.result._tag) {
     case 'Merged':
-      return candidate.result.pullRequest > 0 ? `#${candidate.result.pullRequest}` : 'merged'
+      return candidate.result.pullRequest > 0
+        ? `#${candidate.result.pullRequest}`
+        : 'merged'
     case 'Rejected':
       return 'rejected'
     case 'Superseded':
@@ -383,17 +453,37 @@ function scannedLines(entry: ScannedEntry, reported: readonly ReportedCandidate[
     : ['| Found | New | Known | Coverage |', '| --: | --: | --: | :-- |', `| ${entry.found} | ${entry.fresh} | ${entry.known} | ${entry.verdict.coverage} |`]
   const owners = reported.length === 0
     ? []
-    : ['', '| Proposal | Owner |', '| :-- | :-- |', ...reported.map(candidate => `| ${publicCell(candidate.title, privateHosts, 'Untitled proposal')} | ${ownerCell(candidate)} |`)]
+    : [
+        '',
+        '| Proposal | Owner |',
+        '| :-- | :-- |',
+        ...reported.map(candidate => `| ${publicCell(candidate.title, privateHosts, 'Untitled proposal')} | ${ownerCell(candidate)} |`),
+      ]
   // A Routine's rules drop work for several causes: scope, a per-run cap, or
   // an open issue that already holds it. The count alone carries no cause.
   const dropped = [
-    ...(entry.outsideScope > 0 ? [`- This Routine's rules left out ${plural(entry.outsideScope, 'proposal')}.`] : []),
-    ...(entry.oversized !== null && entry.oversized.count > 0 ? [`- ${plural(entry.oversized.count, 'proposal')} would change more than ${entry.oversized.limit} files.`] : []),
+    ...(entry.outsideScope > 0
+      ? [`- This Routine's rules left out ${plural(entry.outsideScope, 'proposal')}.`]
+      : []),
+    ...(entry.oversized !== null && entry.oversized.count > 0
+      ? [`- ${plural(entry.oversized.count, 'proposal')} would change more than ${entry.oversized.limit} files.`]
+      : []),
   ]
   return [
     ...counts,
     ...owners,
-    ...(dropped.length === 0 ? [] : ['', '<details><summary>Dropped proposals</summary>', '', ...dropped, '', 'The run filed no issue for these proposals.', '', '</details>']),
+    ...(dropped.length === 0
+      ? []
+      : [
+          '',
+          '<details><summary>Dropped proposals</summary>',
+          '',
+          ...dropped,
+          '',
+          'The run filed no issue for these proposals.',
+          '',
+          '</details>',
+        ]),
     '',
     'The Dashboard History page keeps the full report.',
   ]
@@ -415,12 +505,21 @@ export function runLogEntryComment(command: Pick<ClaimedRoutineReportCommand, 'r
   const privateHosts = command.privateHosts ?? []
   const when = utcLabel(command.scheduledFor)
   const lines = (dot: string, heading: string, body: readonly string[]): string =>
-    [routineRunMarker(command.runId), `### ${dot} ${command.routineName} · ${heading}`, '', ...body, '', RUN_LOG_FOOTER].join('\n')
+    [
+      routineRunMarker(command.runId),
+      `### ${dot} ${command.routineName} · ${heading}`,
+      '',
+      ...body,
+      '',
+      RUN_LOG_FOOTER,
+    ].join('\n')
   switch (entry._tag) {
     case 'Failed':
       return lines(DOT.act, 'failed', ['| Run | Cause | Next |', '| :-- | :-- | :-- |', `| ${when} | ${publicCell(entry.reason, privateHosts, 'The Dashboard History page keeps this cause.')} | next scheduled run |`])
     case 'ReadyDigest':
-      return lines(entry.total > 0 ? DOT.act : DOT.quiet, when, [entry.list])
+      return lines(entry.total > 0
+        ? DOT.act
+        : DOT.quiet, when, [entry.list])
     case 'Scanned': {
       const act = entry.fingerprints.length > 0 || (entry.verdict !== null && entry.verdict.severity !== 'GREEN')
       return lines(act ? DOT.act : DOT.quiet, when, scannedLines(entry, command.reported, privateHosts))
@@ -532,8 +631,12 @@ export function createRoutineReportController(options: RoutineReportControllerOp
               title: daily
                 ? dailyReportTitle(command)
                 : trackingIssueTitle(command.routineName, command.repository),
-              body: daily ? dailyReportBody(command) : trackingIssueBody(command.routineName),
-              labels: [routineIssueLabel(command.routineName)],
+              body: daily
+                ? dailyReportBody(command)
+                : trackingIssueBody(command.routineName),
+              labels: [
+                routineIssueLabel(command.routineName),
+              ],
             }, signal)
             if (created._tag === 'Err') {
               fail(created.error.message)
@@ -556,13 +659,20 @@ export function createRoutineReportController(options: RoutineReportControllerOp
         }
 
         if (daily) {
-          const updated = await options.github.updateIssue({ repository: command.repositoryMapping, issueNumber, title: dailyReportTitle(command), body: dailyReportBody(command) }, signal)
+          const updated = await options.github.updateIssue({
+            repository: command.repositoryMapping,
+            issueNumber,
+            title: dailyReportTitle(command),
+            body: dailyReportBody(command),
+          }, signal)
           if (updated._tag === 'Err') {
             fail(updated.error.message)
             continue
           }
         }
-        const marker = daily ? `<!-- routine-report-index: ${command.routineId} -->` : routineRunMarker(command.runId)
+        const marker = daily
+          ? `<!-- routine-report-index: ${command.routineId} -->`
+          : routineRunMarker(command.runId)
         const existingComment = await options.github.findIssueCommentByMarker({
           repository: command.repositoryMapping,
           issueNumber,
@@ -599,7 +709,9 @@ export function createRoutineReportController(options: RoutineReportControllerOp
         const commented = await options.github.createComment({
           repository: command.repositoryMapping,
           issueNumber,
-          body: daily ? `${marker}\nHarlan Agent Kit updates the latest report in this issue body. Each run remains in the private archive and Dashboard history.` : runComment(command, options.privateHosts ?? []),
+          body: daily
+            ? `${marker}\nHarlan Agent Kit updates the latest report in this issue body. Each run remains in the private archive and Dashboard history.`
+            : runComment(command, options.privateHosts ?? []),
         }, signal)
         if (commented._tag === 'Err') {
           fail(commented.error.message)

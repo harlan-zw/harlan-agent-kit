@@ -13,7 +13,9 @@ import { renderToString } from 'vue/server-renderer'
  */
 function loadTemplateRender(code: string, modules: Array<Record<string, unknown>>): () => VNode {
   const body = code.replace(/import\s*\{([^}]+)\}\s*from\s*"([^"]*)";?/g, (_, names: string, source: string) => {
-    const index = source === 'vue' ? 0 : 1
+    const index = source === 'vue'
+      ? 0
+      : 1
     return `const { ${names.trim().replace(/\s+as\s+/g, ': ')} } = modules[${index}];\n`
   })
   // The compiled template is a module string, not a file, so it needs a dynamic evaluation scope.
@@ -29,7 +31,10 @@ async function renderPageTemplate(path: string, setup: Record<string, unknown>):
     throw new Error(compiled.errors.join('\n'))
 
   const stub: Component = (_, { slots }) => h('div', slots.default?.())
-  const app = createSSRApp({ setup: () => setup, render: loadTemplateRender(compiled.code, [await import('vue'), await import('vue/server-renderer')]) })
+  const app = createSSRApp({
+    setup: () => setup,
+    render: loadTemplateRender(compiled.code, [await import('vue'), await import('vue/server-renderer')]),
+  })
   app.component('UiSectionHeader', stub)
   app.component('UiEmptyState', stub)
   app.component('HistoryEvidenceSlideover', () => null)

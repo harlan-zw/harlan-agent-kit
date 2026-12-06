@@ -16,7 +16,9 @@ const MAXIMUM_RELEASE_NOTE_LENGTH = 4000
 export const RELEASE_NOTE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  properties: { notes: { type: 'string' } },
+  properties: {
+    notes: { type: 'string' },
+  },
   required: ['notes'],
 }
 
@@ -108,7 +110,9 @@ export function createReleaseNoteWorker(options: ReleaseNoteWorkerOptions): Item
         return workspace
       const turn = await runAgentTurn(
         {
-          ...(options.activityLog === undefined ? {} : { activityLog: options.activityLog }),
+          ...(options.activityLog === undefined
+            ? {}
+            : { activityLog: options.activityLog }),
           now: options.now,
           runtime: repository => options.runtime(repository),
           store: sessionlessStore,

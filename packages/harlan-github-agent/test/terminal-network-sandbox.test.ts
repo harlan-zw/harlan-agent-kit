@@ -16,7 +16,12 @@ it('hides daemon control state while preserving provider authentication', async 
     cwd: home,
     home,
     executable: '/usr/bin/sh',
-    argv: ['-c', 'test ! -e "$1/.codex/app-server-daemon/daemon-updater.sock" && cat "$1/.codex/auth.json"', 'proof', home],
+    argv: [
+      '-c',
+      'test ! -e "$1/.codex/app-server-daemon/daemon-updater.sock" && cat "$1/.codex/auth.json"',
+      'proof',
+      home,
+    ],
     environment: process.env,
   })
   const result = await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })

@@ -17,7 +17,12 @@ async function readProcess(pid: number): Promise<ProcessState | null> {
   if (text === null)
     return null
   const fields = text.slice(text.lastIndexOf(')') + 2).split(' ')
-  return { pid, birth: fields[19]!, state: fields[0]!, group: Number(fields[2]) }
+  return {
+    pid,
+    birth: fields[19]!,
+    state: fields[0]!,
+    group: Number(fields[2]),
+  }
 }
 /** Zombies cannot write files. They may remain until an unrelated parent reaps them. */
 export async function readDesktopSessionGroup(pid: number, owner?: string): Promise<DesktopSessionProcess[]> {
@@ -38,7 +43,9 @@ export async function readDesktopSessionGroup(pid: number, owner?: string): Prom
     if (environment === null || !environment.toString().split('\0').includes(`${SESSION_PROCESS_OWNER}=${owner}`))
       return null
     const current = await readProcess(state.pid)
-    return current?.birth === state.birth ? state : null
+    return current?.birth === state.birth
+      ? state
+      : null
   }))
   return members.filter((state): state is ProcessState => state !== null).map(({ pid, birth }) => ({ pid, birth })).sort((a, b) => a.pid - b.pid)
 }
@@ -59,9 +66,17 @@ async function ownedMembers(group: DesktopSessionGroup): Promise<DesktopSessionP
   const tagged = await readDesktopSessionGroup(-1, group.owner)
   const saved = await Promise.all(group.members.map(async (member) => {
     const current = await readProcess(member.pid)
-    return current?.birth === member.birth && current.state !== 'Z' && current.state !== 'X' ? member : null
+    return current?.birth === member.birth && current.state !== 'Z' && current.state !== 'X'
+      ? member
+      : null
   }))
-  return [...(owned ? members : []), ...tagged, ...saved.filter((member): member is DesktopSessionProcess => member !== null)].filter((member, index, all) => all.findIndex(item => item.pid === member.pid && item.birth === member.birth) === index)
+  return [
+    ...(owned
+      ? members
+      : []),
+    ...tagged,
+    ...saved.filter((member): member is DesktopSessionProcess => member !== null),
+  ].filter((member, index, all) => all.findIndex(item => item.pid === member.pid && item.birth === member.birth) === index)
 }
 async function signalMembers(members: DesktopSessionProcess[], signal: NodeJS.Signals) {
   for (const member of members) {
@@ -87,7 +102,13 @@ async function stopProcesses(group: DesktopSessionGroup, options: { graceMs?: nu
     return
   if (group.owner === undefined && !ownsGroup(group, members))
     throw new Error('The previous session process group cannot be verified.')
-  const known = { ...group, members: [...group.members, ...members] }
+  const known = {
+    ...group,
+    members: [
+      ...group.members,
+      ...members,
+    ],
+  }
   await signalMembers(members, 'SIGTERM')
   const graceEnd = Date.now() + (options.graceMs ?? 10_000)
   while (Date.now() < graceEnd) {

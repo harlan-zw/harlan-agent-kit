@@ -25,7 +25,11 @@ afterEach(async () => {
 describe('read-only terminal diffs', () => {
   it('refuses malformed revision lengths before reading a repository', async () => {
     for (const length of [39, 41, 48, 63, 65]) {
-      expect(await listTerminalDiff('/missing-repository', { _tag: 'Comparison', base: 'a'.repeat(length), head: 'b'.repeat(40) }))
+      expect(await listTerminalDiff('/missing-repository', {
+        _tag: 'Comparison',
+        base: 'a'.repeat(length),
+        head: 'b'.repeat(40),
+      }))
         .toEqual({ _tag: 'Err', error: 'InvalidRequest' })
     }
   })
@@ -42,12 +46,18 @@ describe('read-only terminal diffs', () => {
       return
     expect(working.value.files.map(file => file.path)).toContain('new\nfile.txt')
     const current = await readTerminalDiff(root, working.value, 'file.txt')
-    expect(current).toMatchObject({ _tag: 'Ok', value: { oldText: 'before\n', newText: 'working\n' } })
+    expect(current).toMatchObject({
+      _tag: 'Ok',
+      value: { oldText: 'before\n', newText: 'working\n' },
+    })
     const staged = await listTerminalDiff(root, { _tag: 'Staged' })
     if (staged._tag !== 'Ok')
       throw new Error('Expected staged snapshot')
     execFileSync('git', ['add', 'file.txt'], { cwd: root })
-    expect(await readTerminalDiff(root, staged.value, 'file.txt')).toMatchObject({ _tag: 'Ok', value: { newText: 'staged\n' } })
+    expect(await readTerminalDiff(root, staged.value, 'file.txt')).toMatchObject({
+      _tag: 'Ok',
+      value: { newText: 'staged\n' },
+    })
   })
 
   it('refuses outside paths, symlinks, binaries, and changed working files', async () => {
@@ -91,6 +101,9 @@ describe('read-only terminal diffs', () => {
       throw new Error('Expected snapshot')
     await mkdir(join(root, 'other'))
     await writeFile(join(root, 'file.txt'), 'uncommitted\n')
-    expect(await readTerminalDiff(root, snapshot.value, 'file.txt')).toMatchObject({ _tag: 'Ok', value: { oldText: 'before\n', newText: 'committed\n' } })
+    expect(await readTerminalDiff(root, snapshot.value, 'file.txt')).toMatchObject({
+      _tag: 'Ok',
+      value: { oldText: 'before\n', newText: 'committed\n' },
+    })
   })
 })

@@ -175,8 +175,12 @@ export function acceptedPullRequestCommands(
   const owner = mapping.github.split('/')[0]!.toLowerCase()
   const change = mapping.ownership === 'owned' && authors.includes(owner) && canRepairPullRequestHead(mapping, pullRequest)
   return [
-    ...(change ? ['Change' as const] : []),
+    ...(change
+      ? ['Change' as const]
+      : []),
     'Rerun',
-    ...(mapping.ownership === 'external' ? [] : ['Stop' as const]),
+    ...(mapping.ownership === 'external'
+      ? []
+      : ['Stop' as const]),
   ]
 }

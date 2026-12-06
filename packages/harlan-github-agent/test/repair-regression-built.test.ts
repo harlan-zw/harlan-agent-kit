@@ -50,7 +50,10 @@ for (const source of [
 }
 console.log(JSON.stringify(results))
 `)
-    const output = execFileSync(process.execPath, ['--experimental-strip-types', join(path, 'verify.ts')], {
+    const output = execFileSync(process.execPath, [
+      '--experimental-strip-types',
+      join(path, 'verify.ts'),
+    ], {
       cwd: path,
       encoding: 'utf8',
       timeout: 110_000,

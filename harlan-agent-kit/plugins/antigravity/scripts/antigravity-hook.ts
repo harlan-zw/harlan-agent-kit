@@ -46,7 +46,12 @@ type HookRun
     | { _tag: 'Err', reason: string }
 
 const DEFAULT_TIMEOUT_MS = 5000
-const CLAUDE_FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const CLAUDE_FILE_TOOLS = new Set([
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+])
 // eslint-disable-next-line no-control-regex -- strips terminal ANSI SGR codes before injecting SessionStart context
 const ANSI_ESCAPE_RE = /\x1B\[[0-9;]*m/g
 
@@ -77,7 +82,9 @@ function readEntry(hook: unknown): HookEntry | undefined {
     return undefined
   return {
     file,
-    timeoutMs: typeof timeout === 'number' && timeout > 0 ? timeout * 1000 : DEFAULT_TIMEOUT_MS,
+    timeoutMs: typeof timeout === 'number' && timeout > 0
+      ? timeout * 1000
+      : DEFAULT_TIMEOUT_MS,
   }
 }
 
@@ -106,7 +113,12 @@ function readChain(events: unknown, event: string, wanted?: (tool: string) => bo
 }
 
 async function readChains(manifestPath: string): Promise<HookChains> {
-  const empty: HookChains = { sessionStart: [], command: [], file: [], shellPost: [] }
+  const empty: HookChains = {
+    sessionStart: [],
+    command: [],
+    file: [],
+    shellPost: [],
+  }
   const text = await readFile(manifestPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
     process.stderr.write(`harlan-hooks: no hook manifest at ${manifestPath}: ${error.message}\n`)
     return undefined
@@ -217,8 +229,11 @@ function stripAnsi(text: string): string {
 
 async function readAllStdin(): Promise<string> {
   const chunks: Buffer[] = []
-  for await (const chunk of process.stdin)
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)))
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk)
+      ? chunk
+      : Buffer.from(String(chunk)))
+  }
   return Buffer.concat(chunks).toString('utf8')
 }
 
@@ -241,8 +256,12 @@ async function handlePreToolUse(
     const run = await runHook(
       join(hooksDirectory, entry.file),
       {
-        session_id: typeof input.conversationId === 'string' ? input.conversationId : undefined,
-        tool_use_id: typeof input.toolCall.id === 'string' ? input.toolCall.id : undefined,
+        session_id: typeof input.conversationId === 'string'
+          ? input.conversationId
+          : undefined,
+        tool_use_id: typeof input.toolCall.id === 'string'
+          ? input.toolCall.id
+          : undefined,
         cwd,
         tool_input: { command: current },
       },
@@ -259,8 +278,12 @@ async function handlePreToolUse(
     if (decision._tag === 'Rewrite')
       current = decision.command
   }
-  if (current !== original)
-    return { decision: 'allow', overwrite: { CommandLine: current } }
+  if (current !== original) {
+    return {
+      decision: 'allow',
+      overwrite: { CommandLine: current },
+    }
+  }
   return { decision: 'allow' }
 }
 
@@ -272,13 +295,18 @@ async function handlePostToolUse(
 ): Promise<Record<string, unknown>> {
   const toolName = input.toolCall?.name
   if (toolName === 'write_file' || toolName === 'edit_file') {
-    const filePath = typeof input.toolCall?.args?.Path === 'string' ? input.toolCall.args.Path : ''
+    const filePath = typeof input.toolCall?.args?.Path === 'string'
+      ? input.toolCall.args.Path
+      : ''
     if (filePath === '')
       return {}
     for (const entry of chains.file) {
       const run = await runHook(
         join(hooksDirectory, entry.file),
-        { cwd, tool_input: { file_path: filePath } },
+        {
+          cwd,
+          tool_input: { file_path: filePath },
+        },
         entry,
         cwd,
       )
@@ -296,7 +324,9 @@ async function handlePostToolUse(
       const run = await runHook(
         join(hooksDirectory, entry.file),
         {
-          session_id: typeof input.conversationId === 'string' ? input.conversationId : undefined,
+          session_id: typeof input.conversationId === 'string'
+            ? input.conversationId
+            : undefined,
           hook_event_name: 'PostToolUse',
           tool_input: { command },
           error: input.error,
@@ -322,7 +352,9 @@ async function handleSessionStart(
     const run = await runHook(
       join(hooksDirectory, entry.file),
       {
-        session_id: typeof input.conversationId === 'string' ? input.conversationId : undefined,
+        session_id: typeof input.conversationId === 'string'
+          ? input.conversationId
+          : undefined,
         cwd,
       },
       entry,
@@ -339,7 +371,9 @@ async function handleSessionStart(
   if (messages.length === 0)
     return {}
   return {
-    injectSteps: messages.map(systemMessage => ({ systemMessage: { systemMessage } })),
+    injectSteps: messages.map(systemMessage => ({
+      systemMessage: { systemMessage },
+    })),
   }
 }
 
@@ -348,7 +382,9 @@ export async function runAntigravityHook(
   input: AntigravityHookInput,
   hooksDirectory = defaultHooksDirectory(),
 ): Promise<Record<string, unknown>> {
-  const cwd = typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : process.cwd()
+  const cwd = typeof input.cwd === 'string' && input.cwd !== ''
+    ? input.cwd
+    : process.cwd()
   const chains = await readChains(join(hooksDirectory, '..', '.claude-plugin', 'plugin.json'))
   if (input.hookEventName === 'PreToolUse')
     return handlePreToolUse(input, chains, cwd, hooksDirectory)

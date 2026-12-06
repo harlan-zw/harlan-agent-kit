@@ -9,9 +9,39 @@ const sampleReasonLength = 400
 const incidentLimit = 50
 const weekMilliseconds = 7 * 24 * 60 * 60 * 1000
 // Rows with a legend: 150 keyed groups alone would fill the prompt budget.
-const groupColumns = ['stream', 'event', 'to', 'reason', 'count', 'retried', 'examples'] as const
-const exampleColumns = ['id', 'entityId', 'repository', 'itemNumber', 'occurredAt'] as const
-const yieldColumns = ['routine', 'mode', 'repositories', 'runs', 'completed', 'green', 'amber', 'red', 'noVerdict', 'coverageIncomplete', 'candidates', 'issuesRequested', 'controllerRequests', 'stalled', 'requests'] as const
+const groupColumns = [
+  'stream',
+  'event',
+  'to',
+  'reason',
+  'count',
+  'retried',
+  'examples',
+] as const
+const exampleColumns = [
+  'id',
+  'entityId',
+  'repository',
+  'itemNumber',
+  'occurredAt',
+] as const
+const yieldColumns = [
+  'routine',
+  'mode',
+  'repositories',
+  'runs',
+  'completed',
+  'green',
+  'amber',
+  'red',
+  'noVerdict',
+  'coverageIncomplete',
+  'candidates',
+  'issuesRequested',
+  'controllerRequests',
+  'stalled',
+  'requests',
+] as const
 /** A proposing Routine with this many non-GREEN runs and no Candidate in the window is stalled. */
 const stalledRunThreshold = 5
 const requestSampleLimit = 3
@@ -32,7 +62,11 @@ const controllerRequestForms = [
 function controllerRequests(report: string | null): string[] {
   return (report ?? '').split('\n').flatMap((line) => {
     const request = controllerRequestForms.map(form => form.exec(line)?.[1]).find(match => match !== undefined)
-    return request === undefined ? [] : [redactSecrets(request.replaceAll('**', '').trim()).slice(0, requestLength)]
+    return request === undefined
+      ? []
+      : [
+          redactSecrets(request.replaceAll('**', '').trim()).slice(0, requestLength),
+        ]
   })
 }
 
@@ -46,7 +80,9 @@ function controllerRequests(report: string | null): string[] {
  * read. This row makes that pattern a failure the retro can see.
  */
 function routineYieldRows(runs: readonly RoutineYieldRun[]) {
-  return [...Map.groupBy(runs, run => `${run.name} ${run.mode}`).values()]
+  return [
+    ...Map.groupBy(runs, run => `${run.name} ${run.mode}`).values(),
+  ]
     .flatMap((group) => {
       const [first] = group
       if (first === undefined)
@@ -57,27 +93,31 @@ function routineYieldRows(runs: readonly RoutineYieldRun[]) {
       const red = count(run => run.verdict?.severity === 'RED')
       const candidates = group.reduce((sum, run) => sum + run.candidates, 0)
       const requests = group.map(run => controllerRequests(run.report))
-      return [{
-        name: first.name,
-        mode: first.mode,
-        stalled: first.mode === 'propose' && amber + red >= stalledRunThreshold && candidates === 0,
-        row: [
-          first.name,
-          first.mode,
-          new Set(group.map(run => run.repository)).size,
-          group.length,
-          count(run => run.state === 'Completed'),
-          green,
-          amber,
-          red,
-          count(run => run.verdict === null),
-          count(run => run.verdict?.coverage === 'incomplete'),
-          candidates,
-          group.reduce((sum, run) => sum + run.issuesRequested, 0),
-          requests.filter(lines => lines.length > 0).length,
-        ] as const,
-        requests: [...new Set(requests.flat())].slice(0, requestSampleLimit),
-      }]
+      return [
+        {
+          name: first.name,
+          mode: first.mode,
+          stalled: first.mode === 'propose' && amber + red >= stalledRunThreshold && candidates === 0,
+          row: [
+            first.name,
+            first.mode,
+            new Set(group.map(run => run.repository)).size,
+            group.length,
+            count(run => run.state === 'Completed'),
+            green,
+            amber,
+            red,
+            count(run => run.verdict === null),
+            count(run => run.verdict?.coverage === 'incomplete'),
+            candidates,
+            group.reduce((sum, run) => sum + run.issuesRequested, 0),
+            requests.filter(lines => lines.length > 0).length,
+          ] as const,
+          requests: [
+            ...new Set(requests.flat()),
+          ].slice(0, requestSampleLimit),
+        },
+      ]
     })
     .sort((left, right) => Number(right.stalled) - Number(left.stalled) || left.name.localeCompare(right.name) || left.mode.localeCompare(right.mode))
     .map(entry => [...entry.row, entry.stalled, entry.requests] as const)
@@ -99,13 +139,17 @@ export function collectAgentRetroEvidence(
     observedAt: now.toISOString(),
     since,
     coverage: {
-      events: groups.length > failureGroupLimit ? 'incomplete' as const : 'complete' as const,
+      events: groups.length > failureGroupLimit
+        ? 'incomplete' as const
+        : 'complete' as const,
       windowEvents: summary.reduce((sum, row) => sum + row.count, 0),
       failureEvents: groups.reduce((sum, group) => sum + group.count, 0),
       failureGroups: groups.length,
       omittedFailureGroups: Math.max(0, groups.length - failureGroupLimit),
       sampledFailureEvents: sample.length,
-      incidents: incidents.length > incidentLimit ? 'incomplete' as const : 'complete' as const,
+      incidents: incidents.length > incidentLimit
+        ? 'incomplete' as const
+        : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
       transcripts: 'unavailable' as const,
       resolvedIncidents: 'unavailable' as const,
@@ -119,11 +163,21 @@ export function collectAgentRetroEvidence(
         group.stream,
         group.event,
         group.to,
-        group.reason === null ? null : redactSecrets(group.reason),
+        group.reason === null
+          ? null
+          : redactSecrets(group.reason),
         group.count,
         group.retried,
-        (index < detailedGroupLimit ? group.examples : group.examples.slice(0, 1))
-          .map(example => [example.id, example.entityId, example.repository, example.itemNumber, example.occurredAt] as const),
+        (index < detailedGroupLimit
+          ? group.examples
+          : group.examples.slice(0, 1))
+          .map(example => [
+            example.id,
+            example.entityId,
+            example.repository,
+            example.itemNumber,
+            example.occurredAt,
+          ] as const),
       ] as const),
     },
     routineYield: {
@@ -132,7 +186,9 @@ export function collectAgentRetroEvidence(
     },
     failureSample: sample.map(event => ({
       ...event,
-      reason: event.reason === null ? null : redactSecrets(event.reason).slice(0, sampleReasonLength),
+      reason: event.reason === null
+        ? null
+        : redactSecrets(event.reason).slice(0, sampleReasonLength),
     })),
     incidents: incidents.slice(0, incidentLimit).map(incident => ({
       ...incident,

@@ -67,7 +67,9 @@ export function isPureLockfile(file: PullRequestFile): boolean {
 
 /** Every path one changed file touches: its name, and the name it had before a rename or copy. */
 function touchedPaths(file: PullRequestFile): string[] {
-  return file.previousFilename === null ? [file.path] : [file.path, file.previousFilename]
+  return file.previousFilename === null
+    ? [file.path]
+    : [file.path, file.previousFilename]
 }
 
 /**
@@ -105,7 +107,9 @@ export function evaluateMergeRiskFloor(
   // including renames away from protected or sensitive paths.
   const touched = files.flatMap(touchedPaths)
   const protectedPath = touched.find(isInstructionPath) ?? touched.find(isProtectedPath)
-  const protectedReason = protectedPath === undefined ? null : protectedPathReason(protectedPath)
+  const protectedReason = protectedPath === undefined
+    ? null
+    : protectedPathReason(protectedPath)
   const hasProtectedPaths = protectedReason !== null
 
   const sensitivePath = touched.find(path => policy.sensitivePaths.some(pattern => matchesGlob(pattern, path)))

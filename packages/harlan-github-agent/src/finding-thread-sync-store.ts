@@ -228,8 +228,23 @@ export function createFindingThreadSyncStore(database: DatabaseSync, writeAuthor
         ) WHERE rank = 1
       `).all(row.review_run_id) as Array<{ fingerprint: string, commitSha: string }>
       database.exec('COMMIT')
-      const ownedFollowUps = [...followUpOwners(loggedFindingStatuses(database, row.subject_id, JSON.parse(row.payload) as GitHubPullRequestItem)).keys()]
-      return { reviewRunId: row.review_run_id, repository: row.github, pullRequestNumber: row.github_number, headSha: row.head_sha, baseRef: row.base_ref, repositoryMapping: JSON.parse(row.policy_json), findings: JSON.parse(row.findings), verifiedRepairs, repairStatus: row.repair_status, ownedFollowUps, workerId, fence }
+      const ownedFollowUps = [
+        ...followUpOwners(loggedFindingStatuses(database, row.subject_id, JSON.parse(row.payload) as GitHubPullRequestItem)).keys(),
+      ]
+      return {
+        reviewRunId: row.review_run_id,
+        repository: row.github,
+        pullRequestNumber: row.github_number,
+        headSha: row.head_sha,
+        baseRef: row.base_ref,
+        repositoryMapping: JSON.parse(row.policy_json),
+        findings: JSON.parse(row.findings),
+        verifiedRepairs,
+        repairStatus: row.repair_status,
+        ownedFollowUps,
+        workerId,
+        fence,
+      }
     }
     catch (error) {
       database.exec('ROLLBACK')

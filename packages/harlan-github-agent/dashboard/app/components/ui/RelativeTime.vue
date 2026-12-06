@@ -28,8 +28,12 @@ const localAbsoluteFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'med
 const parsed = computed(() => {
   if (date == null)
     return null
-  const d = typeof date === 'number' ? new Date(date * 1000) : new Date(date)
-  return Number.isNaN(d.getTime()) ? null : d
+  const d = typeof date === 'number'
+    ? new Date(date * 1000)
+    : new Date(date)
+  return Number.isNaN(d.getTime())
+    ? null
+    : d
 })
 
 const mounted = ref(false)
@@ -47,7 +51,9 @@ const display = computed(() => {
     return fallback
   // `formatTimeAgo` (and thus Date.now()) is only read after mount — never on
   // the server — so SSR and first-paint HTML stay identical.
-  return mounted.value ? (formatTimeAgo(date) ?? absolute.value) : absolute.value
+  return mounted.value
+    ? (formatTimeAgo(date) ?? absolute.value)
+    : absolute.value
 })
 </script>
 

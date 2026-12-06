@@ -22,7 +22,9 @@ const toneClass: Record<ScoringTone, string> = {
 const summaryTitle = computed(() => {
   const { worth, confidence, ease, reason } = face.breakdown
   const axes = `W${worth}/5 · C${confidence}% · E${ease}/5`
-  return reason ? `${axes}: ${reason}` : axes
+  return reason
+    ? `${axes}: ${reason}`
+    : axes
 })
 </script>
 

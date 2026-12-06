@@ -7,7 +7,12 @@ import { agentSkillCatalogPrompt, loadAgentSkillCatalog } from '../src/agent-ski
 it('reports missing optional Skill roots without inventing a location', async () => {
   const root = await mkdtemp(join(tmpdir(), 'missing-agent-skills-'))
   try {
-    const catalog = await loadAgentSkillCatalog([{ path: join(root, 'absent'), agentPath: '/home/agent/.agents/skills' }])
+    const catalog = await loadAgentSkillCatalog([
+      {
+        path: join(root, 'absent'),
+        agentPath: '/home/agent/.agents/skills',
+      },
+    ])
     expect(catalog).toContain('No installed Harlan Agent Kit Skills are available in this Agent.')
     expect(catalog).not.toContain('/home/agent/.agents/skills')
   }
@@ -20,7 +25,9 @@ it('bounds Skill metadata enumeration before returning a partial catalog', async
   const root = await mkdtemp(join(tmpdir(), 'bounded-agent-skills-'))
   try {
     await Promise.all(Array.from({ length: 513 }, (_, index) => mkdir(join(root, `skill-${index}`))))
-    await expect(loadAgentSkillCatalog([{ path: root, agentPath: '/home/agent/skills' }]))
+    await expect(loadAgentSkillCatalog([
+      { path: root, agentPath: '/home/agent/skills' },
+    ]))
       .rejects
       .toThrow('The Skill catalog exceeds 512 entries in one directory.')
   }
@@ -33,7 +40,9 @@ it.skipIf(process.getuid?.() === 0)('surfaces unreadable installed roots instead
   const root = await mkdtemp(join(tmpdir(), 'unreadable-agent-skills-'))
   try {
     await chmod(root, 0o000)
-    await expect(loadAgentSkillCatalog([{ path: root, agentPath: '/home/agent/skills' }]))
+    await expect(loadAgentSkillCatalog([
+      { path: root, agentPath: '/home/agent/skills' },
+    ]))
       .rejects
       .toMatchObject({ code: 'EACCES' })
   }
@@ -50,7 +59,9 @@ it.skipIf(process.getuid?.() === 0)('refuses to advertise an installed Skill the
   try {
     await mkdir(directory)
     await writeFile(skill, 'Unavailable instructions.', { mode: 0o000 })
-    await expect(loadAgentSkillCatalog([{ path: root, agentPath: '/home/agent/skills' }]))
+    await expect(loadAgentSkillCatalog([
+      { path: root, agentPath: '/home/agent/skills' },
+    ]))
       .rejects
       .toMatchObject({ code: 'EACCES' })
   }

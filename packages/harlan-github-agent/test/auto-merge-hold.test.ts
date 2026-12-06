@@ -22,7 +22,13 @@ const containedScope: RepositoryAutoMergeScope = {
   _tag: 'Contained',
   labelOverridesRisk: true,
   minimumConfidence: 90,
-  policy: { containedPaths: [], maximumChangedFiles: 12, maximumChangedLines: 300, requireTestChange: false, sensitivePaths: [] },
+  policy: {
+    containedPaths: [],
+    maximumChangedFiles: 12,
+    maximumChangedLines: 300,
+    requireTestChange: false,
+    sensitivePaths: [],
+  },
 }
 
 /** One pull request whose current head has a published READY Review, and a controller to reconcile it. */
@@ -34,11 +40,18 @@ function reviewedHead(input: {
 }) {
   const store = openJournalStore(':memory:', true)
   stores.push(store)
-  const repository: RepositoryMapping = repositoryMapping(input.scope === undefined ? {} : { autoMerge: input.scope })
+  const repository: RepositoryMapping = repositoryMapping(input.scope === undefined
+    ? {}
+    : { autoMerge: input.scope })
   const pullRequest = pullRequestItem({ autoMerge: input.labelled, mergeState: 'clean' })
   store.syncRepositories([repository], started)
   store.setRepositoryWritesEnabled(repository.github, true)
-  const observation = store.recordObservation({ externalId: 'initial', observedAt: started, source: 'poll', subject: pullRequest })
+  const observation = store.recordObservation({
+    externalId: 'initial',
+    observedAt: started,
+    source: 'poll',
+    subject: pullRequest,
+  })
   if (observation._tag !== 'Inserted')
     throw new Error('Expected the pull request Revision.')
   const task = store.claimNextAdversarialReviewTask('reviewer', started, 60_000)
@@ -60,11 +73,22 @@ function reviewedHead(input: {
     gates,
     confidence: input.confidence,
     findings: [],
-    ...(input.mergeRisk === undefined ? {} : { mergeRisk: { claim: input.mergeRisk, combined: input.mergeRisk, floor: input.mergeRisk } }),
+    ...(input.mergeRisk === undefined
+      ? {}
+      : {
+          mergeRisk: { claim: input.mergeRisk, combined: input.mergeRisk, floor: input.mergeRisk },
+        }),
   })
   if (recorded._tag !== 'Inserted')
     throw new Error(`Expected the Review run: ${JSON.stringify(recorded)}`)
-  expect(store.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: started, evidence: 'review', resolution: { _tag: 'Reviewed', reviewRunId: 'review' } })).toBe(true)
+  expect(store.completeReviewTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: started,
+    evidence: 'review',
+    resolution: { _tag: 'Reviewed', reviewRunId: 'review' },
+  })).toBe(true)
   const staged = store.stageReviewGateStatus({
     reviewRunId: 'review',
     repository: repository.github,
@@ -81,7 +105,14 @@ function reviewedHead(input: {
   const command = store.claimNextTerminalReviewStatus('publisher', started, 60_000)
   if (command === null)
     throw new Error('Expected the READY status command.')
-  expect(store.completeReviewStatus({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: started, commentId: 42, url: pullRequest.url })).toBe(true)
+  expect(store.completeReviewStatus({
+    commandId: command.id,
+    workerId: command.workerId,
+    fence: command.fence,
+    at: started,
+    commentId: 42,
+    url: pullRequest.url,
+  })).toBe(true)
 
   const merges: string[] = []
   const options: AutoMergeControllerOptions = {
@@ -101,9 +132,19 @@ function reviewedHead(input: {
   return {
     store,
     merges,
-    observe: (overrides: Partial<GitHubPullRequestItem>) => store.recordObservation({ externalId: `changed-${JSON.stringify(overrides)}`, observedAt: changed, source: 'poll', subject: { ...pullRequest, ...overrides } }),
+    observe: (overrides: Partial<GitHubPullRequestItem>) => store.recordObservation({
+      externalId: `changed-${JSON.stringify(overrides)}`,
+      observedAt: changed,
+      source: 'poll',
+      subject: {
+        ...pullRequest,
+        ...overrides,
+      },
+    }),
     /** Replaces the stored repository policy. The controller still receives the mapping it started with. */
-    storePolicy: (autoMerge: RepositoryAutoMergeScope) => store.syncRepositories([{ ...repository, autoMerge }], changed),
+    storePolicy: (autoMerge: RepositoryAutoMergeScope) => store.syncRepositories([
+      { ...repository, autoMerge },
+    ], changed),
     /** A fresh controller each time, as after a Service restart. */
     reconcile: () => createAutoMergeController(options).reconcile(repository, pullRequest, new AbortController().signal),
     holds: () => store.listTrialAutoMergeHolds(range),
@@ -119,7 +160,16 @@ describe('auto merge hold record', () => {
 
     expect(test.merges).toEqual([])
     expect(test.holds()).toEqual({
-      holds: [{ repository: 'harlan-zw/example', pullRequestNumber: 24, headSha: 'abc123', cause: 'BelowConfidence', heldOnlyByLabel: false, occurredAt: changed }],
+      holds: [
+        {
+          repository: 'harlan-zw/example',
+          pullRequestNumber: 24,
+          headSha: 'abc123',
+          cause: 'BelowConfidence',
+          heldOnlyByLabel: false,
+          occurredAt: changed,
+        },
+      ],
       unreadable: 0,
     })
 
@@ -127,7 +177,10 @@ describe('auto merge hold record', () => {
     test.observe({ mergeState: 'conflicting' })
     await test.reconcile()
     await test.reconcile()
-    expect(test.holds().holds.map(hold => [hold.headSha, hold.cause])).toEqual([['abc123', 'BelowConfidence'], ['abc123', 'NotMergeable']])
+    expect(test.holds().holds.map(hold => [hold.headSha, hold.cause])).toEqual([
+      ['abc123', 'BelowConfidence'],
+      ['abc123', 'NotMergeable'],
+    ])
   })
 
   it('records nothing when Auto merge hands the head to GitHub', async () => {
@@ -148,7 +201,11 @@ describe('auto merge hold record', () => {
 
   it('records nothing once the stored policy no longer makes the pull request a candidate', async () => {
     // The poll still passes the `every` mapping, but the stored policy now needs the label.
-    const test = reviewedHead({ confidence: 85, labelled: false, scope: { _tag: 'Every', minimumConfidence: 90 } })
+    const test = reviewedHead({
+      confidence: 85,
+      labelled: false,
+      scope: { _tag: 'Every', minimumConfidence: 90 },
+    })
     test.storePolicy({ _tag: 'Labelled', minimumConfidence: null })
     await test.reconcile()
 
@@ -157,11 +214,18 @@ describe('auto merge hold record', () => {
   })
 
   it('records when the label alone held a READY head', async () => {
-    const test = reviewedHead({ confidence: 100, labelled: false, scope: containedScope, mergeRisk: { _tag: 'Reviewable', reason: 'it changes a shared default in a private module' } })
+    const test = reviewedHead({
+      confidence: 100,
+      labelled: false,
+      scope: containedScope,
+      mergeRisk: { _tag: 'Reviewable', reason: 'it changes a shared default in a private module' },
+    })
     await test.reconcile()
 
     expect(test.merges).toEqual([])
-    expect(test.holds().holds).toEqual([expect.objectContaining({ cause: 'MergeRiskNotContained', heldOnlyByLabel: true })])
+    expect(test.holds().holds).toEqual([
+      expect.objectContaining({ cause: 'MergeRiskNotContained', heldOnlyByLabel: true }),
+    ])
   })
 
   it('does not credit the label when it could not have merged the head', async () => {
@@ -173,7 +237,9 @@ describe('auto merge hold record', () => {
     })
     await test.reconcile()
 
-    expect(test.holds().holds).toEqual([expect.objectContaining({ cause: 'SensitiveMergeRisk', heldOnlyByLabel: false })])
+    expect(test.holds().holds).toEqual([
+      expect.objectContaining({ cause: 'SensitiveMergeRisk', heldOnlyByLabel: false }),
+    ])
   })
 
   it('never counts a hold as a workflow failure', async () => {

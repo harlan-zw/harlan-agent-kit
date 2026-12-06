@@ -89,7 +89,10 @@ export async function probeTerminalHelper(
     }, 300)
     socket.on('connect', () =>
       socket.write(
-        `${JSON.stringify({ token: intent.helperToken, message: { type: 'Probe' } })}\n`,
+        `${JSON.stringify({
+          token: intent.helperToken,
+          message: { type: 'Probe' },
+        })}\n`,
       ))
     socket.on('data', (chunk) => {
       received += chunk

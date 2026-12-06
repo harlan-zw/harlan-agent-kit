@@ -22,11 +22,25 @@ const repaired = {
 }
 
 function actionsCheck(overrides: Partial<GitHubCheck> = {}): GitHubCheck {
-  return { id: 96051144474, failure: { _tag: 'NotAsked' }, source: { _tag: 'CheckRun', appId: 15368 }, name: 'test', status: 'completed', conclusion: 'failure', ...overrides }
+  return {
+    id: 96051144474,
+    failure: { _tag: 'NotAsked' },
+    source: { _tag: 'CheckRun', appId: 15368 },
+    name: 'test',
+    status: 'completed',
+    conclusion: 'failure',
+    ...overrides,
+  }
 }
 
 function jobContext(overrides: Partial<FailedJobContext> = {}): FailedJobContext {
-  return { runId: 33466651519, jobName: 'test (24)', failedStep: 'Run pnpm test', logTail: ['FAIL test/types.test.ts', 'Tests 1 failed | 12 passed'], ...overrides }
+  return {
+    runId: 33466651519,
+    jobName: 'test (24)',
+    failedStep: 'Run pnpm test',
+    logTail: ['FAIL test/types.test.ts', 'Tests 1 failed | 12 passed'],
+    ...overrides,
+  }
 }
 
 interface WorkerInput {
@@ -55,7 +69,12 @@ function baselineTask(pullRequest: GitHubPullRequestItem): ClaimedBaselineRepair
     repository: mapping.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'baseline-agent', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'baseline-agent',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     pullRequest,
@@ -64,13 +83,19 @@ function baselineTask(pullRequest: GitHubPullRequestItem): ClaimedBaselineRepair
 
 function runWorker(input: WorkerInput = {}) {
   const pullRequest = pullRequestItem({ mergeState: 'clean', ...input.trigger })
-  const defaultBases = [...(input.defaultBases ?? ['base123', 'base123'])]
+  const defaultBases = [
+    ...(input.defaultBases ?? ['base123', 'base123']),
+  ]
   let snapshotReads = 0
   const agentStarted = { value: false }
   const events = input.events ?? turnEvents(repaired)
   const provider = stubProvider(events, input.capture)
   const worker = createBaselineRepairWorker({
-    ...(input.onActivity === undefined ? {} : { activityLog: { record: input.onActivity } }),
+    ...(input.onActivity === undefined
+      ? {}
+      : {
+          activityLog: { record: input.onActivity },
+        }),
     runtime: agentRuntime(CODEX_AGENT_PROFILE, {
       ...provider,
       runTurn: (request) => {
@@ -81,12 +106,20 @@ function runWorker(input: WorkerInput = {}) {
     github: {
       findOpenPullRequestForBranch: () => Promise.resolve(ok(input.openRepair ?? null)),
       getFailedJobContext: () => Promise.resolve(input.job ?? ok(jobContext())),
-      getPullRequestTemplate: () => Promise.resolve(input.templateError === undefined ? ok(input.template ?? { _tag: 'Missing' }) : err(input.templateError)),
+      getPullRequestTemplate: () => Promise.resolve(input.templateError === undefined
+        ? ok(input.template ?? { _tag: 'Missing' })
+        : err(input.templateError)),
       getDefaultBranchSnapshot: () => {
         snapshotReads += 1
         return Promise.resolve(ok({
           baseSha: defaultBases.shift() ?? 'base123',
-          baseChecks: input.unreadableChecks ? { _tag: 'Unavailable', reason: 'GitHub checks unavailable' } : { _tag: 'Available', checks: (snapshotReads > 1 ? input.finalChecks : undefined) ?? input.checks ?? [actionsCheck()] },
+          baseChecks: input.unreadableChecks
+            ? { _tag: 'Unavailable', reason: 'GitHub checks unavailable' }
+            : { _tag: 'Available', checks: (snapshotReads > 1
+                ? input.finalChecks
+                : undefined) ?? input.checks ?? [
+                actionsCheck(),
+              ] },
         }))
       },
     },
@@ -106,7 +139,13 @@ function runWorker(input: WorkerInput = {}) {
       verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 2 })),
       commit: (_task, _worktree, _patch, message) => {
         input.onCommit?.(message)
-        return Promise.resolve(ok({ commitSha: 'repair-commit', baseSha: pullRequest.baseSha, artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 2 }))
+        return Promise.resolve(ok({
+          commitSha: 'repair-commit',
+          baseSha: pullRequest.baseSha,
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 2,
+        }))
       },
     },
   })
@@ -115,14 +154,28 @@ function runWorker(input: WorkerInput = {}) {
 
 describe('baseline repair worker', () => {
   it.each([
-    { defaultBases: ['new-default'], unreadableChecks: true },
-    { defaultBases: ['new-default'], templateError: 'Template unavailable.' },
-    { checks: [actionsCheck({ conclusion: 'success' })], templateError: 'Template unavailable.' },
+    {
+      defaultBases: ['new-default'],
+      unreadableChecks: true,
+    },
+    {
+      defaultBases: ['new-default'],
+      templateError: 'Template unavailable.',
+    },
+    {
+      checks: [
+        actionsCheck({ conclusion: 'success' }),
+      ],
+      templateError: 'Template unavailable.',
+    },
   ])('retires proven obsolete work without ancillary CI or template access: %j', async (input) => {
     let commits = 0
-    const { result, agentStarted } = await runWorker({ ...input, onCommit: () => {
-      commits += 1
-    } })
+    const { result, agentStarted } = await runWorker({
+      ...input,
+      onCommit: () => {
+        commits += 1
+      },
+    })
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Superseded' })))
     expect(agentStarted).toBe(false)
     expect(commits).toBe(0)
@@ -130,10 +183,29 @@ describe('baseline repair worker', () => {
 
   it.each([
     { checks: [] },
-    { checks: [actionsCheck({ status: 'in_progress', conclusion: null })] },
-    { checks: [actionsCheck({ status: 'queued', conclusion: 'success' })] },
-    { checks: [actionsCheck({ status: 'in_progress', conclusion: 'failure' })] },
-    { checks: [actionsCheck({ conclusion: 'success', failure: { _tag: 'RunnerLost', incompleteSteps: 2 } })] },
+    {
+      checks: [
+        actionsCheck({ status: 'in_progress', conclusion: null }),
+      ],
+    },
+    {
+      checks: [
+        actionsCheck({ status: 'queued', conclusion: 'success' }),
+      ],
+    },
+    {
+      checks: [
+        actionsCheck({ status: 'in_progress', conclusion: 'failure' }),
+      ],
+    },
+    {
+      checks: [
+        actionsCheck({
+          conclusion: 'success',
+          failure: { _tag: 'RunnerLost', incompleteSteps: 2 },
+        }),
+      ],
+    },
   ])('keeps unresolved initial default branch checks retryable: %j', async ({ checks }) => {
     const { result, agentStarted } = await runWorker({ checks })
     expect(result).toEqual(err('Default branch CI has not finished for this Baseline repair.'))
@@ -142,15 +214,37 @@ describe('baseline repair worker', () => {
 
   it.each([
     { finalChecks: [] },
-    { finalChecks: [actionsCheck({ status: 'in_progress', conclusion: null })] },
-    { finalChecks: [actionsCheck({ status: 'queued', conclusion: 'success' })] },
-    { finalChecks: [actionsCheck({ status: 'in_progress', conclusion: 'failure' })] },
-    { finalChecks: [actionsCheck({ conclusion: 'success', failure: { _tag: 'RunnerLost', incompleteSteps: 2 } })] },
+    {
+      finalChecks: [
+        actionsCheck({ status: 'in_progress', conclusion: null }),
+      ],
+    },
+    {
+      finalChecks: [
+        actionsCheck({ status: 'queued', conclusion: 'success' }),
+      ],
+    },
+    {
+      finalChecks: [
+        actionsCheck({ status: 'in_progress', conclusion: 'failure' }),
+      ],
+    },
+    {
+      finalChecks: [
+        actionsCheck({
+          conclusion: 'success',
+          failure: { _tag: 'RunnerLost', incompleteSteps: 2 },
+        }),
+      ],
+    },
   ])('keeps unresolved final default branch checks retryable without committing: %j', async ({ finalChecks }) => {
     let commits = 0
-    const { result, agentStarted } = await runWorker({ finalChecks, onCommit: () => {
-      commits += 1
-    } })
+    const { result, agentStarted } = await runWorker({
+      finalChecks,
+      onCommit: () => {
+        commits += 1
+      },
+    })
     expect(result).toEqual(err('Default branch CI has not finished for this Baseline repair.'))
     expect(agentStarted).toBe(true)
     expect(commits).toBe(0)
@@ -179,22 +273,29 @@ describe('baseline repair worker', () => {
   })
 
   it('repairs the default branch after the triggering pull request retargets', async () => {
-    const { result, agentStarted } = await runWorker({ trigger: { baseRef: 'feature/parent', state: 'closed' } })
+    const { result, agentStarted } = await runWorker({
+      trigger: { baseRef: 'feature/parent', state: 'closed' },
+    })
     expect(agentStarted).toBe(true)
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Publish' })))
   })
 
   it('retires the old failure before starting when the default branch moved', async () => {
-    const { result, agentStarted } = await runWorker({ defaultBases: ['new-default'] })
+    const { result, agentStarted } = await runWorker({
+      defaultBases: ['new-default'],
+    })
     expect(agentStarted).toBe(false)
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Superseded' })))
   })
 
   it('refuses to commit when the default branch moves during repair', async () => {
     let committed = false
-    const { result, agentStarted } = await runWorker({ defaultBases: ['base123', 'new-default'], onCommit: () => {
-      committed = true
-    } })
+    const { result, agentStarted } = await runWorker({
+      defaultBases: ['base123', 'new-default'],
+      onCommit: () => {
+        committed = true
+      },
+    })
     expect(agentStarted).toBe(true)
     expect(committed).toBe(false)
     expect(result).toEqual(err('Default branch changed before the controller committed the Baseline repair.'))
@@ -202,9 +303,14 @@ describe('baseline repair worker', () => {
 
   it('retires the repair when default branch CI turns green during the Agent turn', async () => {
     let committed = false
-    const { result } = await runWorker({ finalChecks: [actionsCheck({ conclusion: 'success' })], onCommit: () => {
-      committed = true
-    } })
+    const { result } = await runWorker({
+      finalChecks: [
+        actionsCheck({ conclusion: 'success' }),
+      ],
+      onCommit: () => {
+        committed = true
+      },
+    })
     expect(committed).toBe(false)
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Superseded' })))
   })
@@ -228,10 +334,28 @@ describe('baseline repair worker', () => {
   })
 
   it.each([
-    ['a runner kill in the log', actionsCheck({ name: 'build' }), ok(jobContext({ logTail: ['> nuxt build', '##[error]Process completed with exit code 129.'] })), /exit code 129/],
-    ['a lost runner with no log', actionsCheck({ name: 'test', failure: { _tag: 'RunnerLost', incompleteSteps: 3 } }), err('Gone - https://docs.github.com/rest'), /runner lost the job/],
+    [
+      'a runner kill in the log',
+      actionsCheck({ name: 'build' }),
+      ok(jobContext({
+        logTail: ['> nuxt build', '##[error]Process completed with exit code 129.'],
+      })),
+      /exit code 129/,
+    ],
+    [
+      'a lost runner with no log',
+      actionsCheck({
+        name: 'test',
+        failure: { _tag: 'RunnerLost', incompleteSteps: 3 },
+      }),
+      err('Gone - https://docs.github.com/rest'),
+      /runner lost the job/,
+    ],
   ])('waits for a person when the only failure is %s', async (_name, check, job, reason) => {
-    const { result, agentStarted } = await runWorker({ checks: [check], job })
+    const { result, agentStarted } = await runWorker({
+      checks: [check],
+      job,
+    })
 
     expect(agentStarted).toBe(false)
     expect(result).toEqual(ok({
@@ -246,7 +370,9 @@ describe('baseline repair worker', () => {
     await runWorker({
       capture,
       workspace: { hasAgentsFile: true, nodeOptions: '--max-old-space-size=8192' },
-      checks: [actionsCheck({ name: 'test' })],
+      checks: [
+        actionsCheck({ name: 'test' }),
+      ],
     })
     const prompt = capture.requests[0]?.prompt ?? ''
 
@@ -263,14 +389,22 @@ describe('baseline repair worker', () => {
     const capture: ProviderCapture = { requests: [] }
     await runWorker({
       capture,
-      checks: [actionsCheck({ name: 'reconcile' })],
-      job: ok(jobContext({ artifacts: [
-        { _tag: 'Read', name: 'user-d1-publication-43324870980-1', files: [
-          { path: 'user-d1-publication.jsonl', text: '{"step":"canary-response-json-invalid","status":400}', truncated: false },
-          { path: 'trace.bin', text: null, truncated: false },
-        ] },
-        { _tag: 'Unavailable', name: 'old-journal', reason: 'GitHub expired this artifact.' },
-      ] })),
+      checks: [
+        actionsCheck({ name: 'reconcile' }),
+      ],
+      job: ok(jobContext({
+        artifacts: [
+          {
+            _tag: 'Read',
+            name: 'user-d1-publication-43324870980-1',
+            files: [
+              { path: 'user-d1-publication.jsonl', text: '{"step":"canary-response-json-invalid","status":400}', truncated: false },
+              { path: 'trace.bin', text: null, truncated: false },
+            ],
+          },
+          { _tag: 'Unavailable', name: 'old-journal', reason: 'GitHub expired this artifact.' },
+        ],
+      })),
     })
     const prompt = capture.requests[0]?.prompt ?? ''
 
@@ -282,17 +416,56 @@ describe('baseline repair worker', () => {
   })
 
   it.each([
-    { job: err('Private job log unavailable') },
-    { job: ok(jobContext({ logTail: [] })) },
-    { job: ok(jobContext({ failedStep: null })) },
-    { checks: [actionsCheck({ conclusion: 'cancelled' })], job: ok(jobContext({ failedStep: null, logTail: ['##[error]The operation was canceled.'] })) },
-    { checks: [actionsCheck({ conclusion: 'cancelled', failure: { _tag: 'RunnerLost', incompleteSteps: 2 } })], job: err('Cancelled job log unavailable') },
-    { checks: [actionsCheck({ source: { _tag: 'CommitStatus' } })] },
-    { checks: [actionsCheck(), actionsCheck({ id: 2, source: { _tag: 'CommitStatus' } })] },
+    {
+      job: err('Private job log unavailable'),
+    },
+    {
+      job: ok(jobContext({ logTail: [] })),
+    },
+    {
+      job: ok(jobContext({ failedStep: null })),
+    },
+    {
+      checks: [
+        actionsCheck({ conclusion: 'cancelled' }),
+      ],
+      job: ok(jobContext({
+        failedStep: null,
+        logTail: ['##[error]The operation was canceled.'],
+      })),
+    },
+    {
+      checks: [
+        actionsCheck({
+          conclusion: 'cancelled',
+          failure: { _tag: 'RunnerLost', incompleteSteps: 2 },
+        }),
+      ],
+      job: err('Cancelled job log unavailable'),
+    },
+    {
+      checks: [
+        actionsCheck({
+          source: { _tag: 'CommitStatus' },
+        }),
+      ],
+    },
+    {
+      checks: [
+        actionsCheck(),
+        actionsCheck({
+          id: 2,
+          source: { _tag: 'CommitStatus' },
+        }),
+      ],
+    },
   ])('requires failure evidence before starting repository repair: %j', async (input) => {
     const capture: ProviderCapture = { requests: [] }
     const { result, agentStarted } = await runWorker({ ...input, capture })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringMatching(/evidence/i) })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringMatching(/evidence/i),
+    })))
     expect(agentStarted).toBe(false)
     expect(capture.requests).toEqual([])
   })
@@ -300,8 +473,20 @@ describe('baseline repair worker', () => {
   it('keeps repairable checks in scope and names infrastructure checks as out of scope', async () => {
     const capture: ProviderCapture = { requests: [] }
     const jobs = new Map<number, FailedJobContext>([
-      [1, jobContext({ jobName: 'build', logTail: ['##[error]Process completed with exit code 129.'] })],
-      [2, jobContext({ jobName: 'typecheck', logTail: ['error TS2322: Type \'boolean | undefined\' is not assignable'] })],
+      [
+        1,
+        jobContext({
+          jobName: 'build',
+          logTail: ['##[error]Process completed with exit code 129.'],
+        }),
+      ],
+      [
+        2,
+        jobContext({
+          jobName: 'typecheck',
+          logTail: ['error TS2322: Type \'boolean | undefined\' is not assignable'],
+        }),
+      ],
     ])
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const worker = createBaselineRepairWorker({
@@ -312,17 +497,36 @@ describe('baseline repair worker', () => {
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
         getDefaultBranchSnapshot: () => Promise.resolve(ok({
           baseSha: pullRequest.baseSha,
-          baseChecks: { _tag: 'Available', checks: [actionsCheck({ id: 1, name: 'build' }), actionsCheck({ id: 2, name: 'typecheck' })] },
+          baseChecks: {
+            _tag: 'Available',
+            checks: [
+              actionsCheck({ id: 1, name: 'build' }),
+              actionsCheck({ id: 2, name: 'typecheck' }),
+            ],
+          },
         })),
       },
       inspectWorkspace: () => Promise.resolve({ hasAgentsFile: false, nodeOptions: null }),
       now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger, updateAgentProgress: () => true, recordBaselineRepairBlocker: () => true, findBaselineRepairBlocker: () => null },
+      store: {
+        getWorkerSession: () => null,
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+        recordBaselineRepairBlocker: () => true,
+        findBaselineRepairBlocker: () => null,
+      },
       validateMapping: value => Promise.resolve(ok(value)),
       worktrees: {
         prepare: () => Promise.resolve(ok({ path: '/tmp/baseline-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.baseSha })),
         verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1 })),
-        commit: () => Promise.resolve(ok({ commitSha: 'repair-commit', baseSha: pullRequest.baseSha, artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 })),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'repair-commit',
+          baseSha: pullRequest.baseSha,
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
       },
     })
 
@@ -350,13 +554,15 @@ describe('baseline repair worker', () => {
     })
 
     expect(commitMessage).toBe('fix: repair default branch CI')
-    expect(recorded).toEqual([{
-      taskId: 'baseline-task',
-      item: expect.objectContaining({
-        _tag: 'Reasoning',
-        text: expect.stringMatching(/malformed Baseline repair JSON[\s\S]*ghp_\*\*\*/),
-      }),
-    }])
+    expect(recorded).toEqual([
+      {
+        taskId: 'baseline-task',
+        item: expect.objectContaining({
+          _tag: 'Reasoning',
+          text: expect.stringMatching(/malformed Baseline repair JSON[\s\S]*ghp_\*\*\*/),
+        }),
+      },
+    ])
     expect(JSON.stringify(recorded)).not.toContain('ghp_Abcdefghijklmnopqrstuvwx')
     expect(result).toEqual(ok({
       _tag: 'Publish',
@@ -370,7 +576,10 @@ describe('baseline repair worker', () => {
 
   it('does not publish an internal missing-template value as the pull request body', async () => {
     const { result } = await runWorker({
-      events: turnEvents({ ...repaired, pullRequestBody: JSON.stringify({ _tag: 'Missing' }) }),
+      events: turnEvents({
+        ...repaired,
+        pullRequestBody: JSON.stringify({ _tag: 'Missing' }),
+      }),
     })
 
     expect(result).toEqual(ok({
@@ -387,7 +596,10 @@ describe('baseline repair worker', () => {
     const { result } = await runWorker({
       events: [
         { _tag: 'SessionStarted', sessionId: 'session-1' },
-        { _tag: 'Message', text: JSON.stringify({ outcome: 'blocked' }) },
+        {
+          _tag: 'Message',
+          text: JSON.stringify({ outcome: 'blocked' }),
+        },
         { _tag: 'TurnCompleted' },
       ],
       onCommit: () => { throw new Error('A blocked result must not publish a patch.') },
@@ -402,9 +614,16 @@ describe('baseline repair worker', () => {
   })
 
   it.each(['success', 'skipped', 'neutral'])('retires before an Agent turn after completed %s CI', async (conclusion) => {
-    const { result, agentStarted } = await runWorker({ checks: [actionsCheck({ conclusion })] })
+    const { result, agentStarted } = await runWorker({
+      checks: [
+        actionsCheck({ conclusion }),
+      ],
+    })
     expect(agentStarted).toBe(false)
-    expect(result).toEqual(ok({ _tag: 'Superseded', reason: expect.stringContaining('Default branch CI no longer fails') }))
+    expect(result).toEqual(ok({
+      _tag: 'Superseded',
+      reason: expect.stringContaining('Default branch CI no longer fails'),
+    }))
   })
 
   it('retires the repair when the prepared default branch moved past the failing commit', async () => {
@@ -414,7 +633,10 @@ describe('baseline repair worker', () => {
     })
 
     expect(agentStarted).toBe(false)
-    expect(result).toEqual(ok({ _tag: 'Superseded', reason: expect.stringContaining('The default branch moved to') }))
+    expect(result).toEqual(ok({
+      _tag: 'Superseded',
+      reason: expect.stringContaining('The default branch moved to'),
+    }))
   })
 })
 

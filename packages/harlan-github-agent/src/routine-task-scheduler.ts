@@ -24,12 +24,25 @@ export function createRoutineTaskScheduler(options: RoutineTaskSchedulerOptions)
     claim: (workerId, at, leaseMilliseconds) => options.store.claimNextRoutineRun(workerId, at, leaseMilliseconds, (_selection, name) => name === 'ready-digest'),
   })
   return {
-    runNow: async () => { await Promise.all([controller.runNow(), agents.runNow()]) },
-    settle: async taskId => (await Promise.all([controller.settle(taskId), agents.settle(taskId)])).some(Boolean),
+    runNow: async () => {
+      await Promise.all([
+        controller.runNow(),
+        agents.runNow(),
+      ])
+    },
+    settle: async taskId => (await Promise.all([
+      controller.settle(taskId),
+      agents.settle(taskId),
+    ])).some(Boolean),
     start: () => {
       controller.start()
       agents.start()
     },
-    stop: async () => { await Promise.all([controller.stop(), agents.stop()]) },
+    stop: async () => {
+      await Promise.all([
+        controller.stop(),
+        agents.stop(),
+      ])
+    },
   }
 }

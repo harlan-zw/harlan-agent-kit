@@ -32,7 +32,9 @@ function approvalPrompt(label: string, headSha: string, baseRef: string | undefi
   return [
     AUTOMATED_REVIEW_MARKER,
     `<!-- reviewed-sha: ${headSha} -->`,
-    ...(baseRef === undefined ? [] : [`<!-- target-branch: ${encodeURIComponent(baseRef)} -->`]),
+    ...(baseRef === undefined
+      ? []
+      : [`<!-- target-branch: ${encodeURIComponent(baseRef)} -->`]),
     workflowStateLine({ _tag: 'ApprovalRequired', headSha }),
     statusLine('act', 'Approval needed', 'outside contributor'),
     '',
@@ -146,7 +148,9 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
         pullRequestNumber: pullRequest.number,
         revisionId,
         kind: 'review',
-        source: checkbox === undefined || checkbox === null ? 'label' : 'direct',
+        source: checkbox === undefined || checkbox === null
+          ? 'label'
+          : 'direct',
         at: options.now().toISOString(),
       })
       if (approved._tag === 'Approved' || approved._tag === 'Duplicate' || approved.reason._tag === 'ApprovalNotRequired'

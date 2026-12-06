@@ -25,7 +25,9 @@ Do not duplicate work already owned by an open issue or pull request.`),
       return parsed
     if (parsed.value.report.length > MAXIMUM_REPORT_DETAIL_LENGTH)
       return err(`The SEO review report exceeds ${MAXIMUM_REPORT_DETAIL_LENGTH} characters. Shorten it and name the actions it omits.`)
-    return parsed.value.report === '' ? err('The SEO review Routine answered without its report.') : parsed
+    return parsed.value.report === ''
+      ? err('The SEO review Routine answered without its report.')
+      : parsed
   },
   issueWork: {
     ...candidateRoutine.issueWork,

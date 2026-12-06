@@ -5,7 +5,12 @@ import { agentActivityFromEvent, createAgentActivityLog, redactSecrets, truncate
 function commandEvent(state: 'started' | 'completed', command: string, output: string, exitCode?: number): AgentEvent {
   return state === 'started'
     ? { _tag: 'CommandStarted', command }
-    : { _tag: 'CommandCompleted', command, output, exitCode: exitCode ?? null }
+    : {
+        _tag: 'CommandCompleted',
+        command,
+        output,
+        exitCode: exitCode ?? null,
+      }
 }
 
 describe('redactSecrets', () => {
@@ -64,7 +69,11 @@ describe('agentActivityFromEvent', () => {
 
   it('names a Context budget warning the Agent did not receive', () => {
     expect(agentActivityFromEvent(
-      { _tag: 'ContextBudgetWarned', cachedTokensRead: 15_020_000, delivery: { _tag: 'Failed', reason: 'The opencode server answered 500.' } },
+      {
+        _tag: 'ContextBudgetWarned',
+        cachedTokensRead: 15_020_000,
+        delivery: { _tag: 'Failed', reason: 'The opencode server answered 500.' },
+      },
       '2026-08-14T00:00:00.000Z',
     )).toEqual({
       _tag: 'Reasoning',
@@ -80,7 +89,13 @@ describe('createAgentActivityLog', () => {
     log.record('task-1', agentActivityFromEvent(commandEvent('started', 'pnpm test', ''), '2026-08-14T00:00:00.000Z')!)
     log.record('task-1', agentActivityFromEvent(commandEvent('completed', 'pnpm test', 'ok', 0), '2026-08-14T00:00:01.000Z')!)
     expect(log.read('task-1')).toEqual([
-      { _tag: 'Command', at: '2026-08-14T00:00:01.000Z', command: 'pnpm test', output: 'ok', exitCode: 0 },
+      {
+        _tag: 'Command',
+        at: '2026-08-14T00:00:01.000Z',
+        command: 'pnpm test',
+        output: 'ok',
+        exitCode: 0,
+      },
     ])
   })
 
@@ -89,7 +104,9 @@ describe('createAgentActivityLog', () => {
     for (const index of [1, 2, 3]) {
       log.record('task-1', { _tag: 'Reasoning', at: `2026-08-14T00:00:0${index}.000Z`, text: `step ${index}` })
     }
-    expect(log.read('task-1').map(item => item._tag === 'Reasoning' ? item.text : '')).toEqual(['step 2', 'step 3'])
+    expect(log.read('task-1').map(item => item._tag === 'Reasoning'
+      ? item.text
+      : '')).toEqual(['step 2', 'step 3'])
   })
 
   it('drops the oldest agent once the agent limit is passed', () => {

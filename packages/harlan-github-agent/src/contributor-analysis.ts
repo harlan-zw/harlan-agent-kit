@@ -154,7 +154,9 @@ export function openContributorAnalysisStore(path: string) {
           AND (SELECT COUNT(*) FROM contributor_analysis_runs
             WHERE repository = ? AND kind = ? AND number = ? AND revision = ?) < 3
       `).run(repository, grant.grantId, candidate.kind, candidate.number, candidate.revision, now.toISOString(), grant.grantId, repository, since, repository, grant.id, since, repository, candidate.kind, candidate.number, candidate.revision, retryBefore, repository, candidate.kind, candidate.number, candidate.revision)
-      return result.changes === 1 ? Number(result.lastInsertRowid) : undefined
+      return result.changes === 1
+        ? Number(result.lastInsertRowid)
+        : undefined
     },
     live(grantId: number): boolean {
       return database.prepare('SELECT 1 FROM contributor_grants WHERE grantId = ? AND revokedAt IS NULL').get(grantId) !== undefined
@@ -167,7 +169,13 @@ export function openContributorAnalysisStore(path: string) {
             WHERE newer.repository = contributor_analysis_runs.repository
               AND newer.kind = contributor_analysis_runs.kind AND newer.number = contributor_analysis_runs.number
               AND newer.revision = contributor_analysis_runs.revision AND newer.id > contributor_analysis_runs.id)
-      `).run(snapshot === null ? null : JSON.stringify(snapshot), result._tag === 'Ok' ? JSON.stringify(result.value) : null, result._tag === 'Err' ? result.error : null, runId)
+      `).run(snapshot === null
+        ? null
+        : JSON.stringify(snapshot), result._tag === 'Ok'
+        ? JSON.stringify(result.value)
+        : null, result._tag === 'Err'
+        ? result.error
+        : null, runId)
     },
     runs(repository: string, now: Date): ContributorAnalysisRun[] {
       const rows = database.prepare(`
@@ -183,8 +191,12 @@ export function openContributorAnalysisStore(path: string) {
       `).all(repository, repository) as unknown as Array<Omit<ContributorAnalysisRun, 'snapshot' | 'result'> & { snapshot: string | null, result: string | null }>
       return rows.map(row => ({
         ...row,
-        snapshot: row.snapshot === null ? null : JSON.parse(row.snapshot),
-        result: row.result === null ? null : JSON.parse(row.result),
+        snapshot: row.snapshot === null
+          ? null
+          : JSON.parse(row.snapshot),
+        result: row.result === null
+          ? null
+          : JSON.parse(row.result),
         error: row.result === null && row.error === null && now.getTime() - Date.parse(row.startedAt) > 120_000
           ? 'Analysis stopped before a result was saved.'
           : row.error,
@@ -198,7 +210,13 @@ type AnalysisModel = (candidate: ContributorCandidate, snapshot: ContributorSnap
 
 function revisionFor(candidate: ContributorCandidate): string {
   const input = candidate.kind === 'pull_request'
-    ? [candidate.account.id, candidate.base, candidate.head, candidate.title, candidate.body]
+    ? [
+        candidate.account.id,
+        candidate.base,
+        candidate.head,
+        candidate.title,
+        candidate.body,
+      ]
     : [candidate.account.id, candidate.title, candidate.body]
   return createHash('sha256').update(JSON.stringify(input)).digest('hex')
 }
@@ -257,7 +275,10 @@ export function createContributorAnalysis(options: {
         const grant = grants.find(grant => grant.id === candidate.account.id)
         if (grant === undefined || options.eligible?.(candidate) === false)
           continue
-        const runId = storage.claim(repository, { ...candidate, revision: revisionFor(candidate) }, grant, options.now())
+        const runId = storage.claim(repository, {
+          ...candidate,
+          revision: revisionFor(candidate),
+        }, grant, options.now())
         if (runId === undefined)
           continue
         const abort = new AbortController()
@@ -276,7 +297,9 @@ export function createContributorAnalysis(options: {
             return
           }
           const { base } = snapshot.value
-          const reference = snapshot.value.kind === 'issue' ? { base } : { base, head: snapshot.value.head }
+          const reference = snapshot.value.kind === 'issue'
+            ? { base }
+            : { base, head: snapshot.value.head }
           const result = await options.analyze(candidate, snapshot.value, runSignal)
           if (!runSignal.aborted)
             storage.finish(runId, reference, result)
@@ -299,7 +322,9 @@ export function createContributorAnalysisModel(source: ClassificationSource): An
     if (snapshot.kind === 'issue') {
       const result = await source.classify({
         state: { title, body, files: snapshot.files },
-        questions: { route: choice(`${intent} Choose a private Issue triage route.`, issueRoutes) },
+        questions: {
+          route: choice(`${intent} Choose a private Issue triage route.`, issueRoutes),
+        },
         signal,
       })
       return result._tag === 'Ok'

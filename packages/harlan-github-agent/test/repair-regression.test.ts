@@ -30,14 +30,24 @@ it('accepts a current assertion failure alongside passing tests in another packa
     for (const name of ['failing', 'passing']) {
       const directory = join(root, name)
       mkdirSync(directory)
-      writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, type: 'module', scripts: { test: 'vitest run' } }))
+      writeFileSync(join(directory, 'package.json'), JSON.stringify({
+        name,
+        type: 'module',
+        scripts: { test: 'vitest run' },
+      }))
       writeFileSync(join(directory, 'vitest.config.ts'), 'export default { test: { include: ["*.test.ts"] } }')
-      writeFileSync(join(directory, 'selected.test.ts'), `import { it, expect } from "vitest"; it("preserves input", () => expect(1).toBe(${name === 'failing' ? 2 : 1}))`)
+      writeFileSync(join(directory, 'selected.test.ts'), `import { it, expect } from "vitest"; it("preserves input", () => expect(1).toBe(${name === 'failing'
+        ? 2
+        : 1}))`)
     }
     const result = await confirmRepairRecoveryRegression(root, ['failing/selected.test.ts', 'passing/selected.test.ts'], AbortSignal.timeout(20_000), input => new Promise((resolve, reject) => {
       execFile(input.command, input.args, { cwd: input.workspace, signal: input.signal }, error => error !== null && typeof error.code !== 'number'
         ? reject(error)
-        : resolve({ exitCode: typeof error?.code === 'number' ? error.code : 0 }))
+        : resolve({
+            exitCode: typeof error?.code === 'number'
+              ? error.code
+              : 0,
+          }))
     }))
     expect(result).toEqual({ _tag: 'Ok', value: undefined })
   }
@@ -91,16 +101,26 @@ it.each(['file', 'manifest'])('rejects an external %s alias before running repos
 
 it.each(['package', 'repository'])('uses the %s test script before checking current regression evidence', async (scope) => {
   const root = mkdtempSync(join(tmpdir(), 'repair-script-'))
-  const directory = scope === 'package' ? join(root, 'packages/query') : root
+  const directory = scope === 'package'
+    ? join(root, 'packages/query')
+    : root
   const selected = join(directory, 'selected.test.ts')
   const run = (input: { command: string, args: string[], workspace: string, signal: AbortSignal }) => new Promise<{ exitCode: number }>((resolve, reject) => {
     if ((input.command === 'check' && scope !== 'package') || input.args[0] === 'install') {
       resolve({ exitCode: 0 })
       return
     }
-    execFile(input.command === 'check' ? process.execPath : input.command, input.command === 'check' ? ['root-check.ts'] : input.args, { cwd: input.workspace, signal: input.signal }, error => error !== null && typeof error.code !== 'number'
+    execFile(input.command === 'check'
+      ? process.execPath
+      : input.command, input.command === 'check'
+      ? ['root-check.ts']
+      : input.args, { cwd: input.workspace, signal: input.signal }, error => error !== null && typeof error.code !== 'number'
       ? reject(error)
-      : resolve({ exitCode: typeof error?.code === 'number' ? error.code : 0 }))
+      : resolve({
+          exitCode: typeof error?.code === 'number'
+            ? error.code
+            : 0,
+        }))
   })
   try {
     mkdirSync(directory, { recursive: true })
@@ -108,15 +128,29 @@ it.each(['package', 'repository'])('uses the %s test script before checking curr
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\n')
     writeFileSync(join(root, 'package.json'), '{"name":"repository","type":"module","private":true}')
     if (scope === 'package') {
-      writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'repository', type: 'module', private: true, scripts: { 'dev:prepare': 'node root-prepare.ts' } }))
+      writeFileSync(join(root, 'package.json'), JSON.stringify({
+        name: 'repository',
+        type: 'module',
+        private: true,
+        scripts: { 'dev:prepare': 'node root-prepare.ts' },
+      }))
       writeFileSync(join(root, 'root-prepare.ts'), 'import { writeFileSync } from "node:fs"; writeFileSync("root-types.ts", "export const input = 42")')
       writeFileSync(join(root, 'root-check.ts'), 'import { input } from "./root-types.ts"; if (input !== 42) process.exit(1)')
       writeFileSync(join(root, 'vitest.config.ts'), 'export default { test: { include: ["*.test.ts"] } }')
     }
-    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: scope, type: 'module', private: true, scripts: {
-      [scope === 'package' ? 'test' : 'test:run']: 'node prepare.ts && vitest',
-      ...(scope === 'package' ? { 'dev:prepare': 'node module-prepare.ts' } : {}),
-    } }))
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({
+      name: scope,
+      type: 'module',
+      private: true,
+      scripts: {
+        [scope === 'package'
+          ? 'test'
+          : 'test:run']: 'node prepare.ts && vitest',
+        ...(scope === 'package'
+          ? { 'dev:prepare': 'node module-prepare.ts' }
+          : {}),
+      },
+    }))
     if (scope === 'package') {
       writeFileSync(join(directory, 'module-prepare.ts'), 'import { writeFileSync } from "node:fs"; writeFileSync("module.ts", "export const input = 1")')
       writeFileSync(join(directory, 'prepare.ts'), 'import { input } from "./module.ts"; import { writeFileSync } from "node:fs"; writeFileSync("generated.ts", "export const input = " + input)')
@@ -126,7 +160,9 @@ it.each(['package', 'repository'])('uses the %s test script before checking curr
     }
     writeFileSync(join(directory, 'vitest.config.ts'), 'export default { test: { include: ["*.test.ts"] } }')
     writeFileSync(selected, 'import { it, expect } from "vitest"; import { input } from "./generated.ts"; it("preserves input", () => expect(input).toBe(2))')
-    const paths = [relative(root, selected)]
+    const paths = [
+      relative(root, selected),
+    ]
     expect(await confirmRepairRecoveryRegression(root, paths, AbortSignal.timeout(20_000), run)).toEqual({ _tag: 'Ok', value: undefined })
     rmSync(join(directory, 'generated.ts'))
     if (scope === 'package')
@@ -165,7 +201,11 @@ it('runs regression evidence without exposing the controller code tree to the wo
       }
       execFile(input.command, input.args, { cwd: input.workspace, signal: input.signal }, error => error !== null && typeof error.code !== 'number'
         ? reject(error)
-        : resolve({ exitCode: typeof error?.code === 'number' ? error.code : 0 }))
+        : resolve({
+            exitCode: typeof error?.code === 'number'
+              ? error.code
+              : 0,
+          }))
     }))
     expect(result).toEqual({ _tag: 'Ok', value: undefined })
     expect(exposed.every(path => !existsSync(path))).toBe(true)
@@ -197,7 +237,14 @@ it('refuses repository checks when worker isolation is unavailable', async () =>
   }
 })
 
-it.each(['assertion', 'output', 'import', 'setup', 'runtime', 'passed'])('accepts only current assertion evidence: %s', async (mode) => {
+it.each([
+  'assertion',
+  'output',
+  'import',
+  'setup',
+  'runtime',
+  'passed',
+])('accepts only current assertion evidence: %s', async (mode) => {
   const path = mkdtempSync(join(tmpdir(), 'repair-regression-'))
   const originalPath = process.env.PATH
   try {
@@ -217,7 +264,9 @@ it.each(['assertion', 'output', 'import', 'setup', 'runtime', 'passed'])('accept
     writeFileSync(join(path, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\n')
     writeFileSync(join(path, 'vitest.config.ts'), 'export default { test: { include: [\'*.test.ts\'] } }\n')
     const source = mode === 'assertion' || mode === 'output'
-      ? `it('keeps input', () => { ${mode === 'output' ? 'console.log("test diagnostic");' : ''} expect(1).toBe(2) })`
+      ? `it('keeps input', () => { ${mode === 'output'
+        ? 'console.log("test diagnostic");'
+        : ''} expect(1).toBe(2) })`
       : mode === 'import'
         ? 'import \'./missing.ts\'; it(\'keeps input\', () => expect(1).toBe(2))'
         : mode === 'setup'
@@ -229,10 +278,16 @@ it.each(['assertion', 'output', 'import', 'setup', 'runtime', 'passed'])('accept
     // These trusted reporter fixtures exercise classification. Boundary checks use the real sandbox separately.
     const result = await confirmRepairRecoveryRegression(path, ['selected.test.ts'], AbortSignal.timeout(20_000), input => new Promise((resolve, reject) => {
       execFile(input.command, input.args, { cwd: input.workspace, signal: input.signal }, (error) => {
-        if (error !== null && typeof error.code !== 'number')
+        if (error !== null && typeof error.code !== 'number') {
           reject(error)
-        else
-          resolve({ exitCode: typeof error?.code === 'number' ? error.code : 0 })
+        }
+        else {
+          resolve({
+            exitCode: typeof error?.code === 'number'
+              ? error.code
+              : 0,
+          })
+        }
       })
     }))
     if (mode === 'assertion' || mode === 'output') {

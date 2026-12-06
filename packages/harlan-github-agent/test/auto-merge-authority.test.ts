@@ -22,16 +22,36 @@ const gates: ReviewGates = {
 /** What GitHub's comparison of two exact commits returns. */
 type Comparison = (baseSha: string, headSha: string) => Result<ChangedLines, string>
 
-const ordinaryComparison: Comparison = () => ok({ files: [comparedFile('src/index.ts')], complete: true })
+const ordinaryComparison: Comparison = () => ok({
+  files: [
+    comparedFile('src/index.ts'),
+  ],
+  complete: true,
+})
 
 function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, compare: Comparison = ordinaryComparison) {
   const store = openJournalStore(':memory:', true)
   stores.push(store)
-  const repository = repositoryMapping(every ? { autoMerge: { _tag: 'Every', minimumConfidence: 90 } } : {})
-  const pullRequest = pullRequestItem({ autoMerge: !every, mergeState: 'clean', baseRef: boundary === 'retarget' ? 'fix/parent' : 'main' })
+  const repository = repositoryMapping(every
+    ? {
+        autoMerge: { _tag: 'Every', minimumConfidence: 90 },
+      }
+    : {})
+  const pullRequest = pullRequestItem({
+    autoMerge: !every,
+    mergeState: 'clean',
+    baseRef: boundary === 'retarget'
+      ? 'fix/parent'
+      : 'main',
+  })
   store.syncRepositories([repository], started)
   store.setRepositoryWritesEnabled(repository.github, true)
-  const observation = store.recordObservation({ externalId: 'initial', observedAt: started, source: 'poll', subject: pullRequest })
+  const observation = store.recordObservation({
+    externalId: 'initial',
+    observedAt: started,
+    source: 'poll',
+    subject: pullRequest,
+  })
   if (observation._tag !== 'Inserted')
     throw new Error('Expected the pull request Revision.')
   const task = store.claimNextAdversarialReviewTask('reviewer', started, 60_000)!
@@ -54,7 +74,14 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     findings: [],
   })
   expect(recordReview('review', started)._tag).toBe('Inserted')
-  expect(store.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: started, evidence: 'review', resolution: { _tag: 'Reviewed', reviewRunId: 'review' } })).toBe(true)
+  expect(store.completeReviewTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: started,
+    evidence: 'review',
+    resolution: { _tag: 'Reviewed', reviewRunId: 'review' },
+  })).toBe(true)
 
   const publish = (reviewRunId: string, at: string) => {
     const staged = store.stageReviewGateStatus({
@@ -71,7 +98,14 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
     const command = store.claimNextTerminalReviewStatus('publisher', at, 60_000)!
-    expect(store.completeReviewStatus({ commandId: command.id, workerId: command.workerId, fence: command.fence, at, commentId: 42, url: pullRequest.url })).toBe(true)
+    expect(store.completeReviewStatus({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at,
+      commentId: 42,
+      url: pullRequest.url,
+    })).toBe(true)
   }
   publish('review', started)
 
@@ -89,9 +123,20 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     draft: false,
     merged_at: null as string | null,
     user: { login: pullRequest.author },
-    head: { sha: pullRequest.headSha, repo: { full_name: repository.github } },
-    base: { ref: pullRequest.baseRef, sha: pullRequest.baseSha, repo: { full_name: repository.github } },
-    labels: every ? [] : [{ name: 'harlan-agent-auto-merge' }],
+    head: {
+      sha: pullRequest.headSha,
+      repo: { full_name: repository.github },
+    },
+    base: {
+      ref: pullRequest.baseRef,
+      sha: pullRequest.baseSha,
+      repo: { full_name: repository.github },
+    },
+    labels: every
+      ? []
+      : [
+          { name: 'harlan-agent-auto-merge' },
+        ],
   }
   const options: AutoMergeControllerOptions = {
     changedLines: async (_repository, baseSha, headSha) => {
@@ -103,7 +148,10 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
     store,
     report: event => events.push(event),
     merger: createGitHubPullRequestMerger({
-      tokens: { getToken: async () => ok({ token: 'token', expiresAt: '2126-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      tokens: {
+        getToken: async () => ok({ token: 'token', expiresAt: '2126-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
       createClient: () => ({
         graphql: async () => {
           mutations.push('enable')
@@ -117,34 +165,68 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
           }
           return {}
         },
-        rest: { pulls: {
-          get: async () => {
-            reads++
-            await Promise.resolve()
-            if (boundary === 'enable' || (finalRead && reads === 2))
-              duringRead()
-            return { data: structuredClone(current) }
+        rest: {
+          pulls: {
+            get: async () => {
+              reads++
+              await Promise.resolve()
+              if (boundary === 'enable' || (finalRead && reads === 2))
+                duringRead()
+              return {
+                data: structuredClone(current),
+              }
+            },
+            list: async () => {
+              await Promise.resolve()
+              if (!finalRead)
+                duringRead()
+              return {
+                data: [
+                  {
+                    merged_at: started,
+                    head: {
+                      sha: pullRequest.baseSha,
+                      repo: { full_name: repository.github },
+                    },
+                    base: { ref: repository.defaultBranch },
+                  },
+                ],
+              }
+            },
+            update: async () => {
+              mutations.push('retarget')
+              return {
+                data: {
+                  base: { ref: repository.defaultBranch },
+                },
+              }
+            },
+            merge: async () => {
+              mutations.push('merge')
+              return {
+                data: { merged: true, sha: 'merged' },
+              }
+            },
           },
-          list: async () => {
-            await Promise.resolve()
-            if (!finalRead)
-              duringRead()
-            return { data: [{ merged_at: started, head: { sha: pullRequest.baseSha, repo: { full_name: repository.github } }, base: { ref: repository.defaultBranch } }] }
-          },
-          update: async () => {
-            mutations.push('retarget')
-            return { data: { base: { ref: repository.defaultBranch } } }
-          },
-          merge: async () => {
-            mutations.push('merge')
-            return { data: { merged: true, sha: 'merged' } }
-          },
-        } },
+        },
       }) as unknown as Octokit,
     }),
   }
-  const observe = (overrides: Partial<GitHubPullRequestItem>) => store.recordObservation({ externalId: 'changed', observedAt: changed, source: 'poll', subject: { ...pullRequest, ...overrides } })
-  const policy = (overrides: Partial<RepositoryMapping>) => store.syncRepositories([{ ...repository, ...overrides }], changed)
+  const observe = (overrides: Partial<GitHubPullRequestItem>) => store.recordObservation({
+    externalId: 'changed',
+    observedAt: changed,
+    source: 'poll',
+    subject: {
+      ...pullRequest,
+      ...overrides,
+    },
+  })
+  const policy = (overrides: Partial<RepositoryMapping>) => store.syncRepositories([
+    {
+      ...repository,
+      ...overrides,
+    },
+  ], changed)
   const controller = createAutoMergeController(options)
   return {
     store,
@@ -175,87 +257,228 @@ function harness(boundary: 'enable' | 'fallback' | 'retarget', every = false, co
 
 type Harness = ReturnType<typeof harness>
 const revocations: Array<[string, (test: Harness) => void]> = [
-  ['Pause', test => test.store.setRepositoryPaused(test.repository.github, true)],
-  ['global Pause', test => test.store.pauseAgents(changed)],
-  ['Dismissal', test => test.store.dismissItem({ repository: test.repository.github, itemNumber: test.pullRequest.number, at: changed })],
-  ['writes disabled', test => test.store.setRepositoryWritesEnabled(test.repository.github, false)],
-  ['Review disabled', test => test.policy({ pullRequestReview: false })],
-  ['repository disabled', test => test.policy({ enabled: false })],
-  ['ownership removed', test => test.policy({ ownership: 'maintained' })],
-  ['author trust removed', test => test.policy({ writablePullRequestAuthors: ['someone-else'] })],
-  ['default branch replaced', test => test.policy({ defaultBranch: 'next' })],
-  ['Auto merge disabled', (test) => { test.options.policy = { _tag: 'Disabled' } }],
-  ['head replaced', test => test.observe({ headSha: 'new-head' })],
-  ['base replaced', test => test.observe({ baseRef: 'other-base' })],
-  ['author replaced', test => test.observe({ author: 'outside' })],
-  ['draft', test => test.observe({ draft: true })],
-  ['closed', test => test.observe({ state: 'closed' })],
+  [
+    'Pause',
+    test => test.store.setRepositoryPaused(test.repository.github, true),
+  ],
+  [
+    'global Pause',
+    test => test.store.pauseAgents(changed),
+  ],
+  [
+    'Dismissal',
+    test => test.store.dismissItem({ repository: test.repository.github, itemNumber: test.pullRequest.number, at: changed }),
+  ],
+  [
+    'writes disabled',
+    test => test.store.setRepositoryWritesEnabled(test.repository.github, false),
+  ],
+  [
+    'Review disabled',
+    test => test.policy({ pullRequestReview: false }),
+  ],
+  [
+    'repository disabled',
+    test => test.policy({ enabled: false }),
+  ],
+  [
+    'ownership removed',
+    test => test.policy({ ownership: 'maintained' }),
+  ],
+  [
+    'author trust removed',
+    test => test.policy({
+      writablePullRequestAuthors: ['someone-else'],
+    }),
+  ],
+  [
+    'default branch replaced',
+    test => test.policy({ defaultBranch: 'next' }),
+  ],
+  [
+    'Auto merge disabled',
+    (test) => { test.options.policy = { _tag: 'Disabled' } },
+  ],
+  [
+    'head replaced',
+    test => test.observe({ headSha: 'new-head' }),
+  ],
+  [
+    'base replaced',
+    test => test.observe({ baseRef: 'other-base' }),
+  ],
+  [
+    'author replaced',
+    test => test.observe({ author: 'outside' }),
+  ],
+  [
+    'draft',
+    test => test.observe({ draft: true }),
+  ],
+  [
+    'closed',
+    test => test.observe({ state: 'closed' }),
+  ],
 ]
 const reviewRevocations: Array<[string, (test: Harness) => void]> = [
-  ['minimum confidence raised', (test) => { test.options.policy = { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' } }],
-  ['merge method replaced', (test) => { test.options.policy = { _tag: 'Enabled', minimumConfidence: 90, method: 'merge' } }],
-  ['Review replaced', (test) => {
-    expect(test.recordReview('replacement', changed)._tag).toBe('Inserted')
-    test.publish('replacement', changed)
-  }],
-  ['Publication replaced', test => test.publish('review', changed)],
-  ['Publication revoked', test => test.store.recordReviewPublication({ id: 'replacement', reviewRunId: 'review', at: changed, body: 'PENDING', result: { _tag: 'Published', githubCommentId: 42, url: test.pullRequest.url } })],
-  ['mergeable state replaced', test => test.observe({ mergeState: 'conflicting' })],
-  ['base commit moved', test => test.observe({ baseSha: 'base-moved' })],
+  [
+    'minimum confidence raised',
+    (test) => { test.options.policy = { _tag: 'Enabled', minimumConfidence: 100, method: 'squash' } },
+  ],
+  [
+    'merge method replaced',
+    (test) => { test.options.policy = { _tag: 'Enabled', minimumConfidence: 90, method: 'merge' } },
+  ],
+  [
+    'Review replaced',
+    (test) => {
+      expect(test.recordReview('replacement', changed)._tag).toBe('Inserted')
+      test.publish('replacement', changed)
+    },
+  ],
+  [
+    'Publication replaced',
+    test => test.publish('review', changed),
+  ],
+  [
+    'Publication revoked',
+    test => test.store.recordReviewPublication({
+      id: 'replacement',
+      reviewRunId: 'review',
+      at: changed,
+      body: 'PENDING',
+      result: { _tag: 'Published', githubCommentId: 42, url: test.pullRequest.url },
+    }),
+  ],
+  [
+    'mergeable state replaced',
+    test => test.observe({ mergeState: 'conflicting' }),
+  ],
+  [
+    'base commit moved',
+    test => test.observe({ baseSha: 'base-moved' }),
+  ],
 ]
 const liveRevocations: Array<[string, (test: Harness) => void]> = [
-  ['label removed', (test) => { test.current.labels = [] }],
-  ['head replaced', (test) => { test.current.head.sha = 'new-head' }],
-  ['base replaced', (test) => { test.current.base.ref = 'other-base' }],
-  ['draft', (test) => { test.current.draft = true }],
-  ['closed', (test) => { test.current.state = 'closed' }],
-  ['merged', (test) => { test.current.merged_at = changed }],
-  ['author replaced', (test) => { test.current.user.login = 'outside' }],
-  ['head repository replaced', (test) => { test.current.head.repo.full_name = 'outside/fork' }],
-  ['base repository replaced', (test) => { test.current.base.repo.full_name = 'outside/fork' }],
+  [
+    'label removed',
+    (test) => { test.current.labels = [] },
+  ],
+  [
+    'head replaced',
+    (test) => { test.current.head.sha = 'new-head' },
+  ],
+  [
+    'base replaced',
+    (test) => { test.current.base.ref = 'other-base' },
+  ],
+  [
+    'draft',
+    (test) => { test.current.draft = true },
+  ],
+  [
+    'closed',
+    (test) => { test.current.state = 'closed' },
+  ],
+  [
+    'merged',
+    (test) => { test.current.merged_at = changed },
+  ],
+  [
+    'author replaced',
+    (test) => { test.current.user.login = 'outside' },
+  ],
+  [
+    'head repository replaced',
+    (test) => { test.current.head.repo.full_name = 'outside/fork' },
+  ],
+  [
+    'base repository replaced',
+    (test) => { test.current.base.repo.full_name = 'outside/fork' },
+  ],
 ]
 
 describe.each(['enable', 'fallback', 'retarget'] as const)('current Auto merge authority before %s', (boundary) => {
   it.each(liveRevocations)('refuses after GitHub reports %s during the final read', async (_name, revoke) => {
     const test = harness(boundary)
     await test.run(() => revoke(test))
-    expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable'] : [])
+    expect(test.mutations).toEqual(boundary === 'fallback'
+      ? ['enable']
+      : [])
   })
 
-  it.each(boundary === 'retarget' ? revocations : [...revocations, ...reviewRevocations])('refuses after %s during the final read', async (_name, revoke) => {
+  it.each(boundary === 'retarget'
+    ? revocations
+    : [
+        ...revocations,
+        ...reviewRevocations,
+      ])('refuses after %s during the final read', async (_name, revoke) => {
     const test = harness(boundary)
     await test.run(() => revoke(test))
-    expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable'] : [])
-    expect(test.events).not.toContainEqual(expect.objectContaining({ _tag: boundary === 'retarget' ? 'Retargeted' : boundary === 'fallback' ? 'Merged' : 'AutoMergeEnabled' }))
+    expect(test.mutations).toEqual(boundary === 'fallback'
+      ? ['enable']
+      : [])
+    expect(test.events).not.toContainEqual(expect.objectContaining({
+      _tag: boundary === 'retarget'
+        ? 'Retargeted'
+        : boundary === 'fallback'
+          ? 'Merged'
+          : 'AutoMergeEnabled',
+    }))
   })
 
   if (boundary !== 'enable') {
-    it.each(boundary === 'retarget' ? revocations : [...revocations, ...reviewRevocations])('refuses after %s during the final pull request GET', async (_name, revoke) => {
+    it.each(boundary === 'retarget'
+      ? revocations
+      : [
+          ...revocations,
+          ...reviewRevocations,
+        ])('refuses after %s during the final pull request GET', async (_name, revoke) => {
       const test = harness(boundary)
       await test.run(() => revoke(test), true)
-      expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable'] : [])
+      expect(test.mutations).toEqual(boundary === 'fallback'
+        ? ['enable']
+        : [])
     })
   }
 
   it('refuses when the current repository policy requires a missing label', async () => {
     const test = harness(boundary, true)
-    await test.run(() => test.policy({ autoMerge: { _tag: 'Labelled', minimumConfidence: null } }))
-    expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable'] : [])
+    await test.run(() => test.policy({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    }))
+    expect(test.mutations).toEqual(boundary === 'fallback'
+      ? ['enable']
+      : [])
   })
 
   if (boundary !== 'retarget') {
     it('uses the current repository minimum confidence', async () => {
       const test = harness(boundary, true)
-      await test.run(() => test.policy({ autoMerge: { _tag: 'Every', minimumConfidence: 100 } }))
-      expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable'] : [])
+      await test.run(() => test.policy({
+        autoMerge: { _tag: 'Every', minimumConfidence: 100 },
+      }))
+      expect(test.mutations).toEqual(boundary === 'fallback'
+        ? ['enable']
+        : [])
     })
   }
 
   it.each([false, true])('writes with current authority, every pull request: %s', async (every) => {
     const test = harness(boundary, every)
     await test.run()
-    expect(test.mutations).toEqual(boundary === 'fallback' ? ['enable', 'merge'] : [boundary])
-    expect(test.events).toEqual([expect.objectContaining({ _tag: boundary === 'retarget' ? 'Retargeted' : boundary === 'fallback' ? 'Merged' : 'AutoMergeEnabled' })])
+    expect(test.mutations).toEqual(boundary === 'fallback'
+      ? ['enable', 'merge']
+      : [boundary])
+    expect(test.events).toEqual([
+      expect.objectContaining({
+        _tag: boundary === 'retarget'
+          ? 'Retargeted'
+          : boundary === 'fallback'
+            ? 'Merged'
+            : 'AutoMergeEnabled',
+      }),
+    ])
   })
 })
 
@@ -274,7 +497,9 @@ it('backs off after GitHub disables Auto merge and recovers when the setting cha
   await test.run()
 
   expect(test.mutations).toEqual(['enable'])
-  expect(test.events).toEqual([expect.objectContaining({ _tag: 'Refused' })])
+  expect(test.events).toEqual([
+    expect.objectContaining({ _tag: 'Refused' }),
+  ])
   expect(test.store.listTrialAutoMergeHolds({ from: started, to: '2026-08-14T00:00:00.000Z' }).holds).toEqual([
     expect.objectContaining({ headSha: test.pullRequest.headSha, cause: 'GitHubAutoMergeDisabled' }),
   ])
@@ -300,18 +525,31 @@ it('retries a temporary GitHub error at the next observation', async () => {
 it('reports a repository refusal once when merge requests are already in flight', async () => {
   const test = harness('enable')
   test.setMergeError(new Error('Auto merge is not allowed for this repository'))
-  await Promise.all([test.run(), test.run()])
+  await Promise.all([
+    test.run(),
+    test.run(),
+  ])
 
-  expect(test.events).toEqual([expect.objectContaining({ _tag: 'Refused' })])
+  expect(test.events).toEqual([
+    expect.objectContaining({ _tag: 'Refused' }),
+  ])
 })
 
 describe('comparing the changed files of the reviewed head', () => {
-  const protectedComparison = (path: string): Comparison => () => ok({ files: [comparedFile('src/index.ts'), comparedFile(path)], complete: true })
+  const protectedComparison = (path: string): Comparison => () => ok({
+    files: [
+      comparedFile('src/index.ts'),
+      comparedFile(path),
+    ],
+    complete: true,
+  })
 
   it('compares exactly the reviewed head with the observed base commit', async () => {
     const test = harness('enable')
     await test.run()
-    expect(test.comparisons).toEqual([[test.pullRequest.baseSha, test.pullRequest.headSha]])
+    expect(test.comparisons).toEqual([
+      [test.pullRequest.baseSha, test.pullRequest.headSha],
+    ])
     expect(test.mutations).toEqual(['enable'])
   })
 
@@ -335,7 +573,12 @@ describe('comparing the changed files of the reviewed head', () => {
   })
 
   it('refuses a comparison that GitHub may have cut', async () => {
-    const test = harness('enable', false, () => ok({ files: [comparedFile('src/index.ts')], complete: false }))
+    const test = harness('enable', false, () => ok({
+      files: [
+        comparedFile('src/index.ts'),
+      ],
+      complete: false,
+    }))
     await test.run()
     expect(test.mutations).toEqual([])
   })
@@ -353,21 +596,42 @@ describe('comparing the changed files of the reviewed head', () => {
     // A base that gains one of the head's own commits moves the merge base.
     // The same head can then revert a Protected path against the new base.
     const test = harness(boundary, false, baseSha => baseSha === 'base-moved'
-      ? ok({ files: [comparedFile('.github/workflows/ci.yml')], complete: true })
-      : ok({ files: [comparedFile('src/index.ts')], complete: true }))
+      ? ok({
+          files: [
+            comparedFile('.github/workflows/ci.yml'),
+          ],
+          complete: true,
+        })
+      : ok({
+          files: [
+            comparedFile('src/index.ts'),
+          ],
+          complete: true,
+        }))
     const controller = createAutoMergeController(test.options)
     await controller.reconcile(test.repository, test.pullRequest, new AbortController().signal)
     const handedOver = [...test.mutations]
-    expect(handedOver).toEqual(boundary === 'fallback' ? ['enable', 'merge'] : ['enable'])
+    expect(handedOver).toEqual(boundary === 'fallback'
+      ? ['enable', 'merge']
+      : ['enable'])
     test.observe({ baseSha: 'base-moved' })
     await controller.reconcile(test.repository, test.pullRequest, new AbortController().signal)
-    expect(test.comparisons).toEqual([[test.pullRequest.baseSha, test.pullRequest.headSha], ['base-moved', test.pullRequest.headSha]])
+    expect(test.comparisons).toEqual([
+      [test.pullRequest.baseSha, test.pullRequest.headSha],
+      ['base-moved', test.pullRequest.headSha],
+    ])
     expect(test.mutations).toEqual(handedOver)
   })
 
   it('spends no comparison on a head without a published READY Review', async () => {
     const test = harness('enable')
-    test.store.recordReviewPublication({ id: 'pending', reviewRunId: 'review', at: changed, body: 'PENDING', result: { _tag: 'Published', githubCommentId: 42, url: test.pullRequest.url } })
+    test.store.recordReviewPublication({
+      id: 'pending',
+      reviewRunId: 'review',
+      at: changed,
+      body: 'PENDING',
+      result: { _tag: 'Published', githubCommentId: 42, url: test.pullRequest.url },
+    })
     await test.run()
     expect(test.mutations).toEqual([])
     expect(test.comparisons).toEqual([])

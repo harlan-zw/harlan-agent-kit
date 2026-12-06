@@ -9,15 +9,27 @@ import { agentRuntime, agentTurnLedger, pullRequestItem, repositoryMapping, stub
 const resolved = {
   outcome: 'resolved',
   summary: 'Resolved.',
-  checks: [{ command: 'pnpm test', outcome: 'passed', details: 'All tests passed.' }],
+  checks: [
+    { command: 'pnpm test', outcome: 'passed', details: 'All tests passed.' },
+  ],
   commitMessage: 'merge: reconcile parser changes',
   unavailableCheck: { command: '', error: '' },
   failures: [],
 }
 
 it('supplies conflict intent instead of asking a public-only CLI for private metadata', () => {
-  const task = conflictTask(repositoryMapping(), { ...pullRequestItem(), title: 'Preserve parser ordering', body: 'Keep the new ordering while merging configuration.' })
-  const prompt = conflictResolutionPrompt(task, { path: '/tmp/conflict', conflictedFiles: ['src/parser.ts'], writablePaths: ['src/parser.ts'], headSha: task.pullRequest.headSha, baseSha: task.pullRequest.baseSha })
+  const task = conflictTask(repositoryMapping(), {
+    ...pullRequestItem(),
+    title: 'Preserve parser ordering',
+    body: 'Keep the new ordering while merging configuration.',
+  })
+  const prompt = conflictResolutionPrompt(task, {
+    path: '/tmp/conflict',
+    conflictedFiles: ['src/parser.ts'],
+    writablePaths: ['src/parser.ts'],
+    headSha: task.pullRequest.headSha,
+    baseSha: task.pullRequest.baseSha,
+  })
   expect(prompt).toContain('Preserve parser ordering')
   expect(prompt).toContain('Keep the new ordering while merging configuration.')
   expect(prompt).toContain('public reads only')
@@ -30,7 +42,12 @@ function conflictTask(repository = repositoryMapping(), pullRequest = pullReques
     repository: repository.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running' as const, workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running' as const,
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: repository,
     pullRequest,
@@ -39,7 +56,10 @@ function conflictTask(repository = repositoryMapping(), pullRequest = pullReques
 
 function conflictWorkerOptions(repository: ReturnType<typeof repositoryMapping>, current: ReturnType<typeof pullRequestItem>) {
   return {
-    github: { getPullRequest: () => Promise.resolve(ok(current)), isBranchProtected: () => Promise.resolve(ok(false)) },
+    github: {
+      getPullRequest: () => Promise.resolve(ok(current)),
+      isBranchProtected: () => Promise.resolve(ok(false)),
+    },
     now: () => new Date('2026-08-13T01:00:00.000Z'),
     store: {
       getWorkerSession: () => 'stale-session',
@@ -49,9 +69,24 @@ function conflictWorkerOptions(repository: ReturnType<typeof repositoryMapping>,
     },
     validateMapping: () => Promise.resolve(ok(repository)),
     worktrees: {
-      prepare: () => Promise.resolve(ok({ _tag: 'Conflicted' as const, worktree: { path: '/tmp/worktree', headSha: current.headSha, baseSha: current.baseSha, conflictedFiles: ['file.ts'], writablePaths: ['file.ts'] } })),
+      prepare: () => Promise.resolve(ok({
+        _tag: 'Conflicted' as const,
+        worktree: {
+          path: '/tmp/worktree',
+          headSha: current.headSha,
+          baseSha: current.baseSha,
+          conflictedFiles: ['file.ts'],
+          writablePaths: ['file.ts'],
+        },
+      })),
       verify: () => Promise.resolve(ok({ digest: 'digest', changedFiles: 1 })),
-      commit: () => Promise.resolve(ok({ commitSha: 'commit', baseSha: current.baseSha, artifactRef: 'artifact', digest: 'digest', changedFiles: 1 })),
+      commit: () => Promise.resolve(ok({
+        commitSha: 'commit',
+        baseSha: current.baseSha,
+        artifactRef: 'artifact',
+        digest: 'digest',
+        changedFiles: 1,
+      })),
     },
   }
 }
@@ -59,11 +94,21 @@ function conflictWorkerOptions(repository: ReturnType<typeof repositoryMapping>,
 describe('conflict worker', () => {
   it.each([
     ['Required pnpm test could not start because generated types are missing'],
-    [{ command: 'pnpm test', outcome: 'unavailable', details: 'Generated types are missing' }],
-    [{ command: 'pnpm test', outcome: 'failed', details: 'Assertion failed' }],
-    [{ command: 'pnpm test', details: 'Missing outcome' }],
-    [{ command: 'pnpm test', outcome: 'skipped', details: 'Skipped' }],
-    [{ command: '', outcome: 'passed', details: 'No command' }],
+    [
+      { command: 'pnpm test', outcome: 'unavailable', details: 'Generated types are missing' },
+    ],
+    [
+      { command: 'pnpm test', outcome: 'failed', details: 'Assertion failed' },
+    ],
+    [
+      { command: 'pnpm test', details: 'Missing outcome' },
+    ],
+    [
+      { command: 'pnpm test', outcome: 'skipped', details: 'Skipped' },
+    ],
+    [
+      { command: '', outcome: 'passed', details: 'No command' },
+    ],
     [],
     [
       { command: 'pnpm lint', outcome: 'passed', details: 'Passed' },
@@ -100,11 +145,36 @@ describe('conflict worker', () => {
   })
 
   it.each([
-    ['an unapproved prefix', {}, { headRef: 'v4/core-experiment' }, /v4\/core-experiment does not start with/],
-    ['the default branch', {}, { headRef: 'main' }, /default branch main/],
-    ['an external repository', { ownership: 'external' as const }, {}, /does not write to harlan-zw\/example/],
-    ['disabled conflict resolution', { conflictResolution: false }, {}, /Conflict resolution is off for harlan-zw\/example/],
-    ['an untrusted same-repository author', {}, { author: 'contributor' }, /contributor is not a writable pull request author/],
+    [
+      'an unapproved prefix',
+      {},
+      { headRef: 'v4/core-experiment' },
+      /v4\/core-experiment does not start with/,
+    ],
+    [
+      'the default branch',
+      {},
+      { headRef: 'main' },
+      /default branch main/,
+    ],
+    [
+      'an external repository',
+      { ownership: 'external' as const },
+      {},
+      /does not write to harlan-zw\/example/,
+    ],
+    [
+      'disabled conflict resolution',
+      { conflictResolution: false },
+      {},
+      /Conflict resolution is off for harlan-zw\/example/,
+    ],
+    [
+      'an untrusted same-repository author',
+      {},
+      { author: 'contributor' },
+      /contributor is not a writable pull request author/,
+    ],
   ])('does not prepare or run conflict work for %s', async (_name, mapping, snapshot, reason) => {
     const repository = repositoryMapping(mapping)
     const current = pullRequestItem(snapshot)
@@ -114,10 +184,13 @@ describe('conflict worker', () => {
     const worker = createConflictWorker({
       ...options,
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
-      worktrees: { ...options.worktrees, prepare: () => {
-        prepared = true
-        return options.worktrees.prepare()
-      } },
+      worktrees: {
+        ...options.worktrees,
+        prepare: () => {
+          prepared = true
+          return options.worktrees.prepare()
+        },
+      },
     })
 
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal)).toEqual(ok({
@@ -136,7 +209,10 @@ describe('conflict worker', () => {
     const options = conflictWorkerOptions(repository, current)
     const worker = createConflictWorker({
       ...options,
-      github: { ...options.github, isBranchProtected: () => Promise.resolve(ok(true)) },
+      github: {
+        ...options.github,
+        isBranchProtected: () => Promise.resolve(ok(true)),
+      },
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
     })
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal)).toEqual(ok({
@@ -154,7 +230,10 @@ describe('conflict worker', () => {
     const options = conflictWorkerOptions(repository, current)
     const worker = createConflictWorker({
       ...options,
-      github: { ...options.github, isBranchProtected: () => Promise.resolve(err({ repository: repository.github, message: 'GitHub unavailable' })) },
+      github: {
+        ...options.github,
+        isBranchProtected: () => Promise.resolve(err({ repository: repository.github, message: 'GitHub unavailable' })),
+      },
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
     })
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal)).toEqual(err('GitHub unavailable'))
@@ -170,12 +249,20 @@ describe('conflict worker', () => {
     let committed = false
     const worker = createConflictWorker({
       ...options,
-      validateMapping: () => Promise.resolve(ok(++validations === 1 ? repository : { ...repository, writablePullRequestHeadPrefixes: ['feat/'] })),
+      validateMapping: () => Promise.resolve(ok(++validations === 1
+        ? repository
+        : {
+            ...repository,
+            writablePullRequestHeadPrefixes: ['feat/'],
+          })),
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
-      worktrees: { ...options.worktrees, commit: () => {
-        committed = true
-        return options.worktrees.commit()
-      } },
+      worktrees: {
+        ...options.worktrees,
+        commit: () => {
+          committed = true
+          return options.worktrees.commit()
+        },
+      },
     })
 
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal)).toEqual(ok({
@@ -190,7 +277,13 @@ describe('conflict worker', () => {
 
   it('requires base evidence for an unchanged consumer failure and keeps an unstartable check apart', () => {
     const task = conflictTask()
-    const prompt = conflictResolutionPrompt(task, { path: '/tmp/conflict-prompt', conflictedFiles: ['src/producer.ts'], writablePaths: ['src/producer.ts'], headSha: task.pullRequest.headSha, baseSha: task.pullRequest.baseSha })
+    const prompt = conflictResolutionPrompt(task, {
+      path: '/tmp/conflict-prompt',
+      conflictedFiles: ['src/producer.ts'],
+      writablePaths: ['src/producer.ts'],
+      headSha: task.pullRequest.headSha,
+      baseSha: task.pullRequest.baseSha,
+    })
 
     expect(prompt).toMatch(/matching base evidence.*pre-existing/)
     expect(prompt).toMatch(/Otherwise, report its cause as unknown/)
@@ -211,10 +304,13 @@ describe('conflict worker', () => {
         outcome: 'checks_unavailable',
         unavailableCheck: { command: 'pnpm vitest run test/gsc.test.ts', error: 'Cannot find modules/dataforseo/.nuxt/tsconfig.app.json.' },
       }))),
-      worktrees: { ...options.worktrees, commit: (_task, _worktree, _patch, value) => {
-        message = value
-        return options.worktrees.commit()
-      } },
+      worktrees: {
+        ...options.worktrees,
+        commit: (_task, _worktree, _patch, value) => {
+          message = value
+          return options.worktrees.commit()
+        },
+      },
     })
 
     const result = await worker.run(conflictTask(repository, current), new AbortController().signal)
@@ -233,13 +329,18 @@ describe('conflict worker', () => {
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
         ...resolved,
         outcome: 'checks_unavailable',
-        checks: [{ command: 'pnpm build', outcome: 'failed', details: 'src/outside-scope.ts TS2322: Type string is not assignable to number' }],
+        checks: [
+          { command: 'pnpm build', outcome: 'failed', details: 'src/outside-scope.ts TS2322: Type string is not assignable to number' },
+        ],
         unavailableCheck: { command: 'pnpm test', error: 'Cannot import dist/index.mjs because pnpm build failed' },
       }))),
-      worktrees: { ...options.worktrees, commit: () => {
-        committed = true
-        return options.worktrees.commit()
-      } },
+      worktrees: {
+        ...options.worktrees,
+        commit: () => {
+          committed = true
+          return options.worktrees.commit()
+        },
+      },
     })
 
     expect(await worker.run(conflictTask(repository, current), new AbortController().signal))
@@ -278,7 +379,12 @@ describe('conflict worker', () => {
     expect(attempts).toEqual([])
   })
 
-  it.each(['same-repository', 'fork', 'blocked', 'resolved'] as const)(
+  it.each([
+    'same-repository',
+    'fork',
+    'blocked',
+    'resolved',
+  ] as const)(
     'redacts diagnostics before truncation, returned evidence, status text, or commits for %s',
     async (surface) => {
       const repository = repositoryMapping()
@@ -292,17 +398,32 @@ describe('conflict worker', () => {
       const worker = createConflictWorker({
         ...options,
         runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
-          outcome: surface === 'resolved' || surface === 'blocked' ? surface : 'checks_unavailable',
+          outcome: surface === 'resolved' || surface === 'blocked'
+            ? surface
+            : 'checks_unavailable',
           summary: diagnostic,
-          checks: [{ command: diagnostic, outcome: surface === 'resolved' ? 'passed' : 'unavailable', details: diagnostic }],
+          checks: [
+            {
+              command: diagnostic,
+              outcome: surface === 'resolved'
+                ? 'passed'
+                : 'unavailable',
+              details: diagnostic,
+            },
+          ],
           commitMessage: `fix: setup Bearer ${token}`,
-          unavailableCheck: surface === 'resolved' ? { command: '', error: '' } : { command: diagnostic, error: diagnostic },
+          unavailableCheck: surface === 'resolved'
+            ? { command: '', error: '' }
+            : { command: diagnostic, error: diagnostic },
           failures: [],
         }))),
-        worktrees: { ...options.worktrees, commit: (_task, _worktree, _patch, value) => {
-          message = value
-          return options.worktrees.commit()
-        } },
+        worktrees: {
+          ...options.worktrees,
+          commit: (_task, _worktree, _patch, value) => {
+            message = value
+            return options.worktrees.commit()
+          },
+        },
       })
 
       const result = await worker.run(conflictTask(repository, current), new AbortController().signal)
@@ -318,11 +439,13 @@ describe('conflict worker', () => {
         expect(message).toBe('')
         if (result._tag === 'Ok' && result.value._tag === 'ActionRequired') {
           const evidence = JSON.parse(result.value.evidence ?? '{}')
-          expect(evidence.checks).toEqual([{
-            command: `${'x'.repeat(220)} Bearer ***: generated output missing`,
-            outcome: 'unavailable',
-            details: `${'x'.repeat(220)} Bearer ***: generated output missing`,
-          }])
+          expect(evidence.checks).toEqual([
+            {
+              command: `${'x'.repeat(220)} Bearer ***: generated output missing`,
+              outcome: 'unavailable',
+              details: `${'x'.repeat(220)} Bearer ***: generated output missing`,
+            },
+          ])
           if (surface !== 'blocked') {
             expect(evidence.command).toBe(`${'x'.repeat(220)} Bearer ***: generated`.slice(0, 240))
             expect(evidence.error).toBe(evidence.command)
@@ -334,7 +457,11 @@ describe('conflict worker', () => {
 
   it.each([
     ['a branch in the repository', {}, 'fix/broken-thing'],
-    ['a contributor fork', { author: 'contributor', headRepository: 'contributor/example', maintainerCanModify: true }, 'contributor/example:fix/broken-thing'],
+    [
+      'a contributor fork',
+      { author: 'contributor', headRepository: 'contributor/example', maintainerCanModify: true },
+      'contributor/example:fix/broken-thing',
+    ],
   ])('names the check that could not start on %s and never commits', async (_name, head, branch) => {
     const repository = repositoryMapping()
     const current = pullRequestItem({ baseSha: 'current-base', ...head })
@@ -347,10 +474,13 @@ describe('conflict worker', () => {
         outcome: 'checks_unavailable',
         unavailableCheck: { command: 'cargo test', error: 'cargo: command not found' },
       }))),
-      worktrees: { ...options.worktrees, commit: () => {
-        committed = true
-        return options.worktrees.commit()
-      } },
+      worktrees: {
+        ...options.worktrees,
+        commit: () => {
+          committed = true
+          return options.worktrees.commit()
+        },
+      },
     })
 
     const result = await worker.run(conflictTask(repository, current), new AbortController().signal)
@@ -421,14 +551,22 @@ describe('conflict worker', () => {
     const options = conflictWorkerOptions(repository, current)
     const worker = createConflictWorker({
       ...options,
-      github: { ...options.github, getPullRequest: () => {
-        reads += 1
-        return Promise.resolve(ok(current))
-      } },
+      github: {
+        ...options.github,
+        getPullRequest: () => {
+          reads += 1
+          return Promise.resolve(ok(current))
+        },
+      },
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
       worktrees: {
         ...options.worktrees,
-        prepare: () => Promise.resolve(ok({ _tag: 'CleanMerge' as const, headSha: current.headSha, baseSha: 'current-base', baseRef: 'main' })),
+        prepare: () => Promise.resolve(ok({
+          _tag: 'CleanMerge' as const,
+          headSha: current.headSha,
+          baseSha: 'current-base',
+          baseRef: 'main',
+        })),
       },
     })
 
@@ -436,7 +574,12 @@ describe('conflict worker', () => {
 
     expect(result).toEqual(ok({
       _tag: 'Completed',
-      evidence: JSON.stringify({ _tag: 'CleanMerge', headSha: current.headSha, baseSha: 'current-base', baseRef: 'main' }),
+      evidence: JSON.stringify({
+        _tag: 'CleanMerge',
+        headSha: current.headSha,
+        baseSha: 'current-base',
+        baseRef: 'main',
+      }),
     }))
     expect(capture.requests).toEqual([])
     // The first read claims the pull request. The second is the GET that makes
@@ -456,12 +599,14 @@ describe('conflict worker', () => {
     const result = await worker.run(conflictTask(repository), new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
-    expect(capture.requests).toEqual([expect.objectContaining({
-      model: CODEX_AGENT_PROFILE.roles.conflict_resolution.model,
-      reasoningEffort: CODEX_AGENT_PROFILE.roles.conflict_resolution.reasoningEffort,
-      sessionId: 'stale-session',
-      workspace: '/tmp/worktree',
-    })])
+    expect(capture.requests).toEqual([
+      expect.objectContaining({
+        model: CODEX_AGENT_PROFILE.roles.conflict_resolution.model,
+        reasoningEffort: CODEX_AGENT_PROFILE.roles.conflict_resolution.reasoningEffort,
+        sessionId: 'stale-session',
+        workspace: '/tmp/worktree',
+      }),
+    ])
   })
 
   it('runs the opencode profile\'s conflict model when the provider is opencode', async () => {
@@ -532,12 +677,27 @@ describe('conflict worker', () => {
       worktrees: {
         prepare: (task) => {
           preparedBaseSha = task.pullRequest.baseSha
-          return Promise.resolve(ok({ _tag: 'Conflicted' as const, worktree: { path: '/tmp/worktree', headSha: current.headSha, baseSha: current.baseSha, conflictedFiles: ['file.ts'], writablePaths: ['file.ts'] } }))
+          return Promise.resolve(ok({
+            _tag: 'Conflicted' as const,
+            worktree: {
+              path: '/tmp/worktree',
+              headSha: current.headSha,
+              baseSha: current.baseSha,
+              conflictedFiles: ['file.ts'],
+              writablePaths: ['file.ts'],
+            },
+          }))
         },
         verify: () => Promise.resolve(ok({ digest: 'digest', changedFiles: 1 })),
         commit: (_task, _worktree, _patch, message) => {
           expect(message).toBe('merge: reconcile parser changes')
-          return Promise.resolve(ok({ commitSha: 'commit', baseSha: current.baseSha, artifactRef: 'artifact', digest: 'digest', changedFiles: 1 }))
+          return Promise.resolve(ok({
+            commitSha: 'commit',
+            baseSha: current.baseSha,
+            artifactRef: 'artifact',
+            digest: 'digest',
+            changedFiles: 1,
+          }))
         },
       },
     })
@@ -557,7 +717,16 @@ describe('conflict worker', () => {
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(resolved), capture)),
       worktrees: {
         ...conflictWorkerOptions(repository, current).worktrees,
-        prepare: () => Promise.resolve(ok({ _tag: 'Conflicted' as const, worktree: { path: '/tmp/worktree', headSha: 'head-sha', baseSha: 'current-base', conflictedFiles: ['src/a.ts', 'src/b.vue'], writablePaths: ['src/a.ts', 'src/b.vue'] } })),
+        prepare: () => Promise.resolve(ok({
+          _tag: 'Conflicted' as const,
+          worktree: {
+            path: '/tmp/worktree',
+            headSha: 'head-sha',
+            baseSha: 'current-base',
+            conflictedFiles: ['src/a.ts', 'src/b.vue'],
+            writablePaths: ['src/a.ts', 'src/b.vue'],
+          },
+        })),
       },
     })
 
@@ -587,7 +756,12 @@ describe('conflict worker with a failing check outside the merge', () => {
       { command: 'pnpm vitest run test/parser.test.ts', outcome: 'passed', details: 'Passed.' },
       { command: renderCheck, outcome: 'failed', details: 'test/render.test.ts:41 imports a removed export.' },
     ],
-    failures: [{ command: renderCheck, paths: ['test/render.test.ts:41', './src/render.ts'] }],
+    failures: [
+      {
+        command: renderCheck,
+        paths: ['test/render.test.ts:41', './src/render.ts'],
+      },
+    ],
   }
 
   async function run(response: unknown) {
@@ -600,7 +774,16 @@ describe('conflict worker with a failing check outside the merge', () => {
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents(response))),
       worktrees: {
         ...options.worktrees,
-        prepare: () => Promise.resolve(ok({ _tag: 'Conflicted' as const, worktree: { path: '/tmp/worktree', headSha: current.headSha, baseSha: current.baseSha, conflictedFiles: ['src/parser.ts'], writablePaths: ['src/parser.ts', 'src/shared.ts'] } })),
+        prepare: () => Promise.resolve(ok({
+          _tag: 'Conflicted' as const,
+          worktree: {
+            path: '/tmp/worktree',
+            headSha: current.headSha,
+            baseSha: current.baseSha,
+            conflictedFiles: ['src/parser.ts'],
+            writablePaths: ['src/parser.ts', 'src/shared.ts'],
+          },
+        })),
         verify: () => {
           attempts.push('verify')
           return options.worktrees.verify()
@@ -628,12 +811,19 @@ describe('conflict worker with a failing check outside the merge', () => {
       }),
     })))
     expect(attempts).toEqual(['verify', 'commit'])
-    const evidence = result._tag === 'Ok' && result.value._tag === 'Publish' ? result.value.evidence ?? null : null
+    const evidence = result._tag === 'Ok' && result.value._tag === 'Publish'
+      ? result.value.evidence ?? null
+      : null
     expect(parseConflictMergeWithFailingChecks(evidence)).toEqual({
       _tag: 'MergedWithFailingChecks',
       commitSha: 'commit',
       baseRef: 'main',
-      failures: [{ command: renderCheck, paths: ['test/render.test.ts', 'src/render.ts'] }],
+      failures: [
+        {
+          command: renderCheck,
+          paths: ['test/render.test.ts', 'src/render.ts'],
+        },
+      ],
     })
   })
 
@@ -641,7 +831,9 @@ describe('conflict worker with a failing check outside the merge', () => {
     const { result } = await run(resolved)
 
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Publish' })))
-    expect(result._tag === 'Ok' && result.value._tag === 'Publish' ? result.value.evidence : 'missing').toBeUndefined()
+    expect(result._tag === 'Ok' && result.value._tag === 'Publish'
+      ? result.value.evidence
+      : 'missing').toBeUndefined()
   })
 
   it.each([
@@ -650,7 +842,12 @@ describe('conflict worker with a failing check outside the merge', () => {
   ])('stops like blocked when a failing check needs %s the merge touched', async (_name, named, reported) => {
     const { attempts, result } = await run({
       ...withFailures,
-      failures: [{ command: renderCheck, paths: ['test/render.test.ts', named] }],
+      failures: [
+        {
+          command: renderCheck,
+          paths: ['test/render.test.ts', named],
+        },
+      ],
     })
 
     expect(result).toEqual(ok(expect.objectContaining({
@@ -660,11 +857,22 @@ describe('conflict worker with a failing check outside the merge', () => {
     expect(attempts).toEqual([])
   })
 
-  it.each([[], [{ command: renderCheck, paths: ['test/render.test.ts'] }]])('still stops when a required check could not start beside a failing one, with failures %j', async (...failures) => {
+  it.each([
+    [],
+    [
+      {
+        command: renderCheck,
+        paths: ['test/render.test.ts'],
+      },
+    ],
+  ])('still stops when a required check could not start beside a failing one, with failures %j', async (...failures) => {
     const { attempts, result } = await run({
       ...withFailures,
       outcome: 'checks_unavailable',
-      checks: [...withFailures.checks, { command: 'pnpm typecheck', outcome: 'unavailable', details: 'tsc is missing.' }],
+      checks: [
+        ...withFailures.checks,
+        { command: 'pnpm typecheck', outcome: 'unavailable', details: 'tsc is missing.' },
+      ],
       failures,
       unavailableCheck: { command: 'pnpm typecheck', error: 'tsc: command not found' },
     })
@@ -682,7 +890,9 @@ describe('conflict worker with a failing check outside the merge', () => {
       outcome: 'blocked',
       summary: 'Intent is ambiguous after the merge',
       commitMessage: '',
-      failures: [{ command: renderCheck, paths: [] }],
+      failures: [
+        { command: renderCheck, paths: [] },
+      ],
     })
 
     expect(result).toEqual(ok(expect.objectContaining({
@@ -693,18 +903,92 @@ describe('conflict worker with a failing check outside the merge', () => {
   })
 
   it.each([
-    ['no check failed', { checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }] }],
-    ['a check could not start', { checks: [...withFailures.checks, { command: 'pnpm typecheck', outcome: 'unavailable', details: 'tsc is missing.' }] }],
-    ['an unavailable check is named', { unavailableCheck: { command: 'pnpm typecheck', error: 'tsc: command not found' } }],
-    ['a failed check has no failure entry', { failures: [] }],
-    ['a failure entry names a passing check', { failures: [{ command: 'pnpm vitest run test/parser.test.ts', paths: ['src/other.ts'] }] }],
-    ['a failure names no path', { failures: [{ command: renderCheck, paths: [] }] }],
-    ['a failure names an absolute path', { failures: [{ command: renderCheck, paths: ['/srv/checkout/test/render.test.ts'] }] }],
-    ['a failure names a parent path', { failures: [{ command: renderCheck, paths: ['../render.test.ts'] }] }],
-    ['the commit message is empty', { commitMessage: ' ' }],
-    ['a resolved merge lists failures', { outcome: 'resolved', checks: [{ command: renderCheck, outcome: 'passed', details: 'Passed.' }] }],
+    [
+      'no check failed',
+      {
+        checks: [
+          { command: renderCheck, outcome: 'passed', details: 'Passed.' },
+        ],
+      },
+    ],
+    [
+      'a check could not start',
+      {
+        checks: [
+          ...withFailures.checks,
+          { command: 'pnpm typecheck', outcome: 'unavailable', details: 'tsc is missing.' },
+        ],
+      },
+    ],
+    [
+      'an unavailable check is named',
+      {
+        unavailableCheck: { command: 'pnpm typecheck', error: 'tsc: command not found' },
+      },
+    ],
+    [
+      'a failed check has no failure entry',
+      { failures: [] },
+    ],
+    [
+      'a failure entry names a passing check',
+      {
+        failures: [
+          {
+            command: 'pnpm vitest run test/parser.test.ts',
+            paths: ['src/other.ts'],
+          },
+        ],
+      },
+    ],
+    [
+      'a failure names no path',
+      {
+        failures: [
+          { command: renderCheck, paths: [] },
+        ],
+      },
+    ],
+    [
+      'a failure names an absolute path',
+      {
+        failures: [
+          {
+            command: renderCheck,
+            paths: ['/srv/checkout/test/render.test.ts'],
+          },
+        ],
+      },
+    ],
+    [
+      'a failure names a parent path',
+      {
+        failures: [
+          {
+            command: renderCheck,
+            paths: ['../render.test.ts'],
+          },
+        ],
+      },
+    ],
+    [
+      'the commit message is empty',
+      { commitMessage: ' ' },
+    ],
+    [
+      'a resolved merge lists failures',
+      {
+        outcome: 'resolved',
+        checks: [
+          { command: renderCheck, outcome: 'passed', details: 'Passed.' },
+        ],
+      },
+    ],
   ])('rejects the result before verification or commit when %s', async (_name, change) => {
-    const { attempts, result } = await run({ ...withFailures, ...change })
+    const { attempts, result } = await run({
+      ...withFailures,
+      ...change,
+    })
 
     expect(result).toEqual(err('The agent returned an invalid conflict resolution result.'))
     expect(attempts).toEqual([])
@@ -712,7 +996,13 @@ describe('conflict worker with a failing check outside the merge', () => {
 
   it('tells the agent when a failing check pushes the merge and when it blocks', () => {
     const task = conflictTask()
-    const prompt = conflictResolutionPrompt(task, { path: '/tmp/conflict-prompt', conflictedFiles: ['src/producer.ts'], writablePaths: ['src/producer.ts'], headSha: task.pullRequest.headSha, baseSha: task.pullRequest.baseSha })
+    const prompt = conflictResolutionPrompt(task, {
+      path: '/tmp/conflict-prompt',
+      conflictedFiles: ['src/producer.ts'],
+      writablePaths: ['src/producer.ts'],
+      headSha: task.pullRequest.headSha,
+      baseSha: task.pullRequest.baseSha,
+    })
 
     expect(prompt).toMatch(/check ran and failed, and its fix needs a path outside the listed paths, return outcome resolved_with_failures/)
     expect(prompt).toMatch(/fix needs a listed path, fix it.*outcome blocked/)

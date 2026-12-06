@@ -22,7 +22,9 @@ beforeEach(() => {
     return 'populated 0\n'
   })
   boundary.execFile.mockReset().mockImplementation((_file, args, options, callback) => {
-    const done = typeof options === 'function' ? options : callback
+    const done = typeof options === 'function'
+      ? options
+      : callback
     const stopped = boundary.execFile.mock.calls.some(call => call[1].includes('stop'))
     const stdout = args.includes('show')
       ? `LoadState=loaded\nControlGroup=/test.scope\nActiveState=${stopped ? 'inactive' : 'active'}\nInvocationID=${boundary.invocation}\n`
@@ -61,7 +63,12 @@ it('leaves a replacement invocation untouched even when cgroup reads would fail'
   boundary.readFile.mockRejectedValue(removed)
   await stopDesktopSessionScope(unit, { invocation: 'previous' })
   expect(boundary.execFile.mock.calls.map(call => call[1])).toEqual([
-    ['--user', 'show', unit, '--property=LoadState,ControlGroup,ActiveState,InvocationID'],
+    [
+      '--user',
+      'show',
+      unit,
+      '--property=LoadState,ControlGroup,ActiveState,InvocationID',
+    ],
   ])
   expect(boundary.readFile).not.toHaveBeenCalled()
 })

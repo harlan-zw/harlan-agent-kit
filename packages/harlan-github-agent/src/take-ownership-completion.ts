@@ -159,7 +159,9 @@ export async function verifyCompletion(repository: RepositoryMapping, target: Co
           const served = response.headers.get(assertion.header)?.trim().toLowerCase()
           if (served === undefined || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(served))
             return { _tag: 'Pending', reason: `Waiting for a valid ${assertion.header} header at ${url.href}.` }
-          const expected = served.length === 64 ? createHash('sha256').update(revisionSha).digest('hex') : revisionSha
+          const expected = served.length === 64
+            ? createHash('sha256').update(revisionSha).digest('hex')
+            : revisionSha
           if (served !== expected)
             return { _tag: 'Pending', reason: `The served revision at ${url.href} differs from expected commit ${revisionSha.slice(0, 12)}.` }
           checked.push({ _tag: 'Revision', sha: revisionSha })
@@ -170,7 +172,13 @@ export async function verifyCompletion(repository: RepositoryMapping, target: Co
           checked.push({ _tag: 'BodyText' })
         }
       }
-      evidence.smoke.push({ url: url.href, status: response.status, ...(checked.length === 0 ? {} : { assertions: checked }) })
+      evidence.smoke.push({
+        url: url.href,
+        status: response.status,
+        ...(checked.length === 0
+          ? {}
+          : { assertions: checked }),
+      })
     }
     finally {
       if (!response.bodyUsed)
@@ -195,10 +203,15 @@ export async function runCompletionTask(options: {
   const task = store.claimCompletionTask(repository.github, workerId, now().toISOString())
   if (task === null)
     return
-  const bounded = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
+  const bounded = AbortSignal.any([
+    signal,
+    AbortSignal.timeout(60_000),
+  ])
   const result = await verifyCompletion(repository, task.target, source, bounded).catch((error: unknown): CompletionResult => ({
     _tag: 'Pending',
-    reason: error instanceof Error ? error.message : 'Completion could not read delivery evidence.',
+    reason: error instanceof Error
+      ? error.message
+      : 'Completion could not read delivery evidence.',
   }))
   if (!signal.aborted)
     store.settleCompletionTask(task, result, now().toISOString())

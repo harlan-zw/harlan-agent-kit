@@ -16,7 +16,9 @@ export interface ReviewCheckRerun {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {}
 }
 
 /**
@@ -40,7 +42,12 @@ export function reviewCheckRerun(event: string, payload: unknown): ReviewCheckRe
     || typeof headSha !== 'string' || !/^[a-f\d]{40}$/.test(headSha)) {
     return null
   }
-  return { repository, headSha, appId, requestedBy }
+  return {
+    repository,
+    headSha,
+    appId,
+    requestedBy,
+  }
 }
 
 /**
@@ -56,14 +63,16 @@ export function requestReviewCheckRerun(
 ): ReviewRerunResult[] {
   return store.listOpenPullRequestRevisions(request.repository).flatMap(({ number, revisionId }) =>
     store.getOpenPullRequest(request.repository, number)?.headSha === request.headSha
-      ? [store.requestReviewRerun({
-          repository: request.repository,
-          pullRequestNumber: number,
-          revisionId,
-          requestId: `github-check-run:${request.repository}:${number}:${request.requestId}`,
-          source: 'github_check_run',
-          requestedBy: request.requestedBy,
-          at: request.at,
-        })]
+      ? [
+          store.requestReviewRerun({
+            repository: request.repository,
+            pullRequestNumber: number,
+            revisionId,
+            requestId: `github-check-run:${request.repository}:${number}:${request.requestId}`,
+            source: 'github_check_run',
+            requestedBy: request.requestedBy,
+            at: request.at,
+          }),
+        ]
       : [])
 }

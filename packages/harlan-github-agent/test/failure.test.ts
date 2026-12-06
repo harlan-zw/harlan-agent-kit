@@ -168,10 +168,27 @@ describe('contextBudgetExhaustedReason', () => {
 describe('classifyCheckFailure', () => {
   it.each([
     { conclusion: 'failure', failedStep: 'Run tests', logTail: [] },
-    { conclusion: 'failure', failedStep: null, logTail: ['All tests passed'] },
-    { conclusion: 'cancelled', failedStep: null, logTail: ['##[error]The operation was canceled.'] },
-    { conclusion: 'cancelled', failedStep: 'Run tests', logTail: ['##[error]The operation was canceled.'] },
-    { conclusion: 'cancelled', runnerLost: true, failedStep: null, logTail: [] },
+    {
+      conclusion: 'failure',
+      failedStep: null,
+      logTail: ['All tests passed'],
+    },
+    {
+      conclusion: 'cancelled',
+      failedStep: null,
+      logTail: ['##[error]The operation was canceled.'],
+    },
+    {
+      conclusion: 'cancelled',
+      failedStep: 'Run tests',
+      logTail: ['##[error]The operation was canceled.'],
+    },
+    {
+      conclusion: 'cancelled',
+      runnerLost: true,
+      failedStep: null,
+      logTail: [],
+    },
   ])('keeps unavailable or cancelled evidence indeterminate: %j', (input) => {
     expect(classifyCheckFailure({ name: 'test', ...input })).toMatchObject({ _tag: 'Indeterminate' })
   })
@@ -228,8 +245,16 @@ describe('classifyCheckFailure', () => {
     ['a registry gateway timeout', registryFetch, /registry\.npmjs\.org/],
     ['a GitHub release asset reset', releaseAsset, /releases\/download/],
   ])('reads %s as Infrastructure', (_name, logTail, reason) => {
-    const failure = classifyCheckFailure({ name: 'build', conclusion: 'failure', failedStep: 'Run check', logTail })
-    expect(failure).toEqual({ _tag: 'Infrastructure', reason: expect.stringMatching(reason) })
+    const failure = classifyCheckFailure({
+      name: 'build',
+      conclusion: 'failure',
+      failedStep: 'Run check',
+      logTail,
+    })
+    expect(failure).toEqual({
+      _tag: 'Infrastructure',
+      reason: expect.stringMatching(reason),
+    })
   })
 
   it('keeps a timed_out check Repairable when the log shows a repository test hanging', () => {
@@ -239,7 +264,12 @@ describe('classifyCheckFailure', () => {
       '   × retries a transient failure',
       '##[error]The job running on runner harlan-desktop-2 has exceeded the maximum execution time of 10 minutes.',
     ]
-    expect(classifyCheckFailure({ name: 'test', conclusion: 'timed_out', failedStep: 'Run tests', logTail })).toEqual({ _tag: 'Repairable' })
+    expect(classifyCheckFailure({
+      name: 'test',
+      conclusion: 'timed_out',
+      failedStep: 'Run tests',
+      logTail,
+    })).toEqual({ _tag: 'Repairable' })
   })
 
   it('ignores kill-signal text that a repository test printed before the real failure', () => {
@@ -251,7 +281,12 @@ describe('classifyCheckFailure', () => {
       'AssertionError: expected "killed" to be "signalled"',
       '##[error]Process completed with exit code 1.',
     ]
-    expect(classifyCheckFailure({ name: 'test', conclusion: 'failure', failedStep: 'Run check', logTail })).toEqual({ _tag: 'Repairable' })
+    expect(classifyCheckFailure({
+      name: 'test',
+      conclusion: 'failure',
+      failedStep: 'Run check',
+      logTail,
+    })).toEqual({ _tag: 'Repairable' })
   })
 
   it('ignores a bare status code or timeout word next to a package host', () => {
@@ -260,7 +295,12 @@ describe('classifyCheckFailure', () => {
       'AssertionError: expected timeout to equal 30000',
       '##[error]Process completed with exit code 1.',
     ]
-    expect(classifyCheckFailure({ name: 'test', conclusion: 'failure', failedStep: 'Run check', logTail })).toEqual({ _tag: 'Repairable' })
+    expect(classifyCheckFailure({
+      name: 'test',
+      conclusion: 'failure',
+      failedStep: 'Run check',
+      logTail,
+    })).toEqual({ _tag: 'Repairable' })
   })
 
   it.each([
@@ -268,12 +308,26 @@ describe('classifyCheckFailure', () => {
     ['a heap limit inside a step', heapLimit],
     ['a test that only mentions a remote host', unpkgMention],
   ])('keeps %s Repairable', (_name, logTail) => {
-    expect(classifyCheckFailure({ name: 'typecheck', conclusion: 'failure', failedStep: 'Run check', logTail })).toEqual({ _tag: 'Repairable' })
+    expect(classifyCheckFailure({
+      name: 'typecheck',
+      conclusion: 'failure',
+      failedStep: 'Run check',
+      logTail,
+    })).toEqual({ _tag: 'Repairable' })
   })
 
   it('reads a lost runner as Infrastructure without a log', () => {
-    const failure = classifyCheckFailure({ name: 'test', conclusion: 'failure', runnerLost: true, failedStep: null, logTail: [] })
-    expect(failure).toEqual({ _tag: 'Infrastructure', reason: expect.stringContaining('runner lost the job') })
+    const failure = classifyCheckFailure({
+      name: 'test',
+      conclusion: 'failure',
+      runnerLost: true,
+      failedStep: null,
+      logTail: [],
+    })
+    expect(failure).toEqual({
+      _tag: 'Infrastructure',
+      reason: expect.stringContaining('runner lost the job'),
+    })
   })
 })
 

@@ -16,7 +16,13 @@ it('seeds writable state without copying generated Nuxt paths', () => {
   mkdirSync(workspace)
   spawnSync('git', ['init', '--quiet', primary])
   writeFileSync(join(primary, '.gitignore'), '.data/\n.wrangler/\n.nuxt/\n')
-  for (const path of ['.data', '.wrangler/state', '.nuxt', 'app/.nuxt', '-port/.nuxt']) {
+  for (const path of [
+    '.data',
+    '.wrangler/state',
+    '.nuxt',
+    'app/.nuxt',
+    '-port/.nuxt',
+  ]) {
     mkdirSync(join(primary, path), { recursive: true })
     writeFileSync(join(primary, path, 'evidence'), path)
   }

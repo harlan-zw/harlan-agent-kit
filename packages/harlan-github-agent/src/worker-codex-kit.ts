@@ -26,8 +26,12 @@ function withPluginRoot(value: unknown, root: string): unknown {
     return value.replaceAll('${CLAUDE_PLUGIN_ROOT}', root)
   if (Array.isArray(value))
     return value.map(item => withPluginRoot(item, root))
-  if (typeof value === 'object' && value !== null)
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withPluginRoot(item, root)]))
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [
+      key,
+      withPluginRoot(item, root),
+    ]))
+  }
   return value
 }
 
@@ -43,18 +47,26 @@ export async function resolveCodexKit(mounts: readonly { path: string, source: s
     const { name, skills } = JSON.parse(manifest) as { name?: unknown, skills?: unknown }
     if (name !== kitName)
       continue
-    const relative = normalize(typeof skills === 'string' ? skills : 'skills')
+    const relative = normalize(typeof skills === 'string'
+      ? skills
+      : 'skills')
     if (relative.startsWith('..') || relative.startsWith('/'))
       throw new Error('The kit Skills must stay inside the kit directory.')
     const skillsDirectory = join(mount.source, relative)
     if (!(await stat(skillsDirectory)).isDirectory())
       throw new Error('The kit Skills path must be a directory.')
     const hooks = await optionalFile(join(mount.source, 'hooks/codex.json'))
-    const parsed = hooks === undefined ? { hooks: {} } : JSON.parse(hooks) as unknown
+    const parsed = hooks === undefined
+      ? { hooks: {} }
+      : JSON.parse(hooks) as unknown
     if (typeof parsed !== 'object' || parsed === null || !('hooks' in parsed))
       throw new Error('The kit Codex hooks need a hooks object.')
     // Hook commands run the kit scripts at the path the sandbox mounts read only.
-    return { name, skills: skillsDirectory, hooks: JSON.stringify(withPluginRoot(parsed, mount.path)) }
+    return {
+      name,
+      skills: skillsDirectory,
+      hooks: JSON.stringify(withPluginRoot(parsed, mount.path)),
+    }
   }
   return undefined
 }

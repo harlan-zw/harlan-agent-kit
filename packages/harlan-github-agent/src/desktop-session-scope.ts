@@ -19,7 +19,12 @@ async function readCgroup(path: string): Promise<string | null> {
 async function inspect(unit: string) {
   if (!/^harlan-(?:session-[a-f0-9-]{36}|desktop-agent-\d+)\.scope$/.test(unit))
     throw new Error('The Session scope name is invalid.')
-  const { stdout } = await exec('systemctl', ['--user', 'show', unit, '--property=LoadState,ControlGroup,ActiveState,InvocationID'])
+  const { stdout } = await exec('systemctl', [
+    '--user',
+    'show',
+    unit,
+    '--property=LoadState,ControlGroup,ActiveState,InvocationID',
+  ])
   return Object.fromEntries(stdout.trim().split('\n').map(line => line.split('=')))
 }
 async function ownsScope(path: string | undefined, owner: string | undefined) {
@@ -44,7 +49,9 @@ async function ownsScope(path: string | undefined, owner: string | undefined) {
 /** Bind an invocation only after a turn-owned process has entered the scope. */
 export async function desktopSessionScopeInvocation(unit: string, owner: string): Promise<string | undefined> {
   const scope = await inspect(unit)
-  return scope.InvocationID && await ownsScope(scope.ControlGroup, owner) ? scope.InvocationID : undefined
+  return scope.InvocationID && await ownsScope(scope.ControlGroup, owner)
+    ? scope.InvocationID
+    : undefined
 }
 
 /** A removed cgroup proves no process remains, including children with empty environments. */

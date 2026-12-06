@@ -10,8 +10,11 @@ const stateDirectory = '/var/lib/hogwild-emergency'
 const countersPath = `${stateDirectory}/passkey-counters.json`
 function privateRootPath(path: string, directory = false) {
   const info = lstatSync(path)
-  if (info.uid !== 0 || (info.mode & 0o077) !== 0 || (directory ? !info.isDirectory() : !info.isFile()))
+  if (info.uid !== 0 || (info.mode & 0o077) !== 0 || (directory
+    ? !info.isDirectory()
+    : !info.isFile())) {
     throw new Error('Emergency configuration must be private and root owned.')
+  }
 }
 if (process.getuid?.() !== 0 || process.env.LISTEN_PID !== String(process.pid) || process.env.LISTEN_FDS !== '1')
   throw new Error('Use the root-owned emergency broker socket unit.')
@@ -32,7 +35,13 @@ if (existsSync(countersPath)) {
   }
 }
 function control(action: 'check' | 'isolate') {
-  const result = spawnSync('/usr/bin/node', ['/opt/hogwild-emergency/emergency.mjs', action, ...(action === 'isolate' ? ['--confirm=ISOLATE-HOGWILD'] : [])], {
+  const result = spawnSync('/usr/bin/node', [
+    '/opt/hogwild-emergency/emergency.mjs',
+    action,
+    ...(action === 'isolate'
+      ? ['--confirm=ISOLATE-HOGWILD']
+      : []),
+  ], {
     env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C' },
     timeout: 20_000,
     encoding: 'utf8',
@@ -48,7 +57,11 @@ const handle = createEmergencyBroker({
   locked: () => existsSync(`${stateDirectory}/requested.json`),
   isolate: () => control('isolate'),
   poweroff: () => queueEmergencyPowerOff((file, args) => {
-    const result = spawnSync(file, args, { env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C' }, timeout: 10_000, maxBuffer: 65536 })
+    const result = spawnSync(file, args, {
+      env: { PATH: '/usr/sbin:/usr/bin:/sbin:/bin', LANG: 'C' },
+      timeout: 10_000,
+      maxBuffer: 65536,
+    })
     if (result.error || result.status !== 0)
       throw new Error('Power off could not be queued.')
   }),
@@ -88,7 +101,9 @@ const server = createServer(async (request, response) => {
       }
       chunks.push(chunk)
     }
-    const result = await handle(path.slice(1), size ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {})
+    const result = await handle(path.slice(1), size
+      ? JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      : {})
     response.writeHead(result.status, Object.fromEntries(result.headers)).end(await result.text())
   }
   catch { response.writeHead(400).end() }

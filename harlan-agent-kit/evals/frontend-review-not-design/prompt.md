@@ -13,8 +13,12 @@ const { data } = await useFetch('/api/sites')
 
 <template>
   <div>
-    <UButton @click="$emit('refresh')">Refresh</UButton>
-    <div v-for="s in data" :key="s.id">{{ s.host }}</div>
+    <UButton @click="$emit('refresh')">
+      Refresh
+    </UButton>
+    <div v-for="s in data" :key="s.id">
+      {{ s.host }}
+    </div>
   </div>
 </template>
 ```

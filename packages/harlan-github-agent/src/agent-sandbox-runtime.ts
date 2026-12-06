@@ -25,7 +25,16 @@ async function main(): Promise<void> {
     proxy.listen(0, '127.0.0.1', resolve)
   })
   const proxyPort = (proxy.address() as AddressInfo).port
-  const environment = { ...workerEnvironment, HTTP_PROXY: `http://127.0.0.1:${proxyPort}`, HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`, http_proxy: `http://127.0.0.1:${proxyPort}`, https_proxy: `http://127.0.0.1:${proxyPort}`, NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', NODE_USE_ENV_PROXY: '1' }
+  const environment = {
+    ...workerEnvironment,
+    HTTP_PROXY: `http://127.0.0.1:${proxyPort}`,
+    HTTPS_PROXY: `http://127.0.0.1:${proxyPort}`,
+    http_proxy: `http://127.0.0.1:${proxyPort}`,
+    https_proxy: `http://127.0.0.1:${proxyPort}`,
+    NO_PROXY: '127.0.0.1,localhost',
+    no_proxy: '127.0.0.1,localhost',
+    NODE_USE_ENV_PROXY: '1',
+  }
   const mode = process.argv[2]
   const binary = process.argv[3]
   if (!binary)
@@ -67,6 +76,8 @@ async function main(): Promise<void> {
 }
 
 void main().catch((error: unknown) => {
-  process.stderr.write(`Agent runtime failed: ${error instanceof Error ? error.message : String(error)}\n`)
+  process.stderr.write(`Agent runtime failed: ${error instanceof Error
+    ? error.message
+    : String(error)}\n`)
   process.exitCode = 1
 })

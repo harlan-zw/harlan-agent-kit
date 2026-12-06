@@ -14,14 +14,23 @@ function classificationAnswer(answer: { choice: 'ADVERSARIAL_REVIEW_REQUIRED' | 
   return {
     classify: <Q extends Questions>() => Promise.resolve(ok({
       model: 'jev-1.13.0',
-      answers: { review: { type: 'choice', choice: answer.choice, confidence: answer.confidence, probabilities: {} } },
+      answers: {
+        review: {
+          type: 'choice',
+          choice: answer.choice,
+          confidence: answer.confidence,
+          probabilities: {},
+        },
+      },
       usage: { input_tokens: 10, output_tokens: 0 },
     } as SystemOneResult<Q>)),
   }
 }
 
 function classificationFailure(failure: ClassificationFailure): ClassificationSource {
-  return { classify: () => Promise.resolve(err(failure)) }
+  return {
+    classify: () => Promise.resolve(err(failure)),
+  }
 }
 
 interface ControllerHarness {
@@ -52,7 +61,9 @@ function controller(input: {
   const subject = pullRequestItem({
     approvalLabels: input.approvalLabels ?? [],
     mergeState: 'clean',
-    ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.title === undefined
+      ? {}
+      : { title: input.title }),
   })
   const repository = repositoryMapping()
   const checkRuns: Array<{ headSha: string, update: unknown }> = []
@@ -72,7 +83,9 @@ function controller(input: {
     ? countingClassification(input.classification)
     : null
   let settledAt: string | null = input.stored?.settledAt ?? null
-  const storedRow = (): LatestPullRequestTriageRun | null => input.stored === undefined || input.stored === null ? null : { ...input.stored, settledAt }
+  const storedRow = (): LatestPullRequestTriageRun | null => input.stored === undefined || input.stored === null
+    ? null
+    : { ...input.stored, settledAt }
   const controller = createPullRequestTriageController({
     classification,
     github: {
@@ -83,7 +96,13 @@ function controller(input: {
       listPullRequestFiles: () => {
         fileReads += 1
         return Promise.resolve(input.filesFailure === undefined
-          ? ok((input.changedFiles ?? ['README.md']).map(path => ({ additions: 1, deletions: 0, path, previousFilename: null, status: 'modified' as const })))
+          ? ok((input.changedFiles ?? ['README.md']).map(path => ({
+              additions: 1,
+              deletions: 0,
+              path,
+              previousFilename: null,
+              status: 'modified' as const,
+            })))
           : err(input.filesFailure))
       },
       stampAgentLabel: (_repository, _number, state) => {
@@ -92,7 +111,9 @@ function controller(input: {
       },
       upsertReviewCheckRun: (_repository, headSha, update) => {
         checkRuns.push({ headSha, update })
-        return Promise.resolve(input.checkRunFailure === undefined ? ok(undefined) : err(input.checkRunFailure))
+        return Promise.resolve(input.checkRunFailure === undefined
+          ? ok(undefined)
+          : err(input.checkRunFailure))
       },
       upsertReviewStatus: (_repository, _number, _commentId, body) => {
         comments.push(body)
@@ -111,7 +132,9 @@ function controller(input: {
         settledAt = at
         return true
       },
-      storedReviewForHead: () => input.reviewForHead ? { _tag: 'Current', run: input.reviewForHead } : { _tag: 'None' },
+      storedReviewForHead: () => input.reviewForHead
+        ? { _tag: 'Current', run: input.reviewForHead }
+        : { _tag: 'None' },
     },
   })
   const signal = new AbortController().signal
@@ -134,21 +157,81 @@ function controller(input: {
 
 describe('classifyPullRequestPaths', () => {
   it.each([
-    ['a TypeScript source file', ['README.md', 'src/deployment.ts'], 'src/deployment.ts'],
-    ['a Vue component', ['docs/guide.md', 'app/components/Hero.vue'], 'app/components/Hero.vue'],
-    ['dependencies', ['package.json', 'pnpm-lock.yaml'], 'package.json'],
-    ['a skill next to docs', ['README.md', 'skills/pr/SKILL.md'], 'skills/pr/SKILL.md'],
-    ['agent instructions', ['docs/index.md', 'AGENTS.md'], 'AGENTS.md'],
-    ['a workflow under docs-only prose', ['docs/setup.md', '.github/workflows/ci.yml'], '.github/workflows/ci.yml'],
-    ['a Claude command', ['CHANGELOG.md', '.claude/commands/ship.md'], '.claude/commands/ship.md'],
-    ['a Codex prompt', ['LICENSE', '.codex/prompts/review.md'], '.codex/prompts/review.md'],
-    ['a Markdown file under .github', ['.github/PULL_REQUEST_TEMPLATE.md'], '.github/PULL_REQUEST_TEMPLATE.md'],
-    ['Review instructions', ['README.md', 'REVIEW.md'], 'REVIEW.md'],
-    ['project vision filter', ['README.md', 'VISION.md'], 'VISION.md'],
-    ['Pulld repository policy', ['README.md', '.pulld.yaml'], '.pulld.yaml'],
-    ['code owners under docs', ['docs/guide.md', 'docs/CODEOWNERS'], 'docs/CODEOWNERS'],
-    ['a code file under a nested docs directory', ['src/docs/parser.ts'], 'src/docs/parser.ts'],
-    ['a fixture under a nested docs directory', ['test/docs/fixture.json'], 'test/docs/fixture.json'],
+    [
+      'a TypeScript source file',
+      ['README.md', 'src/deployment.ts'],
+      'src/deployment.ts',
+    ],
+    [
+      'a Vue component',
+      ['docs/guide.md', 'app/components/Hero.vue'],
+      'app/components/Hero.vue',
+    ],
+    [
+      'dependencies',
+      ['package.json', 'pnpm-lock.yaml'],
+      'package.json',
+    ],
+    [
+      'a skill next to docs',
+      ['README.md', 'skills/pr/SKILL.md'],
+      'skills/pr/SKILL.md',
+    ],
+    [
+      'agent instructions',
+      ['docs/index.md', 'AGENTS.md'],
+      'AGENTS.md',
+    ],
+    [
+      'a workflow under docs-only prose',
+      ['docs/setup.md', '.github/workflows/ci.yml'],
+      '.github/workflows/ci.yml',
+    ],
+    [
+      'a Claude command',
+      ['CHANGELOG.md', '.claude/commands/ship.md'],
+      '.claude/commands/ship.md',
+    ],
+    [
+      'a Codex prompt',
+      ['LICENSE', '.codex/prompts/review.md'],
+      '.codex/prompts/review.md',
+    ],
+    [
+      'a Markdown file under .github',
+      ['.github/PULL_REQUEST_TEMPLATE.md'],
+      '.github/PULL_REQUEST_TEMPLATE.md',
+    ],
+    [
+      'Review instructions',
+      ['README.md', 'REVIEW.md'],
+      'REVIEW.md',
+    ],
+    [
+      'project vision filter',
+      ['README.md', 'VISION.md'],
+      'VISION.md',
+    ],
+    [
+      'Pulld repository policy',
+      ['README.md', '.pulld.yaml'],
+      '.pulld.yaml',
+    ],
+    [
+      'code owners under docs',
+      ['docs/guide.md', 'docs/CODEOWNERS'],
+      'docs/CODEOWNERS',
+    ],
+    [
+      'a code file under a nested docs directory',
+      ['src/docs/parser.ts'],
+      'src/docs/parser.ts',
+    ],
+    [
+      'a fixture under a nested docs directory',
+      ['test/docs/fixture.json'],
+      'test/docs/fixture.json',
+    ],
     ['no changed files', [], undefined],
   ])('requires Review for %s', (_label, changedFiles, path) => {
     const verdict = classifyPullRequestPaths(changedFiles)
@@ -236,7 +319,13 @@ describe('proseOnlyQuestions', () => {
 })
 
 describe('pull request triage controller', () => {
-  const file = (path: string) => ({ additions: 1, deletions: 0, path, previousFilename: null, status: 'modified' as const })
+  const file = (path: string) => ({
+    additions: 1,
+    deletions: 0,
+    path,
+    previousFilename: null,
+    status: 'modified' as const,
+  })
 
   it('requires Review from the path rule without reading the classification, and returns the files it read', async () => {
     const harness = controller({
@@ -246,7 +335,10 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Required', reason: 'rule: src/deployment.ts is outside the prose set.', source: 'rule' },
-      files: [file('README.md'), file('src/deployment.ts')],
+      files: [
+        file('README.md'),
+        file('src/deployment.ts'),
+      ],
     })
     expect(harness.fileReads).toBe(1)
     expect(harness.classificationCalls).toBe(0)
@@ -354,14 +446,21 @@ describe('pull request triage controller', () => {
       classification: classificationAnswer({ choice: 'ADVERSARIAL_REVIEW_SKIPPED', confidence: 0.95 }),
     })
 
-    await expect(harness.verdict()).resolves.toMatchObject({ decision: { _tag: 'Skipped' } })
+    await expect(harness.verdict()).resolves.toMatchObject({
+      decision: { _tag: 'Skipped' },
+    })
     expect(harness.classificationCalls).toBe(1)
   })
 
   it('answers the manual Review label before any other check', async () => {
-    const harness = controller({ approvalLabels: ['review'] })
+    const harness = controller({
+      approvalLabels: ['review'],
+    })
 
-    await expect(harness.verdict()).resolves.toEqual({ decision: { _tag: 'RequiredOverride' }, files: null })
+    await expect(harness.verdict()).resolves.toEqual({
+      decision: { _tag: 'RequiredOverride' },
+      files: null,
+    })
     expect(harness.fileReads).toBe(0)
   })
 
@@ -375,11 +474,16 @@ describe('pull request triage controller', () => {
   })
 
   it('reviews prose when the classification service is not configured', async () => {
-    const harness = controller({ changedFiles: ['README.md'], classification: null })
+    const harness = controller({
+      changedFiles: ['README.md'],
+      classification: null,
+    })
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Required', reason: 'rule: the classification service is not configured, so Review runs.', source: 'rule' },
-      files: [file('README.md')],
+      files: [
+        file('README.md'),
+      ],
     })
   })
 
@@ -391,7 +495,10 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' },
-      files: [file('README.md'), file('docs/guide.md')],
+      files: [
+        file('README.md'),
+        file('docs/guide.md'),
+      ],
     })
     expect(harness.classificationCalls).toBe(1)
   })
@@ -404,7 +511,9 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Required', reason: 'model: classification chose skip at confidence 0.4, below 0.7, so Review runs.', source: 'model' },
-      files: [file('README.md')],
+      files: [
+        file('README.md'),
+      ],
     })
   })
 
@@ -416,7 +525,9 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Required', reason: 'model: classification chose review with confidence 0.88.', source: 'model' },
-      files: [file('README.md')],
+      files: [
+        file('README.md'),
+      ],
     })
   })
 
@@ -428,7 +539,9 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Failed', reason: 'model: the classification service failed: 401 authentication invalid' },
-      files: [file('README.md')],
+      files: [
+        file('README.md'),
+      ],
     })
   })
 
@@ -440,7 +553,9 @@ describe('pull request triage controller', () => {
 
     await expect(harness.verdict()).resolves.toEqual({
       decision: { _tag: 'Failed', reason: 'The classification request was cancelled.' },
-      files: [file('README.md')],
+      files: [
+        file('README.md'),
+      ],
     })
   })
 
@@ -460,7 +575,12 @@ describe('pull request triage controller', () => {
   it('mirrors the Review check run beside a settled skip, identically on retry', async () => {
     const harness = controller({
       neverSettles: true,
-      stored: { outcome: 'ReviewSkipped', reason: 'model: classification chose skip with confidence 0.93.', completedAt: '2026-09-18T00:30:00.000Z', settledAt: null },
+      stored: {
+        outcome: 'ReviewSkipped',
+        reason: 'model: classification chose skip with confidence 0.93.',
+        completedAt: '2026-09-18T00:30:00.000Z',
+        settledAt: null,
+      },
     })
     const subject = pullRequestItem({ mergeState: 'clean' })
     const decision = { _tag: 'Skipped' as const, reason: 'model: classification chose skip with confidence 0.93.', source: 'model' as const }
@@ -470,8 +590,24 @@ describe('pull request triage controller', () => {
     expect(harness.comments).toHaveLength(2)
     expect(harness.comments[0]).toBe(harness.comments[1])
     expect(harness.checkRuns).toEqual([
-      { headSha: subject.headSha, update: { _tag: 'Completed', title: '⚪ Review skipped · prose-only change', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
-      { headSha: subject.headSha, update: { _tag: 'Completed', title: '⚪ Review skipped · prose-only change', conclusion: 'neutral', completedAt: '2026-09-18T00:30:00.000Z' } },
+      {
+        headSha: subject.headSha,
+        update: {
+          _tag: 'Completed',
+          title: '⚪ Review skipped · prose-only change',
+          conclusion: 'neutral',
+          completedAt: '2026-09-18T00:30:00.000Z',
+        },
+      },
+      {
+        headSha: subject.headSha,
+        update: {
+          _tag: 'Completed',
+          title: '⚪ Review skipped · prose-only change',
+          conclusion: 'neutral',
+          completedAt: '2026-09-18T00:30:00.000Z',
+        },
+      },
     ])
   })
 
@@ -481,7 +617,9 @@ describe('pull request triage controller', () => {
     const settled = await harness.settle({ _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' })
     expect(settled).toEqual(ok(undefined))
     expect(harness.stamped).toEqual(['ADVERSARIAL_REVIEW_SKIPPED'])
-    expect(harness.reports).toEqual([{ _tag: 'Refused', permission: 'checks: write', message: 'The permissions requested are not granted to this installation.' }])
+    expect(harness.reports).toEqual([
+      { _tag: 'Refused', permission: 'checks: write', message: 'The permissions requested are not granted to this installation.' },
+    ])
   })
 
   it('consumes the override label without a route label for a settled override', async () => {
@@ -505,7 +643,9 @@ describe('pull request triage controller', () => {
   })
 
   it('settles nothing when a Review already answered this head', async () => {
-    const harness = controller({ reviewForHead: { id: 'run-1' } as never })
+    const harness = controller({
+      reviewForHead: { id: 'run-1' } as never,
+    })
 
     await expect(harness.settle({ _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' })).resolves.toEqual(ok(undefined))
     expect(harness.comments).toEqual([])
@@ -515,7 +655,12 @@ describe('pull request triage controller', () => {
 
   it('spends no GitHub call on a skip that already settled', async () => {
     const harness = controller({
-      stored: { outcome: 'ReviewSkipped', reason: 'model: classification chose skip with confidence 0.93.', completedAt: '2026-09-18T00:30:00.000Z', settledAt: null },
+      stored: {
+        outcome: 'ReviewSkipped',
+        reason: 'model: classification chose skip with confidence 0.93.',
+        completedAt: '2026-09-18T00:30:00.000Z',
+        settledAt: null,
+      },
     })
     const decision = { _tag: 'Skipped' as const, reason: 'model: classification chose skip with confidence 0.93.', source: 'model' as const }
 

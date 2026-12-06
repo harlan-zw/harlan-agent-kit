@@ -51,7 +51,10 @@ describe('inferred issue closures', () => {
     await read(issue, '2026-08-15T00:00:00.000Z')
 
     expect(store.getDashboardSnapshot('2026-08-15T00:00:00.000Z').queue)
-      .toContainEqual(expect.objectContaining({ number: issue.number, state: { _tag: 'AwaitingApproval', kind: 'issue_triage' } }))
+      .toContainEqual(expect.objectContaining({
+        number: issue.number,
+        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+      }))
     expect(store.claimNextIssueTriageTask('triage', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('implementation', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()
   })
@@ -80,7 +83,12 @@ describe('inferred issue closures', () => {
     await read(issue, '2026-08-13T02:00:00.000Z')
     store.closeMissingItems(repository.github, [], '2026-08-14T00:00:00.000Z')
 
-    const result = store.recordObservation({ externalId: 'delayed-webhook', subject: issue, source, observedAt })
+    const result = store.recordObservation({
+      externalId: 'delayed-webhook',
+      subject: issue,
+      source,
+      observedAt,
+    })
 
     expect(result._tag).toBe('Stale')
     expect(store.listOpenIssueNumbers(repository.github)).toEqual([])

@@ -76,7 +76,13 @@ function flag(argv: string[], name: string): { value: string | undefined, rest: 
   if (index === -1)
     return { value: undefined, rest: argv }
   const value = argv[index + 1]
-  return { value, rest: [...argv.slice(0, index), ...argv.slice(index + 2)] }
+  return {
+    value,
+    rest: [
+      ...argv.slice(0, index),
+      ...argv.slice(index + 2),
+    ],
+  }
 }
 
 export function plan(argv: string[]): Plan {
@@ -118,11 +124,22 @@ export function plan(argv: string[]): Plan {
       if (!requested)
         return { _tag: 'Err', message: 'Name a unit. See hw --help.' }
       const unit = UNIT_ALIASES[requested] ?? requested
-      if (unit === 'harlan-github-agent' || unit === 'pulld-bridge')
-        return { _tag: 'Ok', steps: [{ host: 'agent', command: `journalctl --user -u ${unit} -n ${lines} --no-pager` }] }
+      if (unit === 'harlan-github-agent' || unit === 'pulld-bridge') {
+        return {
+          _tag: 'Ok',
+          steps: [
+            { host: 'agent', command: `journalctl --user -u ${unit} -n ${lines} --no-pager` },
+          ],
+        }
+      }
       if (!(SYSTEM_UNITS as readonly string[]).includes(unit))
         return { _tag: 'Err', message: `Unknown unit ${requested}. See hw --help.` }
-      return { _tag: 'Ok', steps: [{ host: 'admin', command: `sudo journalctl -u ${unit} -n ${lines} --no-pager` }] }
+      return {
+        _tag: 'Ok',
+        steps: [
+          { host: 'admin', command: `sudo journalctl -u ${unit} -n ${lines} --no-pager` },
+        ],
+      }
     }
     case 'install': {
       const { value: link, rest: positional } = flag(rest, '--link')
@@ -148,10 +165,22 @@ export function plan(argv: string[]): Plan {
     case 'caddy': {
       const action = rest[0]
       const validate = 'sudo caddy validate --config /etc/caddy/Caddyfile'
-      if (action === 'check')
-        return { _tag: 'Ok', steps: [{ host: 'admin', command: validate }] }
-      if (action === 'reload')
-        return { _tag: 'Ok', steps: [{ host: 'admin', command: `${validate} && sudo systemctl reload caddy && systemctl is-active caddy` }] }
+      if (action === 'check') {
+        return {
+          _tag: 'Ok',
+          steps: [
+            { host: 'admin', command: validate },
+          ],
+        }
+      }
+      if (action === 'reload') {
+        return {
+          _tag: 'Ok',
+          steps: [
+            { host: 'admin', command: `${validate} && sudo systemctl reload caddy && systemctl is-active caddy` },
+          ],
+        }
+      }
       return { _tag: 'Err', message: 'caddy takes check or reload.' }
     }
     case 'runners':
@@ -177,7 +206,9 @@ export function plan(argv: string[]): Plan {
     case 'pending':
       return {
         _tag: 'Ok',
-        steps: [{ host: 'local', command: `awk '/^## Pending/{f=1;next} f && /^## /{f=0} f' ${HOST_README}` }],
+        steps: [
+          { host: 'local', command: `awk '/^## Pending/{f=1;next} f && /^## /{f=0} f' ${HOST_README}` },
+        ],
       }
     case 'run': {
       const [host, ...shell] = rest
@@ -188,19 +219,34 @@ export function plan(argv: string[]): Plan {
       const command = shell.join(' ')
       if (host === 'agent' && SUDO_WORD.test(command))
         return { _tag: 'Err', message: 'sudo does not run on the Agent account. Use hw run admin.' }
-      return { _tag: 'Ok', steps: [{ host, command }] }
+      return {
+        _tag: 'Ok',
+        steps: [
+          { host, command },
+        ],
+      }
     }
     case 'ssh': {
       const host = rest[0]
       if (host !== 'agent' && host !== 'admin')
         return { _tag: 'Err', message: 'ssh takes agent or admin.' }
-      return { _tag: 'Ok', steps: [{ host: 'local', command: `echo ${SSH_HOST[host]}` }] }
+      return {
+        _tag: 'Ok',
+        steps: [
+          { host: 'local', command: `echo ${SSH_HOST[host]}` },
+        ],
+      }
     }
     case undefined:
     case '-h':
     case '--help':
     case 'help':
-      return { _tag: 'Ok', steps: [{ host: 'local', command: `cat <<'HW_USAGE'\n${USAGE}HW_USAGE` }] }
+      return {
+        _tag: 'Ok',
+        steps: [
+          { host: 'local', command: `cat <<'HW_USAGE'\n${USAGE}HW_USAGE` },
+        ],
+      }
     default:
       return { _tag: 'Err', message: `Unknown command ${command}. See hw --help.` }
   }
@@ -212,8 +258,23 @@ export function plan(argv: string[]): Plan {
  * as one argument with no extra quoting.
  */
 export function stepArgv(step: Step): string[] {
-  if (step.host === 'local')
-    return ['bash', '-o', 'pipefail', '-c', step.command]
-  const command = step.host === 'agent' ? `export PATH="$HOME/.local/bin:$PATH"; ${step.command}` : step.command
-  return ['ssh', '-o', 'BatchMode=yes', SSH_HOST[step.host], command]
+  if (step.host === 'local') {
+    return [
+      'bash',
+      '-o',
+      'pipefail',
+      '-c',
+      step.command,
+    ]
+  }
+  const command = step.host === 'agent'
+    ? `export PATH="$HOME/.local/bin:$PATH"; ${step.command}`
+    : step.command
+  return [
+    'ssh',
+    '-o',
+    'BatchMode=yes',
+    SSH_HOST[step.host],
+    command,
+  ]
 }

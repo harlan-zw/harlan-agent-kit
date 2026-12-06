@@ -13,13 +13,49 @@ const execute = promisify(execFile)
 export const BROWSER_NODE_VERSION = '24.22.2'
 const BROWSER_NODE_MANIFEST_URL = `https://nodejs.org/dist/v${BROWSER_NODE_VERSION}/SHASUMS256.txt`
 export const managedTools = [
-  { name: 'gh', repository: 'cli/cli', asset: (arch: string) => new RegExp(`^gh_[0-9.]+_linux_${arch === 'arm64' ? 'arm64' : 'amd64'}\\.tar\\.gz$`) },
-  { name: 'codex', repository: 'openai/codex', asset: (arch: string) => new RegExp(`^codex-package-${arch === 'arm64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`) },
+  {
+    name: 'gh',
+    repository: 'cli/cli',
+    asset: (arch: string) => new RegExp(`^gh_[0-9.]+_linux_${arch === 'arm64'
+      ? 'arm64'
+      : 'amd64'}\\.tar\\.gz$`),
+  },
+  {
+    name: 'codex',
+    repository: 'openai/codex',
+    asset: (arch: string) => new RegExp(`^codex-package-${arch === 'arm64'
+      ? 'aarch64'
+      : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`),
+  },
   { name: 'opencode' },
-  { name: 'bun', repository: 'oven-sh/bun', asset: (arch: string) => new RegExp(`^bun-linux-${arch === 'arm64' ? 'aarch64' : 'x64-baseline'}\\.zip$`) },
-  { name: 'wt', repository: 'max-sixty/worktrunk', asset: (arch: string) => new RegExp(`^worktrunk-${arch === 'arm64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl\\.tar\\.xz$`) },
-  { name: 'rg', repository: 'BurntSushi/ripgrep', asset: (arch: string) => new RegExp(`^ripgrep-[0-9.]+-${arch === 'arm64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`) },
-  { name: 'fd', repository: 'sharkdp/fd', asset: (arch: string) => new RegExp(`^fd-v[0-9.]+-${arch === 'arm64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`) },
+  {
+    name: 'bun',
+    repository: 'oven-sh/bun',
+    asset: (arch: string) => new RegExp(`^bun-linux-${arch === 'arm64'
+      ? 'aarch64'
+      : 'x64-baseline'}\\.zip$`),
+  },
+  {
+    name: 'wt',
+    repository: 'max-sixty/worktrunk',
+    asset: (arch: string) => new RegExp(`^worktrunk-${arch === 'arm64'
+      ? 'aarch64'
+      : 'x86_64'}-unknown-linux-musl\\.tar\\.xz$`),
+  },
+  {
+    name: 'rg',
+    repository: 'BurntSushi/ripgrep',
+    asset: (arch: string) => new RegExp(`^ripgrep-[0-9.]+-${arch === 'arm64'
+      ? 'aarch64'
+      : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`),
+  },
+  {
+    name: 'fd',
+    repository: 'sharkdp/fd',
+    asset: (arch: string) => new RegExp(`^fd-v[0-9.]+-${arch === 'arm64'
+      ? 'aarch64'
+      : 'x86_64'}-unknown-linux-musl\\.tar\\.gz$`),
+  },
   { name: 'browser-node' },
 ] as const
 
@@ -34,11 +70,16 @@ export function browserNodeToolRelease(value: unknown, arch: string): { tag: str
   const name = `node-v${BROWSER_NODE_VERSION}-linux-${arch}.tar.xz`
   const matches = value.split(/\r?\n/).flatMap((line) => {
     const entry = /^([a-f0-9]{64})\s+(\S+)$/.exec(line)
-    return entry?.[2] === name ? [entry[1]!] : []
+    return entry?.[2] === name
+      ? [entry[1]!]
+      : []
   })
   if (matches.length !== 1)
     throw new Error('The browser Node manifest needs one matching archive.')
-  return { tag: `v${BROWSER_NODE_VERSION}`, asset: { name, digest: `sha256:${matches[0]}`, browser_download_url: `https://nodejs.org/dist/v${BROWSER_NODE_VERSION}/${name}` } }
+  return {
+    tag: `v${BROWSER_NODE_VERSION}`,
+    asset: { name, digest: `sha256:${matches[0]}`, browser_download_url: `https://nodejs.org/dist/v${BROWSER_NODE_VERSION}/${name}` },
+  }
 }
 
 /** V2 publishes native archives through npm, independently of the V1 GitHub releases. */
@@ -48,7 +89,9 @@ export function opencodeToolRelease(value: unknown, arch: string): { tag: string
   if (typeof value !== 'object' || value === null)
     throw new Error('The OpenCode release must contain an object.')
   const release = value as { name?: unknown, version?: unknown, dist?: { integrity?: unknown, tarball?: unknown } }
-  const name = `@opencode/cli-linux-${arch === 'arm64' ? 'arm64' : 'x64-baseline'}`
+  const name = `@opencode/cli-linux-${arch === 'arm64'
+    ? 'arm64'
+    : 'x64-baseline'}`
   if (release.name !== name || typeof release.version !== 'string' || !/^2\.\d+\.\d+$/.test(release.version)
     || typeof release.dist?.integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]{86}==$/.test(release.dist.integrity)) {
     throw new Error('The OpenCode release must be a verified V2 native package.')
@@ -56,7 +99,10 @@ export function opencodeToolRelease(value: unknown, arch: string): { tag: string
   const archive = `${name.slice('@opencode/'.length)}-${release.version}.tgz`
   if (release.dist.tarball !== `https://registry.npmjs.org/${name}/-/${archive}`)
     throw new Error('The OpenCode release archive must use the official registry.')
-  return { tag: `v${release.version}`, asset: { name: archive, digest: `sha512:${Buffer.from(release.dist.integrity.slice(7), 'base64').toString('hex')}`, browser_download_url: release.dist.tarball } }
+  return {
+    tag: `v${release.version}`,
+    asset: { name: archive, digest: `sha512:${Buffer.from(release.dist.integrity.slice(7), 'base64').toString('hex')}`, browser_download_url: release.dist.tarball },
+  }
 }
 
 /** Parse stable release metadata before using its archive or download URL. */
@@ -101,7 +147,9 @@ export async function syncAgentTool(input: {
   const root = join(input.home, '.local/share/harlan-agent-kit/tools')
   const binary = join(root, 'bin', input.tool.name)
   const receipt = join(root, `${input.tool.name}.json`)
-  const executableNames = input.tool.name === 'codex' ? ['codex', 'codex-code-mode-host'] : [input.tool.name]
+  const executableNames = input.tool.name === 'codex'
+    ? ['codex', 'codex-code-mode-host']
+    : [input.tool.name]
   const previous = await readFile(receipt, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT')
       return undefined
@@ -119,7 +167,9 @@ export async function syncAgentTool(input: {
     }
   }
   const bytes = await input.download(release.asset.browser_download_url)
-  const algorithm = input.tool.name === 'opencode' ? 'sha512' : 'sha256'
+  const algorithm = input.tool.name === 'opencode'
+    ? 'sha512'
+    : 'sha256'
   if (`${algorithm}:${createHash(algorithm).update(bytes).digest('hex')}` !== release.asset.digest)
     throw new Error(`The Agent tool archive checksum differs: ${input.tool.name}`)
   const scratch = await mkdtemp(join(tmpdir(), 'agent-tool-'))
@@ -138,15 +188,21 @@ export async function syncAgentTool(input: {
     const archive = join(scratch, release.asset.name)
     await writeFile(archive, bytes, { mode: 0o600 })
     const zip = release.asset.name.endsWith('.zip')
-    const members = (await execute(zip ? '/usr/bin/unzip' : '/usr/bin/tar', zip ? ['-Z1', archive] : ['-tf', archive], { maxBuffer: 4 * 1024 * 1024 })).stdout.trim().split('\n')
+    const members = (await execute(zip ? '/usr/bin/unzip' : '/usr/bin/tar', zip
+      ? ['-Z1', archive]
+      : ['-tf', archive], { maxBuffer: 4 * 1024 * 1024 })).stdout.trim().split('\n')
     await mkdir(bundle, { mode: 0o700 })
     for (const name of executableNames) {
-      const executable = input.tool.name === 'browser-node' ? 'node' : name
+      const executable = input.tool.name === 'browser-node'
+        ? 'node'
+        : name
       const candidates = members.filter(member => member === executable || member.endsWith(`/${executable}`))
       const member = candidates[0]
       if (candidates.length !== 1 || member === undefined || member.startsWith('/') || member.split('/').includes('..'))
         throw new Error(`The Agent tool archive has no unique executable: ${name}`)
-      const contents = (await execute(zip ? '/usr/bin/unzip' : '/usr/bin/tar', zip ? ['-p', archive, member] : ['-xOf', archive, member], { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024 })).stdout
+      const contents = (await execute(zip ? '/usr/bin/unzip' : '/usr/bin/tar', zip
+        ? ['-p', archive, member]
+        : ['-xOf', archive, member], { encoding: 'buffer', maxBuffer: 512 * 1024 * 1024 })).stdout
       if (contents.subarray(0, 4).toString('hex') !== '7f454c46')
         throw new Error(`The Agent tool archive must contain a native executable: ${name}`)
       await writeFile(join(bundle, name), contents, { mode: 0o755 })
@@ -199,24 +255,38 @@ async function main() {
   const home = resolve(process.env.HOME!)
   for (const tool of managedTools) {
     const metadata: unknown = tool.name === 'browser-node'
-      ? await fetch(BROWSER_NODE_MANIFEST_URL, { signal: AbortSignal.timeout(30_000) }).then((response) => {
+      ? await fetch(BROWSER_NODE_MANIFEST_URL, {
+          signal: AbortSignal.timeout(30_000),
+        }).then((response) => {
           if (!response.ok)
             throw new Error(`The browser Node manifest read failed: ${response.status}`)
           return response.text()
         })
       : tool.name === 'opencode'
-        ? await fetch(`https://registry.npmjs.org/@opencode%2fcli-linux-${process.arch === 'arm64' ? 'arm64' : 'x64-baseline'}/latest`, { signal: AbortSignal.timeout(30_000) }).then((response) => {
+        ? await fetch(`https://registry.npmjs.org/@opencode%2fcli-linux-${process.arch === 'arm64'
+            ? 'arm64'
+            : 'x64-baseline'}/latest`, {
+            signal: AbortSignal.timeout(30_000),
+          }).then((response) => {
             if (!response.ok)
               throw new Error(`The OpenCode release read failed: ${response.status}`)
             return response.json()
           })
         : JSON.parse((await execute(join(home, '.local/bin/agent-gh'), ['api', `repos/${tool.repository}/releases/latest`], { timeout: 30_000 })).stdout)
-    const result = await syncAgentTool({ home, tool, release: metadata, arch: process.arch, download: async (url) => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(120_000) })
-      if (!response.ok)
-        throw new Error(`The Agent tool download failed: ${response.status}`)
-      return Buffer.from(await response.arrayBuffer())
-    } })
+    const result = await syncAgentTool({
+      home,
+      tool,
+      release: metadata,
+      arch: process.arch,
+      download: async (url) => {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(120_000),
+        })
+        if (!response.ok)
+          throw new Error(`The Agent tool download failed: ${response.status}`)
+        return Buffer.from(await response.arrayBuffer())
+      },
+    })
     process.stdout.write(`${result}: ${tool.name}\n`)
   }
 }

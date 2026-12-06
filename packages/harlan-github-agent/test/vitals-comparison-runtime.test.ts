@@ -18,7 +18,9 @@ const request = {
   revisionId: 'b'.repeat(64),
   baseSha: 'c'.repeat(40),
   issuedAt: '2026-11-02T05:00:00.000Z',
-  targets: [{ path: '/tools/schema-validator', strategy: 'mobile' as const, metric: 'lcp' as const }],
+  targets: [
+    { path: '/tools/schema-validator', strategy: 'mobile' as const, metric: 'lcp' as const },
+  ],
 }
 
 async function home() {
@@ -50,7 +52,9 @@ describe('retained vitals evidence allocation', () => {
     const protectedDirectory = await home()
     await symlink(protectedDirectory, join(controller, 'scratch'))
 
-    await expect(createVitalsEvidenceDirectory(controller, request)).rejects.toMatchObject({ code: expect.stringMatching(/ELOOP|ENOTDIR/) })
+    await expect(createVitalsEvidenceDirectory(controller, request)).rejects.toMatchObject({
+      code: expect.stringMatching(/ELOOP|ENOTDIR/),
+    })
     await expect(stat(join(protectedDirectory, 'vitals-review'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -75,8 +79,20 @@ it.skipIf(process.platform !== 'linux' || process.env.XDG_RUNTIME_DIR === undefi
   const response = { _tag: 'Unavailable', requestId: request.id, reason: 'The bounded reader ran inside the helper scope.' }
   const wrongMode = { ...response, reason: 'The helper tried to start another OpenCode server.' }
   const script = `if [ "$2" = /run/agent/node ]; then if [ "$1" = command ]; then printf '%s' '${JSON.stringify(response)}'; else printf '%s' '${JSON.stringify(wrongMode)}'; fi; else printf 'ready\\n'; exec /usr/bin/sleep 30; fi`
-  const memory = await workerMemoryCommand({ binary: '/usr/bin/bash', args: ['-c', script, '/run/agent/runtime.ts', 'opencode-server'], taskId: `vitals-scope-test-${randomUUID()}`, memoryGiB: 1 })
-  const child = spawn(memory.binary, memory.args, { stdio: ['ignore', 'pipe', 'pipe'] })
+  const memory = await workerMemoryCommand({
+    binary: '/usr/bin/bash',
+    args: [
+      '-c',
+      script,
+      '/run/agent/runtime.ts',
+      'opencode-server',
+    ],
+    taskId: `vitals-scope-test-${randomUUID()}`,
+    memoryGiB: 1,
+  })
+  const child = spawn(memory.binary, memory.args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   const stopped = new Promise<void>(resolve => child.once('close', () => resolve()))
   try {
     await new Promise<void>((resolve, reject) => {
@@ -84,7 +100,13 @@ it.skipIf(process.platform !== 'linux' || process.env.XDG_RUNTIME_DIR === undefi
       child.once('exit', code => reject(new Error(`The main memory scope stopped: ${code}`)))
       child.stdout.once('data', () => resolve())
     })
-    const result = await inspectVitalsComparison({ ...memory, environment: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS }, workerStateHome: '/tmp', adapterPath: '/tmp/unused', providerBinary: '/usr/bin/true' }, request, new AbortController().signal)
+    const result = await inspectVitalsComparison({
+      ...memory,
+      environment: { PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS },
+      workerStateHome: '/tmp',
+      adapterPath: '/tmp/unused',
+      providerBinary: '/usr/bin/true',
+    }, request, new AbortController().signal)
     expect(result).toEqual(response)
     expect(child.exitCode).toBeNull()
   }

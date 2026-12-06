@@ -12,48 +12,130 @@ describe('planPluginSync', () => {
   })
 
   it('adds the marketplace and installs the Claude plugin on a fresh host', () => {
-    expect(planPluginSync(checkout, { claude: { _tag: 'Present', marketplaceRoot: undefined, plugin: 'Missing' }, codex: absent })).toEqual([
-      { provider: 'claude', args: ['plugin', 'marketplace', 'add', checkout] },
-      { provider: 'claude', args: ['plugin', 'install', 'harlan-agent-kit@harlan-agent-kit', '--scope', 'user'] },
+    expect(planPluginSync(checkout, {
+      claude: { _tag: 'Present', marketplaceRoot: undefined, plugin: 'Missing' },
+      codex: absent,
+    })).toEqual([
+      {
+        provider: 'claude',
+        args: [
+          'plugin',
+          'marketplace',
+          'add',
+          checkout,
+        ],
+      },
+      {
+        provider: 'claude',
+        args: [
+          'plugin',
+          'install',
+          'harlan-agent-kit@harlan-agent-kit',
+          '--scope',
+          'user',
+        ],
+      },
     ])
   })
 
   it('leaves a current Claude install alone, because Claude reads the checkout in place', () => {
-    expect(planPluginSync(checkout, { claude: current('Enabled'), codex: absent })).toEqual([])
+    expect(planPluginSync(checkout, {
+      claude: current('Enabled'),
+      codex: absent,
+    })).toEqual([])
   })
 
   it('refreshes the Codex copy on every sync', () => {
-    expect(planPluginSync(checkout, { claude: absent, codex: current('Enabled') })).toEqual([
-      { provider: 'codex', args: ['plugin', 'add', 'harlan-agent-kit@harlan-agent-kit'] },
+    expect(planPluginSync(checkout, {
+      claude: absent,
+      codex: current('Enabled'),
+    })).toEqual([
+      {
+        provider: 'codex',
+        args: ['plugin', 'add', 'harlan-agent-kit@harlan-agent-kit'],
+      },
     ])
   })
 
   it('moves a marketplace that points at another folder, such as a removed worktree', () => {
     const moved: ProviderState = { _tag: 'Present', marketplaceRoot: '/home/harlan/pkg/harlan-agent-kit.feat-x', plugin: 'Enabled' }
     expect(planPluginSync(checkout, { claude: moved, codex: moved })).toEqual([
-      { provider: 'claude', args: ['plugin', 'marketplace', 'remove', 'harlan-agent-kit'] },
-      { provider: 'claude', args: ['plugin', 'marketplace', 'add', checkout] },
-      { provider: 'claude', args: ['plugin', 'install', 'harlan-agent-kit@harlan-agent-kit', '--scope', 'user'] },
-      { provider: 'codex', args: ['plugin', 'marketplace', 'remove', 'harlan-agent-kit'] },
-      { provider: 'codex', args: ['plugin', 'marketplace', 'add', checkout] },
-      { provider: 'codex', args: ['plugin', 'add', 'harlan-agent-kit@harlan-agent-kit'] },
+      {
+        provider: 'claude',
+        args: [
+          'plugin',
+          'marketplace',
+          'remove',
+          'harlan-agent-kit',
+        ],
+      },
+      {
+        provider: 'claude',
+        args: [
+          'plugin',
+          'marketplace',
+          'add',
+          checkout,
+        ],
+      },
+      {
+        provider: 'claude',
+        args: [
+          'plugin',
+          'install',
+          'harlan-agent-kit@harlan-agent-kit',
+          '--scope',
+          'user',
+        ],
+      },
+      {
+        provider: 'codex',
+        args: [
+          'plugin',
+          'marketplace',
+          'remove',
+          'harlan-agent-kit',
+        ],
+      },
+      {
+        provider: 'codex',
+        args: [
+          'plugin',
+          'marketplace',
+          'add',
+          checkout,
+        ],
+      },
+      {
+        provider: 'codex',
+        args: ['plugin', 'add', 'harlan-agent-kit@harlan-agent-kit'],
+      },
     ])
   })
 
   it('keeps a plugin the user disabled', () => {
-    expect(planPluginSync(checkout, { claude: current('Disabled'), codex: current('Disabled') })).toEqual([])
+    expect(planPluginSync(checkout, {
+      claude: current('Disabled'),
+      codex: current('Disabled'),
+    })).toEqual([])
   })
 })
 
 describe('pluginStateProblems', () => {
   // A settings rewrite once dropped the kit's enable flag, and the check stayed green.
   it('reports a disabled plugin, because a settings rewrite can disable it without anyone choosing to', () => {
-    expect(pluginStateProblems(checkout, { claude: current('Disabled'), codex: absent })).toEqual([
+    expect(pluginStateProblems(checkout, {
+      claude: current('Disabled'),
+      codex: absent,
+    })).toEqual([
       'The claude kit plugin is disabled. If that was not deliberate, run: claude plugin enable harlan-agent-kit@harlan-agent-kit',
     ])
   })
 
   it('reports nothing for a current, enabled install', () => {
-    expect(pluginStateProblems(checkout, { claude: current('Enabled'), codex: current('Enabled') })).toEqual([])
+    expect(pluginStateProblems(checkout, {
+      claude: current('Enabled'),
+      codex: current('Enabled'),
+    })).toEqual([])
   })
 })

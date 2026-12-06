@@ -11,7 +11,9 @@ export default defineEventHandler(async (event) => {
   updateMock(current => ({
     ...current,
     agentSelection: selection,
-    agentProfile: selection._tag === 'Pinned' ? { ...current.agentProfile, provider: selection.provider } : current.agentProfile,
+    agentProfile: selection._tag === 'Pinned'
+      ? { ...current.agentProfile, provider: selection.provider }
+      : current.agentProfile,
   }))
   return selection
 })

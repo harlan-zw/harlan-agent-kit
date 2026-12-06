@@ -129,7 +129,11 @@ export default defineAppConfig({
     colors: { primary: 'purple', secondary: 'emerald', neutral: 'stone' },
     button: {
       slots: { base: 'rounded-2xl font-semibold shadow-clay transition-all duration-200' },
-      variants: { size: { lg: { base: 'px-6 py-3 text-base' } } },
+      variants: {
+        size: {
+          lg: { base: 'px-6 py-3 text-base' }
+        }
+      },
       compoundVariants: [
         {
           color: 'primary',

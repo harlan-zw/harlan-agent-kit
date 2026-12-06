@@ -20,12 +20,30 @@ function failedForkPublication(failure = reason) {
   const path = join(directory, 'state.sqlite')
   const store = openJournalStore(path)
   const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example' })
-  store.syncRepositories([repositoryMapping()], at(0))
-  const observed = store.recordObservation({ externalId: 'fork', observedAt: at(1), source: 'poll', subject })
+  store.syncRepositories([
+    repositoryMapping(),
+  ], at(0))
+  const observed = store.recordObservation({
+    externalId: 'fork',
+    observedAt: at(1),
+    source: 'poll',
+    subject,
+  })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a pull request.')
-  store.approvePullRequest({ repository: subject.repository, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review', at: at(2) })
-  store.recordObservation({ externalId: 'approved-fork', observedAt: at(3), source: 'poll', subject })
+  store.approvePullRequest({
+    repository: subject.repository,
+    pullRequestNumber: subject.number,
+    revisionId: observed.revisionId,
+    kind: 'review',
+    at: at(2),
+  })
+  store.recordObservation({
+    externalId: 'approved-fork',
+    observedAt: at(3),
+    source: 'poll',
+    subject,
+  })
   const task = store.claimNextConflictTask('agent', at(4), 60_000)
   if (task === null)
     throw new Error('Expected conflict resolution.')
@@ -54,7 +72,13 @@ function failedForkPublication(failure = reason) {
     const command = store.claimNextPublication('publisher', at(6 + i), 60_000)
     if (command === null)
       throw new Error('Expected a publication retry.')
-    store.failPublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: at(6 + i), reason: failure })
+    store.failPublication({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: at(6 + i),
+      reason: failure,
+    })
   }
   return { path, store, subject, task, staged }
 }
@@ -76,8 +100,19 @@ describe('fork workflow publication recovery', () => {
     expect(command).toMatchObject({ id: staged.commandId, commitSha: 'prepared-merge', artifactRef: 'refs/harlan-github-agent/publications/saved-merge' })
     if (command === null)
       throw new Error('Expected the saved merge.')
-    expect(recovered.authorizePublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: at(11) })).toBe(true)
-    recovered.completePublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: at(11), evidence: 'Published prepared-merge.' })
+    expect(recovered.authorizePublication({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: at(11),
+    })).toBe(true)
+    recovered.completePublication({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: at(11),
+      evidence: 'Published prepared-merge.',
+    })
     expect(recovered.listIncidents()).toEqual([])
     recovered.close()
     const restarted = openJournalStore(path)
@@ -85,12 +120,30 @@ describe('fork workflow publication recovery', () => {
     restarted.close()
   })
 
-  it.each(['changed head', 'dismissed', 'different failure', 'later failure'] as const)('leaves a %s untouched', (scenario) => {
-    const { path, store, subject } = failedForkPublication(scenario === 'different failure' ? 'Branch protection rejected this push.' : reason)
-    if (scenario === 'changed head')
-      store.recordObservation({ externalId: 'new-head', observedAt: at(9), source: 'poll', subject: { ...subject, headSha: 'contributor-push' } })
-    if (scenario === 'dismissed')
-      store.dismissItem({ repository: subject.repository, itemNumber: subject.number, at: at(9) })
+  it.each([
+    'changed head',
+    'dismissed',
+    'different failure',
+    'later failure',
+  ] as const)('leaves a %s untouched', (scenario) => {
+    const { path, store, subject } = failedForkPublication(scenario === 'different failure'
+      ? 'Branch protection rejected this push.'
+      : reason)
+    if (scenario === 'changed head') {
+      store.recordObservation({
+        externalId: 'new-head',
+        observedAt: at(9),
+        source: 'poll',
+        subject: { ...subject, headSha: 'contributor-push' },
+      })
+    }
+    if (scenario === 'dismissed') {
+      store.dismissItem({
+        repository: subject.repository,
+        itemNumber: subject.number,
+        at: at(9),
+      })
+    }
     store.close()
     rewind(path)
     if (scenario === 'later failure') {
@@ -112,7 +165,13 @@ describe('fork workflow publication recovery', () => {
       const command = recovered.claimNextPublication('publisher', at(10 + i), 60_000)
       if (command === null)
         throw new Error('Expected the bounded publication retry.')
-      recovered.failPublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: at(10 + i), reason })
+      recovered.failPublication({
+        commandId: command.id,
+        workerId: command.workerId,
+        fence: command.fence,
+        at: at(10 + i),
+        reason,
+      })
     }
     recovered.close()
     const restarted = openJournalStore(path)
@@ -144,14 +203,32 @@ describe('fork workflow publication recovery', () => {
     const command = recovered.claimNextPublication('publisher', at(10), 60_000)
     if (command === null)
       throw new Error('Expected the saved merge.')
-    recovered.completePublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: at(11), evidence: 'Published prepared-merge.' })
-    recovered.recordObservation({ externalId: 'published-head', observedAt: at(12), source: 'poll', subject: { ...subject, headSha: command.commitSha, mergeState: 'clean' } })
+    recovered.completePublication({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: at(11),
+      evidence: 'Published prepared-merge.',
+    })
+    recovered.recordObservation({
+      externalId: 'published-head',
+      observedAt: at(12),
+      source: 'poll',
+      subject: { ...subject, headSha: command.commitSha, mergeState: 'clean' },
+    })
     const approval = () => {
       const item = recovered.getDashboardSnapshot(at(13)).items.find(item => item.repository === subject.repository && item.number === subject.number)
-      return item?.kind === 'pull_request' ? item.approval : undefined
+      return item?.kind === 'pull_request'
+        ? item.approval
+        : undefined
     }
     expect(approval()).toMatchObject({ _tag: 'ReviewApproved' })
-    recovered.recordObservation({ externalId: 'unapproved-head', observedAt: at(14), source: 'poll', subject: { ...subject, headSha: 'unrelated-push', mergeState: 'clean' } })
+    recovered.recordObservation({
+      externalId: 'unapproved-head',
+      observedAt: at(14),
+      source: 'poll',
+      subject: { ...subject, headSha: 'unrelated-push', mergeState: 'clean' },
+    })
     expect(approval()).toMatchObject({ _tag: 'ReviewRequired' })
     recovered.close()
   })

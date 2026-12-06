@@ -29,12 +29,28 @@ function createStore(repositories: string[]): Store {
 }
 
 function gates(state?: { failed?: keyof ReviewGates, pending?: keyof ReviewGates }): ReviewGates {
-  const passed = { _tag: 'Passed' as const, evidence: [{ label: 'fixture', sha256: 'e'.repeat(64) }] }
+  const passed = {
+    _tag: 'Passed' as const,
+    evidence: [
+      {
+        label: 'fixture',
+        sha256: 'e'.repeat(64),
+      },
+    ],
+  }
   const all: ReviewGates = { merge: passed, review: passed, ci: passed }
-  if (state?.failed !== undefined)
-    return { ...all, [state.failed]: { _tag: 'Failed', reason: 'Fixture failure.', evidence: [] } }
-  if (state?.pending !== undefined)
-    return { ...all, [state.pending]: { _tag: 'Pending', reason: 'Fixture wait.', evidence: [] } }
+  if (state?.failed !== undefined) {
+    return {
+      ...all,
+      [state.failed]: { _tag: 'Failed', reason: 'Fixture failure.', evidence: [] },
+    }
+  }
+  if (state?.pending !== undefined) {
+    return {
+      ...all,
+      [state.pending]: { _tag: 'Pending', reason: 'Fixture wait.', evidence: [] },
+    }
+  }
   return all
 }
 
@@ -71,7 +87,9 @@ function seedPullRequest(store: Store, seed: PullRequestSeed): void {
       source: 'poll',
       subject: subject(headSha, review.at),
     })
-    const revisionId = observed._tag === 'Inserted' || observed._tag === 'Duplicate' ? observed.revisionId : null
+    const revisionId = observed._tag === 'Inserted' || observed._tag === 'Duplicate'
+      ? observed.revisionId
+      : null
     if (revisionId === null)
       throw new Error(`Expected an observation of ${seed.repository}#${seed.number}: ${JSON.stringify(observed)}`)
     const recorded = store.recordReviewRun({
@@ -105,7 +123,9 @@ function seedPullRequest(store: Store, seed: PullRequestSeed): void {
       source: 'poll',
       subject: {
         ...subject(finalHead, at),
-        ...(endedAt === undefined ? {} : { state: 'closed' as const, mergedAt: seed.mergedAt ?? null }),
+        ...(endedAt === undefined
+          ? {}
+          : { state: 'closed' as const, mergedAt: seed.mergedAt ?? null }),
       },
     })
   }
@@ -114,26 +134,102 @@ function seedPullRequest(store: Store, seed: PullRequestSeed): void {
 describe('ready pull requests', () => {
   it('lists open pull requests whose current head is READY with passing CI, oldest READY first', () => {
     const store = createStore(['harlan-zw/example', 'harlan-zw/private-site'])
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 1, reviews: [{ at: '2026-11-10T00:00:00.000Z' }, { at: '2026-11-12T00:00:00.000Z' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/private-site', number: 2, reviews: [{ at: '2026-11-03T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 1,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+        { at: '2026-11-12T00:00:00.000Z' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/private-site',
+      number: 2,
+      reviews: [
+        { at: '2026-11-03T00:00:00.000Z' },
+      ],
+    })
     // CI was pending, then a later Review on the same head passed.
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 3, reviews: [{ at: '2026-11-01T00:00:00.000Z', pending: 'ci' }, { at: '2026-11-14T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 3,
+      reviews: [
+        { at: '2026-11-01T00:00:00.000Z', pending: 'ci' },
+        { at: '2026-11-14T00:00:00.000Z' },
+      ],
+    })
 
     expect(store.listReadyPullRequests()).toEqual([
-      { repository: 'harlan-zw/private-site', pullRequestNumber: 2, title: 'Change 2', readyAt: '2026-11-03T00:00:00.000Z' },
-      { repository: 'harlan-zw/example', pullRequestNumber: 1, title: 'Change 1', readyAt: '2026-11-10T00:00:00.000Z' },
-      { repository: 'harlan-zw/example', pullRequestNumber: 3, title: 'Change 3', readyAt: '2026-11-14T00:00:00.000Z' },
+      {
+        repository: 'harlan-zw/private-site',
+        pullRequestNumber: 2,
+        title: 'Change 2',
+        readyAt: '2026-11-03T00:00:00.000Z',
+      },
+      {
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 1,
+        title: 'Change 1',
+        readyAt: '2026-11-10T00:00:00.000Z',
+      },
+      {
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 3,
+        title: 'Change 3',
+        readyAt: '2026-11-14T00:00:00.000Z',
+      },
     ])
   })
 
   it('leaves out a moved head, a later Blocked Review, pending CI, drafts, and closed pull requests', () => {
     const store = createStore(['harlan-zw/example'])
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 10, reviews: [{ at: '2026-11-10T00:00:00.000Z' }], headSha: 'head-2' })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 11, reviews: [{ at: '2026-11-10T00:00:00.000Z' }, { at: '2026-11-11T00:00:00.000Z', failed: 'review' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 12, reviews: [{ at: '2026-11-10T00:00:00.000Z', pending: 'ci' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 13, draft: true, reviews: [{ at: '2026-11-10T00:00:00.000Z' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 14, reviews: [{ at: '2026-11-10T00:00:00.000Z' }], closedAt: '2026-11-11T00:00:00.000Z' })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 15, reviews: [{ at: '2026-11-10T00:00:00.000Z' }], mergedAt: '2026-11-11T00:00:00.000Z' })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 10,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+      ],
+      headSha: 'head-2',
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 11,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+        { at: '2026-11-11T00:00:00.000Z', failed: 'review' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 12,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z', pending: 'ci' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 13,
+      draft: true,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 14,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+      ],
+      closedAt: '2026-11-11T00:00:00.000Z',
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 15,
+      reviews: [
+        { at: '2026-11-10T00:00:00.000Z' },
+      ],
+      mergedAt: '2026-11-11T00:00:00.000Z',
+    })
 
     expect(store.listReadyPullRequests()).toEqual([])
   })
@@ -144,10 +240,27 @@ describe('ready-digest', () => {
 
   it('writes one line per pull request and shows a title only for a public repository', () => {
     const store = createStore(['harlan-zw/example', 'harlan-zw/private-site'])
-    seedPullRequest(store, { repository: 'harlan-zw/private-site', number: 2, title: 'Secret launch plan', reviews: [{ at: '2026-11-03T00:00:00.000Z' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 1, title: 'fix: mention @someone in `code` and #4', reviews: [{ at: '2026-11-22T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/private-site',
+      number: 2,
+      title: 'Secret launch plan',
+      reviews: [
+        { at: '2026-11-03T00:00:00.000Z' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 1,
+      title: 'fix: mention @someone in `code` and #4',
+      reviews: [
+        { at: '2026-11-22T00:00:00.000Z' },
+      ],
+    })
 
-    const digest = collectReadyDigest(store, { now, publicRepositories: new Set(['harlan-zw/example']) })
+    const digest = collectReadyDigest(store, {
+      now,
+      publicRepositories: new Set(['harlan-zw/example']),
+    })
 
     expect(digest.pullRequests).toEqual([
       { pullRequest: 'harlan-zw/private-site#2', title: null, daysSinceReady: 20 },
@@ -161,18 +274,42 @@ describe('ready-digest', () => {
 
   it('hides every title when no repository is known to be public', () => {
     const store = createStore(['harlan-zw/example'])
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 1, title: 'Unreleased feature', reviews: [{ at: '2026-11-22T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 1,
+      title: 'Unreleased feature',
+      reviews: [
+        { at: '2026-11-22T00:00:00.000Z' },
+      ],
+    })
 
-    expect(collectReadyDigest(store, { now, publicRepositories: new Set() }).markdown).not.toContain('Unreleased feature')
+    expect(collectReadyDigest(store, {
+      now,
+      publicRepositories: new Set(),
+    }).markdown).not.toContain('Unreleased feature')
   })
 
   it('says so when nothing waits, and counts the lines past the limit', () => {
     const store = createStore(['harlan-zw/example'])
-    expect(collectReadyDigest(store, { now, publicRepositories: new Set() }).markdown).toBe('No pull request is READY with passing CI.')
+    expect(collectReadyDigest(store, {
+      now,
+      publicRepositories: new Set(),
+    }).markdown).toBe('No pull request is READY with passing CI.')
 
-    for (const number of [1, 2, 3])
-      seedPullRequest(store, { repository: 'harlan-zw/example', number, reviews: [{ at: `2026-11-1${number}T00:00:00.000Z` }] })
-    const digest = collectReadyDigest(store, { now, publicRepositories: new Set(), limit: 2 })
+    for (const number of [1, 2, 3]) {
+      seedPullRequest(store, {
+        repository: 'harlan-zw/example',
+        number,
+        reviews: [
+          { at: `2026-11-1${number}T00:00:00.000Z` },
+        ],
+      })
+    }
+    const digest = collectReadyDigest(store, {
+      now,
+      publicRepositories: new Set(),
+      limit: 2,
+    })
     expect(digest.pullRequests.map(line => line.pullRequest)).toEqual(['harlan-zw/example#1', 'harlan-zw/example#2'])
     expect(digest.markdown).toContain('1 more pull request not listed.')
   })
@@ -180,23 +317,73 @@ describe('ready-digest', () => {
   it('stages the run log without Agent capacity or an Agent turn', async () => {
     const store = createStore([kit, 'harlan-zw/example', 'harlan-zw/private-site'])
     store.setRepositoryWritesEnabled(kit, true)
-    seedPullRequest(store, { repository: 'harlan-zw/private-site', number: 2, title: 'Secret launch plan', reviews: [{ at: '2026-11-03T00:00:00.000Z' }] })
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 1, title: 'fix: keep the head', reviews: [{ at: '2026-11-22T00:00:00.000Z' }] })
-    store.syncRoutines({ repository: kit, specSha: 'abc123', entries: [{ name: 'ready-digest', crons: ['30 6 * * 1'], timeZone: 'Australia/Melbourne', mode: 'report', enabled: true }], at: now.toISOString() })
-    store.openRoutineRun({ routineId: `${kit}:ready-digest`, scheduledFor: now.toISOString(), specSha: 'abc123', at: now.toISOString() })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/private-site',
+      number: 2,
+      title: 'Secret launch plan',
+      reviews: [
+        { at: '2026-11-03T00:00:00.000Z' },
+      ],
+    })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 1,
+      title: 'fix: keep the head',
+      reviews: [
+        { at: '2026-11-22T00:00:00.000Z' },
+      ],
+    })
+    store.syncRoutines({
+      repository: kit,
+      specSha: 'abc123',
+      entries: [
+        {
+          name: 'ready-digest',
+          crons: ['30 6 * * 1'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
+      at: now.toISOString(),
+    })
+    store.openRoutineRun({
+      routineId: `${kit}:ready-digest`,
+      scheduledFor: now.toISOString(),
+      specSha: 'abc123',
+      at: now.toISOString(),
+    })
     const turns: string[] = []
     const worker = createRoutineScanWorker({
-      github: { getIssue: async () => { throw new Error('ready-digest reads no issue.') } },
+      github: {
+        getIssue: async () => { throw new Error('ready-digest reads no issue.') },
+      },
       serviceEvidence: store,
       publicRepositories: new Set(['harlan-zw/example']),
-      logger: { error: () => undefined, info: () => undefined },
+      logger: {
+        error: () => undefined,
+        info: () => undefined,
+      },
       now: () => now,
-      runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider: { name: 'codex', runTurn: (request) => {
-        turns.push(request.prompt)
-        throw new Error('The ready-digest Routine must not start an Agent turn.')
-      } } }),
+      runtime: () => ({
+        profile: CODEX_AGENT_PROFILE,
+        provider: {
+          name: 'codex',
+          runTurn: (request) => {
+            turns.push(request.prompt)
+            throw new Error('The ready-digest Routine must not start an Agent turn.')
+          },
+        },
+      }),
       store,
-      workspaces: { prepareRoutine: async () => ok({ path: '/tmp/routine', baseSha: 'abc123', headSha: 'abc123', defaultBranchSha: 'abc123' }) },
+      workspaces: {
+        prepareRoutine: async () => ok({
+          path: '/tmp/routine',
+          baseSha: 'abc123',
+          headSha: 'abc123',
+          defaultBranchSha: 'abc123',
+        }),
+      },
     })
 
     const scheduler = createRoutineTaskScheduler({
@@ -231,8 +418,14 @@ describe('ready-digest', () => {
   })
 
   it('runs only in the kit', () => {
-    expect(getRoutine('ready-digest').prepare('harlan-zw/example', { listAgentFeedback: () => [], listImplicitSignals: () => [] })._tag).toBe('Err')
-    expect(getRoutine('ready-digest').prepare(kit, { listAgentFeedback: () => [], listImplicitSignals: () => [] })._tag).toBe('Ok')
+    expect(getRoutine('ready-digest').prepare('harlan-zw/example', {
+      listAgentFeedback: () => [],
+      listImplicitSignals: () => [],
+    })._tag).toBe('Err')
+    expect(getRoutine('ready-digest').prepare(kit, {
+      listAgentFeedback: () => [],
+      listImplicitSignals: () => [],
+    })._tag).toBe('Ok')
   })
 })
 
@@ -252,7 +445,12 @@ describe('ready-digest trial', () => {
     measure: {
       _tag: 'ReadyWait',
       overdueDays: 3,
-      baseline: { measuredAt: start, ready: 4, overdue: 2, oldestDays: 50 },
+      baseline: {
+        measuredAt: start,
+        ready: 4,
+        overdue: 2,
+        oldestDays: 50,
+      },
       minimumDrop: 0.5,
       readCheckWeek: 2,
     },
@@ -262,7 +460,14 @@ describe('ready-digest trial', () => {
   function seed(): Store {
     const store = createStore(['harlan-zw/example'])
     const ready = (number: number, at: string, ended?: { mergedAt?: string, closedAt?: string }) =>
-      seedPullRequest(store, { repository: 'harlan-zw/example', number, reviews: [{ at }], ...ended })
+      seedPullRequest(store, {
+        repository: 'harlan-zw/example',
+        number,
+        reviews: [
+          { at },
+        ],
+        ...ended,
+      })
     // READY 4 days before the reading: overdue.
     ready(1, '2026-11-20T00:00:00.000Z')
     // READY 2 days before the reading: not yet.
@@ -279,16 +484,37 @@ describe('ready-digest trial', () => {
       throw new Error('Expected a measured ready-digest trial.')
 
     expect(reading.metrics.current).toEqual({ ready: 2, overdue: 1, oldestDays: 4 })
-    expect(reading.metrics.baseline).toEqual({ measuredAt: start, ready: 4, overdue: 2, oldestDays: 50 })
-    expect(reading.keep).toEqual([{ _tag: 'Met', detail: expect.stringContaining('50% fewer') }])
-    expect(reading.kill).toEqual([{ _tag: 'NotYetMeasurable', detail: expect.stringContaining('week 2') }])
+    expect(reading.metrics.baseline).toEqual({
+      measuredAt: start,
+      ready: 4,
+      overdue: 2,
+      oldestDays: 50,
+    })
+    expect(reading.keep).toEqual([
+      {
+        _tag: 'Met',
+        detail: expect.stringContaining('50% fewer'),
+      },
+    ])
+    expect(reading.kill).toEqual([
+      {
+        _tag: 'NotYetMeasurable',
+        detail: expect.stringContaining('week 2'),
+      },
+    ])
     expect(reading.markdown).toContain('| READY with passing CI for over 3 days | 1 | 2 |')
     expect(reading.markdown).toContain('| Oldest of those, days since READY | 4 | 50 |')
   })
 
   it('reads nothing overdue when every READY head is younger than 3 days', () => {
     const store = createStore(['harlan-zw/example'])
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 2, reviews: [{ at: '2026-11-22T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 2,
+      reviews: [
+        { at: '2026-11-22T00:00:00.000Z' },
+      ],
+    })
 
     const [reading] = collectTrialReportEvidence(store, now, [readyTrial]).trials
     if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'ReadyWait')
@@ -302,19 +528,35 @@ describe('ready-digest trial', () => {
     if (reading?._tag !== 'Measured')
       throw new Error('Expected a measured ready-digest trial.')
 
-    expect(reading.kill).toEqual([{ _tag: 'OwnerCheck', detail: expect.stringContaining('still read') }])
+    expect(reading.kill).toEqual([
+      {
+        _tag: 'OwnerCheck',
+        detail: expect.stringContaining('still read'),
+      },
+    ])
     expect(reading.suggestion.verdict).toBe('Continue')
   })
 
   it('kills an ended trial whose overdue count did not fall by half', () => {
     const store = seed()
-    seedPullRequest(store, { repository: 'harlan-zw/example', number: 5, reviews: [{ at: '2026-11-25T00:00:00.000Z' }] })
+    seedPullRequest(store, {
+      repository: 'harlan-zw/example',
+      number: 5,
+      reviews: [
+        { at: '2026-11-25T00:00:00.000Z' },
+      ],
+    })
 
     const [reading] = collectTrialReportEvidence(store, new Date('2026-12-20T00:00:00.000Z'), [readyTrial]).trials
     if (reading?._tag !== 'Measured')
       throw new Error('Expected a measured ready-digest trial.')
     expect(reading.state._tag).toBe('Ended')
-    expect(reading.keep).toEqual([{ _tag: 'NotMet', detail: expect.stringContaining('3 pull requests') }])
+    expect(reading.keep).toEqual([
+      {
+        _tag: 'NotMet',
+        detail: expect.stringContaining('3 pull requests'),
+      },
+    ])
     expect(reading.suggestion.verdict).toBe('Kill')
   })
 })

@@ -32,13 +32,22 @@ export default defineEventHandler(async (event): Promise<PullRequestApprovalResu
   if (item.approval._tag === 'ReviewApproved')
     return { _tag: 'Duplicate', approval: item.approval }
 
-  const approval = { _tag: 'ReviewApproved', approvedAt: new Date().toISOString() } as const
+  const approval = {
+    _tag: 'ReviewApproved',
+    approvedAt: new Date().toISOString(),
+  } as const
   updateMock(state => ({
     ...state,
-    items: state.items.map(candidate => candidate === item ? { ...candidate, approval } : candidate),
+    items: state.items.map(candidate => candidate === item
+      ? { ...candidate, approval }
+      : candidate),
     queue: state.queue.map(entry =>
       entry.repository === repository && entry.number === pullRequestNumber && entry.state._tag === 'AwaitingApproval'
-        ? { ...entry, state: { _tag: 'Queued', work: 'adversarial_review' }, updatedAt: approval.approvedAt }
+        ? {
+            ...entry,
+            state: { _tag: 'Queued', work: 'adversarial_review' },
+            updatedAt: approval.approvedAt,
+          }
         : entry,
     ),
   }))

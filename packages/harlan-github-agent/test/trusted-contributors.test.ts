@@ -55,8 +55,22 @@ describe('trusted contributors across repositories', () => {
     const maintained = repositoryMapping({ github: 'nuxt/scripts', ownership: 'maintained', checkout: '/tmp/nuxt-scripts' })
     store.syncRepositories([owned, maintained], '2026-12-03T00:00:00.000Z')
 
-    const ownedPr = pullRequestItem({ repository: owned.github, number: 213, author: 'tberk', mergeState: 'clean', headRepository: 'tberk/nuxt-seo-utils', maintainerCanModify: true })
-    const maintainedPr = pullRequestItem({ repository: maintained.github, number: 1005, author: 'tberk', mergeState: 'clean', headRepository: 'tberk/scripts', maintainerCanModify: true })
+    const ownedPr = pullRequestItem({
+      repository: owned.github,
+      number: 213,
+      author: 'tberk',
+      mergeState: 'clean',
+      headRepository: 'tberk/nuxt-seo-utils',
+      maintainerCanModify: true,
+    })
+    const maintainedPr = pullRequestItem({
+      repository: maintained.github,
+      number: 1005,
+      author: 'tberk',
+      mergeState: 'clean',
+      headRepository: 'tberk/scripts',
+      maintainerCanModify: true,
+    })
 
     // Before trusting: both require manual approval.
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: ownedPr })
@@ -65,7 +79,9 @@ describe('trusted contributors across repositories', () => {
 
     // Toggle trust ON across repositories.
     const updated = store.setTrustedContributor('tberk', true, '2026-12-03T01:02:00.000Z')
-    expect(updated.contributors).toEqual([{ login: 'tberk', enabled: true, updatedAt: '2026-12-03T01:02:00.000Z' }])
+    expect(updated.contributors).toEqual([
+      { login: 'tberk', enabled: true, updatedAt: '2026-12-03T01:02:00.000Z' },
+    ])
     expect(updated.affectedRepositories).toEqual(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
     expect(store.isTrustedContributor('TBERK')).toBe(true)
 
@@ -84,7 +100,9 @@ describe('trusted contributors across repositories', () => {
       pullRequestNumber: first!.pullRequestNumber,
       revisionId: first!.revisionId,
       headSha: first!.pullRequest.headSha,
-      ...(first!.pullRequest.baseRef === undefined ? {} : { baseRef: first!.pullRequest.baseRef }),
+      ...(first!.pullRequest.baseRef === undefined
+        ? {}
+        : { baseRef: first!.pullRequest.baseRef }),
       provider: 'codex',
       sessionId: 'session-1',
       model: 'gpt-6.2-sol',
@@ -97,12 +115,14 @@ describe('trusted contributors across repositories', () => {
         review: { _tag: 'Failed', reason: 'One finding.', evidence: [] },
         ci: { _tag: 'Passed', evidence: [] },
       },
-      findings: [{
-        _tag: 'Open',
-        impact: 92,
-        summary: 'Crashes on empty input.',
-        nextAction: 'Handle empty input.',
-      }],
+      findings: [
+        {
+          _tag: 'Open',
+          impact: 92,
+          summary: 'Crashes on empty input.',
+          nextAction: 'Handle empty input.',
+        },
+      ],
     })
     expect(recorded._tag).toBe('Inserted')
 
@@ -117,7 +137,9 @@ describe('trusted contributors across repositories', () => {
 
   it('respects Manual Selection mode and supersedes queued unapproved reviews when toggled off', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-12-03T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-12-03T00:00:00.000Z')
     store.setTrustedContributor('tberk', true, '2026-12-03T00:01:00.000Z')
     const pr = pullRequestItem({ author: 'tberk', mergeState: 'clean' })
 
@@ -130,11 +152,17 @@ describe('trusted contributors across repositories', () => {
     store.setSelectionMode('auto')
     store.recordPollObservation({ observedAt: '2026-12-03T01:02:00.000Z', subject: pr })
     const disabled = store.setTrustedContributor('tberk', false, '2026-12-03T01:03:00.000Z')
-    expect(disabled.contributors).toEqual([{ login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' }])
+    expect(disabled.contributors).toEqual([
+      { login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' },
+    ])
     expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:04:00.000Z', 10_000)).toBeNull()
     const snapshot = store.getDashboardSnapshot('2026-12-03T01:04:00.000Z')
-    expect(snapshot.trustedContributors).toEqual([{ login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' }])
-    expect(snapshot.queue.map(entry => entry.state)).toEqual([{ _tag: 'AwaitingApproval', kind: 'review' }])
+    expect(snapshot.trustedContributors).toEqual([
+      { login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' },
+    ])
+    expect(snapshot.queue.map(entry => entry.state)).toEqual([
+      { _tag: 'AwaitingApproval', kind: 'review' },
+    ])
   })
 
   it('auto-triages trusted contributor issues while keeping Issue work gated on Approval', () => {
@@ -151,7 +179,9 @@ describe('trusted contributors across repositories', () => {
     // Issue triage starts without Approval.
     expect(store.isIssueApprovalPending(repo.github, 55, observed.revisionId)).toBe(false)
     expect(store.getDashboardSnapshot('2026-12-03T01:00:01.000Z').queue.map(entry => entry.state))
-      .toEqual([{ _tag: 'Queued', work: 'issue_triage' }])
+      .toEqual([
+        { _tag: 'Queued', work: 'issue_triage' },
+      ])
 
     const triage = store.claimNextIssueTriageTask('triage-1', '2026-12-03T01:01:00.000Z', 10_000)
     expect(triage).not.toBeNull()
@@ -167,7 +197,9 @@ describe('trusted contributors across repositories', () => {
     expect(store.claimNextIssueWorkTask('work-1', '2026-12-03T01:03:00.000Z', 10_000)).toBeNull()
     expect(store.isIssueApprovalPending(repo.github, 55, observed.revisionId)).toBe(true)
     expect(store.getDashboardSnapshot('2026-12-03T01:03:00.000Z').queue.map(entry => entry.state))
-      .toEqual([{ _tag: 'AwaitingApproval', kind: 'issue_work' }])
+      .toEqual([
+        { _tag: 'AwaitingApproval', kind: 'issue_work' },
+      ])
 
     const approved = store.approveIssue({
       repository: repo.github,
@@ -200,12 +232,23 @@ describe('trusted contributors across repositories', () => {
     })
     const verdict = vi.fn(async () => ({
       decision: { _tag: 'Required' as const, reason: 'rule: code path changed.', source: 'rule' as const },
-      files: [{ path: 'src/index.ts', status: 'modified' as const, additions: 4, deletions: 1, previousFilename: null }],
+      files: [
+        {
+          path: 'src/index.ts',
+          status: 'modified' as const,
+          additions: 4,
+          deletions: 1,
+          previousFilename: null,
+        },
+      ],
     }))
 
     const result = await reconcileRepository(repo, {
       approvals,
-      pullRequestTriage: { verdict, settle: vi.fn(async () => ok(undefined)) },
+      pullRequestTriage: {
+        verdict,
+        settle: vi.fn(async () => ok(undefined)),
+      },
       github: {
         listOpenItems: async () => ok([pr]),
         getIssue: async () => { throw new Error('Unused') },
@@ -221,7 +264,12 @@ describe('trusted contributors across repositories', () => {
 
   it('refuses Repair preflight when an outside contributor PR has no Repair approval', () => {
     const repo = repositoryMapping()
-    const pr = pullRequestItem({ author: 'tberk', mergeState: 'clean', headRepository: 'tberk/example', maintainerCanModify: true })
+    const pr = pullRequestItem({
+      author: 'tberk',
+      mergeState: 'clean',
+      headRepository: 'tberk/example',
+      maintainerCanModify: true,
+    })
     const preflight = repairPreflight(
       repo,
       {

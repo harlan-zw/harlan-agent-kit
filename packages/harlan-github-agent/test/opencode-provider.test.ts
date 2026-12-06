@@ -34,7 +34,9 @@ function replay(lines: unknown[], options: { exitCode?: number, standardError?: 
     process.stderr.write(${JSON.stringify(options.standardError ?? '')})
     process.exit(${options.exitCode ?? 0})
   `
-  return (args: string[]) => spawn(process.execPath, ['-e', script, ...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+  return (args: string[]) => spawn(process.execPath, ['-e', script, ...args], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
 }
 
 async function collect(events: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {
@@ -69,7 +71,12 @@ function fakeServer(answer: Result<void, string> = { _tag: 'Ok', value: undefine
       },
     },
   })
-  return { start, steered, reads, closed: () => closed }
+  return {
+    start,
+    steered,
+    reads,
+    closed: () => closed,
+  }
 }
 
 const bashLine = {
@@ -78,7 +85,12 @@ const bashLine = {
   part: {
     type: 'tool',
     tool: 'bash',
-    state: { status: 'completed', input: { command: 'pnpm test' }, output: 'ok\n', metadata: { exit: 0 } },
+    state: {
+      status: 'completed',
+      input: { command: 'pnpm test' },
+      output: 'ok\n',
+      metadata: { exit: 0 },
+    },
   },
 }
 
@@ -87,7 +99,11 @@ const textLine = {
   sessionID: 'ses_abc12345',
   part: { type: 'text', text: '```json\n{"outcome":"resolved"}\n```' },
 }
-const completedLine = { type: 'step_finish', sessionID: 'ses_abc12345', part: { reason: 'stop' } }
+const completedLine = {
+  type: 'step_finish',
+  sessionID: 'ses_abc12345',
+  part: { reason: 'stop' },
+}
 
 describe('opencodeArguments', () => {
   it('runs the pinned model in the prepared worktree with permissions answered', () => {
@@ -130,11 +146,21 @@ describe('attached result recovery', () => {
       },
     })
     expect(await collect(provider.runTurn(request()))).toContainEqual({ _tag: 'TurnCompleted' })
-    expect(identities).toEqual([expect.stringMatching(/^[a-f0-9-]{36}$/), identities[0]])
+    expect(identities).toEqual([
+      expect.stringMatching(/^[a-f0-9-]{36}$/),
+      identities[0],
+    ])
   })
   it('attributes a startup memory failure to the Task budget', async () => {
-    const provider = createOpencodeProvider({ startOpencodeServer: async () => ({ _tag: 'Err', error: { _tag: 'ResourceLimit', reason: 'The Agent Task exceeded its memory budget.' } }) })
-    expect(await collect(provider.runTurn(request()))).toEqual([{ _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }])
+    const provider = createOpencodeProvider({
+      startOpencodeServer: async () => ({
+        _tag: 'Err',
+        error: { _tag: 'ResourceLimit', reason: 'The Agent Task exceeded its memory budget.' },
+      }),
+    })
+    expect(await collect(provider.runTurn(request()))).toEqual([
+      { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' },
+    ])
   })
   it('reports a closed prompt pipe and releases the turn server', async () => {
     const server = fakeServer()
@@ -143,10 +169,19 @@ describe('attached result recovery', () => {
       spawnOpencode: args => spawn(process.execPath, ['-e', `
         require('node:fs').closeSync(0)
         setInterval(() => {}, 1000)
-      `, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
+      `, ...args], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }),
     })
-    const events = await collect(provider.runTurn(request({ prompt: 'evidence'.repeat(128_000) })))
-    expect(events).toEqual([{ _tag: 'Failed', reason: expect.stringContaining('The OpenCode prompt delivery failed:') }])
+    const events = await collect(provider.runTurn(request({
+      prompt: 'evidence'.repeat(128_000),
+    })))
+    expect(events).toEqual([
+      {
+        _tag: 'Failed',
+        reason: expect.stringContaining('The OpenCode prompt delivery failed:'),
+      },
+    ])
     expect(server.closed()).toBe(true)
   })
 
@@ -163,7 +198,9 @@ describe('attached result recovery', () => {
           console.log(JSON.stringify({ type: 'text', sessionID: 'ses_abc12345', part: { type: 'text', text: JSON.stringify({ prompt }) } }))
           console.log(JSON.stringify(${JSON.stringify(completedLine)}))
         })
-      `, ...args], { stdio: ['pipe', 'pipe', 'pipe'] }),
+      `, ...args], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }),
     })
     const events = await collect(provider.runTurn(request({ prompt })))
     expect(events.at(-1)).toEqual({ _tag: 'TurnCompleted' })
@@ -173,25 +210,68 @@ describe('attached result recovery', () => {
   })
 
   const identity = { sessionID: 'ses_abc12345', messageID: 'msg_current' }
-  const start = { type: 'step_start', sessionID: identity.sessionID, part: { id: 'part_start', ...identity, type: 'step-start' } }
-  const persisted = { data: [
-    { id: 'msg_user', type: 'user', text: 'Check', time: { created: 40 } },
-    { id: identity.messageID, type: 'assistant', finish: 'stop', time: { created: 50, completed: 100 }, content: [
-      { type: 'text', text: '{"outcome":"resolved"}' },
-    ], tokens: { input: 5, output: 3, reasoning: 1, cache: { read: 2, write: 0 } } },
-    { id: 'msg_idle', type: 'idle', outcome: 'succeeded', time: { created: 101 } },
-  ], cursor: {} }
+  const start = {
+    type: 'step_start',
+    sessionID: identity.sessionID,
+    part: { id: 'part_start', ...identity, type: 'step-start' },
+  }
+  const persisted = {
+    data: [
+      {
+        id: 'msg_user',
+        type: 'user',
+        text: 'Check',
+        time: { created: 40 },
+      },
+      {
+        id: identity.messageID,
+        type: 'assistant',
+        finish: 'stop',
+        time: { created: 50, completed: 100 },
+        content: [
+          { type: 'text', text: '{"outcome":"resolved"}' },
+        ],
+        tokens: {
+          input: 5,
+          output: 3,
+          reasoning: 1,
+          cache: { read: 2, write: 0 },
+        },
+      },
+      {
+        id: 'msg_idle',
+        type: 'idle',
+        outcome: 'succeeded',
+        time: { created: 101 },
+      },
+    ],
+    cursor: {},
+  }
   const streamedAnswer = { ...identity, type: 'text', text: '{"outcome":"resolved"}' }
 
   it('delivers the persisted answer when the attached CLI exits before completion events', async () => {
     const server = fakeServer(undefined, { _tag: 'Ok', value: persisted })
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([start]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([start]),
+    })
     const events = await collect(provider.runTurn(request()))
     expect(events).toEqual([
       { _tag: 'SessionStarted', sessionId: identity.sessionID },
       { _tag: 'Reasoning', text: 'Recovered the completed OpenCode result after its attached stream ended.' },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 7, cachedInput: 2, cacheWrite: 0, output: 3, reasoning: 1 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 7,
+          cachedInput: 2,
+          cacheWrite: 0,
+          output: 3,
+          reasoning: 1,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
     expect(server.closed()).toBe(true)
@@ -199,35 +279,60 @@ describe('attached result recovery', () => {
 
   it('never replays text or token usage already delivered by the stream', async () => {
     const server = fakeServer(undefined, { _tag: 'Ok', value: persisted })
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([start, { type: 'text', sessionID: identity.sessionID, part: streamedAnswer }]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([
+        start,
+        { type: 'text', sessionID: identity.sessionID, part: streamedAnswer },
+      ]),
+    })
     const events = await collect(provider.runTurn(request()))
-    expect(events.filter(event => event._tag === 'Message')).toEqual([{ _tag: 'Message', text: '{"outcome":"resolved"}' }])
+    expect(events.filter(event => event._tag === 'Message')).toEqual([
+      { _tag: 'Message', text: '{"outcome":"resolved"}' },
+    ])
     expect(events.at(-1)).toEqual({ _tag: 'TurnCompleted' })
   })
 
   it('recovers zero stdout events using only its newly created empty session', async () => {
     const server = fakeServer(undefined, { _tag: 'Ok', value: persisted })
     let launched: string[] = []
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: (args) => {
-      launched = args
-      return replay([])(args)
-    } })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: (args) => {
+        launched = args
+        return replay([])(args)
+      },
+    })
     const events = await collect(provider.runTurn(request({ sessionId: 'ses_old' })))
     expect(launched[launched.indexOf('--session') + 1]).toBe(identity.sessionID)
-    expect(events.filter(event => event._tag === 'SessionStarted')).toEqual([{ _tag: 'SessionStarted', sessionId: identity.sessionID }])
+    expect(events.filter(event => event._tag === 'SessionStarted')).toEqual([
+      { _tag: 'SessionStarted', sessionId: identity.sessionID },
+    ])
     expect(events.at(-1)).toEqual({ _tag: 'TurnCompleted' })
   })
 
   it('does not reconcile an already completed stream', async () => {
     const server = fakeServer()
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([textLine, completedLine]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([textLine, completedLine]),
+    })
     expect((await collect(provider.runTurn(request()))).at(-1)).toEqual({ _tag: 'TurnCompleted' })
     expect(server.reads).toEqual([])
   })
 
   it.each([false, true])('never converts a nonzero exit into success with terminal=%s', async (terminal) => {
     const server = fakeServer(undefined, { _tag: 'Ok', value: persisted })
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([start, textLine, ...(terminal ? [completedLine] : [])], { exitCode: 1 }) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([
+        start,
+        textLine,
+        ...(terminal
+          ? [completedLine]
+          : []),
+      ], { exitCode: 1 }),
+    })
     const events = await collect(provider.runTurn(request()))
     expect(events.at(-1)).toMatchObject({ _tag: 'Failed' })
     expect(events.some(event => event._tag === 'TurnCompleted')).toBe(false)
@@ -236,7 +341,12 @@ describe('attached result recovery', () => {
 
   it('rejects a streamed identity from a different session', async () => {
     const server = fakeServer()
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([{ ...start, sessionID: 'ses_other' }]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([
+        { ...start, sessionID: 'ses_other' },
+      ]),
+    })
     expect((await collect(provider.runTurn(request()))).at(-1)).toEqual({ _tag: 'Failed', reason: 'The OpenCode stream returned another session identity.' })
     expect(server.reads).toEqual([])
   })
@@ -244,15 +354,22 @@ describe('attached result recovery', () => {
   it.each(['signal', 'cancel'])('buffers terminal completion until a clean exit when stopped by %s', async (mode) => {
     const controller = new AbortController()
     const server = fakeServer()
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: () => {
-      const child = spawn(process.execPath, ['-e', `
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: () => {
+        const child = spawn(process.execPath, ['-e', `
         process.stdout.write(${JSON.stringify(`${JSON.stringify(textLine)}\n${JSON.stringify(completedLine)}\n`)})
-        ${mode === 'signal' ? 'process.kill(process.pid, \'SIGTERM\')' : 'setInterval(() => {}, 1000)'}
-      `], { stdio: ['ignore', 'pipe', 'pipe'] })
-      if (mode === 'cancel')
-        child.stdout.once('data', () => controller.abort())
-      return child
-    } })
+        ${mode === 'signal'
+          ? 'process.kill(process.pid, \'SIGTERM\')'
+          : 'setInterval(() => {}, 1000)'}
+      `], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        if (mode === 'cancel')
+          child.stdout.once('data', () => controller.abort())
+        return child
+      },
+    })
     const events = await collect(provider.runTurn(request({ signal: controller.signal })))
     expect(events.at(-1)).toMatchObject({ _tag: 'Failed' })
     expect(events.some(event => event._tag === 'TurnCompleted')).toBe(false)
@@ -262,15 +379,24 @@ describe('attached result recovery', () => {
   it('does not publish a recovered answer when cancellation arrives during the read', async () => {
     const controller = new AbortController()
     const server = fakeServer()
-    const provider = createOpencodeProvider({ startOpencodeServer: async () => {
-      const started = await server.start()
-      if (started._tag === 'Err')
-        return started
-      return { _tag: 'Ok', value: { ...started.value, readMessages: async () => {
-        controller.abort()
-        return { _tag: 'Ok', value: persisted }
-      } } }
-    }, spawnOpencode: replay([]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: async () => {
+        const started = await server.start()
+        if (started._tag === 'Err')
+          return started
+        return {
+          _tag: 'Ok',
+          value: {
+            ...started.value,
+            readMessages: async () => {
+              controller.abort()
+              return { _tag: 'Ok', value: persisted }
+            },
+          },
+        }
+      },
+      spawnOpencode: replay([]),
+    })
     const events = await collect(provider.runTurn(request({ signal: controller.signal })))
     expect(events.at(-1)).toEqual({ _tag: 'Failed', reason: 'The OpenCode result read was cancelled.' })
     expect(events.some(event => event._tag === 'TurnCompleted' || event._tag === 'Message')).toBe(false)
@@ -278,25 +404,124 @@ describe('attached result recovery', () => {
   })
 
   it.each([false, true])('recovers completed command activity once with streamed=%s', async (streamed) => {
-    const tool = { ...bashLine.part, id: 'part_check', ...identity, state: { ...bashLine.part.state, time: { start: 50, end: 75 } } }
-    const storedTool = { type: 'tool', id: tool.id, name: 'shell', time: { created: 50, completed: 75 }, state: { status: 'completed', input: tool.state.input, content: [{ type: 'text', text: tool.state.output }], metadata: { exit: 0 } } }
-    const messages = { data: [persisted.data[0], { ...persisted.data[1], content: [storedTool, ...persisted.data[1]!.content!] }, persisted.data[2]], cursor: {} }
+    const tool = {
+      ...bashLine.part,
+      id: 'part_check',
+      ...identity,
+      state: {
+        ...bashLine.part.state,
+        time: { start: 50, end: 75 },
+      },
+    }
+    const storedTool = {
+      type: 'tool',
+      id: tool.id,
+      name: 'shell',
+      time: { created: 50, completed: 75 },
+      state: {
+        status: 'completed',
+        input: tool.state.input,
+        content: [
+          { type: 'text', text: tool.state.output },
+        ],
+        metadata: { exit: 0 },
+      },
+    }
+    const messages = {
+      data: [
+        persisted.data[0],
+        {
+          ...persisted.data[1],
+          content: [storedTool, ...persisted.data[1]!.content!],
+        },
+        persisted.data[2],
+      ],
+      cursor: {},
+    }
     const server = fakeServer(undefined, { _tag: 'Ok', value: messages })
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay(streamed ? [start, { type: 'tool_use', sessionID: identity.sessionID, part: tool }] : []) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay(streamed
+        ? [
+            start,
+            { type: 'tool_use', sessionID: identity.sessionID, part: tool },
+          ]
+        : []),
+    })
     const events = await collect(provider.runTurn(request()))
-    expect(events.filter(event => event._tag === 'CommandCompleted')).toEqual([{ _tag: 'CommandCompleted', command: 'pnpm test', output: 'ok\n', exitCode: 0 }])
+    expect(events.filter(event => event._tag === 'CommandCompleted')).toEqual([
+      {
+        _tag: 'CommandCompleted',
+        command: 'pnpm test',
+        output: 'ok\n',
+        exitCode: 0,
+      },
+    ])
     expect(events.at(-1)).toEqual({ _tag: 'TurnCompleted' })
   })
 
   it.each([
-    { name: 'read failure', response: { _tag: 'Err', error: 'Read failed.' } },
-    { name: 'unfinished assistant', response: { _tag: 'Ok', value: { ...persisted, data: [persisted.data[0], { ...persisted.data[1], finish: undefined }, persisted.data[2]] } } },
-    { name: 'another turn', response: { _tag: 'Ok', value: { ...persisted, data: [persisted.data[0], { ...persisted.data[1], id: 'msg_old' }, persisted.data[2]] } } },
-    { name: 'missing user', response: { _tag: 'Ok', value: { ...persisted, data: [persisted.data[1], persisted.data[2]] } } },
-    { name: 'ambiguous user', response: { _tag: 'Ok', value: { ...persisted, data: [...persisted.data, { ...persisted.data[0], id: 'msg_other' }] } } },
+    {
+      name: 'read failure',
+      response: { _tag: 'Err', error: 'Read failed.' },
+    },
+    {
+      name: 'unfinished assistant',
+      response: {
+        _tag: 'Ok',
+        value: {
+          ...persisted,
+          data: [
+            persisted.data[0],
+            { ...persisted.data[1], finish: undefined },
+            persisted.data[2],
+          ],
+        },
+      },
+    },
+    {
+      name: 'another turn',
+      response: {
+        _tag: 'Ok',
+        value: {
+          ...persisted,
+          data: [
+            persisted.data[0],
+            { ...persisted.data[1], id: 'msg_old' },
+            persisted.data[2],
+          ],
+        },
+      },
+    },
+    {
+      name: 'missing user',
+      response: {
+        _tag: 'Ok',
+        value: {
+          ...persisted,
+          data: [persisted.data[1], persisted.data[2]],
+        },
+      },
+    },
+    {
+      name: 'ambiguous user',
+      response: {
+        _tag: 'Ok',
+        value: {
+          ...persisted,
+          data: [
+            ...persisted.data,
+            { ...persisted.data[0], id: 'msg_other' },
+          ],
+        },
+      },
+    },
   ])('fails explicitly on $name instead of accepting exit zero', async ({ response }) => {
     const server = fakeServer(undefined, response as Result<unknown, string>)
-    const provider = createOpencodeProvider({ startOpencodeServer: server.start, spawnOpencode: replay([start]) })
+    const provider = createOpencodeProvider({
+      startOpencodeServer: server.start,
+      spawnOpencode: replay([start]),
+    })
     const events = await collect(provider.runTurn(request()))
     expect(events.at(-1)).toMatchObject({ _tag: 'Failed' })
     expect(events.some(event => event._tag === 'TurnCompleted')).toBe(false)
@@ -316,22 +541,60 @@ describe('opencodeAgentEvent', () => {
   it('maps a failed shell tool call to a non-zero exit code', () => {
     expect(opencodeAgentEvent({
       type: 'tool_use',
-      part: { type: 'tool', tool: 'bash', state: { status: 'error', input: { command: 'pnpm test' }, error: 'exit 1' } },
-    })).toEqual({ _tag: 'CommandCompleted', command: 'pnpm test', output: 'exit 1', exitCode: 1 })
+      part: {
+        type: 'tool',
+        tool: 'bash',
+        state: {
+          status: 'error',
+          input: { command: 'pnpm test' },
+          error: 'exit 1',
+        },
+      },
+    })).toEqual({
+      _tag: 'CommandCompleted',
+      command: 'pnpm test',
+      output: 'exit 1',
+      exitCode: 1,
+    })
   })
 
   it('reads a search tool call as its command line', () => {
     expect(opencodeAgentEvent({
       type: 'tool_use',
-      part: { type: 'tool', tool: 'grep', state: { status: 'completed', input: { pattern: 'stretch' }, output: 'nuxt.config.ts:4' } },
-    })).toEqual({ _tag: 'CommandCompleted', command: 'grep stretch', output: 'nuxt.config.ts:4', exitCode: 0 })
+      part: {
+        type: 'tool',
+        tool: 'grep',
+        state: {
+          status: 'completed',
+          input: { pattern: 'stretch' },
+          output: 'nuxt.config.ts:4',
+        },
+      },
+    })).toEqual({
+      _tag: 'CommandCompleted',
+      command: 'grep stretch',
+      output: 'nuxt.config.ts:4',
+      exitCode: 0,
+    })
   })
 
   it('maps a file edit to a file change', () => {
     expect(opencodeAgentEvent({
       type: 'tool_use',
-      part: { type: 'tool', tool: 'edit', state: { status: 'completed', input: { filePath: 'src/parser.ts' } } },
-    })).toEqual({ _tag: 'FileChanged', changes: [{ path: 'src/parser.ts', kind: 'update' }] })
+      part: {
+        type: 'tool',
+        tool: 'edit',
+        state: {
+          status: 'completed',
+          input: { filePath: 'src/parser.ts' },
+        },
+      },
+    })).toEqual({
+      _tag: 'FileChanged',
+      changes: [
+        { path: 'src/parser.ts', kind: 'update' },
+      ],
+    })
   })
 
   it.each(['', 'All green. Work complete.\n\n'])('keeps code fences inside an implemented result with prefix %j', (prefix) => {
@@ -341,7 +604,10 @@ describe('opencodeAgentEvent', () => {
       pullRequestBody: 'Before:\n```\ncurl -w \'%{http_code} %{redirect_url}\'\n```\nAfter:\n```\n301 /docs/intro\n```',
     })
 
-    expect(opencodeAgentEvent({ type: 'text', part: { text: `${prefix}${response}` } }))
+    expect(opencodeAgentEvent({
+      type: 'text',
+      part: { text: `${prefix}${response}` },
+    }))
       .toEqual({ _tag: 'Message', text: response })
   })
 
@@ -368,33 +634,70 @@ describe('opencodeAgentEvent', () => {
   })
 
   it('reports a session error as a turn failure', () => {
-    expect(opencodeAgentEvent({ type: 'error', error: { name: 'ProviderError', data: { message: 'Rate limited.' } } }))
+    expect(opencodeAgentEvent({
+      type: 'error',
+      error: {
+        name: 'ProviderError',
+        data: { message: 'Rate limited.' },
+      },
+    }))
       .toEqual({ _tag: 'Failed', reason: 'The opencode session failed: Rate limited.' })
   })
 
   it('completes the turn when the model stops', () => {
-    expect(opencodeAgentEvent({ type: 'step_finish', part: { reason: 'stop' } })).toEqual({ _tag: 'TurnCompleted' })
+    expect(opencodeAgentEvent({
+      type: 'step_finish',
+      part: { reason: 'stop' },
+    })).toEqual({ _tag: 'TurnCompleted' })
   })
 })
 
 describe('createOpencodeProvider', () => {
   it('passes local pixel files to OpenCode and deletes them after completion', async () => {
     let path = ''
-    const image = { mime: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=', label: 'Before: diagram', source: 'https://github.com/user-attachments/assets/a' }
-    const provider = createOpencodeProvider({ startOpencodeServer: fakeServer().start, spawnOpencode: (args) => {
-      path = args[args.indexOf('--file') + 1]!
-      const script = 'const fs = require("node:fs"); if (fs.readFileSync(process.argv[1]).toString("base64") !== process.argv[2]) process.exit(1); process.stdout.write(process.argv[3]);'
-      return spawn(process.execPath, ['-e', script, path, image.data, `${JSON.stringify(textLine)}\n`], { stdio: ['ignore', 'pipe', 'pipe'] })
-    } })
-    expect(await collect(provider.runTurn(request({ media: [image] })))).toContainEqual({ _tag: 'Message', text: '{"outcome":"resolved"}' })
+    const image = {
+      mime: 'image/png' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=',
+      label: 'Before: diagram',
+      source: 'https://github.com/user-attachments/assets/a',
+    }
+    const provider = createOpencodeProvider({
+      startOpencodeServer: fakeServer().start,
+      spawnOpencode: (args) => {
+        path = args[args.indexOf('--file') + 1]!
+        const script = 'const fs = require("node:fs"); if (fs.readFileSync(process.argv[1]).toString("base64") !== process.argv[2]) process.exit(1); process.stdout.write(process.argv[3]);'
+        return spawn(process.execPath, [
+          '-e',
+          script,
+          path,
+          image.data,
+          `${JSON.stringify(textLine)}\n`,
+        ], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      },
+    })
+    expect(await collect(provider.runTurn(request({
+      media: [image],
+    })))).toContainEqual({ _tag: 'Message', text: '{"outcome":"resolved"}' })
     await expect(readFile(path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('refuses to launch without the isolated worker configuration', async () => {
-    const provider = createOpencodeProvider({ environment: { HOME: '/missing/worker-controller' } })
+    const provider = createOpencodeProvider({
+      environment: { HOME: '/missing/worker-controller' },
+    })
 
-    expect(await collect(provider.runTurn(request({ workspace: process.cwd() }))))
-      .toEqual([{ _tag: 'Failed', reason: expect.stringContaining('The Agent worker isolation failed:'), cause: 'sandbox-setup' }])
+    expect(await collect(provider.runTurn(request({
+      workspace: process.cwd(),
+    }))))
+      .toEqual([
+        {
+          _tag: 'Failed',
+          reason: expect.stringContaining('The Agent worker isolation failed:'),
+          cause: 'sandbox-setup',
+        },
+      ])
   })
 
   it('starts OpenCode with the prepared Agent environment', async () => {
@@ -429,7 +732,12 @@ describe('createOpencodeProvider', () => {
 
     await collect(provider.runTurn(request({ workspace, taskId: 'owner/site:daily-checkin:2026-09-15T07:00:00.000Z' })))
 
-    expect(launchedEnvironment).toEqual({ PATH: '/bin', HOME: '/home/agent', OPENCODE_SERVER_USERNAME: 'opencode', OPENCODE_SERVER_PASSWORD: 'turn-password' })
+    expect(launchedEnvironment).toEqual({
+      PATH: '/bin',
+      HOME: '/home/agent',
+      OPENCODE_SERVER_USERNAME: 'opencode',
+      OPENCODE_SERVER_PASSWORD: 'turn-password',
+    })
   })
 
   it('reports the session before the events it produced', async () => {
@@ -440,7 +748,12 @@ describe('createOpencodeProvider', () => {
 
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
-      { _tag: 'CommandCompleted', command: 'pnpm test', output: 'ok\n', exitCode: 0 },
+      {
+        _tag: 'CommandCompleted',
+        command: 'pnpm test',
+        output: 'ok\n',
+        exitCode: 0,
+      },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
       { _tag: 'TurnCompleted' },
     ])
@@ -453,7 +766,9 @@ describe('createOpencodeProvider', () => {
     })
 
     expect(await collect(provider.runTurn(request())))
-      .toEqual([{ _tag: 'Failed', reason: 'The opencode session failed: No such model' }])
+      .toEqual([
+        { _tag: 'Failed', reason: 'The opencode session failed: No such model' },
+      ])
   })
 
   it('starts a fresh session even when one was saved', async () => {
@@ -477,7 +792,9 @@ describe('createOpencodeProvider', () => {
       spawnOpencode: () => spawn(process.execPath, ['-e', `
         process.stdout.write(${JSON.stringify(`${JSON.stringify({ type: 'step_start', sessionID: 'ses_abc12345' })}\n`)})
         setInterval(() => {}, 1000)
-      `], { stdio: ['ignore', 'pipe', 'pipe'] }),
+      `], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
@@ -493,10 +810,16 @@ describe('createOpencodeProvider', () => {
       spawnOpencode: () => spawn(process.execPath, ['-e', `
         process.stdout.write(${JSON.stringify([
           `${JSON.stringify(textLine)}\n`,
-          `${JSON.stringify({ type: 'step_finish', sessionID: 'ses_abc12345', part: { reason: 'stop' } })}\n`,
+          `${JSON.stringify({
+            type: 'step_finish',
+            sessionID: 'ses_abc12345',
+            part: { reason: 'stop' },
+          })}\n`,
         ].join(''))})
         setInterval(() => {}, 1000)
-      `], { stdio: ['ignore', 'pipe', 'pipe'] }),
+      `], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
@@ -530,7 +853,16 @@ describe('context budget', () => {
   const stepFinish = (cacheRead: number, reason = 'tool-calls') => ({
     type: 'step_finish',
     sessionID: 'ses_abc12345',
-    part: { type: 'step-finish', reason, tokens: { input: 12, output: 3, reasoning: 0, cache: { read: cacheRead, write: 0 } } },
+    part: {
+      type: 'step-finish',
+      reason,
+      tokens: {
+        input: 12,
+        output: 3,
+        reasoning: 0,
+        cache: { read: cacheRead, write: 0 },
+      },
+    },
   })
 
   it('reads the cached context tokens one step reports', () => {
@@ -545,13 +877,34 @@ describe('context budget', () => {
     const provider = createOpencodeProvider({
       startOpencodeServer: fakeServer().start,
       cachedContextBudget: 300,
-      spawnOpencode: replay([bashLine, stepFinish(200), stepFinish(200), textLine]),
+      spawnOpencode: replay([
+        bashLine,
+        stepFinish(200),
+        stepFinish(200),
+        textLine,
+      ]),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
-      { _tag: 'CommandCompleted', command: 'pnpm test', output: 'ok\n', exitCode: 0 },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 424, cachedInput: 400, cacheWrite: 0, output: 6, reasoning: 0 } },
+      {
+        _tag: 'CommandCompleted',
+        command: 'pnpm test',
+        output: 'ok\n',
+        exitCode: 0,
+      },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 424,
+          cachedInput: 400,
+          cacheWrite: 0,
+          output: 6,
+          reasoning: 0,
+        },
+      },
       { _tag: 'ContextBudgetExhausted', cachedTokensRead: 400 },
     ])
   })
@@ -560,13 +913,28 @@ describe('context budget', () => {
     const provider = createOpencodeProvider({
       startOpencodeServer: fakeServer().start,
       cachedContextBudget: 1_000,
-      spawnOpencode: replay([stepFinish(200), textLine, stepFinish(200, 'stop')]),
+      spawnOpencode: replay([
+        stepFinish(200),
+        textLine,
+        stepFinish(200, 'stop'),
+      ]),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 424, cachedInput: 400, cacheWrite: 0, output: 6, reasoning: 0 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 424,
+          cachedInput: 400,
+          cacheWrite: 0,
+          output: 6,
+          reasoning: 0,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
   })
@@ -578,15 +946,40 @@ describe('a stopping step over budget', () => {
       startOpencodeServer: fakeServer().start,
       cachedContextBudget: 300,
       spawnOpencode: replay([
-        { type: 'text', sessionID: 'ses_abc12345', part: { type: 'text', text: '{"outcome":"resolved"}' } },
-        { type: 'step_finish', sessionID: 'ses_abc12345', part: { type: 'step-finish', reason: 'stop', tokens: { cache: { read: 500 } } } },
+        {
+          type: 'text',
+          sessionID: 'ses_abc12345',
+          part: { type: 'text', text: '{"outcome":"resolved"}' },
+        },
+        {
+          type: 'step_finish',
+          sessionID: 'ses_abc12345',
+          part: {
+            type: 'step-finish',
+            reason: 'stop',
+            tokens: {
+              cache: { read: 500 },
+            },
+          },
+        },
       ]),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 500, cachedInput: 500, cacheWrite: 0, output: 0, reasoning: 0 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 500,
+          cachedInput: 500,
+          cacheWrite: 0,
+          output: 0,
+          reasoning: 0,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
   })
@@ -596,7 +989,16 @@ describe('context budget warning', () => {
   const stepFinish = (cacheRead: number) => ({
     type: 'step_finish',
     sessionID: 'ses_abc12345',
-    part: { type: 'step-finish', reason: 'tool-calls', tokens: { input: 0, output: 0, reasoning: 0, cache: { read: cacheRead, write: 0 } } },
+    part: {
+      type: 'step-finish',
+      reason: 'tool-calls',
+      tokens: {
+        input: 0,
+        output: 0,
+        reasoning: 0,
+        cache: { read: cacheRead, write: 0 },
+      },
+    },
   })
 
   it('asks the session to wrap up once at three quarters of its budget and still stops it at the whole budget', async () => {
@@ -604,16 +1006,42 @@ describe('context budget warning', () => {
     const provider = createOpencodeProvider({
       cachedContextBudget: 400,
       startOpencodeServer: server.start,
-      spawnOpencode: replay([stepFinish(200), stepFinish(150), stepFinish(20), stepFinish(100), textLine]),
+      spawnOpencode: replay([
+        stepFinish(200),
+        stepFinish(150),
+        stepFinish(20),
+        stepFinish(100),
+        textLine,
+      ]),
     })
 
     const events = await collect(provider.runTurn(request()))
 
-    expect(server.steered).toEqual([{ sessionId: 'ses_abc12345', text: expect.stringContaining('Return your final result now') }])
+    expect(server.steered).toEqual([
+      {
+        sessionId: 'ses_abc12345',
+        text: expect.stringContaining('Return your final result now'),
+      },
+    ])
     expect(events).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
-      { _tag: 'ContextBudgetWarned', cachedTokensRead: 350, delivery: { _tag: 'Sent' } },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 470, cachedInput: 470, cacheWrite: 0, output: 0, reasoning: 0 } },
+      {
+        _tag: 'ContextBudgetWarned',
+        cachedTokensRead: 350,
+        delivery: { _tag: 'Sent' },
+      },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 470,
+          cachedInput: 470,
+          cacheWrite: 0,
+          output: 0,
+          reasoning: 0,
+        },
+      },
       { _tag: 'ContextBudgetExhausted', cachedTokensRead: 470 },
     ])
   })
@@ -623,14 +1051,37 @@ describe('context budget warning', () => {
     const provider = createOpencodeProvider({
       cachedContextBudget: 400,
       startOpencodeServer: server.start,
-      spawnOpencode: replay([stepFinish(350), textLine, { type: 'step_finish', sessionID: 'ses_abc12345', part: { reason: 'stop' } }]),
+      spawnOpencode: replay([
+        stepFinish(350),
+        textLine,
+        {
+          type: 'step_finish',
+          sessionID: 'ses_abc12345',
+          part: { reason: 'stop' },
+        },
+      ]),
     })
 
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'ses_abc12345' },
-      { _tag: 'ContextBudgetWarned', cachedTokensRead: 350, delivery: { _tag: 'Failed', reason: 'The opencode server answered 500.' } },
+      {
+        _tag: 'ContextBudgetWarned',
+        cachedTokensRead: 350,
+        delivery: { _tag: 'Failed', reason: 'The opencode server answered 500.' },
+      },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
-      { _tag: 'Usage', scope: 'Turn', usage: { _tag: 'Available', input: 350, cachedInput: 350, cacheWrite: 0, output: 0, reasoning: 0 } },
+      {
+        _tag: 'Usage',
+        scope: 'Turn',
+        usage: {
+          _tag: 'Available',
+          input: 350,
+          cachedInput: 350,
+          cacheWrite: 0,
+          output: 0,
+          reasoning: 0,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
   })
@@ -659,6 +1110,8 @@ describe('context budget warning', () => {
     })
 
     expect(await collect(provider.runTurn(request())))
-      .toEqual([{ _tag: 'Failed', reason: 'The opencode session failed: The opencode server exited with code 1.' }])
+      .toEqual([
+        { _tag: 'Failed', reason: 'The opencode session failed: The opencode server exited with code 1.' },
+      ])
   })
 })

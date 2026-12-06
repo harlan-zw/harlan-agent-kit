@@ -9,8 +9,12 @@ const headSha = '1031dc93dddca88266cb32a085c7b90dcd58ec23'
 const ownAppId = 98114
 
 function source(existingRuns: unknown[]) {
-  const create = vi.fn((_input: { head_sha?: string, name?: string, status?: string }) => Promise.resolve({ data: { id: 900 } }))
-  const update = vi.fn((_input: { check_run_id?: number, status?: string }) => Promise.resolve({ data: { id: 500 } }))
+  const create = vi.fn((_input: { head_sha?: string, name?: string, status?: string }) => Promise.resolve({
+    data: { id: 900 },
+  }))
+  const update = vi.fn((_input: { check_run_id?: number, status?: string }) => Promise.resolve({
+    data: { id: 500 },
+  }))
   const listForRef = () => undefined
   const client = {
     paginate: (method: unknown, input: { app_id?: number }) => {
@@ -70,7 +74,11 @@ describe('upsert review check run', () => {
 
   it('updates this app\'s own check run in place', async () => {
     const { create, source: github, update } = source([
-      { id: 500, name: REVIEW_CHECK_RUN_NAME, app: { id: ownAppId } },
+      {
+        id: 500,
+        name: REVIEW_CHECK_RUN_NAME,
+        app: { id: ownAppId },
+      },
     ])
 
     const result = await github.upsertReviewCheckRun(repositoryMapping(), headSha, running, new AbortController().signal)
@@ -82,7 +90,11 @@ describe('upsert review check run', () => {
 
   it('ignores another app\'s check run that carries the same name', async () => {
     const { create, source: github, update } = source([
-      { id: 501, name: REVIEW_CHECK_RUN_NAME, app: { id: 9999 } },
+      {
+        id: 501,
+        name: REVIEW_CHECK_RUN_NAME,
+        app: { id: 9999 },
+      },
     ])
 
     await github.upsertReviewCheckRun(repositoryMapping(), headSha, running, new AbortController().signal)
@@ -93,7 +105,11 @@ describe('upsert review check run', () => {
 
   it('completes the check run with its conclusion and completion time', async () => {
     const { source: github, update } = source([
-      { id: 500, name: REVIEW_CHECK_RUN_NAME, app: { id: ownAppId } },
+      {
+        id: 500,
+        name: REVIEW_CHECK_RUN_NAME,
+        app: { id: ownAppId },
+      },
     ])
 
     await github.upsertReviewCheckRun(repositoryMapping(), headSha, completed, new AbortController().signal)
@@ -125,7 +141,9 @@ describe('upsert review check run', () => {
   it('returns the rejection instead of throwing when GitHub refuses the write', async () => {
     const listForRef = () => undefined
     const client = {
-      paginate: (_method: unknown, input: { app_id?: number }) => input.app_id === ownAppId ? Promise.resolve([]) : Promise.resolve([]),
+      paginate: (_method: unknown, input: { app_id?: number }) => input.app_id === ownAppId
+        ? Promise.resolve([])
+        : Promise.resolve([]),
       rest: {
         checks: {
           create: () => Promise.reject(new Error('Resource not accessible by integration')),
@@ -180,15 +198,25 @@ describe('upsert review check run', () => {
             createStarted()
             return new Promise((resolve) => {
               releaseWrite = () => {
-                runs.push({ id: 900, name: REVIEW_CHECK_RUN_NAME, status: 'in_progress', conclusion: null, app: { id: ownAppId } })
-                resolve({ data: { id: 900 } })
+                runs.push({
+                  id: 900,
+                  name: REVIEW_CHECK_RUN_NAME,
+                  status: 'in_progress',
+                  conclusion: null,
+                  app: { id: ownAppId },
+                })
+                resolve({
+                  data: { id: 900 },
+                })
               }
             })
           }),
           listForRef,
           update: vi.fn((input: { check_run_id?: number }) => {
             writes.push(`update ${input.check_run_id}`)
-            return Promise.resolve({ data: { id: 500 } })
+            return Promise.resolve({
+              data: { id: 500 },
+            })
           }),
         },
       },
@@ -218,8 +246,20 @@ describe('upsert review check run', () => {
 
   it('completes a stranded duplicate check run as neutral when one appears', async () => {
     const { source: github, update } = source([
-      { id: 500, name: REVIEW_CHECK_RUN_NAME, status: 'in_progress', conclusion: null, app: { id: ownAppId } },
-      { id: 700, name: REVIEW_CHECK_RUN_NAME, status: 'in_progress', conclusion: null, app: { id: ownAppId } },
+      {
+        id: 500,
+        name: REVIEW_CHECK_RUN_NAME,
+        status: 'in_progress',
+        conclusion: null,
+        app: { id: ownAppId },
+      },
+      {
+        id: 700,
+        name: REVIEW_CHECK_RUN_NAME,
+        status: 'in_progress',
+        conclusion: null,
+        app: { id: ownAppId },
+      },
     ])
 
     const result = await github.upsertReviewCheckRun(repositoryMapping(), headSha, completed, new AbortController().signal)

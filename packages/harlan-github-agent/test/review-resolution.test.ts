@@ -52,19 +52,23 @@ describe('explicit Review resolution', () => {
       resolution: { _tag: 'ExistingReview', url: `${pullRequest.url}#issuecomment-42` },
     })).toBe(true)
     expect(store.getDashboardSnapshot('2026-08-13T01:00:04.000Z').queue).toEqual([])
-    expect(store.listWorkflowEvents({ stream: 'review_resolution', limit: 10 })).toMatchObject([{
-      event: 'Recorded',
-      repository: pullRequest.repository,
-      itemNumber: pullRequest.number,
-      revisionId: observed.revisionId,
-      taskId: task.id,
-      to: 'ExistingReview',
-    }])
+    expect(store.listWorkflowEvents({ stream: 'review_resolution', limit: 10 })).toMatchObject([
+      {
+        event: 'Recorded',
+        repository: pullRequest.repository,
+        itemNumber: pullRequest.number,
+        revisionId: observed.revisionId,
+        taskId: task.id,
+        to: 'ExistingReview',
+      },
+    ])
     store.close()
 
     const restarted = openJournalStore(path, true)
     const command = restarted.claimNextTerminalReviewStatus('publisher', '2026-08-13T01:00:05.000Z', 60_000)
-    expect(command?.id).toBe(staged._tag === 'Rejected' ? '' : staged.commandId)
+    expect(command?.id).toBe(staged._tag === 'Rejected'
+      ? ''
+      : staged.commandId)
     if (command === null)
       throw new Error('Expected terminal Publication recovery.')
     expect(restarted.completeReviewStatus({
@@ -80,7 +84,9 @@ describe('explicit Review resolution', () => {
 
   it('rejects a stale Review completion without recording a resolution', () => {
     const store = openJournalStore(':memory:', true)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T01:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T01:00:00.000Z')
     store.setRepositoryWritesEnabled('harlan-zw/example', true)
     store.recordObservation({
       externalId: 'stale-review-resolution',
@@ -105,7 +111,9 @@ describe('explicit Review resolution', () => {
 
   it('supersedes a terminal Publication when a new head replaces its Revision', () => {
     const store = openJournalStore(':memory:', true)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T01:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T01:00:00.000Z')
     store.setRepositoryWritesEnabled('harlan-zw/example', true)
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordObservation({

@@ -20,8 +20,12 @@ import { SESSION_PROTOCOL } from './session-protocol.ts'
 
 function completionPaths(value: { workspacePath?: string | null, providerSessionId?: string | null }): { workspacePath?: string, providerSessionId?: string } {
   return {
-    ...(value.workspacePath == null ? {} : { workspacePath: value.workspacePath }),
-    ...(value.providerSessionId == null ? {} : { providerSessionId: value.providerSessionId }),
+    ...(value.workspacePath == null
+      ? {}
+      : { workspacePath: value.workspacePath }),
+    ...(value.providerSessionId == null
+      ? {}
+      : { providerSessionId: value.providerSessionId }),
   }
 }
 
@@ -61,7 +65,13 @@ export function createDesktopSessionClient(options: {
   const instanceId = randomUUID()
   let reported = 0
   let projects: SessionProject[] = []
-  const fence = (turn: SessionTurn): SessionFence => ({ host: options.host, instanceId, sessionId: turn.sessionId, turnId: turn.turnId, leaseToken: turn.leaseToken })
+  const fence = (turn: SessionTurn): SessionFence => ({
+    host: options.host,
+    instanceId,
+    sessionId: turn.sessionId,
+    turnId: turn.turnId,
+    leaseToken: turn.leaseToken,
+  })
   const transport = options.transport
   const home = options.home ?? homedir()
   const active = new Map<string, () => void>()
@@ -119,7 +129,11 @@ export function createDesktopSessionClient(options: {
         throw error
       })
       options.onStopped?.(stopped)
-      await transport.complete({ ...stopped, ...completionPaths(result), outcome: 'stopped' })
+      await transport.complete({
+        ...stopped,
+        ...completionPaths(result),
+        outcome: 'stopped',
+      })
       if (ledger !== null && ledger.turnId === stopped.turnId && ledger.leaseToken === stopped.leaseToken)
         await rm(livePath(stopped.sessionId), { force: true })
     }
@@ -130,7 +144,12 @@ export function createDesktopSessionClient(options: {
         projects = await discoverDesktopSessionProjects(home)
         reported = Date.now()
       }
-      const report = await transport.report({ host: options.host, instanceId, protocol: SESSION_PROTOCOL, projects })
+      const report = await transport.report({
+        host: options.host,
+        instanceId,
+        protocol: SESSION_PROTOCOL,
+        projects,
+      })
       await reconcile(report?.stops ?? [])
     },
     async claim(freeSlots: number): Promise<SessionTurn | null> {
@@ -158,14 +177,51 @@ export function createDesktopSessionClient(options: {
       await mkdir(directory, { recursive: true, mode: 0o700 })
       const input = join(directory, 'turn.json')
       await writeFile(input, JSON.stringify(turn), { mode: 0o600 })
-      const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
+      const extension = fileURLToPath(import.meta.url).endsWith('.ts')
+        ? 'ts'
+        : 'mjs'
       const executable = options.executable ?? join(dirname(fileURLToPath(import.meta.url)), `desktop-session-execute.${extension}`)
-      const execution = ['--experimental-strip-types', executable, input, home]
+      const execution = [
+        '--experimental-strip-types',
+        executable,
+        input,
+        home,
+      ]
       const owner = randomUUID()
       const env = { ...process.env, [SESSION_PROCESS_OWNER]: owner }
       const child = options.capacity === undefined
-        ? spawn('systemd-run', ['--user', '--scope', '--quiet', '--unit', `harlan-session-${turn.turnId}`, '-p', 'KillMode=control-group', '-p', 'TimeoutStopSec=10s', '-p', `MemoryMax=${options.memoryPerAgentGiB ?? DESKTOP_MEMORY_PER_AGENT_GIB}G`, '-p', 'MemorySwapMax=0', process.execPath, ...execution], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
-        : spawn(options.capacity, ['run', turn.turnId, String(options.memoryPerAgentGiB ?? DESKTOP_MEMORY_PER_AGENT_GIB), process.execPath, ...execution], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+        ? spawn('systemd-run', [
+            '--user',
+            '--scope',
+            '--quiet',
+            '--unit',
+            `harlan-session-${turn.turnId}`,
+            '-p',
+            'KillMode=control-group',
+            '-p',
+            'TimeoutStopSec=10s',
+            '-p',
+            `MemoryMax=${options.memoryPerAgentGiB ?? DESKTOP_MEMORY_PER_AGENT_GIB}G`,
+            '-p',
+            'MemorySwapMax=0',
+            process.execPath,
+            ...execution,
+          ], {
+            env,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            detached: true,
+          })
+        : spawn(options.capacity, [
+            'run',
+            turn.turnId,
+            String(options.memoryPerAgentGiB ?? DESKTOP_MEMORY_PER_AGENT_GIB),
+            process.execPath,
+            ...execution,
+          ], {
+            env,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            detached: true,
+          })
       const reader = createInterface({ input: child.stdout })
       const output = reader[Symbol.asyncIterator]()
       let stopped = false
@@ -181,10 +237,17 @@ export function createDesktopSessionClient(options: {
         console.error('Session child failed to start.', error)
       })
       if (child.pid === undefined) {
-        const reason = await completion.then(code => `The Agent executable stopped with status ${code}.`, (error: unknown) => error instanceof Error ? error.message : 'The Agent executable could not start.')
+        const reason = await completion.then(code => `The Agent executable stopped with status ${code}.`, (error: unknown) => error instanceof Error
+          ? error.message
+          : 'The Agent executable could not start.')
         options.onStopped?.(fence(turn))
         try {
-          await transport.complete({ ...fence(turn), ...completionPaths(turn), outcome: 'failed', reason })
+          await transport.complete({
+            ...fence(turn),
+            ...completionPaths(turn),
+            outcome: 'failed',
+            reason,
+          })
         }
         finally {
           reader.close()
@@ -192,12 +255,24 @@ export function createDesktopSessionClient(options: {
         }
         return
       }
-      let group: DesktopSessionGroup | null = child.pid === undefined ? null : { pid: child.pid, birth: await identity(child.pid) ?? '', owner, unit: options.capacity === undefined ? `harlan-session-${turn.turnId}.scope` : `harlan-desktop-agent-${child.pid}.scope`, members: await readDesktopSessionGroup(child.pid, owner) }
+      let group: DesktopSessionGroup | null = child.pid === undefined
+        ? null
+        : {
+            pid: child.pid,
+            birth: await identity(child.pid) ?? '',
+            owner,
+            unit: options.capacity === undefined
+              ? `harlan-session-${turn.turnId}.scope`
+              : `harlan-desktop-agent-${child.pid}.scope`,
+            members: await readDesktopSessionGroup(child.pid, owner),
+          }
       let stopping: Promise<void> | null = null
       let stopFailure: unknown = null
       const stop = () => {
         stopped = true
-        stopping ??= (group === null ? Promise.resolve() : stopDesktopSessionGroup(group)).catch((error: unknown) => {
+        stopping ??= (group === null
+          ? Promise.resolve()
+          : stopDesktopSessionGroup(group)).catch((error: unknown) => {
           stopFailure = error
           console.error('Session processes could not stop.', error)
         })
@@ -208,14 +283,23 @@ export function createDesktopSessionClient(options: {
         const members = await readDesktopSessionGroup(group.pid, group.owner)
         if (group.owner === undefined && members.length > 0 && !members.some(member => (member.pid === group!.pid && member.birth === group!.birth) || group!.members.some(saved => saved.pid === member.pid && saved.birth === member.birth)))
           throw new Error('The session process group identity changed.')
-        group = { ...group, members: [...group.members, ...members].filter((member, index, all) => all.findIndex(item => item.pid === member.pid && item.birth === member.birth) === index) }
+        group = {
+          ...group,
+          members: [
+            ...group.members,
+            ...members,
+          ].filter((member, index, all) => all.findIndex(item => item.pid === member.pid && item.birth === member.birth) === index),
+        }
         if (group.invocation === undefined && group.unit !== undefined && group.owner !== undefined) {
           const invocation = await desktopSessionScopeInvocation(group.unit, group.owner)
           if (invocation !== undefined)
             group = { ...group, invocation }
         }
         const temporary = `${livePath(turn.sessionId)}.${randomUUID()}.tmp`
-        await writeFile(temporary, JSON.stringify({ ...fence(turn), ...group }), { mode: 0o600 })
+        await writeFile(temporary, JSON.stringify({
+          ...fence(turn),
+          ...group,
+        }), { mode: 0o600 })
         await rename(temporary, livePath(turn.sessionId))
       }
       options.signal.addEventListener('abort', stop, { once: true })
@@ -251,7 +335,9 @@ export function createDesktopSessionClient(options: {
       const teardown = async () => {
         heartbeat.abort()
         await watching
-        stopping ??= group === null ? Promise.resolve() : stopDesktopSessionGroup(group)
+        stopping ??= group === null
+          ? Promise.resolve()
+          : stopDesktopSessionGroup(group)
         await stopping
         if (stopFailure !== null)
           throw stopFailure
@@ -264,12 +350,18 @@ export function createDesktopSessionClient(options: {
         await captureGroup()
         if (options.signal.aborted)
           stop()
-        for await (const line of { [Symbol.asyncIterator]: () => output }) {
+        for await (const line of {
+          [Symbol.asyncIterator]: () => output,
+        }) {
           await captureGroup()
           const event = JSON.parse(line) as AgentEvent
           if ('_tag' in event && event._tag as string === 'AtCapacity')
             continue
-          const batch = { ...fence(turn), seq: ++seq, events: [event] }
+          const batch = {
+            ...fence(turn),
+            seq: ++seq,
+            events: [event],
+          }
           // The local journal keeps exact batches before acknowledging transport.
           await appendFile(join(directory, 'events.jsonl'), `${JSON.stringify(batch)}\n`, { mode: 0o600 })
           let answer: { accepted: boolean } | null = null
@@ -301,7 +393,18 @@ export function createDesktopSessionClient(options: {
             return { workspacePath: turn.workspacePath, providerSessionId: turn.providerSessionId }
           throw error
         })
-        await transport.complete({ ...fence(turn), ...completionPaths(result), outcome: stopped ? 'stopped' : code === 0 ? 'completed' : 'failed', ...(code !== 0 && !stopped ? { reason: `The ${options.host} Agent stopped with status ${code}. ${stderr}` } : {}) })
+        await transport.complete({
+          ...fence(turn),
+          ...completionPaths(result),
+          outcome: stopped
+            ? 'stopped'
+            : code === 0
+              ? 'completed'
+              : 'failed',
+          ...(code !== 0 && !stopped
+            ? { reason: `The ${options.host} Agent stopped with status ${code}. ${stderr}` }
+            : {}),
+        })
       }
       finally {
         if (!cleaned) {

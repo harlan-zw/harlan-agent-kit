@@ -29,7 +29,9 @@ export async function runPassStep<T>(
   options: PassStepOptions,
 ): Promise<T> {
   const result = await runPassStepResult(step, run, options)
-  return result._tag === 'Ok' ? result.value : fallback
+  return result._tag === 'Ok'
+    ? result.value
+    : fallback
 }
 
 /** Keeps a step's failure cause while allowing the pass to continue. */
@@ -44,7 +46,9 @@ export async function runPassStepResult<T>(
   catch (error) {
     // Stopping the service aborts every request in flight, and each one rejects
     // with an abort. That is the shutdown, not a defect.
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = error instanceof Error
+      ? error.message
+      : String(error)
     if (!options.signal.aborted)
       options.onDefect(step, reason)
     return err(reason)

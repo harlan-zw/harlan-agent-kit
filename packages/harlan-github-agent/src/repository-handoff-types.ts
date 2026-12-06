@@ -63,8 +63,14 @@ export function parseHandoffDraft(value: unknown): Result<HandoffDraft, string> 
     return err('Link a Handoff to one Issue, pull request, or earlier Handoff.')
   return ok({
     message: value.message.trim(),
-    ...(value.item === undefined ? {} : { item: { _tag: value.item._tag, number: value.item.number } }),
-    ...(value.replyTo == null ? {} : { replyTo: value.replyTo }),
+    ...(value.item === undefined
+      ? {}
+      : {
+          item: { _tag: value.item._tag, number: value.item.number },
+        }),
+    ...(value.replyTo == null
+      ? {}
+      : { replyTo: value.replyTo }),
   })
 }
 
@@ -78,7 +84,12 @@ export function parsePostHandoff(value: unknown): Result<PostHandoff, string> {
   const draft = parseHandoffDraft(value)
   if (draft._tag === 'Err')
     return draft
-  return ok({ ...draft.value, repository: value.repository.toLowerCase(), agent: value.agent, requestId: value.requestId })
+  return ok({
+    ...draft.value,
+    repository: value.repository.toLowerCase(),
+    agent: value.agent,
+    requestId: value.requestId,
+  })
 }
 
 export function parseHandoffQuery(search: URLSearchParams): Result<HandoffQuery, string> {
@@ -87,7 +98,11 @@ export function parseHandoffQuery(search: URLSearchParams): Result<HandoffQuery,
     return err('Set repository as OWNER/NAME.')
   const readInteger = (name: string) => {
     const value = search.get(name)
-    return value === null ? undefined : /^\d+$/.test(value) ? Number(value) : NaN
+    return value === null
+      ? undefined
+      : /^\d+$/.test(value)
+        ? Number(value)
+        : NaN
   }
   const after = readInteger('after')
   const limit = readInteger('limit')
@@ -100,9 +115,15 @@ export function parseHandoffQuery(search: URLSearchParams): Result<HandoffQuery,
     return err('To wait, set after and set wait-seconds from 1 to 25.')
   return ok({
     repository: repository.toLowerCase(),
-    ...(after === undefined ? {} : { after }),
-    ...(limit === undefined ? {} : { limit }),
-    ...(waitSeconds === undefined ? {} : { waitSeconds }),
+    ...(after === undefined
+      ? {}
+      : { after }),
+    ...(limit === undefined
+      ? {}
+      : { limit }),
+    ...(waitSeconds === undefined
+      ? {}
+      : { waitSeconds }),
   })
 }
 
@@ -119,7 +140,9 @@ function isHandoff(value: unknown): value is RepositoryHandoff {
 }
 
 export function parseHandoffReceipt(value: unknown): Result<RepositoryHandoff, string> {
-  return isHandoff(value) ? ok(value) : err('The Service returned an invalid Handoff.')
+  return isHandoff(value)
+    ? ok(value)
+    : err('The Service returned an invalid Handoff.')
 }
 
 export function parseHandoffPage(value: unknown): Result<HandoffPage, string> {

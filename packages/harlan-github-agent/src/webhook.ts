@@ -112,7 +112,9 @@ function field(value: unknown, ...path: string[]): unknown {
 }
 
 function itemNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : null
 }
 
 /**
@@ -122,12 +124,20 @@ function itemNumber(value: unknown): number | null {
  * delivery ran an authorized comment command.
  */
 export function deliveryRecord(input: { event: string, payload: unknown, at: number, allowedOwners: readonly string[], appId: number | null, command: boolean }): DeliveryRecord {
-  const event = deliveryName.test(input.event) ? input.event : 'unknown'
+  const event = deliveryName.test(input.event)
+    ? input.event
+    : 'unknown'
   const rawAction = field(input.payload, 'action')
-  const action = typeof rawAction === 'string' && deliveryName.test(rawAction) ? rawAction : ''
+  const action = typeof rawAction === 'string' && deliveryName.test(rawAction)
+    ? rawAction
+    : ''
   const named = field(input.payload, 'repository', 'full_name')
-  const repository = typeof named === 'string' && named.includes('/') && isAllowedRepository(named, input.allowedOwners) ? named : null
-  const checkApp = event === 'check_run' || event === 'check_suite' ? field(input.payload, event, 'app', 'id') : undefined
+  const repository = typeof named === 'string' && named.includes('/') && isAllowedRepository(named, input.allowedOwners)
+    ? named
+    : null
+  const checkApp = event === 'check_run' || event === 'check_suite'
+    ? field(input.payload, event, 'app', 'id')
+    : undefined
   const ownCheck = input.appId !== null && checkApp === input.appId
   const works = repository !== null && (WORK_ACTIONS[event]?.has(action) === true || (event === 'issue_comment' && input.command))
   const workItem = !works
@@ -135,7 +145,14 @@ export function deliveryRecord(input: { event: string, payload: unknown, at: num
     : event === 'pull_request'
       ? itemNumber(field(input.payload, 'pull_request', 'number') ?? field(input.payload, 'number'))
       : itemNumber(field(input.payload, 'issue', 'number'))
-  return { at: input.at, repository, event, action, ownCheck, workItem }
+  return {
+    at: input.at,
+    repository,
+    event,
+    action,
+    ownCheck,
+    workItem,
+  }
 }
 
 export interface ReconcileHint {
@@ -361,11 +378,20 @@ export function createWebhookApp(options: WebhookAppOptions): H3 {
     deliveries.set(delivery, at + retentionMilliseconds)
     if (options.recordDelivery !== undefined) {
       try {
-        options.recordDelivery(deliveryRecord({ event: name, payload, at, allowedOwners: options.allowedOwners, appId: options.appId ?? null, command: commanded }))
+        options.recordDelivery(deliveryRecord({
+          event: name,
+          payload,
+          at,
+          allowedOwners: options.allowedOwners,
+          appId: options.appId ?? null,
+          command: commanded,
+        }))
       }
       catch (error) {
         // The Timeline loses one count. The delivery itself already did its work.
-        options.logger.info(`Delivery recording failed: ${error instanceof Error ? error.message : 'unknown error'}`)
+        options.logger.info(`Delivery recording failed: ${error instanceof Error
+          ? error.message
+          : 'unknown error'}`)
       }
     }
     // Acknowledge ignored events as well as scheduled reads.

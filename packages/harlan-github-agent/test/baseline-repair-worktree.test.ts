@@ -14,9 +14,22 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+    },
   }).trim()
 }
 
@@ -45,7 +58,12 @@ describe('baseline repair worktree', () => {
       pullRequestNumber: 24,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       pullRequest: pullRequestItem({ baseSha }),
     }
@@ -53,7 +71,13 @@ describe('baseline repair worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepare(task, new AbortController().signal)
     if (prepared._tag === 'Err')

@@ -12,7 +12,9 @@ function zip(entries: Entry[]): Buffer {
   let offset = 0
   for (const entry of entries) {
     const method = entry.method ?? 8
-    const data = method === 8 ? deflateRawSync(entry.content) : entry.content
+    const data = method === 8
+      ? deflateRawSync(entry.content)
+      : entry.content
     const name = Buffer.from(entry.name)
     const local = Buffer.alloc(30)
     local.writeUInt32LE(0x04034B50, 0)
@@ -47,26 +49,56 @@ describe('readArtifactText', () => {
   it('reads the journal a failed run uploaded', () => {
     const journal = '{"step":"code-deploy-started"}\n{"step":"canary-response-json-invalid","status":400}\n'
     const archive = zip([
-      { name: 'user-d1-publication.jsonl', content: Buffer.from(journal) },
-      { name: 'user-d1-result.json', content: Buffer.from('{"ok":false}'), method: 0 },
+      {
+        name: 'user-d1-publication.jsonl',
+        content: Buffer.from(journal),
+      },
+      {
+        name: 'user-d1-result.json',
+        content: Buffer.from('{"ok":false}'),
+        method: 0,
+      },
     ])
 
-    expect(readArtifactText(archive, 4_000)).toEqual({ _tag: 'Read', files: [
-      { path: 'user-d1-publication.jsonl', text: journal, truncated: false },
-      { path: 'user-d1-result.json', text: '{"ok":false}', truncated: false },
-    ] })
+    expect(readArtifactText(archive, 4_000)).toEqual({
+      _tag: 'Read',
+      files: [
+        { path: 'user-d1-publication.jsonl', text: journal, truncated: false },
+        { path: 'user-d1-result.json', text: '{"ok":false}', truncated: false },
+      ],
+    })
   })
 
   it('keeps the end of a file past the budget, where a failure is written', () => {
-    const archive = zip([{ name: 'log.txt', content: Buffer.from(`${'a'.repeat(50)}\nfinal failure line`) }])
+    const archive = zip([
+      {
+        name: 'log.txt',
+        content: Buffer.from(`${'a'.repeat(50)}\nfinal failure line`),
+      },
+    ])
 
-    expect(readArtifactText(archive, 20)).toEqual({ _tag: 'Read', files: [{ path: 'log.txt', text: 'a\nfinal failure line', truncated: true }] })
+    expect(readArtifactText(archive, 20)).toEqual({
+      _tag: 'Read',
+      files: [
+        { path: 'log.txt', text: 'a\nfinal failure line', truncated: true },
+      ],
+    })
   })
 
   it('names a binary file instead of printing it', () => {
-    const archive = zip([{ name: 'trace.bin', content: Buffer.from([0, 1, 2, 0, 255]) }])
+    const archive = zip([
+      {
+        name: 'trace.bin',
+        content: Buffer.from([0, 1, 2, 0, 255]),
+      },
+    ])
 
-    expect(readArtifactText(archive, 4_000)).toEqual({ _tag: 'Read', files: [{ path: 'trace.bin', text: null, truncated: false }] })
+    expect(readArtifactText(archive, 4_000)).toEqual({
+      _tag: 'Read',
+      files: [
+        { path: 'trace.bin', text: null, truncated: false },
+      ],
+    })
   })
 
   it('refuses bytes that are not a zip archive', () => {

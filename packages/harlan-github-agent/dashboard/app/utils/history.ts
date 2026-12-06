@@ -74,7 +74,9 @@ const workKeys: ReadonlySet<string> = new Set<WorkKey>([
 ])
 
 function queryString(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length > 0 ? value : undefined
+  return typeof value === 'string' && value.length > 0
+    ? value
+    : undefined
 }
 
 /** Parses the route query once at the boundary. Anything malformed reads as no range. */
@@ -82,12 +84,25 @@ export function historyRangeFromQuery(query: Record<string, unknown>): HistoryRa
   const from = queryString(query.from)
   const to = queryString(query.to)
   const workValue = queryString(query.work)
-  const work = workValue !== undefined && workKeys.has(workValue) ? workValue as WorkKey : undefined
+  const work = workValue !== undefined && workKeys.has(workValue)
+    ? workValue as WorkKey
+    : undefined
   const repository = queryString(query.repository)
   const routine = queryString(query.routine)
   if (from === undefined && to === undefined && work === undefined && repository === undefined && routine === undefined)
     return { _tag: 'All' }
-  return { _tag: 'Stats', from, to, work, ...(repository === undefined ? {} : { repository }), ...(routine === undefined ? {} : { routine }) }
+  return {
+    _tag: 'Stats',
+    from,
+    to,
+    work,
+    ...(repository === undefined
+      ? {}
+      : { repository }),
+    ...(routine === undefined
+      ? {}
+      : { routine }),
+  }
 }
 
 export function historyRowWork(row: HistoryRow): WorkKey {
@@ -109,7 +124,13 @@ function localDate(at: string): string {
 function rangeMatches(row: HistoryRow, range: HistoryRange): boolean {
   if (range._tag === 'All')
     return true
-  const repository = row._tag === 'Routine' ? row.run.repository : row._tag === 'Task' ? row.task.repository : row._tag === 'Review' ? row.agent.repository : row.skip.repository
+  const repository = row._tag === 'Routine'
+    ? row.run.repository
+    : row._tag === 'Task'
+      ? row.task.repository
+      : row._tag === 'Review'
+        ? row.agent.repository
+        : row.skip.repository
   if (range.repository !== undefined && repository !== range.repository)
     return false
   if (range.routine !== undefined && (row._tag !== 'Routine' || row.run.name !== range.routine))
@@ -135,10 +156,16 @@ export function historyRowBadge(row: HistoryRow): CardBadge {
     case 'Review': return {
       label: row.agent.outcome._tag.toUpperCase(),
       tone: reviewOutcomeTone(row.agent),
-      confidence: row.agent.outcome._tag === 'Ready' ? row.agent.outcome.confidence : undefined,
+      confidence: row.agent.outcome._tag === 'Ready'
+        ? row.agent.outcome.confidence
+        : undefined,
       uppercase: true,
     }
-    case 'Task': return { label: row.task.state._tag, tone: taskStateTone(row.task), uppercase: false }
+    case 'Task': return {
+      label: row.task.state._tag,
+      tone: taskStateTone(row.task),
+      uppercase: false,
+    }
     // The confidence is the decision. A rule skip has none, and the badge says
     // so by carrying the word alone.
     case 'TriageSkip': return {
@@ -149,7 +176,13 @@ export function historyRowBadge(row: HistoryRow): CardBadge {
     }
     case 'Routine': {
       const presentation = routineRunPresentation(row.run)
-      return { label: presentation.label, tone: presentation.tone === 'primary' ? 'neutral' : presentation.tone, uppercase: false }
+      return {
+        label: presentation.label,
+        tone: presentation.tone === 'primary'
+          ? 'neutral'
+          : presentation.tone,
+        uppercase: false,
+      }
     }
   }
 }
@@ -188,7 +221,9 @@ export function feedbackTone(verdict: FeedbackVerdict): 'success' | 'warning' | 
 }
 
 export function feedbackLabel(verdict: FeedbackVerdict): string {
-  return verdict === 'WrongDirection' ? 'Wrong direction' : verdict
+  return verdict === 'WrongDirection'
+    ? 'Wrong direction'
+    : verdict
 }
 
 export function directionTone(status: 'Aligned' | 'Reconsider' | 'Misaligned'): 'success' | 'warning' | 'error' {
@@ -247,7 +282,9 @@ export function gateRows(agent: ReviewAgent): GateRow[] {
 /** The canonical comment this Review run published, when a Publication succeeded. */
 export function reviewCommentUrl(agent: ReviewAgent): string | undefined {
   const published = agent.publications.find(publication => publication.result._tag === 'Published')
-  return published?.result._tag === 'Published' ? published.result.url : undefined
+  return published?.result._tag === 'Published'
+    ? published.result.url
+    : undefined
 }
 
 /** Where Open on GitHub goes. A Routine run has no Item, so it opens its tracking issue or its repository. */
@@ -258,7 +295,9 @@ export function historyRowUrl(row: HistoryRow, snapshot: DashboardSnapshot): str
     case 'Task': return taskSubjectUrl(row.task)
     case 'Routine': {
       const routine = snapshot.routines.find(candidate => candidate.id === row.run.routineId)
-      return (routine === undefined ? undefined : routineTrackingUrl(routine)) ?? `https://github.com/${row.run.repository}`
+      return (routine === undefined
+        ? undefined
+        : routineTrackingUrl(routine)) ?? `https://github.com/${row.run.repository}`
     }
   }
 }

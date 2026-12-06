@@ -18,7 +18,11 @@ const {
 }>()
 
 const resolvedAlign = computed(() => numeric ? 'right' : align)
-const textAlign = computed(() => resolvedAlign.value === 'right' ? 'text-right' : resolvedAlign.value === 'center' ? 'text-center' : 'text-left')
+const textAlign = computed(() => resolvedAlign.value === 'right'
+  ? 'text-right'
+  : resolvedAlign.value === 'center'
+    ? 'text-center'
+    : 'text-left')
 const padClass = computed(() => noPadding ? '' : 'px-3')
 </script>
 

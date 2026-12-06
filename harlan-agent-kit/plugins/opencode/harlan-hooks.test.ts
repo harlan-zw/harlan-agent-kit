@@ -56,14 +56,37 @@ interface Hooks {
 async function loadPlugin(directory: string, hooks = hooksDirectory): Promise<Hooks> {
   process.env.HARLAN_AGENT_HOOKS_DIR = hooks
   const callbacks: Record<string, (event: any) => Promise<void>> = {}
-  await (harlanHooks as any).setup({ location: { directory }, tool: { hook: async (name: string, callback: (event: any) => Promise<void>) => {
-    callbacks[name] = callback
-  } } })
+  await (harlanHooks as any).setup({
+    location: { directory },
+    tool: {
+      hook: async (name: string, callback: (event: any) => Promise<void>) => {
+        callbacks[name] = callback
+      },
+    },
+  })
   return {
-    'tool.execute.before': async (input, output) => callbacks['execute.before']!({ ...input, tool: input.tool === 'bash' ? 'shell' : input.tool, input: output.args }),
+    'tool.execute.before': async (input, output) => callbacks['execute.before']!({
+      ...input,
+      tool: input.tool === 'bash'
+        ? 'shell'
+        : input.tool,
+      input: output.args,
+    }),
     'tool.execute.after': async (input, output) => {
-      const result = { content: [{ type: 'text', text: output?.output ?? '' }] }
-      const event = { ...input, tool: input.tool === 'bash' ? 'shell' : input.tool, input: input.args, status: 'completed', result }
+      const result = {
+        content: [
+          { type: 'text', text: output?.output ?? '' },
+        ],
+      }
+      const event = {
+        ...input,
+        tool: input.tool === 'bash'
+          ? 'shell'
+          : input.tool,
+        input: input.args,
+        status: 'completed',
+        result,
+      }
       await callbacks['execute.after']!(event)
       if (output)
         output.output = event.result.content.map(part => part.text).join('\n')
@@ -182,7 +205,9 @@ describe('tool.execute.before', () => {
     await expect(runShellHook('git worktree add ../copy feature')).rejects.toThrow(/Use wt/)
     vi.unstubAllEnvs()
     const lines = readFileSync(hitLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    expect(lines).toEqual([expect.objectContaining({ hook: 'wt-only.sh', decision: 'deny', surface: 'opencode' })])
+    expect(lines).toEqual([
+      expect.objectContaining({ hook: 'wt-only.sh', decision: 'deny', surface: 'opencode' }),
+    ])
   })
 
   it('logs a rewrite once and logs nothing for an allowed command', async () => {
@@ -191,7 +216,9 @@ describe('tool.execute.before', () => {
     expect(() => readFileSync(hitLog, 'utf8')).toThrow()
     await expect(runShellHook('npm install')).resolves.toBe('pnpm install')
     const lines = readFileSync(hitLog, 'utf8').trim().split('\n').map(line => JSON.parse(line))
-    expect(lines).toEqual([expect.objectContaining({ hook: 'pnpm-only.sh', decision: 'rewrite', surface: 'opencode' })])
+    expect(lines).toEqual([
+      expect.objectContaining({ hook: 'pnpm-only.sh', decision: 'rewrite', surface: 'opencode' }),
+    ])
   })
 
   it('runs every PreToolUse Bash hook the manifest registers', async () => {
@@ -215,11 +242,22 @@ describe('tool.execute.before', () => {
     chmodSync(hook, 0o755)
 
     writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({
-      // eslint-disable-next-line no-template-curly-in-string -- the manifest stores this placeholder literally
-      hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/slow-deny.sh', timeout: 5 }] }] },
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              // eslint-disable-next-line no-template-curly-in-string -- the manifest stores this placeholder literally
+              { type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/slow-deny.sh', timeout: 5 },
+            ],
+          },
+        ],
+      },
     }))
     const plugin = await loadPlugin(workingDirectory, join(root, 'hooks'))
-    await expect(plugin['tool.execute.before']({ tool: 'bash' }, { args: { command: 'ls' } })).rejects.toThrow(/slow guard/)
+    await expect(plugin['tool.execute.before']({ tool: 'bash' }, {
+      args: { command: 'ls' },
+    })).rejects.toThrow(/slow guard/)
     rmSync(root, { recursive: true, force: true })
   })
 
@@ -239,7 +277,10 @@ describe('tool.execute.after', () => {
   it('lints the written file', async () => {
     const project = projectWithRecordingEslint()
     const plugin = await loadPlugin(project.directory)
-    await plugin['tool.execute.after']({ tool: 'write', args: { filePath: 'src/index.ts' } })
+    await plugin['tool.execute.after']({
+      tool: 'write',
+      args: { filePath: 'src/index.ts' },
+    })
     expect(readFileSync(project.log, 'utf8')).toMatch(/src\/index\.ts --fix/)
     rmSync(project.directory, { recursive: true, force: true })
   })
@@ -247,7 +288,10 @@ describe('tool.execute.after', () => {
   it('ignores a tool that wrote no file', async () => {
     const project = projectWithRecordingEslint()
     const plugin = await loadPlugin(project.directory)
-    await plugin['tool.execute.after']({ tool: 'bash', args: { command: 'ls' } })
+    await plugin['tool.execute.after']({
+      tool: 'bash',
+      args: { command: 'ls' },
+    })
     expect(() => readFileSync(project.log, 'utf8')).toThrow()
     rmSync(project.directory, { recursive: true, force: true })
   })
@@ -256,14 +300,22 @@ describe('tool.execute.after', () => {
     const command = `harlan-missing-${randomUUID()}`
     const plugin = await loadPlugin(workingDirectory)
     const output = { title: 'bash', output: `bash: ${command}: command not found`, metadata: {} }
-    await plugin['tool.execute.after']({ tool: 'bash', sessionID: randomUUID(), args: { command } }, output)
+    await plugin['tool.execute.after']({
+      tool: 'bash',
+      sessionID: randomUUID(),
+      args: { command },
+    }, output)
     expect(output.output).toContain(`\`${command}\` is not installed`)
   })
 
   it('leaves shell output without a known failure alone', async () => {
     const plugin = await loadPlugin(workingDirectory)
     const output = { title: 'bash', output: 'src', metadata: {} }
-    await plugin['tool.execute.after']({ tool: 'bash', sessionID: randomUUID(), args: { command: 'ls' } }, output)
+    await plugin['tool.execute.after']({
+      tool: 'bash',
+      sessionID: randomUUID(),
+      args: { command: 'ls' },
+    }, output)
     expect(output.output).toBe('src')
   })
 })

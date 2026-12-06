@@ -56,27 +56,77 @@ async function main(): Promise<void> {
   mkdirSync(cache, { recursive: true })
   const output = mkdtempSync(resolve(cache, 'build-'))
   process.stdout.write(`Building pinned source in ${output}\n`)
-  for (const [name, pin] of [['web', pins.web], ['native', pins.native]] as const) {
+  for (const [name, pin] of [
+    ['web', pins.web],
+    ['native', pins.native],
+  ] as const) {
     const source = archive(pin.archive, pin.sha256, path => githubArchive(pin.repository, pin.commit, path))
     const directory = resolve(output, name)
     mkdirSync(directory)
-    command('tar', ['-xzf', source, '--strip-components=1', '-C', directory], packageRoot)
+    command('tar', [
+      '-xzf',
+      source,
+      '--strip-components=1',
+      '-C',
+      directory,
+    ], packageRoot)
   }
-  const zigArchive = archive(pins.zig.archive, pins.zig.sha256, path => command('curl', ['-fL', `https://ziglang.org/download/${pins.zig.version}/zig-x86_64-linux-${pins.zig.version}.tar.xz`, '-o', path], packageRoot))
+  const zigArchive = archive(pins.zig.archive, pins.zig.sha256, path => command('curl', [
+    '-fL',
+    `https://ziglang.org/download/${pins.zig.version}/zig-x86_64-linux-${pins.zig.version}.tar.xz`,
+    '-o',
+    path,
+  ], packageRoot))
   const toolchain = resolve(output, `zig-x86_64-linux-${pins.zig.version}`)
   command('tar', ['-xJf', zigArchive, '-C', output], packageRoot)
   const web = resolve(output, 'web')
   const native = resolve(output, 'native')
-  command('patch', ['-p1', '--batch', '-i', resolve(web, 'patches/ghostty-wasm-api.patch')], native)
-  command('patch', ['-p1', '--batch', '-i', resolve(packageRoot, 'patches/native.patch')], native)
-  command('patch', ['-p1', '--batch', '-i', resolve(packageRoot, 'patches/wrapper.patch')], web)
-  command(resolve(toolchain, 'zig'), ['build', 'lib-vt', '-Dtarget=wasm32-freestanding', '-Doptimize=ReleaseSmall'], native)
+  command('patch', [
+    '-p1',
+    '--batch',
+    '-i',
+    resolve(web, 'patches/ghostty-wasm-api.patch'),
+  ], native)
+  command('patch', [
+    '-p1',
+    '--batch',
+    '-i',
+    resolve(packageRoot, 'patches/native.patch'),
+  ], native)
+  command('patch', [
+    '-p1',
+    '--batch',
+    '-i',
+    resolve(packageRoot, 'patches/wrapper.patch'),
+  ], web)
+  command(resolve(toolchain, 'zig'), [
+    'build',
+    'lib-vt',
+    '-Dtarget=wasm32-freestanding',
+    '-Doptimize=ReleaseSmall',
+  ], native)
   const wasm = resolve(native, 'zig-out/bin/ghostty-vt.wasm')
   if (digest(wasm) !== artifactDigests['ghostty-vt.wasm'])
     throw new Error('Compiled Ghostty WASM differs from the verified artifact.')
   writeFileSync(resolve(output, 'ghostty-vt.wasm'), readFileSync(wasm))
-  await build({ entryPoints: [resolve(web, 'lib/index.ts')], bundle: true, format: 'esm', platform: 'browser', minifyWhitespace: true, outfile: resolve(output, 'ghostty-web.js') })
-  await build({ stdin: { contents: `export { CanvasRenderer } from './lib/renderer.ts'; export { Key, KeyAction, Mods } from './lib/types.ts'; export { KEY_MAP as browserKeyMap } from './lib/input-handler.ts';`, resolveDir: web, sourcefile: 'browser-entry.ts' }, bundle: true, format: 'esm', platform: 'browser', minifyWhitespace: true, outfile: resolve(output, 'browser.js') })
+  await build({
+    entryPoints: [
+      resolve(web, 'lib/index.ts'),
+    ],
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    minifyWhitespace: true,
+    outfile: resolve(output, 'ghostty-web.js'),
+  })
+  await build({
+    stdin: { contents: `export { CanvasRenderer } from './lib/renderer.ts'; export { Key, KeyAction, Mods } from './lib/types.ts'; export { KEY_MAP as browserKeyMap } from './lib/input-handler.ts';`, resolveDir: web, sourcefile: 'browser-entry.ts' },
+    bundle: true,
+    format: 'esm',
+    platform: 'browser',
+    minifyWhitespace: true,
+    outfile: resolve(output, 'browser.js'),
+  })
   // Package declarations come from the matching published version, with additive repair methods.
   const declarationPath = resolve(dirname(fileURLToPath(import.meta.resolve('ghostty-web'))), 'index.d.ts')
   const published: unknown = JSON.parse(readFileSync(resolve(dirname(declarationPath), '../package.json'), 'utf8'))
@@ -104,6 +154,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+  process.stderr.write(`${error instanceof Error
+    ? error.message
+    : String(error)}\n`)
   process.exitCode = 1
 })

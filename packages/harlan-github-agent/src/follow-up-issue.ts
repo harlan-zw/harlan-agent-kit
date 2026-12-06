@@ -75,10 +75,14 @@ export function followUpIssue(input: { repository: string, pullRequestNumber: nu
     title: title(finding.summary),
     marker,
     body: [
-      `The Review of #${input.pullRequestNumber} found this follow-up${location === '' ? '' : ` in ${location}`} at ${commitLink(input.repository, input.headSha)}. Impact \`${finding.impact}/100\`.`,
+      `The Review of #${input.pullRequestNumber} found this follow-up${location === ''
+        ? ''
+        : ` in ${location}`} at ${commitLink(input.repository, input.headSha)}. Impact \`${finding.impact}/100\`.`,
       '',
       cleanText(finding.details.proof),
-      ...(action === '' ? [] : ['', `**Fix:** ${action}`]),
+      ...(action === ''
+        ? []
+        : ['', `**Fix:** ${action}`]),
       '',
       marker,
       '',
@@ -91,12 +95,32 @@ export function followUpIssue(input: { repository: string, pullRequestNumber: nu
 export function mergedFollowUpsIssue(input: { repository: string, pullRequestNumber: number, headSha: string, findings: readonly LoggedReviewFinding[] }): FollowUpIssue {
   const marker = mergedFollowUpsMarker(input.pullRequestNumber, input.headSha)
   const above = [`#${input.pullRequestNumber} merged with these follow-ups not fixed. None blocked merge.`, '']
-  const below = ['', `The Review read ${commitLink(input.repository, input.headSha)}.`, '', marker, '', automatedDisclosure({ kind: 'issue' })]
+  const below = [
+    '',
+    `The Review read ${commitLink(input.repository, input.headSha)}.`,
+    '',
+    marker,
+    '',
+    automatedDisclosure({ kind: 'issue' }),
+  ]
   // Issue triage reads this without the threads, so each row keeps its proof and fix.
-  const fitted = fitFollowUpRows(input.repository, input.headSha, input.findings, followUpBudget([...above, ...below]), 'Issue')
+  const fitted = fitFollowUpRows(input.repository, input.headSha, input.findings, followUpBudget([
+    ...above,
+    ...below,
+  ]), 'Issue')
   return {
     title: `Follow-ups from #${input.pullRequestNumber}`,
     marker,
-    body: [...above, ...fitted.rows.flatMap(({ lines }) => lines), ...(fitted.unlisted + fitted.proofsLeftOut === 0 ? [] : ['', ...fitNotes(fitted).filter(line => line !== '')]), ...below].join('\n'),
+    body: [
+      ...above,
+      ...fitted.rows.flatMap(({ lines }) => lines),
+      ...(fitted.unlisted + fitted.proofsLeftOut === 0
+        ? []
+        : [
+            '',
+            ...fitNotes(fitted).filter(line => line !== ''),
+          ]),
+      ...below,
+    ].join('\n'),
   }
 }

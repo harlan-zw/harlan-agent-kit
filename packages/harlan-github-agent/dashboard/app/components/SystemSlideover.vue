@@ -80,7 +80,9 @@ const routines = computed(() => {
     return {
       ...record,
       label: presentation.label,
-      tone: presentation.tone === 'primary' ? 'neutral' as const : presentation.tone,
+      tone: presentation.tone === 'primary'
+        ? 'neutral' as const
+        : presentation.tone,
       detail: presentation.detail,
       trackingUrl: routineTrackingUrl(record.routine),
       next: nextRoutineInstant(record.routine, from)?.toISOString() ?? null,
@@ -111,7 +113,9 @@ const memoryAdvice = computed(() => {
 })
 const overMemory = computed(() => slotLimits.value !== undefined && hogwildSlots.value !== undefined && hogwildSlots.value > slotLimits.value.hogwildMemoryMaximum)
 
-const hostStatus = computed(() => host.value._tag === 'Connected' ? host.value.status : undefined)
+const hostStatus = computed(() => host.value._tag === 'Connected'
+  ? host.value.status
+  : undefined)
 const desktopReport = computed(() => desktopState.value.report)
 const hogwildTasks = computed(() => hostTasks(snapshot.value, 'hogwild'))
 const desktopTasks = computed(() => hostTasks(snapshot.value, 'desktop'))
@@ -180,32 +184,121 @@ const healthEntries = computed(() => {
   const entries: Array<{ key: string, label: string, detail: string, target: string, tone: 'error' | 'warning', at: string | null }> = []
   if (incidents.value.length > 0) {
     const first = incidents.value[0]!
-    entries.push({ key: 'incidents', label: `${incidents.value.length} ${incidents.value.length === 1 ? 'Incident' : 'Incidents'}`, detail: first.message, target: 'system-incidents', tone: first.severity, at: first.lastSeenAt })
+    entries.push({
+      key: 'incidents',
+      label: `${incidents.value.length} ${incidents.value.length === 1
+        ? 'Incident'
+        : 'Incidents'}`,
+      detail: first.message,
+      target: 'system-incidents',
+      tone: first.severity,
+      at: first.lastSeenAt,
+    })
   }
-  if (snapshot.value.repairRecoveryCandidates.length > 0)
-    entries.push({ key: 'repair', label: 'Repair recovery', detail: `${snapshot.value.repairRecoveryCandidates.length} retained ${snapshot.value.repairRecoveryCandidates.length === 1 ? 'Repair needs' : 'Repairs need'} inspection.`, target: 'system-repair-recovery', tone: 'error', at: null })
-  if (snapshot.value.serviceUpdate._tag === 'Unavailable')
-    entries.push({ key: 'update', label: 'Service update unavailable', detail: snapshot.value.serviceUpdate.reason, target: 'system-service', tone: 'warning', at: snapshot.value.serviceUpdate.checkedAt })
-  if (snapshot.value.desktop?.connected && !snapshot.value.desktop.current)
-    entries.push({ key: 'desktop', label: 'Desktop update required', detail: desktopState.value.detail, target: 'system-desktop', tone: 'warning', at: null })
-  if (pulldBridge.value && pulldBridge.value.tone === 'warning')
-    entries.push({ key: 'pulld-bridge', label: `Pulld Bridge: ${pulldBridge.value.label}`, detail: pulldBridge.value.detail ?? 'Check pulld-bridge.service on Hogwild.', target: 'system-pulld-bridge', tone: 'warning', at: pulldBridge.value.checkedAt })
-  for (const notice of circuits.value)
-    entries.push({ key: notice.text, label: 'Agent provider', detail: notice.text, target: 'system-capacity', tone: 'warning', at: null })
-  if (snapshot.value.agentStart._tag !== 'Available')
-    entries.push({ key: 'start', label: 'Agents cannot start', detail: snapshot.value.agentStart._tag === 'Paused' ? 'Paused. Resume from the header.' : snapshot.value.agentStart._tag === 'ReserveReached' ? 'Reserve reached. Check Capacity.' : 'Check Capacity and Service settings.', target: snapshot.value.agentStart._tag === 'RestartRequested' ? 'system-service' : 'system-capacity', tone: 'warning', at: null })
-  if (host.value._tag === 'Stale' || host.value._tag === 'Unavailable')
-    entries.push({ key: 'host', label: 'Host data unavailable', detail: host.value._tag === 'Stale' ? 'Host updates stopped. Counts and service states are unavailable.' : host.value.reason, target: 'system-host', tone: 'warning', at: host.value._tag === 'Stale' ? new Date(host.value.updatedAt).toISOString() : null })
+  if (snapshot.value.repairRecoveryCandidates.length > 0) {
+    entries.push({
+      key: 'repair',
+      label: 'Repair recovery',
+      detail: `${snapshot.value.repairRecoveryCandidates.length} retained ${snapshot.value.repairRecoveryCandidates.length === 1
+        ? 'Repair needs'
+        : 'Repairs need'} inspection.`,
+      target: 'system-repair-recovery',
+      tone: 'error',
+      at: null,
+    })
+  }
+  if (snapshot.value.serviceUpdate._tag === 'Unavailable') {
+    entries.push({
+      key: 'update',
+      label: 'Service update unavailable',
+      detail: snapshot.value.serviceUpdate.reason,
+      target: 'system-service',
+      tone: 'warning',
+      at: snapshot.value.serviceUpdate.checkedAt,
+    })
+  }
+  if (snapshot.value.desktop?.connected && !snapshot.value.desktop.current) {
+    entries.push({
+      key: 'desktop',
+      label: 'Desktop update required',
+      detail: desktopState.value.detail,
+      target: 'system-desktop',
+      tone: 'warning',
+      at: null,
+    })
+  }
+  if (pulldBridge.value && pulldBridge.value.tone === 'warning') {
+    entries.push({
+      key: 'pulld-bridge',
+      label: `Pulld Bridge: ${pulldBridge.value.label}`,
+      detail: pulldBridge.value.detail ?? 'Check pulld-bridge.service on Hogwild.',
+      target: 'system-pulld-bridge',
+      tone: 'warning',
+      at: pulldBridge.value.checkedAt,
+    })
+  }
+  for (const notice of circuits.value) {
+    entries.push({
+      key: notice.text,
+      label: 'Agent provider',
+      detail: notice.text,
+      target: 'system-capacity',
+      tone: 'warning',
+      at: null,
+    })
+  }
+  if (snapshot.value.agentStart._tag !== 'Available') {
+    entries.push({
+      key: 'start',
+      label: 'Agents cannot start',
+      detail: snapshot.value.agentStart._tag === 'Paused'
+        ? 'Paused. Resume from the header.'
+        : snapshot.value.agentStart._tag === 'ReserveReached'
+          ? 'Reserve reached. Check Capacity.'
+          : 'Check Capacity and Service settings.',
+      target: snapshot.value.agentStart._tag === 'RestartRequested'
+        ? 'system-service'
+        : 'system-capacity',
+      tone: 'warning',
+      at: null,
+    })
+  }
+  if (host.value._tag === 'Stale' || host.value._tag === 'Unavailable') {
+    entries.push({
+      key: 'host',
+      label: 'Host data unavailable',
+      detail: host.value._tag === 'Stale'
+        ? 'Host updates stopped. Counts and service states are unavailable.'
+        : host.value.reason,
+      target: 'system-host',
+      tone: 'warning',
+      at: host.value._tag === 'Stale'
+        ? new Date(host.value.updatedAt).toISOString()
+        : null,
+    })
+  }
   for (const service of hostStatus.value?.services ?? []) {
-    if (service.state._tag !== 'Active')
-      entries.push({ key: service.name, label: service.name, detail: `Service state: ${service.state._tag}. Check Host details.`, target: 'system-host', tone: 'warning', at: new Date(hostStatus.value!.updatedAt).toISOString() })
+    if (service.state._tag !== 'Active') {
+      entries.push({
+        key: service.name,
+        label: service.name,
+        detail: `Service state: ${service.state._tag}. Check Host details.`,
+        target: 'system-host',
+        tone: 'warning',
+        at: new Date(hostStatus.value!.updatedAt).toISOString(),
+      })
+    }
   }
   return entries.sort((a, b) => Number(a.tone === 'warning') - Number(b.tone === 'warning'))
 })
 
 function activityLine(item: AgentActivityItem): string {
   switch (item._tag) {
-    case 'Command': return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${item.output.length > 0 ? `\n${item.output}` : ''}`
+    case 'Command': return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0
+      ? ` (exit ${item.exitCode})`
+      : ''}${item.output.length > 0
+      ? `\n${item.output}`
+      : ''}`
     case 'FileChange': return `edited ${item.changes.map(change => change.path).join(', ')}`
     case 'Progress': return item.text
     case 'Reasoning': return item.text

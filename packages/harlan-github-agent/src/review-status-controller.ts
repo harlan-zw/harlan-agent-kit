@@ -99,7 +99,9 @@ async function publishExistingReviewLabel(
   const stamped = await options.github.stampAgentLabel(
     command.repositoryMapping,
     command.pullRequestNumber,
-    existing.value.label === 'PENDING' ? reviewVerdictLabel('PENDING') : existing.value.label,
+    existing.value.label === 'PENDING'
+      ? reviewVerdictLabel('PENDING')
+      : existing.value.label,
     signal,
     () => authorizeWrite(options, command),
   )
@@ -265,7 +267,9 @@ export async function publishClaimedReviewStatus(
 
   // The check run mirrors the comment, so it writes last and gates nothing.
   // Its failure reaches a person through the mirror's report instead.
-  const checkRun = options.checkRuns === undefined ? null : reviewCheckRunUpdate(command, options.now().toISOString())
+  const checkRun = options.checkRuns === undefined
+    ? null
+    : reviewCheckRunUpdate(command, options.now().toISOString())
   if (options.checkRuns !== undefined && checkRun !== null) {
     const checkRunAuthority = authorizeWrite(options, command)
     if (checkRunAuthority._tag === 'Err')
@@ -401,10 +405,16 @@ export function createReviewStatusController(options: ReviewStatusControllerOpti
         expectedHeadSha: task.pullRequest.headSha,
         body,
         desiredOutcome,
-        ...(reviewRunId === undefined ? {} : { reviewRunId }),
-        ...(gates === undefined ? {} : { gates }),
+        ...(reviewRunId === undefined
+          ? {}
+          : { reviewRunId }),
+        ...(gates === undefined
+          ? {}
+          : { gates }),
       })
-      return staged._tag === 'Rejected' ? err(staged.reason) : ok({ commandId: staged.commandId })
+      return staged._tag === 'Rejected'
+        ? err(staged.reason)
+        : ok({ commandId: staged.commandId })
     },
     async publishRepair(task, signal) {
       const published = await publishStatus(
@@ -414,7 +424,9 @@ export function createReviewStatusController(options: ReviewStatusControllerOpti
         true,
         signal,
       )
-      return published._tag === 'Err' ? published : ok(undefined)
+      return published._tag === 'Err'
+        ? published
+        : ok(undefined)
     },
   }
 }

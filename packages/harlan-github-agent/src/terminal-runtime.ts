@@ -49,7 +49,9 @@ export async function createTerminalRuntime(
       process.execPath,
       lockEntry,
     ],
-    { stdio: ['pipe', 'pipe', 'inherit'] },
+    {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    },
   )
   await new Promise<void>((resolve, reject) => {
     child.stdout.once('data', data =>
@@ -110,7 +112,9 @@ export async function createTerminalRuntime(
       log: (message, cause) =>
         console.error(
           message,
-          cause instanceof Error ? cause.message : String(cause),
+          cause instanceof Error
+            ? cause.message
+            : String(cause),
         ),
       active: () => active,
     })
@@ -119,17 +123,31 @@ export async function createTerminalRuntime(
       active: () => active,
       origin: config.origin,
       staticDirectory: config.staticDirectory,
-      ...(config.origins ? { origins: config.origins } : {}),
-      ...(config.authorize ? { authorize: config.authorize } : {}),
-      ...(config.browserAuth ? { browserAuth: config.browserAuth } : {}),
-      ...(config.publicBrowserAuth ? { publicBrowserAuth: config.publicBrowserAuth } : {}),
-      ...(config.diff ? { diff: config.diff } : {}),
-      ...(config.observer ? { observer: config.observer } : {}),
+      ...(config.origins
+        ? { origins: config.origins }
+        : {}),
+      ...(config.authorize
+        ? { authorize: config.authorize }
+        : {}),
+      ...(config.browserAuth
+        ? { browserAuth: config.browserAuth }
+        : {}),
+      ...(config.publicBrowserAuth
+        ? { publicBrowserAuth: config.publicBrowserAuth }
+        : {}),
+      ...(config.diff
+        ? { diff: config.diff }
+        : {}),
+      ...(config.observer
+        ? { observer: config.observer }
+        : {}),
       now: Date.now,
       log: (message, cause) =>
         console.error(
           message,
-          cause instanceof Error ? cause.message : String(cause),
+          cause instanceof Error
+            ? cause.message
+            : String(cause),
         ),
     })
     ownershipLost = () => {
@@ -147,7 +165,10 @@ export async function createTerminalRuntime(
       routes,
       async close() {
         active = false
-        await Promise.all([manager.close(), routes.close()])
+        await Promise.all([
+          manager.close(),
+          routes.close(),
+        ])
         const released
           = child.exitCode !== null
             ? Promise.resolve()

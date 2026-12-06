@@ -30,7 +30,11 @@ function flagTakesValue(flag: string, definitions: ArgumentDefinitions): boolean
       continue
     if (key === name || camelCase(key) === camelCase(name))
       return true
-    const aliases = definition.alias === undefined ? [] : Array.isArray(definition.alias) ? definition.alias : [definition.alias]
+    const aliases = definition.alias === undefined
+      ? []
+      : Array.isArray(definition.alias)
+        ? definition.alias
+        : [definition.alias]
     if (aliases.includes(name))
       return true
   }

@@ -40,7 +40,9 @@ export function resolveAgentStartState(input: {
   const capacities = new Map(input.providerCapacities.map(entry => [entry.provider, entry]))
   const order = input.agentSelection._tag === 'Automatic'
     ? input.agentSelection.order
-    : input.agentSelection._tag === 'Pinned' ? [input.agentSelection.provider] : [input.agentProfile?.provider ?? input.providerCapacities[0]?.provider].filter((provider): provider is AgentProviderName => provider !== undefined)
+    : input.agentSelection._tag === 'Pinned'
+      ? [input.agentSelection.provider]
+      : [input.agentProfile?.provider ?? input.providerCapacities[0]?.provider].filter((provider): provider is AgentProviderName => provider !== undefined)
   const selected = order.map(provider => capacities.get(provider))
   if (selected.some(entry => entry !== undefined && hasSpendableCapacity(entry.capacity, entry.reservePercent)))
     return { _tag: 'Available' }
@@ -92,7 +94,9 @@ export function agentStartBlockedReason(input: {
     return null
   const order = new Set<AgentProviderName>(input.agentSelection._tag === 'Automatic'
     ? input.agentSelection.order
-    : input.agentSelection._tag === 'Pinned' ? [input.agentSelection.provider] : input.providerCapacities.map(entry => entry.provider))
+    : input.agentSelection._tag === 'Pinned'
+      ? [input.agentSelection.provider]
+      : input.providerCapacities.map(entry => entry.provider))
   const detail = input.providerCapacities
     .filter(entry => order.has(entry.provider))
     .map((entry) => {
@@ -103,9 +107,13 @@ export function agentStartBlockedReason(input: {
         return `${entry.provider} publishes no limit`
       return `${entry.provider} used ${entry.capacity.usedPercent.toFixed(1)}% and reserves ${entry.reservePercent}%, resetting ${entry.capacity.resetsAt}`
     })
-  const tasks = input.queuedTasks === 1 ? '1 queued Task' : `${input.queuedTasks} queued Tasks`
+  const tasks = input.queuedTasks === 1
+    ? '1 queued Task'
+    : `${input.queuedTasks} queued Tasks`
   const head = input.startState._tag === 'ReserveReached'
     ? `Every Agent provider reached its Reserve, so ${tasks} cannot start.`
     : `No Agent provider reported spendable capacity, so ${tasks} cannot start.`
-  return detail.length === 0 ? head : `${head} ${detail.join('. ')}.`
+  return detail.length === 0
+    ? head
+    : `${head} ${detail.join('. ')}.`
 }

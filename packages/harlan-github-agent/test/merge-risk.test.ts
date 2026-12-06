@@ -11,14 +11,24 @@ const policy: MergeRiskPolicy = {
 }
 
 function file(path: string, overrides: Partial<PullRequestFile> = {}): PullRequestFile {
-  return { additions: 5, deletions: 2, path, previousFilename: null, status: 'modified', ...overrides }
+  return {
+    additions: 5,
+    deletions: 2,
+    path,
+    previousFilename: null,
+    status: 'modified',
+    ...overrides,
+  }
 }
 
 describe('the deterministic floor', () => {
   it('requires review when a test rename crosses the configured scope', () => {
     const result = evaluateMergeRiskFloor([
       file('packages/a/test/a.test.ts', { status: 'renamed', previousFilename: 'packages/b/test/a.test.ts' }),
-    ], { ...policy, containedPaths: ['packages/a/**'] })
+    ], {
+      ...policy,
+      containedPaths: ['packages/a/**'],
+    })
     expect(result.risk._tag).toBe('Reviewable')
   })
 
@@ -30,52 +40,96 @@ describe('the deterministic floor', () => {
   })
 
   it('contains an ordinary small change', () => {
-    expect(mergeRiskFloor([file('src/engine.ts')], policy)._tag).toBe('Contained')
+    expect(mergeRiskFloor([
+      file('src/engine.ts'),
+    ], policy)._tag).toBe('Contained')
   })
 
   it('never contains a file an agent reads as instructions', () => {
-    for (const path of ['CLAUDE.md', 'skills/pr/SKILL.md', 'AGENTS.md', '.github/workflows/test.yml', '.claude/settings.json']) {
-      const risk = mergeRiskFloor([file(path)], policy)
+    for (const path of [
+      'CLAUDE.md',
+      'skills/pr/SKILL.md',
+      'AGENTS.md',
+      '.github/workflows/test.yml',
+      '.claude/settings.json',
+    ]) {
+      const risk = mergeRiskFloor([
+        file(path),
+      ], policy)
       expect(risk._tag, path).toBe('Sensitive')
     }
   })
 
   it('never contains a Protected path', () => {
-    for (const path of ['CODEOWNERS', 'docs/CODEOWNERS', '.gitattributes', '.gitmodules', 'REVIEW.md']) {
-      const risk = mergeRiskFloor([file(path)], policy)
+    for (const path of [
+      'CODEOWNERS',
+      'docs/CODEOWNERS',
+      '.gitattributes',
+      '.gitmodules',
+      'REVIEW.md',
+    ]) {
+      const risk = mergeRiskFloor([
+        file(path),
+      ], policy)
       expect(risk._tag, path).toBe('Sensitive')
     }
   })
 
   it('never contains a rename away from agent instructions', () => {
-    const risk = mergeRiskFloor([file('NOTES.md', { previousFilename: 'CLAUDE.md', status: 'renamed' })], policy)
+    const risk = mergeRiskFloor([
+      file('NOTES.md', { previousFilename: 'CLAUDE.md', status: 'renamed' }),
+    ], policy)
     expect(risk).toEqual({ _tag: 'Sensitive', reason: '`CLAUDE.md` is read as instructions by an agent.' })
   })
 
   it('names a CI workflow as one, not as agent instructions', () => {
     for (const path of ['.github/workflows/deploy-cloudflare.yml', '.github/actions/setup/action.yml']) {
-      expect(mergeRiskFloor([file(path)], policy), path).toEqual({ _tag: 'Sensitive', reason: `\`${path}\` runs in CI.` })
+      expect(mergeRiskFloor([
+        file(path),
+      ], policy), path).toEqual({ _tag: 'Sensitive', reason: `\`${path}\` runs in CI.` })
     }
-    expect(mergeRiskFloor([file('.github/copilot-instructions.md')], policy))
+    expect(mergeRiskFloor([
+      file('.github/copilot-instructions.md'),
+    ], policy))
       .toEqual({ _tag: 'Sensitive', reason: '`.github/copilot-instructions.md` is read as instructions by an agent.' })
   })
 
   it('quotes the path a Protected path or sensitive path reason names', () => {
-    expect(mergeRiskFloor([file('.gitattributes')], policy)).toEqual({ _tag: 'Sensitive', reason: '`.gitattributes` is a Protected path.' })
-    expect(mergeRiskFloor([file('migrations/001.sql')], { ...policy, sensitivePaths: ['migrations/**'] }))
+    expect(mergeRiskFloor([
+      file('.gitattributes'),
+    ], policy)).toEqual({ _tag: 'Sensitive', reason: '`.gitattributes` is a Protected path.' })
+    expect(mergeRiskFloor([
+      file('migrations/001.sql'),
+    ], {
+      ...policy,
+      sensitivePaths: ['migrations/**'],
+    }))
       .toEqual({ _tag: 'Sensitive', reason: '`migrations/001.sql` is a sensitive path for this repository.' })
-    expect(mergeRiskFloor([file('.env.example', { status: 'removed' })], policy))
+    expect(mergeRiskFloor([
+      file('.env.example', { status: 'removed' }),
+    ], policy))
       .toEqual({ _tag: 'Reviewable', reason: '`.env.example` is removed, so something outside the diff may still reference it.' })
   })
 
   it('holds the instruction floor even when a repository allows the path', () => {
     // The repository cannot opt out of this one by widening its own globs.
-    const permissive = { ...policy, containedPaths: ['**'], sensitivePaths: [] }
-    expect(mergeRiskFloor([file('CLAUDE.md')], permissive)._tag).toBe('Sensitive')
+    const permissive = {
+      ...policy,
+      containedPaths: ['**'],
+      sensitivePaths: [],
+    }
+    expect(mergeRiskFloor([
+      file('CLAUDE.md'),
+    ], permissive)._tag).toBe('Sensitive')
   })
 
   it('marks a repository-named sensitive path Sensitive', () => {
-    const risk = mergeRiskFloor([file('src/db/migrations/001.sql')], { ...policy, sensitivePaths: ['**/migrations/**'] })
+    const risk = mergeRiskFloor([
+      file('src/db/migrations/001.sql'),
+    ], {
+      ...policy,
+      sensitivePaths: ['**/migrations/**'],
+    })
     expect(risk._tag).toBe('Sensitive')
   })
 
@@ -88,27 +142,45 @@ describe('the deterministic floor', () => {
   })
 
   it('refuses a pull request larger than the line limit', () => {
-    const risk = mergeRiskFloor([file('src/a.ts', { additions: 400, deletions: 0 })], policy)
+    const risk = mergeRiskFloor([
+      file('src/a.ts', { additions: 400, deletions: 0 }),
+    ], policy)
     expect(risk._tag).toBe('Reviewable')
     if (risk._tag === 'Reviewable')
       expect(risk.reason).toContain('400 lines')
   })
 
   it('refuses a delete or a rename, because a caller outside the diff may still reference it', () => {
-    expect(mergeRiskFloor([file('src/a.ts', { status: 'removed' })], policy)._tag).toBe('Reviewable')
-    expect(mergeRiskFloor([file('src/b.ts', { status: 'renamed', previousFilename: 'src/a.ts' })], policy)._tag).toBe('Reviewable')
+    expect(mergeRiskFloor([
+      file('src/a.ts', { status: 'removed' }),
+    ], policy)._tag).toBe('Reviewable')
+    expect(mergeRiskFloor([
+      file('src/b.ts', { status: 'renamed', previousFilename: 'src/a.ts' }),
+    ], policy)._tag).toBe('Reviewable')
   })
 
   it('refuses a path outside the allowlist when the repository sets one', () => {
-    const scoped = { ...policy, containedPaths: ['src/**', 'test/**'] }
-    expect(mergeRiskFloor([file('src/a.ts')], scoped)._tag).toBe('Contained')
-    expect(mergeRiskFloor([file('scripts/deploy.sh')], scoped)._tag).toBe('Reviewable')
+    const scoped = {
+      ...policy,
+      containedPaths: ['src/**', 'test/**'],
+    }
+    expect(mergeRiskFloor([
+      file('src/a.ts'),
+    ], scoped)._tag).toBe('Contained')
+    expect(mergeRiskFloor([
+      file('scripts/deploy.sh'),
+    ], scoped)._tag).toBe('Reviewable')
   })
 
   it('refuses a change with no test beside it when the repository asks for one', () => {
     const strict = { ...policy, requireTestChange: true }
-    expect(mergeRiskFloor([file('src/a.ts')], strict)._tag).toBe('Reviewable')
-    expect(mergeRiskFloor([file('src/a.ts'), file('test/a.test.ts')], strict)._tag).toBe('Contained')
+    expect(mergeRiskFloor([
+      file('src/a.ts'),
+    ], strict)._tag).toBe('Reviewable')
+    expect(mergeRiskFloor([
+      file('src/a.ts'),
+      file('test/a.test.ts'),
+    ], strict)._tag).toBe('Contained')
   })
 
   it('refuses an empty pull request rather than containing it', () => {
@@ -132,14 +204,22 @@ describe('the deterministic floor', () => {
 
   it('catches renames from production into test/ and renames away from sensitive paths', () => {
     const renamedToTest = evaluateMergeRiskFloor([
-      file('test/auth.test.ts', { previousFilename: 'src/auth.ts', status: 'renamed', additions: 5, deletions: 5 }),
+      file('test/auth.test.ts', {
+        previousFilename: 'src/auth.ts',
+        status: 'renamed',
+        additions: 5,
+        deletions: 5,
+      }),
     ], policy)
     expect(renamedToTest.risk._tag).toBe('Reviewable')
     expect(renamedToTest.prodFiles).toBe(1)
 
     const renamedSensitive = evaluateMergeRiskFloor([
       file('docs/old.sql', { previousFilename: 'migrations/001.sql', status: 'renamed' }),
-    ], { ...policy, sensitivePaths: ['migrations/**'] })
+    ], {
+      ...policy,
+      sensitivePaths: ['migrations/**'],
+    })
     expect(renamedSensitive.risk).toEqual({
       _tag: 'Sensitive',
       reason: '`migrations/001.sql` is a sensitive path for this repository.',
@@ -149,19 +229,30 @@ describe('the deterministic floor', () => {
 
   it('exempts pure prose changes from requireTestChange while still checking production files', () => {
     const strict = { ...policy, requireTestChange: true }
-    expect(mergeRiskFloor([file('README.md'), file('docs/guide.md')], strict)._tag).toBe('Contained')
-    expect(mergeRiskFloor([file('src/app.ts')], strict)._tag).toBe('Reviewable')
+    expect(mergeRiskFloor([
+      file('README.md'),
+      file('docs/guide.md'),
+    ], strict)._tag).toBe('Contained')
+    expect(mergeRiskFloor([
+      file('src/app.ts'),
+    ], strict)._tag).toBe('Reviewable')
   })
 
   it('caps Ease and blocks Contained when a pull request only deletes tests or has conflicts/binaries', () => {
-    const deletedTests = evaluateMergeRiskFloor([file('test/old.test.ts', { status: 'removed', additions: 0, deletions: 40 })], policy)
+    const deletedTests = evaluateMergeRiskFloor([
+      file('test/old.test.ts', { status: 'removed', additions: 0, deletions: 40 }),
+    ], policy)
     expect(deletedTests.risk._tag).toBe('Reviewable')
     expect(deletedTests.easeFloor).toBe(3)
 
-    const binary = evaluateMergeRiskFloor([file('assets/logo.png')], policy, { hasBinaryFiles: true })
+    const binary = evaluateMergeRiskFloor([
+      file('assets/logo.png'),
+    ], policy, { hasBinaryFiles: true })
     expect(binary.easeFloor).toBe(2)
 
-    const conflict = evaluateMergeRiskFloor([file('src/a.ts')], policy, { hasMergeConflicts: true })
+    const conflict = evaluateMergeRiskFloor([
+      file('src/a.ts'),
+    ], policy, { hasMergeConflicts: true })
     expect(conflict.easeFloor).toBe(0)
 
     const prodPlusRemovedTest = evaluateMergeRiskFloor([

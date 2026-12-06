@@ -4,7 +4,9 @@ import { promisify } from 'node:util'
 import { parseMaintenanceAuthority } from './maintenance-scope.ts'
 
 export function effectiveMaintenanceReserve(slots: number, paused: boolean): number {
-  return paused ? 0 : Math.min(1, slots)
+  return paused
+    ? 0
+    : Math.min(1, slots)
 }
 
 /** Aggregate shared memory and reservation counts from host-capacity status. Root diagnostics stay private. */
@@ -63,7 +65,11 @@ export async function setHostSlotPolicy(command: string, slots: number, reserve 
     throw new Error('Set a valid Agent slot count.')
   if (!Number.isSafeInteger(reserve) || (reserve !== 0 && reserve !== Math.min(1, slots)))
     throw new Error('Set a valid maintenance Reserve count.')
-  const result = await promisify(execFile)(command, ['policy', String(slots), String(reserve)], { timeout: 10000, maxBuffer: 1024 * 1024 })
+  const result = await promisify(execFile)(command, [
+    'policy',
+    String(slots),
+    String(reserve),
+  ], { timeout: 10000, maxBuffer: 1024 * 1024 })
   const value: unknown = JSON.parse(result.stdout)
   parseMaintenanceAuthority(value)
   const state = value as { policy: { agentSlots: number, maintenanceReserve: number } }

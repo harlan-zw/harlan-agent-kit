@@ -7,9 +7,26 @@ const emit = defineEmits<{ expanded: [value: boolean] }>()
 const pending = computed(() => tools.some(tool => tool.status === 'running'))
 const failed = computed(() => tools.filter(tool => tool.status === 'failed'))
 const openRows = ref(new Set<string>())
-const summary = computed(() => pending.value ? 'Running commands' : `${tools.length} ${tools.length === 1 ? 'activity' : 'activities'}`)
-const icons = { command: 'i-octicon-terminal-16', files: 'i-octicon-file-diff-16', reasoning: 'i-octicon-comment-16', search: 'i-octicon-search-16', failure: 'i-octicon-alert-16' }
-const statuses = { running: 'Running', passed: 'Passed', failed: 'Failed', finished: 'Finished', stopped: 'Stopped', interrupted: 'Interrupted' }
+const summary = computed(() => pending.value
+  ? 'Running commands'
+  : `${tools.length} ${tools.length === 1
+    ? 'activity'
+    : 'activities'}`)
+const icons = {
+  command: 'i-octicon-terminal-16',
+  files: 'i-octicon-file-diff-16',
+  reasoning: 'i-octicon-comment-16',
+  search: 'i-octicon-search-16',
+  failure: 'i-octicon-alert-16',
+}
+const statuses = {
+  running: 'Running',
+  passed: 'Passed',
+  failed: 'Failed',
+  finished: 'Finished',
+  stopped: 'Stopped',
+  interrupted: 'Interrupted',
+}
 
 function toggleRow(id: string): void {
   const next = new Set(openRows.value)

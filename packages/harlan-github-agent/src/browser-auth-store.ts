@@ -30,7 +30,15 @@ export function openBrowserAuthStore(path: string) {
     CREATE TABLE IF NOT EXISTS enrolments (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);`)
   database.prepare('INSERT OR IGNORE INTO account VALUES (1, ?)').run(randomBytes(32).toString('base64url'))
   function credentials(): BrowserCredential[] {
-    return database.prepare('SELECT * FROM credentials ORDER BY created').all().map(row => ({ id: String(row.id), label: String(row.label), credential: { ...JSON.parse(String(row.credential)), publicKey: Buffer.from(JSON.parse(String(row.credential)).publicKey, 'base64url') }, created: Number(row.created) }))
+    return database.prepare('SELECT * FROM credentials ORDER BY created').all().map(row => ({
+      id: String(row.id),
+      label: String(row.label),
+      credential: {
+        ...JSON.parse(String(row.credential)),
+        publicKey: Buffer.from(JSON.parse(String(row.credential)).publicKey, 'base64url'),
+      },
+      created: Number(row.created),
+    }))
   }
   return {
     userId: Buffer.from(String(database.prepare('SELECT user_id FROM account WHERE id=1').get()!.user_id), 'base64url'),
@@ -39,13 +47,23 @@ export function openBrowserAuthStore(path: string) {
     addCredential(value: BrowserCredential) {
       if (credentials().length >= 20)
         return false
-      return database.prepare('INSERT OR IGNORE INTO credentials VALUES (?, ?, ?, ?)').run(value.id, value.label, JSON.stringify({ ...value.credential, publicKey: Buffer.from(value.credential.publicKey).toString('base64url') }), value.created).changes === 1
+      return database.prepare('INSERT OR IGNORE INTO credentials VALUES (?, ?, ?, ?)').run(value.id, value.label, JSON.stringify({
+        ...value.credential,
+        publicKey: Buffer.from(value.credential.publicKey).toString('base64url'),
+      }), value.created).changes === 1
     },
     updateCounter(id: string, before: number, after: number) {
       const value = credentials().find(item => item.id === id)
       if (!value || value.credential.counter !== before)
         return false
-      return database.prepare('UPDATE credentials SET credential=? WHERE id=? AND credential=?').run(JSON.stringify({ ...value.credential, counter: after, publicKey: Buffer.from(value.credential.publicKey).toString('base64url') }), id, JSON.stringify({ ...value.credential, publicKey: Buffer.from(value.credential.publicKey).toString('base64url') })).changes === 1
+      return database.prepare('UPDATE credentials SET credential=? WHERE id=? AND credential=?').run(JSON.stringify({
+        ...value.credential,
+        counter: after,
+        publicKey: Buffer.from(value.credential.publicKey).toString('base64url'),
+      }), id, JSON.stringify({
+        ...value.credential,
+        publicKey: Buffer.from(value.credential.publicKey).toString('base64url'),
+      })).changes === 1
     },
     removeCredential(id: string, minimumRemaining = 0) {
       database.exec('BEGIN IMMEDIATE')
@@ -73,7 +91,17 @@ export function openBrowserAuthStore(path: string) {
     },
     consume(hash: string, ceremony: BrowserChallenge['ceremony'], sessionHash: string | null, now: number): BrowserChallenge | null {
       const row = database.prepare('DELETE FROM challenges WHERE hash=? AND ceremony=? AND session_hash IS ? AND expires>? RETURNING *').get(hash, ceremony, sessionHash, now)
-      return row ? { hash: String(row.hash), challenge: String(row.challenge), ceremony, sessionHash, origin: String(row.origin), rpId: String(row.rp_id), expires: Number(row.expires) } : null
+      return row
+        ? {
+            hash: String(row.hash),
+            challenge: String(row.challenge),
+            ceremony,
+            sessionHash,
+            origin: String(row.origin),
+            rpId: String(row.rp_id),
+            expires: Number(row.expires),
+          }
+        : null
     },
     session(value: BrowserSession) {
       database.prepare('DELETE FROM sessions WHERE expires<=?').run(value.expires - 2592000000)
@@ -81,7 +109,15 @@ export function openBrowserAuthStore(path: string) {
     },
     sessionByHash(hash: string, now: number): BrowserSession | null {
       const row = database.prepare('SELECT * FROM sessions WHERE hash=? AND expires>?').get(hash, now)
-      return row ? { hash, credentialId: row.credential_id === null ? null : String(row.credential_id), expires: Number(row.expires) } : null
+      return row
+        ? {
+            hash,
+            credentialId: row.credential_id === null
+              ? null
+              : String(row.credential_id),
+            expires: Number(row.expires),
+          }
+        : null
     },
     revokeSession(hash: string) { database.prepare('DELETE FROM sessions WHERE hash=?').run(hash) },
     /** The host CLI and the Service open this file separately, so a pairing lives here, not in memory. */
@@ -101,7 +137,12 @@ export function openBrowserAuthStore(path: string) {
     },
     enrolmentByHash(hash: string, now: number): BrowserEnrolment | null {
       const row = database.prepare('SELECT * FROM enrolments WHERE hash=? AND expires>?').get(hash, now)
-      return row ? { hash, expires: Number(row.expires) } : null
+      return row
+        ? {
+            hash,
+            expires: Number(row.expires),
+          }
+        : null
     },
     revokeEnrolment(hash: string) { database.prepare('DELETE FROM enrolments WHERE hash=?').run(hash) },
     sessionsForCredential(id: string) { return database.prepare('SELECT hash FROM sessions WHERE credential_id=?').all(id).map(row => String(row.hash)) },

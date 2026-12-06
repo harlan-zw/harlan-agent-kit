@@ -41,7 +41,10 @@ export interface GitHubReadError {
  */
 function publicTitledBody<T>(guard: PublicTextGuard, target: PublicTextTarget, input: { title: string, body: string }, write: (fields: { title: string, body: string }) => Promise<T>, itemNumber?: (written: T) => number): Promise<T> {
   // A GitHub title occupies one line.
-  return publicFields(guard, target, { title: input.title.replaceAll(/[\r\n]/g, ' '), body: input.body }).send(write, itemNumber)
+  return publicFields(guard, target, {
+    title: input.title.replaceAll(/[\r\n]/g, ' '),
+    body: input.body,
+  }).send(write, itemNumber)
 }
 
 /** A listed Item whose complete detail is unavailable, never a closure. */
@@ -152,7 +155,12 @@ export function withPullRequestDiagram(body: string, diagram: { alt: string, url
   const disclosure = lines.findIndex(line => disclosureLine.test(line))
   if (disclosure === -1)
     return `${lines.join('\n')}\n\n${image}`
-  return [...lines.slice(0, disclosure), image, '', ...lines.slice(disclosure)].join('\n').replaceAll(/\n{3,}/g, '\n\n')
+  return [
+    ...lines.slice(0, disclosure),
+    image,
+    '',
+    ...lines.slice(disclosure),
+  ].join('\n').replaceAll(/\n{3,}/g, '\n\n')
 }
 
 function repositoryParts(repository: string): { owner: string, repo: string } {
@@ -165,7 +173,9 @@ function repositoryParts(repository: string): { owner: string, repo: string } {
 function errorStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('status' in error))
     return undefined
-  return typeof error.status === 'number' ? error.status : undefined
+  return typeof error.status === 'number'
+    ? error.status
+    : undefined
 }
 
 export function isAutomatedGitHubActor(
@@ -206,7 +216,11 @@ export function isIssueAtOrAfterCutoff(createdAt: string, cutoff: string): boole
 }
 
 function labelNames(labels: Array<string | { name?: string }>): string[] {
-  return labels.flatMap(label => typeof label === 'string' ? [label] : label.name === undefined ? [] : [label.name])
+  return labels.flatMap(label => typeof label === 'string'
+    ? [label]
+    : label.name === undefined
+      ? []
+      : [label.name])
 }
 
 type GitHubIssue = Awaited<ReturnType<Octokit['rest']['issues']['get']>>['data']
@@ -249,17 +263,21 @@ function issueItem(
         comment.user?.login === undefined || comment.body === undefined || comment.body === null
         || (comment.user.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
           ? []
-          : [{
-              id: comment.id,
-              author: comment.user.login,
-              body: comment.body,
-              updatedAt: comment.updated_at,
-            }]),
+          : [
+              {
+                id: comment.id,
+                author: comment.user.login,
+                body: comment.body,
+                updatedAt: comment.updated_at,
+              },
+            ]),
       labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
     }),
     repository: repository.github,
     number: issue.number,
-    state: issue.state === 'closed' ? 'closed' : 'open',
+    state: issue.state === 'closed'
+      ? 'closed'
+      : 'open',
     title: issue.title,
     author: issue.user?.login ?? 'ghost',
     url: issue.html_url,
@@ -283,7 +301,9 @@ function pullRequestItem(
     autoMerge: hasAutoMergeLabel(labels),
     repository: repository.github,
     number: pull.number,
-    state: pull.state === 'closed' ? 'closed' : 'open',
+    state: pull.state === 'closed'
+      ? 'closed'
+      : 'open',
     mergedAt: pull.merged_at,
     mergeCommitSha: pull.merge_commit_sha,
     title: pull.title,
@@ -301,7 +321,9 @@ function pullRequestItem(
     maintainerCanModify: pull.maintainer_can_modify ?? false,
     mergeState: pull.mergeable === false
       ? 'conflicting'
-      : pull.mergeable === true ? 'clean' : 'unknown',
+      : pull.mergeable === true
+        ? 'clean'
+        : 'unknown',
     purpose: pullRequestPurpose({
       actorLogin,
       authorLogin: pull.user?.login ?? 'ghost',
@@ -324,7 +346,9 @@ async function mapConcurrent<Input, Output>(
   const output: Array<Output | undefined> = Array.from({ length: values.length })
   let nextIndex = 0
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, async () => {
+  await Promise.all(Array.from({
+    length: Math.min(concurrency, values.length),
+  }, async () => {
     while (nextIndex < values.length) {
       const index = nextIndex
       nextIndex += 1
@@ -361,7 +385,11 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       // The spec is read at the default branch commit and never at a pull
       // request head. A pull request that could change the schedule could
       // schedule local agent work, so its head is never consulted.
@@ -386,15 +414,21 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           return ok({
             _tag: 'Present',
             specSha,
-            text: Buffer.from(data.content, data.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8'),
+            text: Buffer.from(data.content, data.encoding === 'base64'
+              ? 'base64'
+              : 'utf8').toString('utf8'),
           })
         })
         .catch((error: unknown): Result<RoutineSpecSource, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -403,14 +437,27 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      return octokit.value.rest.repos.getBranch({ owner, repo, branch, ...(signal === undefined ? {} : { request: { signal } }) })
+      return octokit.value.rest.repos.getBranch({
+        owner,
+        repo,
+        branch,
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
+      })
         .then(response => ok(response.data.protected))
         .catch((error: unknown): Result<boolean, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -425,15 +472,23 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
         state: 'open',
         head: `${owner}:${headRef}`,
         per_page: 1,
-        ...(signal === undefined ? {} : { request: { signal } }),
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
       })
         .then(response => ok(response.data.length > 0))
         .catch((error: unknown): Result<boolean, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -442,10 +497,25 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       return Promise.all([
-        octokit.value.rest.issues.get({ owner, repo, issue_number: number, ...request }),
-        octokit.value.paginate(octokit.value.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100, ...request }),
+        octokit.value.rest.issues.get({
+          owner,
+          repo,
+          issue_number: number,
+          ...request,
+        }),
+        octokit.value.paginate(octokit.value.rest.issues.listComments, {
+          owner,
+          repo,
+          issue_number: number,
+          per_page: 100,
+          ...request,
+        }),
       ]).then(([response, comments]) => {
         const labels = labelNames(response.data.labels)
         return ok(issueItem(
@@ -454,15 +524,25 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           comments,
           labels,
           serviceFiledIssue(repository, response.data, comments, labels, options),
-          isRoutineTrackingIssue({ repository: repository.github, account: repository.githubAccount, title: response.data.title, body: response.data.body, labels }),
+          isRoutineTrackingIssue({
+            repository: repository.github,
+            account: repository.githubAccount,
+            title: response.data.title,
+            body: response.data.body,
+            labels,
+          }),
           options.actorLogin(repository),
         ))
       }).catch((error: unknown): Result<GitHubIssueItem, GitHubReadError> => {
         const status = errorStatus(error)
         return err({
           repository: repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
     },
@@ -471,7 +551,16 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      return octokit.value.rest.pulls.get({ owner, repo, pull_number: number, ...(signal === undefined ? {} : { request: { signal } }) })
+      return octokit.value.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: number,
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
+      })
         .then(async (response) => {
           // A closed stacked pull request may outlive its deleted base branch.
           const baseSha = response.data.state === 'closed'
@@ -483,8 +572,12 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const status = errorStatus(error)
           return err({
             repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -499,7 +592,11 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
         sort: 'updated' as const,
         direction: 'desc' as const,
         per_page: 100,
-        ...(signal === undefined ? {} : { request: { signal } }),
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
       }
       return Promise.all([
         octokit.value.rest.issues.listCommentsForRepo(request),
@@ -512,7 +609,21 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const pullRequestNumber = Number(comment.issue_url.split('/').at(-1))
           return author === undefined || !Number.isSafeInteger(pullRequestNumber) || command === null
             ? []
-            : [{ author, commentId: comment.id, ...(command._tag === 'Change' ? { origin: 'ChangeRequest' as const, instruction: command.instruction } : { origin: command._tag === 'Stop' ? 'Stop' as const : 'Command' as const }), pullRequestNumber, updatedAt: comment.updated_at }]
+            : [
+                {
+                  author,
+                  commentId: comment.id,
+                  ...(command._tag === 'Change'
+                    ? { origin: 'ChangeRequest' as const, instruction: command.instruction }
+                    : {
+                        origin: command._tag === 'Stop'
+                          ? 'Stop' as const
+                          : 'Command' as const,
+                      }),
+                  pullRequestNumber,
+                  updatedAt: comment.updated_at,
+                },
+              ]
         }),
         // A reply whose thread root fell off this page is missed until the
         // root reappears; the next Review still reads it from its snapshot.
@@ -532,21 +643,41 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
         const status = errorStatus(error)
         return err({
           repository: repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
     },
     listOpenItems: async (repository, signal) => {
       const { owner, repo } = repositoryParts(repository.github)
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       const octokit = await client(repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
 
       const request = Promise.all([
-        octokit.value.paginate(octokit.value.rest.issues.listForRepo, { owner, repo, state: 'open', per_page: 100, ...requestOptions }),
-        octokit.value.paginate(octokit.value.rest.pulls.list, { owner, repo, state: 'open', per_page: 100, ...requestOptions }),
+        octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
+          owner,
+          repo,
+          state: 'open',
+          per_page: 100,
+          ...requestOptions,
+        }),
+        octokit.value.paginate(octokit.value.rest.pulls.list, {
+          owner,
+          repo,
+          state: 'open',
+          per_page: 100,
+          ...requestOptions,
+        }),
       ]).then(async ([issueRows, pullRows]) => {
         const baseShas = new Map<string, Promise<string>>()
         const baseShaFor = (branch: string): Promise<string> => {
@@ -578,7 +709,9 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             }
             if (!isIssueAtOrAfterCutoff(issue.created_at, options.issueCutoff))
               return []
-            return [{ issue, labels, routineTracking }]
+            return [
+              { issue, labels, routineTracking },
+            ]
           })
         const issueSnapshots = await mapConcurrent(eligibleIssueRows, 4, async ({ issue, labels, routineTracking }) => {
           const comments = await octokit.value.paginate(octokit.value.rest.issues.listComments, {
@@ -597,8 +730,19 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           type: pull.user?.type,
         }, { kind: 'pull_request', allowedAuthors: repository.writablePullRequestAuthors }))
         const pullRequests = await mapConcurrent(eligiblePullRows, 4, (pull): Promise<GitHubOpenItemObservation> => Promise.allSettled([
-          octokit.value.rest.pulls.get({ owner, repo, pull_number: pull.number, ...requestOptions }).then(response => response.data),
-          octokit.value.paginate(octokit.value.rest.issues.listComments, { owner, repo, issue_number: pull.number, per_page: 100, ...requestOptions }),
+          octokit.value.rest.pulls.get({
+            owner,
+            repo,
+            pull_number: pull.number,
+            ...requestOptions,
+          }).then(response => response.data),
+          octokit.value.paginate(octokit.value.rest.issues.listComments, {
+            owner,
+            repo,
+            issue_number: pull.number,
+            per_page: 100,
+            ...requestOptions,
+          }),
         ]).then(async ([detailRead, commentsRead]): Promise<GitHubItem> => {
           // A faster 404 must not hide a concurrent authorization or server
           // failure. Both parallel reads must settle before quarantine.
@@ -617,12 +761,14 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             priorAutomatedReview: priorAutomatedReviewForHead(comments.flatMap(comment =>
               comment.body === undefined || comment.body === null || comment.user?.login === undefined
                 ? []
-                : [{
-                    authorAssociation: comment.author_association,
-                    authorLogin: comment.user.login,
-                    body: comment.body,
-                    url: comment.html_url,
-                  }]), detail.head.sha, options.actorLogin(repository), baseSha),
+                : [
+                    {
+                      authorAssociation: comment.author_association,
+                      authorLogin: comment.user.login,
+                      body: comment.body,
+                      url: comment.html_url,
+                    },
+                  ]), detail.head.sha, options.actorLogin(repository), baseSha),
           }
         }).catch((error: unknown): GitHubUnavailableItem => {
           // GitHub can list an open pull request while its exact read is
@@ -633,11 +779,20 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             kind: 'unavailable',
             itemKind: 'pull_request',
             number: pull.number,
-            error: { repository: repository.github, status: 404, message: error instanceof Error ? error.message : 'GitHub request failed.' },
+            error: {
+              repository: repository.github,
+              status: 404,
+              message: error instanceof Error
+                ? error.message
+                : 'GitHub request failed.',
+            },
           }
         }))
 
-        return [...issues, ...pullRequests]
+        return [
+          ...issues,
+          ...pullRequests,
+        ]
       })
 
       return request
@@ -646,8 +801,12 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
           const status = errorStatus(error)
           return err({
             repository: repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -731,7 +890,9 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
         token: credential.value.token,
         tokens: options.tokens,
         userAgent: options.userAgent ?? 'harlan-github-agent/0.0.0',
-        ...(assertRequest === undefined ? {} : { assertRequest }),
+        ...(assertRequest === undefined
+          ? {}
+          : { assertRequest }),
       })
     return ok(client)
   }
@@ -741,7 +902,11 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
     const octokit = await itemWriteClient(input.repository.github, signal)
     if (octokit._tag === 'Err')
       return octokit
-    const requestOptions = signal === undefined ? {} : { request: { signal } }
+    const requestOptions = signal === undefined
+      ? {}
+      : {
+          request: { signal },
+        }
     return octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
       owner,
       repo,
@@ -752,14 +917,20 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       .then((rows): Result<{ number: number, url: string } | null, GitHubReadError> => {
         const row = rows.find(row =>
           row.state === 'open' && row.pull_request === undefined && typeof row.body === 'string' && row.body.includes(input.marker))
-        return ok(row === undefined ? null : { number: row.number, url: row.html_url })
+        return ok(row === undefined
+          ? null
+          : { number: row.number, url: row.html_url })
       })
       .catch((error: unknown): Result<{ number: number, url: string } | null, GitHubReadError> => {
         const status = errorStatus(error)
         return err({
           repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
   }
@@ -775,17 +946,32 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       state: 'open',
       labels: FOLLOW_UP_ISSUE_LABEL,
       per_page: 100,
-      ...(signal === undefined ? {} : { request: { signal } }),
+      ...(signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }),
     })
       .then((rows): Result<MarkedIssue[], GitHubReadError> => ok(rows
         .filter(row => row.state === 'open' && row.pull_request === undefined && typeof row.body === 'string' && row.body.includes(input.marker))
-        .map(row => ({ number: row.number, url: row.html_url, title: row.title, body: row.body ?? null, authorLogin: row.user?.login ?? 'ghost', labels: labelNames(row.labels) }))))
+        .map(row => ({
+          number: row.number,
+          url: row.html_url,
+          title: row.title,
+          body: row.body ?? null,
+          authorLogin: row.user?.login ?? 'ghost',
+          labels: labelNames(row.labels),
+        }))))
       .catch((error: unknown): Result<MarkedIssue[], GitHubReadError> => {
         const status = errorStatus(error)
         return err({
           repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
   }
@@ -797,9 +983,30 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const client = await itemWriteClient(input.repository.github, signal)
       if (client._tag === 'Err')
         return client
-      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: input.issueNumber, writer: 'issue' }, { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) }, fields => client.value.rest.issues.update({ owner, repo, issue_number: input.issueNumber, ...fields, ...(signal === undefined ? {} : { request: { signal } }) })).then(() => ok(undefined)).catch((error: unknown): Result<void, GitHubReadError> => {
+      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: input.issueNumber, writer: 'issue' }, {
+        title: input.title,
+        body: githubAccountBody(input.body, input.repository.githubAccount),
+      }, fields => client.value.rest.issues.update({
+        owner,
+        repo,
+        issue_number: input.issueNumber,
+        ...fields,
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
+      })).then(() => ok(undefined)).catch((error: unknown): Result<void, GitHubReadError> => {
         const status = errorStatus(error)
-        return err({ repository: input.repository.github, message: error instanceof Error ? error.message : 'GitHub refused the report update.', ...(status === undefined ? {} : { status }) })
+        return err({
+          repository: input.repository.github,
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub refused the report update.',
+          ...(status === undefined
+            ? {}
+            : { status }),
+        })
       })
     },
     async createIssue(input, signal, authorize) {
@@ -813,22 +1020,37 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const octokit = await itemWriteClient(input.repository.github, signal, assertRequest)
       if (octokit._tag === 'Err')
         return octokit
-      const request = signal === undefined ? {} : { request: { signal } }
-      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: null, writer: 'issue' }, { title: input.title, body: githubAccountBody(input.body, input.repository.githubAccount) }, (fields) => {
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
+      return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: null, writer: 'issue' }, {
+        title: input.title,
+        body: githubAccountBody(input.body, input.repository.githubAccount),
+      }, (fields) => {
         assertRequest()
         return octokit.value.rest.issues.create({
           owner,
           repo,
           ...fields,
-          ...(input.labels === undefined ? {} : { labels: [...input.labels] }),
+          ...(input.labels === undefined
+            ? {}
+            : {
+                labels: [...input.labels],
+              }),
           ...request,
         })
       }, response => response.data.number).then(response => ok({ number: response.data.number, url: response.data.html_url })).catch((error: unknown): Result<{ number: number, url: string }, GitHubReadError> => {
         const status = errorStatus(error)
         return err({
           repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub refused the issue.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub refused the issue.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
     },
@@ -843,27 +1065,42 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
           repo,
           issue_number: input.issueNumber,
           body,
-          ...(signal === undefined ? {} : { request: { signal } }),
+          ...(signal === undefined
+            ? {}
+            : {
+                request: { signal },
+              }),
         }))
         .then(response => ok({ id: response.data.id }))
         .catch((error: unknown): Result<{ id: number }, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: input.repository.github,
-            message: error instanceof Error ? error.message : 'GitHub refused the comment.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub refused the comment.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
 
-    findOpenIssueByFingerprint: async (input, signal) => findOpenIssueByMarker({ repository: input.repository, marker: candidateFingerprintMarker(input.fingerprint) }, signal),
+    findOpenIssueByFingerprint: async (input, signal) => findOpenIssueByMarker({
+      repository: input.repository,
+      marker: candidateFingerprintMarker(input.fingerprint),
+    }, signal),
     findOpenIssueByMarker,
     async findRoutineTrackingIssue(input, signal) {
       const { owner, repo } = repositoryParts(input.repository.github)
       const octokit = await itemWriteClient(input.repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       return octokit.value.paginate(octokit.value.rest.issues.listForRepo, {
         owner,
         repo,
@@ -878,18 +1115,26 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
             title: row.title,
             body: row.body,
             labels: labelNames(row.labels),
-          }) && row.labels.some(label => (typeof label === 'string' ? label : label.name) === `routine:${input.routineName}`)
+          }) && row.labels.some(label => (typeof label === 'string'
+            ? label
+            : label.name) === `routine:${input.routineName}`)
           && (input.runId === undefined
             ? !row.body?.startsWith('<!-- routine-run:')
             : row.body?.startsWith(`<!-- routine-run: ${input.runId} -->\n`)))
-          return ok(row === undefined ? null : { number: row.number, url: row.html_url })
+          return ok(row === undefined
+            ? null
+            : { number: row.number, url: row.html_url })
         })
         .catch((error: unknown): Result<{ number: number, url: string } | null, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: input.repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -898,7 +1143,11 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       const octokit = await itemWriteClient(input.repository.github, signal)
       if (octokit._tag === 'Err')
         return octokit
-      const requestOptions = signal === undefined ? {} : { request: { signal } }
+      const requestOptions = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       return octokit.value.paginate(octokit.value.rest.issues.listComments, {
         owner,
         repo,
@@ -908,14 +1157,20 @@ export function createGitHubIssuePublisher(options: GitHubBodyPublisherOptions):
       })
         .then((rows): Result<{ id: number } | null, GitHubReadError> => {
           const row = rows.find(row => typeof row.body === 'string' && row.body.includes(input.marker))
-          return ok(row === undefined ? null : { id: row.id })
+          return ok(row === undefined
+            ? null
+            : { id: row.id })
         })
         .catch((error: unknown): Result<{ id: number } | null, GitHubReadError> => {
           const status = errorStatus(error)
           return err({
             repository: input.repository.github,
-            message: error instanceof Error ? error.message : 'GitHub request failed.',
-            ...(status === undefined ? {} : { status }),
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub request failed.',
+            ...(status === undefined
+              ? {}
+              : { status }),
           })
         })
     },
@@ -938,12 +1193,21 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           tokens: options.tokens,
           userAgent: options.userAgent ?? 'harlan-github-agent/0.0.0',
         })
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       const applyLabels = async (pullRequestNumber: number): Promise<void> => {
         if (input.labels === undefined || input.labels.length === 0)
           return
         for (const label of input.labels) {
-          await octokit.rest.issues.createLabel({ owner, repo, ...label, ...request })
+          await octokit.rest.issues.createLabel({
+            owner,
+            repo,
+            ...label,
+            ...request,
+          })
             .catch((error: unknown) => {
               if (errorStatus(error) !== 422)
                 throw error
@@ -960,10 +1224,18 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
       // The picture is worth an upload, never a refusal: a description without
       // it still says why the change exists, and the evidence names the reason.
       const attachDiagram = async (): Promise<{ body: string, diagram: PullRequestDiagramOutcome }> => {
-        if (input.diagram === undefined)
-          return { body: input.body, diagram: { _tag: 'None' } }
-        if (options.uploadAsset === undefined)
-          return { body: input.body, diagram: { _tag: 'Skipped', reason: 'No asset uploader is configured.' } }
+        if (input.diagram === undefined) {
+          return {
+            body: input.body,
+            diagram: { _tag: 'None' },
+          }
+        }
+        if (options.uploadAsset === undefined) {
+          return {
+            body: input.body,
+            diagram: { _tag: 'Skipped', reason: 'No asset uploader is configured.' },
+          }
+        }
         const picture = input.diagram
         const uploadAsset = options.uploadAsset
         // The repository read is part of the picture too, so a transient
@@ -977,14 +1249,22 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           }, signal))
           .then((uploaded): { body: string, diagram: PullRequestDiagramOutcome } => {
             return uploaded._tag === 'Err'
-              ? { body: input.body, diagram: { _tag: 'Skipped', reason: uploaded.error } }
-              : { body: withPullRequestDiagram(input.body, { alt: picture.alt, url: uploaded.value }), diagram: { _tag: 'Attached', url: uploaded.value } }
+              ? {
+                  body: input.body,
+                  diagram: { _tag: 'Skipped', reason: uploaded.error },
+                }
+              : {
+                  body: withPullRequestDiagram(input.body, { alt: picture.alt, url: uploaded.value }),
+                  diagram: { _tag: 'Attached', url: uploaded.value },
+                }
           })
           .catch((error: unknown): { body: string, diagram: PullRequestDiagramOutcome } => ({
             body: input.body,
             diagram: {
               _tag: 'Skipped',
-              reason: `could not read the repository for the diagram upload: ${error instanceof Error ? error.message : 'GitHub request failed.'}`,
+              reason: `could not read the repository for the diagram upload: ${error instanceof Error
+                ? error.message
+                : 'GitHub request failed.'}`,
             },
           }))
       }
@@ -1006,7 +1286,11 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
         }
         if (existing !== undefined) {
           await applyLabels(existing.number)
-          return ok({ number: existing.number, url: existing.html_url, diagram: { _tag: 'None' } })
+          return ok({
+            number: existing.number,
+            url: existing.html_url,
+            diagram: { _tag: 'None' },
+          })
         }
         if (response.data.length > 0) {
           return err({
@@ -1037,8 +1321,12 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
         const status = errorStatus(error)
         return err({
           repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       })
     },
@@ -1089,7 +1377,11 @@ function refusedBecauseNothingToWaitFor(message: string): boolean {
 }
 
 function graphqlMergeMethod(method: AutoMergeMethod): 'MERGE' | 'REBASE' | 'SQUASH' {
-  return method === 'rebase' ? 'REBASE' : method === 'squash' ? 'SQUASH' : 'MERGE'
+  return method === 'rebase'
+    ? 'REBASE'
+    : method === 'squash'
+      ? 'SQUASH'
+      : 'MERGE'
 }
 
 const enableAutoMergeMutation = `
@@ -1142,12 +1434,23 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
         userAgent: options.userAgent ?? 'harlan-github-agent/0.0.0',
       })
       const { owner, repo } = repositoryParts(mapping.github)
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       const failure = (error: unknown): Result<never, GitHubReadError> => err({
         repository: mapping.github,
-        message: error instanceof Error ? error.message : 'GitHub could not retarget the stack.',
+        message: error instanceof Error
+          ? error.message
+          : 'GitHub could not retarget the stack.',
       })
-      const current = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+      const current = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: input.number,
+        ...request,
+      })
         .then(response => ok(response.data))
         .catch(failure)
       if (current._tag === 'Err')
@@ -1155,7 +1458,14 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
       const pullRequest = current.value
       if (autoMergePullRequestRefusal(mapping, input.expectedHeadSha, input.expectedBaseRef, pullRequest) !== null)
         return ok(false)
-      const parents = await octokit.rest.pulls.list({ owner, repo, head: `${owner}:${input.expectedBaseRef}`, state: 'all', per_page: 100, ...request })
+      const parents = await octokit.rest.pulls.list({
+        owner,
+        repo,
+        head: `${owner}:${input.expectedBaseRef}`,
+        state: 'all',
+        per_page: 100,
+        ...request,
+      })
         .then(response => ok(response.data))
         .catch(failure)
       if (parents._tag === 'Err')
@@ -1165,7 +1475,12 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
         && parent.head.repo?.full_name.toLowerCase() === mapping.github.toLowerCase())
       if (!integrated)
         return ok(false)
-      const latest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+      const latest = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: input.number,
+        ...request,
+      })
         .then(response => ok(response.data))
         .catch(failure)
       if (latest._tag === 'Err')
@@ -1178,7 +1493,13 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
       const authorization = input.authorize(hasAutoMergeLabel(labelNames(latest.value.labels)))
       if (authorization._tag === 'Err')
         return err({ repository: mapping.github, message: authorization.error })
-      return octokit.rest.pulls.update({ owner, repo, pull_number: input.number, base: mapping.defaultBranch, ...request })
+      return octokit.rest.pulls.update({
+        owner,
+        repo,
+        pull_number: input.number,
+        base: mapping.defaultBranch,
+        ...request,
+      })
         .then(response => response.data.base.ref === mapping.defaultBranch
           ? ok(true)
           : err({ repository: mapping.github, message: 'GitHub did not confirm the new stack base.' }))
@@ -1198,13 +1519,21 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
           tokens: options.tokens,
           userAgent: options.userAgent ?? 'harlan-github-agent/0.0.0',
         })
-      const request = signal === undefined ? {} : { request: { signal } }
+      const request = signal === undefined
+        ? {}
+        : {
+            request: { signal },
+          }
       const failure = (error: unknown): Result<never, GitHubReadError> => {
         const status = errorStatus(error)
         return err({
           repository: input.repository.github,
-          message: error instanceof Error ? error.message : 'GitHub request failed.',
-          ...(status === undefined ? {} : { status }),
+          message: error instanceof Error
+            ? error.message
+            : 'GitHub request failed.',
+          ...(status === undefined
+            ? {}
+            : { status }),
         })
       }
 
@@ -1217,7 +1546,12 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
        * head that moved after the review can still never be merged here.
        */
       const mergeNow = async (): Promise<Result<MergeHandoff, GitHubReadError>> => {
-        const latest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+        const latest = await octokit.rest.pulls.get({
+          owner,
+          repo,
+          pull_number: input.number,
+          ...request,
+        })
           .then(response => ok(response.data))
           .catch(failure)
         if (latest._tag === 'Err')
@@ -1242,7 +1576,12 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
           .catch(failure)
       }
 
-      const pullRequest = await octokit.rest.pulls.get({ owner, repo, pull_number: input.number, ...request })
+      const pullRequest = await octokit.rest.pulls.get({
+        owner,
+        repo,
+        pull_number: input.number,
+        ...request,
+      })
         .then(response => ok(response.data))
         .catch(failure)
       if (pullRequest._tag === 'Err')
@@ -1266,10 +1605,14 @@ export function createGitHubPullRequestMerger(options: GitHubPullRequestPublishe
       })
         .then((): Result<MergeHandoff, GitHubReadError> => ok({ _tag: 'AutoMergeEnabled' }))
         .catch((error: unknown) => {
-          const message = error instanceof Error ? error.message : 'GitHub request failed.'
+          const message = error instanceof Error
+            ? error.message
+            : 'GitHub request failed.'
           if (/(?:^|\n\s*-\s*)Auto merge is not allowed for this repository\.?$/i.test(message.trim()))
             return ok({ _tag: 'RepositoryAutoMergeDisabled' })
-          return refusedBecauseNothingToWaitFor(message) ? mergeNow() : failure(error)
+          return refusedBecauseNothingToWaitFor(message)
+            ? mergeNow()
+            : failure(error)
         })
     },
   }

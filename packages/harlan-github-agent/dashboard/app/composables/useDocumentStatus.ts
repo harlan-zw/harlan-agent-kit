@@ -25,7 +25,9 @@ export function useDocumentStatus() {
 
   useHead({
     htmlAttrs: { lang: 'en' },
-    link: [{ rel: 'icon', type: 'image/svg+xml', href: faviconHref }],
+    link: [
+      { rel: 'icon', type: 'image/svg+xml', href: faviconHref },
+    ],
   })
 
   return { title }

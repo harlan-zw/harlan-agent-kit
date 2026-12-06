@@ -22,7 +22,13 @@ function screenKey(session: TerminalSession) {
 }
 function cacheScreen(session: TerminalSession, screen: TerminalScreen) {
   const entries = Object.entries(screens.value).filter(([key]) => key !== screenKey(session)).slice(-9)
-  screens.value = Object.fromEntries([...entries, [screenKey(session), markRaw(screen)]])
+  screens.value = Object.fromEntries([
+    ...entries,
+    [
+      screenKey(session),
+      markRaw(screen),
+    ],
+  ])
 }
 interface TerminalMemory {
   submission: TerminalSubmission
@@ -64,12 +70,19 @@ const projectVisits = useStorage<unknown>(`agent-terminal-project-visits:${capab
 const storedLayout = useStorage<unknown>(`agent-terminal-layout:${capabilities.hostId}`, emptyTerminalLayout(), undefined, { initOnMounted: true })
 const layout = computed(() => {
   const parsed = parseTerminalLayout(storedLayout.value)
-  return parsed._tag === 'Ok' ? parsed.value : emptyTerminalLayout()
+  return parsed._tag === 'Ok'
+    ? parsed.value
+    : emptyTerminalLayout()
 })
-const projectId = computed({ get: () => layout.value.projectId, set: (value) => {
-  storedLayout.value = { ...layout.value, projectId: value }
-} })
-const projectLayout = computed(() => Object.hasOwn(layout.value.projects, projectId.value) ? layout.value.projects[projectId.value]! : emptyTerminalProjectLayout())
+const projectId = computed({
+  get: () => layout.value.projectId,
+  set: (value) => {
+    storedLayout.value = { ...layout.value, projectId: value }
+  },
+})
+const projectLayout = computed(() => Object.hasOwn(layout.value.projects, projectId.value)
+  ? layout.value.projects[projectId.value]!
+  : emptyTerminalProjectLayout())
 const narrow = useMediaQuery('(max-width: 1023px)')
 const projectsOpen = ref(false)
 const launchOpen = ref(false)
@@ -104,14 +117,22 @@ const selected = computed(() => sessions.value.find(session => session.id === se
 const tabSessions = computed(() => projectLayout.value.tabs.map(id => sessions.value.find(session => session.id === id)).filter((session): session is TerminalSession => session !== undefined))
 const visibleSessions = computed(() => {
   const view = projectLayout.value.view
-  const ids = view._tag === 'Empty' ? [] : view._tag === 'Single' || narrow.value ? [selectedId.value] : [view.left, view.right]
+  const ids = view._tag === 'Empty'
+    ? []
+    : view._tag === 'Single' || narrow.value
+      ? [selectedId.value]
+      : [view.left, view.right]
   return ids.map(id => sessions.value.find(session => session.id === id)).filter((session): session is TerminalSession => session !== undefined)
 })
 function sessionLabel(session: TerminalSession) {
   return `${providerNames[session.provider]} ${new Date(session.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
 }
 function sessionState(session: TerminalSession) {
-  return session.state === 'Queued' ? 'Waiting to start' : session.state === 'Cancelled' ? 'Session cancelled.' : session.state
+  return session.state === 'Queued'
+    ? 'Waiting to start'
+    : session.state === 'Cancelled'
+      ? 'Session cancelled.'
+      : session.state
 }
 function projectSessions(id: string) {
   const query = filter.value.toLowerCase().trim()
@@ -129,9 +150,17 @@ const projectGroups = computed(() => terminalProjectGroups({
   selected: selected.value?.projectId ?? (launchOpen.value ? projectId.value : undefined),
 }))
 function rememberProject(id: string) {
-  const prior = typeof projectVisits.value === 'object' && projectVisits.value !== null ? projectVisits.value : {}
+  const prior = typeof projectVisits.value === 'object' && projectVisits.value !== null
+    ? projectVisits.value
+    : {}
   const entries = Object.entries(prior).filter(([key, at]) => key !== id && typeof at === 'number' && Number.isFinite(at)).toSorted((a, b) => Number(a[1]) - Number(b[1])).slice(-63)
-  projectVisits.value = Object.fromEntries([...entries, [id, Date.now()]])
+  projectVisits.value = Object.fromEntries([
+    ...entries,
+    [
+      id,
+      Date.now(),
+    ],
+  ])
 }
 const selectedProjectName = computed(() => displayProjects.value.find(project => project.id === projectId.value)?.name ?? 'Projects')
 const navigationVisible = computed(() => !narrow.value || projectsOpen.value || !selected.value)
@@ -143,10 +172,16 @@ const launchBlocked = computed(() => terminalLaunchBlocked(launchIntent.value, l
 const canStart = computed(() => !pending.value && !launchBlocked.value && capacity.value._tag === 'Available' && capacity.value.regular._tag !== 'Unavailable'
   && projects.value.some(project => project.id === projectId.value) && capabilities.providers[provider.value])
 const canForce = computed(() => !pending.value && terminalForceAvailable(capacity.value))
-const retryLaunch = computed(() => pending.value ? undefined : retainedTerminalLaunch(launchIntent.value, launchSelection.value))
-const retryForce = computed(() => forceConfirmation.value?._tag === 'New' ? retryLaunch.value?.mode === 'Force' : forceConfirmation.value?._tag === 'Waiting' && forceAttempts.has(forceConfirmation.value.id))
+const retryLaunch = computed(() => pending.value
+  ? undefined
+  : retainedTerminalLaunch(launchIntent.value, launchSelection.value))
+const retryForce = computed(() => forceConfirmation.value?._tag === 'New'
+  ? retryLaunch.value?.mode === 'Force'
+  : forceConfirmation.value?._tag === 'Waiting' && forceAttempts.has(forceConfirmation.value.id))
 const canConfirmForce = computed(() => !pending.value && (retryForce.value || (canForce.value && (forceConfirmation.value?._tag !== 'New' || canStart.value))))
-const forceTotal = computed(() => capacity.value._tag === 'Available' ? capacity.value.reservedGiB + 8 : 8)
+const forceTotal = computed(() => capacity.value._tag === 'Available'
+  ? capacity.value.reservedGiB + 8
+  : 8)
 const capacityReason = computed(() => loading.value
   ? 'Connecting to the terminal host.'
   : capacity.value._tag === 'Unavailable'
@@ -198,9 +233,21 @@ async function select(session: TerminalSession) {
   projectsOpen.value = false
   launchOpen.value = false
   diffOpen.value = false
-  const current = Object.hasOwn(layout.value.projects, session.projectId) ? layout.value.projects[session.projectId]! : emptyTerminalProjectLayout()
-  storedLayout.value = { ...layout.value, projectId: session.projectId, projects: { ...layout.value.projects, [session.projectId]: updateTerminalProjectLayout(current, { _tag: 'Open', sessionId: session.id }) } }
-  await navigateTo({ path: '/sessions', query: { terminal: session.id } }, { replace: true })
+  const current = Object.hasOwn(layout.value.projects, session.projectId)
+    ? layout.value.projects[session.projectId]!
+    : emptyTerminalProjectLayout()
+  storedLayout.value = {
+    ...layout.value,
+    projectId: session.projectId,
+    projects: {
+      ...layout.value.projects,
+      [session.projectId]: updateTerminalProjectLayout(current, { _tag: 'Open', sessionId: session.id }),
+    },
+  }
+  await navigateTo({
+    path: '/sessions',
+    query: { terminal: session.id },
+  }, { replace: true })
 }
 
 async function selectProject(id: string) {
@@ -209,7 +256,12 @@ async function selectProject(id: string) {
   projectId.value = id
   launchOpen.value = true
   diffOpen.value = false
-  await navigateTo({ path: '/sessions', query: selectedId.value ? { terminal: selectedId.value } : {} }, { replace: true })
+  await navigateTo({
+    path: '/sessions',
+    query: selectedId.value
+      ? { terminal: selectedId.value }
+      : {},
+  }, { replace: true })
 }
 
 async function prepareNew(session: TerminalSession, prompt = '') {
@@ -223,23 +275,56 @@ async function prepareNew(session: TerminalSession, prompt = '') {
 }
 
 async function closeTab(id: string) {
-  storedLayout.value = { ...layout.value, projects: { ...layout.value.projects, [projectId.value]: updateTerminalProjectLayout(projectLayout.value, { _tag: 'Close', sessionId: id }) } }
+  storedLayout.value = {
+    ...layout.value,
+    projects: {
+      ...layout.value.projects,
+      [projectId.value]: updateTerminalProjectLayout(projectLayout.value, { _tag: 'Close', sessionId: id }),
+    },
+  }
   if (!selectedId.value)
     diffOpen.value = false
-  await navigateTo({ path: '/sessions', query: selectedId.value ? { terminal: selectedId.value } : {} }, { replace: true })
+  await navigateTo({
+    path: '/sessions',
+    query: selectedId.value
+      ? { terminal: selectedId.value }
+      : {},
+  }, { replace: true })
 }
 
 function split() {
-  storedLayout.value = { ...layout.value, projects: { ...layout.value.projects, [projectId.value]: updateTerminalProjectLayout(projectLayout.value, { _tag: projectLayout.value.view._tag === 'Split' ? 'Unsplit' : 'Split' }) } }
+  storedLayout.value = {
+    ...layout.value,
+    projects: {
+      ...layout.value.projects,
+      [projectId.value]: updateTerminalProjectLayout(projectLayout.value, {
+        _tag: projectLayout.value.view._tag === 'Split'
+          ? 'Unsplit'
+          : 'Split',
+      }),
+    },
+  }
 }
 
 async function tabKey(event: KeyboardEvent, index: number) {
   const key = event.key
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key))
+  if (![
+    'ArrowLeft',
+    'ArrowRight',
+    'Home',
+    'End',
+  ].includes(key)) {
     return
+  }
   event.preventDefault()
   const tabs = tabSessions.value
-  const next = tabs[key === 'Home' ? 0 : key === 'End' ? tabs.length - 1 : (index + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]
+  const next = tabs[key === 'Home'
+    ? 0
+    : key === 'End'
+      ? tabs.length - 1
+      : (index + (key === 'ArrowRight'
+          ? 1
+          : -1) + tabs.length) % tabs.length]
   if (!next)
     return
   await select(next)
@@ -253,7 +338,9 @@ function focusPane(session: TerminalSession) {
 }
 
 function selectFromRoute() {
-  const id = typeof route.query.terminal === 'string' ? route.query.terminal : undefined
+  const id = typeof route.query.terminal === 'string'
+    ? route.query.terminal
+    : undefined
   const session = sessions.value.find(value => value.id === id)
   if (session && session.id !== selectedId.value)
     void select(session)
@@ -270,26 +357,44 @@ async function launch(mode: 'Regular' | 'Force' = 'Regular', recovery?: Terminal
   const previous = launchIntent.value
   const launchProject = recovering ? recovery.projectId : projectId.value
   const launchSelection = selectedId.value
-  const originalPrompt = recovering ? recovery.initialPrompt ?? '' : initialPrompt.value
+  const originalPrompt = recovering
+    ? recovery.initialPrompt ?? ''
+    : initialPrompt.value
   const prompt = initialPrompt.value.trim() || undefined
-  const intent = recovering ? recovery : terminalLaunchIntent(previous, { projectId: projectId.value, provider: provider.value, ...(prompt ? { initialPrompt: prompt } : {}) }, crypto.randomUUID(), mode)
+  const intent = recovering
+    ? recovery
+    : terminalLaunchIntent(previous, {
+        projectId: projectId.value,
+        provider: provider.value,
+        ...(prompt
+          ? { initialPrompt: prompt }
+          : {}),
+      }, crypto.randomUUID(), mode)
   launchIntent.value = intent
   await $fetch<unknown>('/api/terminal/sessions', { method: 'POST', body: intent, timeout: 15000 }).then(parseTerminalSessionResult).then(async (result) => {
     if (result._tag === 'Err') {
       if (!['DeliveryUnknown', 'OwnershipUnknown', 'LaunchConflict'].includes(result.reason))
         launchIntent.value = undefined
-      failure.value = result.reason === 'DeliveryUnknown' ? 'The host may have started this session. Retry the same request to confirm.' : terminalFailureCopy[result.reason]
+      failure.value = result.reason === 'DeliveryUnknown'
+        ? 'The host may have started this session. Retry the same request to confirm.'
+        : terminalFailureCopy[result.reason]
       return
     }
     launchIntent.value = undefined
     if (originalPrompt) {
       const saved = Object.entries(launchPrompts.value).filter(([id]) => id !== result.value.id).slice(-63)
-      launchPrompts.value = Object.fromEntries([...saved, [result.value.id, originalPrompt]])
+      launchPrompts.value = Object.fromEntries([
+        ...saved,
+        [result.value.id, originalPrompt],
+      ])
     }
     if (initialDrafts.value[launchProject] === originalPrompt)
       initialDrafts.value[launchProject] = ''
     forceConfirmation.value = undefined
-    sessions.value = [...sessions.value.filter(session => session.id !== result.value.id), result.value]
+    sessions.value = [
+      ...sessions.value.filter(session => session.id !== result.value.id),
+      result.value,
+    ]
     if (launchOpen.value && projectId.value === launchProject && selectedId.value === launchSelection)
       await select(result.value)
     else
@@ -306,15 +411,23 @@ async function forceWaiting(id: string) {
   failure.value = ''
   const requestId = forceAttempts.get(id) ?? crypto.randomUUID()
   forceAttempts.set(id, requestId)
-  await $fetch<unknown>(`/api/terminal/sessions/${encodeURIComponent(id)}/force`, { method: 'POST', body: { requestId }, timeout: 15000 }).then(parseTerminalSessionResult).then((result) => {
+  await $fetch<unknown>(`/api/terminal/sessions/${encodeURIComponent(id)}/force`, {
+    method: 'POST',
+    body: { requestId },
+    timeout: 15000,
+  }).then(parseTerminalSessionResult).then((result) => {
     if (result._tag === 'Err') {
-      failure.value = result.reason === 'DeliveryUnknown' ? 'The host may have started this session. Retry the same request to confirm.' : terminalFailureCopy[result.reason]
+      failure.value = result.reason === 'DeliveryUnknown'
+        ? 'The host may have started this session. Retry the same request to confirm.'
+        : terminalFailureCopy[result.reason]
       if (!['OwnershipUnknown', 'DeliveryUnknown'].includes(result.reason))
         forceAttempts.delete(id)
     }
     else {
       forceAttempts.delete(id)
-      sessions.value = sessions.value.map(session => session.id === result.value.id ? result.value : session)
+      sessions.value = sessions.value.map(session => session.id === result.value.id
+        ? result.value
+        : session)
       if (result.value.state === 'Queued')
         failure.value = terminalFailureCopy.CapacityRefused
       forceConfirmation.value = undefined
@@ -342,7 +455,9 @@ async function stop(id = selected.value?.id) {
       failure.value = terminalFailureCopy[result.reason]
     }
     else {
-      sessions.value = sessions.value.map(session => session.id === result.value.id ? result.value : session)
+      sessions.value = sessions.value.map(session => session.id === result.value.id
+        ? result.value
+        : session)
       stopConfirm.value = false
     }
   }).catch(() => {

@@ -19,7 +19,12 @@ const routine: ClaimedRoutineRun = {
   scheduledFor: '2026-08-27T07:00:00.000Z',
   specSha: 'abc123',
   attempts: 1,
-  state: { _tag: 'Running', fence: 1, workerId: 'worker-1', leaseExpiresAt: '2026-08-27T08:00:00.000Z' },
+  state: {
+    _tag: 'Running',
+    fence: 1,
+    workerId: 'worker-1',
+    leaseExpiresAt: '2026-08-27T08:00:00.000Z',
+  },
 }
 
 const candidate: Candidate = {
@@ -38,12 +43,22 @@ const candidate: Candidate = {
 }
 
 function seed(store: ReturnType<typeof openJournalStore>): void {
-  store.syncRepositories([repositoryMapping()], '2026-08-27T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-27T00:00:00.000Z')
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
   store.syncRoutines({
     repository: 'harlan-zw/example',
     specSha: 'abc123',
-    entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+    entries: [
+      {
+        name: 'pr-triage',
+        crons: ['0 7 * * *'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
+    ],
     at: '2026-08-27T00:00:00.000Z',
   })
   store.openRoutineRun({
@@ -55,14 +70,16 @@ function seed(store: ReturnType<typeof openJournalStore>): void {
   store.recordCandidates({
     routineId: routine.routineId,
     runId: routine.id,
-    candidates: [{
-      fingerprint: candidate.fingerprint,
-      title: 'Fixture title',
-      target: candidate.target,
-      claim: candidate.claim,
-      verification: candidate.verification,
-      estimatedChangedFiles: candidate.estimatedChangedFiles,
-    }],
+    candidates: [
+      {
+        fingerprint: candidate.fingerprint,
+        title: 'Fixture title',
+        target: candidate.target,
+        claim: candidate.claim,
+        verification: candidate.verification,
+        estimatedChangedFiles: candidate.estimatedChangedFiles,
+      },
+    ],
     at: '2026-08-27T07:05:00.000Z',
   })
 }
@@ -77,7 +94,12 @@ function publisher(calls: Array<{ title: string, labels?: readonly string[] }>):
     findIssueCommentByMarker: () => Promise.resolve(ok(null)),
     createComment: async () => ok({ id: 1 }),
     createIssue: async (input) => {
-      calls.push({ title: input.title, ...(input.labels === undefined ? {} : { labels: input.labels }) })
+      calls.push({
+        title: input.title,
+        ...(input.labels === undefined
+          ? {}
+          : { labels: input.labels }),
+      })
       return ok({ number: 100 + calls.length, url: `https://github.com/harlan-zw/example/issues/${100 + calls.length}` })
     },
   }
@@ -88,9 +110,27 @@ describe('writing the issue a Candidate proposes', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      store.stageCandidateIssues({ commands: candidateIssueCommands(store.listCandidates(routine.routineId), routine), at: now().toISOString() })
-      await createCandidateIssueController({ github: publisher([]), now, store, workerId: 'publisher' }).publishPending(new AbortController().signal)
-      store.recordObservation({ externalId: 'rejected', observedAt: now().toISOString(), source: 'poll', subject: issueItem({ number: 101, state: 'closed', closureReason: 'not_planned', closureDetail: 'The warning is expected.' }) })
+      store.stageCandidateIssues({
+        commands: candidateIssueCommands(store.listCandidates(routine.routineId), routine),
+        at: now().toISOString(),
+      })
+      await createCandidateIssueController({
+        github: publisher([]),
+        now,
+        store,
+        workerId: 'publisher',
+      }).publishPending(new AbortController().signal)
+      store.recordObservation({
+        externalId: 'rejected',
+        observedAt: now().toISOString(),
+        source: 'poll',
+        subject: issueItem({
+          number: 101,
+          state: 'closed',
+          closureReason: 'not_planned',
+          closureDetail: 'The warning is expected.',
+        }),
+      })
       store.reconcileRoutineCandidates(now().toISOString())
       expect(store.listCandidates(routine.routineId)[0]?.result).toEqual({ _tag: 'Rejected', reason: 'The warning is expected.' })
     }
@@ -130,11 +170,13 @@ describe('writing the issue a Candidate proposes', () => {
   })
 
   it('names one command per Candidate', () => {
-    expect(candidateIssueCommands([candidate], routine)).toEqual([expect.objectContaining({
-      candidateId: 'candidate-1',
-      repository: 'harlan-zw/example',
-      routineName: 'pr-triage',
-    })])
+    expect(candidateIssueCommands([candidate], routine)).toEqual([
+      expect.objectContaining({
+        candidateId: 'candidate-1',
+        repository: 'harlan-zw/example',
+        routineName: 'pr-triage',
+      }),
+    ])
   })
 })
 
@@ -144,7 +186,10 @@ describe('filing the issues Candidates propose', () => {
     try {
       seed(store)
       const stored = store.listCandidates(routine.routineId)
-      store.stageCandidateIssues({ commands: candidateIssueCommands(stored, routine), at: now().toISOString() })
+      store.stageCandidateIssues({
+        commands: candidateIssueCommands(stored, routine),
+        at: now().toISOString(),
+      })
       const calls: Array<{ title: string, labels?: readonly string[] }> = []
 
       const results = await createCandidateIssueController({
@@ -154,7 +199,12 @@ describe('filing the issues Candidates propose', () => {
         workerId: 'controller-1',
       }).publishPending(new AbortController().signal)
 
-      expect(results).toEqual([{ _tag: 'Ok', value: { repository: 'harlan-zw/example', issueNumber: 101 } }])
+      expect(results).toEqual([
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/example', issueNumber: 101 },
+        },
+      ])
       expect(calls[0]?.labels).toEqual(['routine:pr-triage'])
       expect(store.getRoutineIssueSource('harlan-zw/example', 101)).toEqual({
         routineName: 'pr-triage',
@@ -175,8 +225,14 @@ describe('filing the issues Candidates propose', () => {
       const stored = store.listCandidates(routine.routineId)
       const commands = candidateIssueCommands(stored, routine)
 
-      const first = store.stageCandidateIssues({ commands, at: now().toISOString() })
-      const second = store.stageCandidateIssues({ commands, at: now().toISOString() })
+      const first = store.stageCandidateIssues({
+        commands,
+        at: now().toISOString(),
+      })
+      const second = store.stageCandidateIssues({
+        commands,
+        at: now().toISOString(),
+      })
 
       expect(first).toBe(1)
       expect(second).toBe(0)
@@ -235,9 +291,17 @@ describe('filing the issues Candidates propose', () => {
         updateIssue: async () => ok(undefined),
         findOpenIssueByFingerprint: () => Promise.resolve(ok(null)),
         createComment: async () => ok({ id: 1 }),
-        createIssue: async () => ({ _tag: 'Err' as const, error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' } }),
+        createIssue: async () => ({
+          _tag: 'Err' as const,
+          error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' },
+        }),
       }
-      const controller = createCandidateIssueController({ github: refusing, now, store, workerId: 'controller-1' })
+      const controller = createCandidateIssueController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
 
       const failed = await controller.publishPending(new AbortController().signal, 1)
       const calls: Array<{ title: string }> = []
@@ -279,7 +343,9 @@ describe('filing the issues Candidates propose', () => {
       }).publishPending(new AbortController().signal, 1)
 
       expect(created).toBe(0)
-      expect(results).toEqual([{ _tag: 'Err', error: 'harlan-zw/example: GitHub timed out.' }])
+      expect(results).toEqual([
+        { _tag: 'Err', error: 'harlan-zw/example: GitHub timed out.' },
+      ])
     }
     finally {
       store.close()
@@ -294,7 +360,9 @@ describe('filing the issues Candidates propose', () => {
       store.recordCandidates({
         routineId: routine.routineId,
         runId: routine.id,
-        candidates: [{ ...candidate, fingerprint: 'dependency-updates:new-version' }],
+        candidates: [
+          { ...candidate, fingerprint: 'dependency-updates:new-version' },
+        ],
         at: now().toISOString(),
       })
       store.stageCandidateIssues({
@@ -322,8 +390,14 @@ describe('filing the issues Candidates propose', () => {
       })
       const results = await controller.publishPending(new AbortController().signal)
       expect(results).toEqual([
-        { _tag: 'Ok', value: { repository: routine.repository, issueNumber: 7 } },
-        { _tag: 'Ok', value: { repository: routine.repository, issueNumber: 7 } },
+        {
+          _tag: 'Ok',
+          value: { repository: routine.repository, issueNumber: 7 },
+        },
+        {
+          _tag: 'Ok',
+          value: { repository: routine.repository, issueNumber: 7 },
+        },
       ])
       expect(created).toHaveLength(1)
       expect(created[0]).toContain('<!-- candidate-fingerprint: dependency-updates -->')
@@ -343,13 +417,28 @@ describe('filing the issues Candidates propose', () => {
         outcome: 'complete',
         report: 'Registry scan completed.',
         updates: [
-          { manifest: 'package.json', name: 'vue', current: '3.5.0', latest: '3.6.0' },
-          { manifest: 'package.json', name: 'nuxt', current: '4.0.0', latest: '5.0.0' },
+          {
+            manifest: 'package.json',
+            name: 'vue',
+            current: '3.5.0',
+            latest: '3.6.0',
+          },
+          {
+            manifest: 'package.json',
+            name: 'nuxt',
+            current: '4.0.0',
+            latest: '5.0.0',
+          },
         ],
       })
       if (parsed._tag !== 'Ok')
         throw new Error('Expected dependency proposals.')
-      store.recordCandidates({ routineId: routine.routineId, runId: routine.id, candidates: parsed.value.candidates, at: now().toISOString() })
+      store.recordCandidates({
+        routineId: routine.routineId,
+        runId: routine.id,
+        candidates: parsed.value.candidates,
+        at: now().toISOString(),
+      })
       store.stageCandidateIssues({
         commands: candidateIssueCommands(store.listCandidates(routine.routineId).filter(value => value.fingerprint.startsWith('dependency-updates:')), dependencyRoutine),
         at: now().toISOString(),
@@ -363,7 +452,9 @@ describe('filing the issues Candidates propose', () => {
         github: {
           findOpenIssueByFingerprint: async ({ fingerprint }) => {
             const index = bodies.findIndex(body => body.includes(candidateFingerprintMarker(fingerprint)))
-            return ok(index === -1 ? null : { number: 7 + index, url: `https://github.com/harlan-zw/example/issues/${7 + index}` })
+            return ok(index === -1
+              ? null
+              : { number: 7 + index, url: `https://github.com/harlan-zw/example/issues/${7 + index}` })
           },
           createIssue: async ({ body }) => {
             bodies.push(body)
@@ -374,7 +465,9 @@ describe('filing the issues Candidates propose', () => {
 
       const results = await controller.publishPending(new AbortController().signal)
 
-      expect(results.map(result => result._tag === 'Ok' ? result.value.issueNumber : result.error).sort()).toEqual([7, 8])
+      expect(results.map(result => result._tag === 'Ok'
+        ? result.value.issueNumber
+        : result.error).sort()).toEqual([7, 8])
       expect(bodies).toHaveLength(2)
     }
     finally {
@@ -398,17 +491,30 @@ describe('filing the issues Candidates propose', () => {
         createIssue: async () => {
           created += 1
           ghost = { number: 7, url: 'https://github.com/harlan-zw/example/issues/7' }
-          return { _tag: 'Err' as const, error: { repository: 'harlan-zw/example', message: 'The request timed out.' } }
+          return {
+            _tag: 'Err' as const,
+            error: { repository: 'harlan-zw/example', message: 'The request timed out.' },
+          }
         },
         createComment: async () => ok({ id: 1 }),
       }
-      const controller = createCandidateIssueController({ github: ambiguous, now, store, workerId: 'controller-1' })
+      const controller = createCandidateIssueController({
+        github: ambiguous,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
 
       await controller.publishPending(new AbortController().signal)
       const results = await controller.publishPending(new AbortController().signal)
 
       expect(created).toBe(1)
-      expect(results).toEqual([{ _tag: 'Ok', value: { repository: 'harlan-zw/example', issueNumber: 7 } }])
+      expect(results).toEqual([
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/example', issueNumber: 7 },
+        },
+      ])
     }
     finally {
       store.close()
@@ -427,9 +533,17 @@ describe('filing the issues Candidates propose', () => {
         updateIssue: async () => ok(undefined),
         findOpenIssueByFingerprint: () => Promise.resolve(ok(null)),
         createComment: async () => ok({ id: 1 }),
-        createIssue: async () => ({ _tag: 'Err' as const, error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' } }),
+        createIssue: async () => ({
+          _tag: 'Err' as const,
+          error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' },
+        }),
       }
-      const controller = createCandidateIssueController({ github: refusing, now, store, workerId: 'controller-1' })
+      const controller = createCandidateIssueController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
       await controller.publishPending(new AbortController().signal)
       await controller.publishPending(new AbortController().signal)
 
@@ -460,7 +574,12 @@ describe('filing the issues Candidates propose', () => {
           error: { repository: 'harlan-zw/example', message: 'Issues has been disabled in this repository.', status: 410 },
         }),
       }
-      const controller = createCandidateIssueController({ github: refusing, now, store, workerId: 'controller-1' })
+      const controller = createCandidateIssueController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
 
       await controller.publishPending(new AbortController().signal)
 
@@ -476,7 +595,10 @@ describe('filing the issues Candidates propose', () => {
     try {
       seed(store)
       const commands = candidateIssueCommands(store.listCandidates(routine.routineId), routine)
-      store.stageCandidateIssues({ commands, at: now().toISOString() })
+      store.stageCandidateIssues({
+        commands,
+        at: now().toISOString(),
+      })
       const refusing = {
         updateIssue: async () => ok(undefined),
         findOpenIssueByFingerprint: () => Promise.resolve(ok(null)),
@@ -486,7 +608,12 @@ describe('filing the issues Candidates propose', () => {
           error: { repository: 'harlan-zw/example', message: 'Issues has been disabled in this repository.', status: 410 },
         }),
       }
-      await createCandidateIssueController({ github: refusing, now, store, workerId: 'controller-1' })
+      await createCandidateIssueController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
         .publishPending(new AbortController().signal)
 
       expect(store.stageCandidateIssues({ commands, at: '2026-08-27T20:00:00.000Z' })).toBe(0)
@@ -494,7 +621,12 @@ describe('filing the issues Candidates propose', () => {
 
       expect(store.stageCandidateIssues({ commands, at: '2026-08-28T07:10:00.000Z' })).toBe(1)
       const calls: Array<{ title: string, labels?: readonly string[] }> = []
-      await createCandidateIssueController({ github: publisher(calls), now: () => new Date('2026-08-28T07:10:00.000Z'), store, workerId: 'controller-3' })
+      await createCandidateIssueController({
+        github: publisher(calls),
+        now: () => new Date('2026-08-28T07:10:00.000Z'),
+        store,
+        workerId: 'controller-3',
+      })
         .publishPending(new AbortController().signal)
 
       expect(calls.map(call => call.title)).toEqual(['Fixture title'])
@@ -516,9 +648,17 @@ describe('filing the issues Candidates propose', () => {
         updateIssue: async () => ok(undefined),
         findOpenIssueByFingerprint: () => Promise.resolve(ok(null)),
         createComment: async () => ok({ id: 1 }),
-        createIssue: async () => ({ _tag: 'Err' as const, error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' } }),
+        createIssue: async () => ({
+          _tag: 'Err' as const,
+          error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' },
+        }),
       }
-      const controller = createCandidateIssueController({ github: refusing, now, store, workerId: 'controller-1' })
+      const controller = createCandidateIssueController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'controller-1',
+      })
       await controller.publishPending(new AbortController().signal)
       await controller.publishPending(new AbortController().signal)
       await controller.publishPending(new AbortController().signal)
@@ -577,11 +717,13 @@ describe('filing the issues Candidates propose', () => {
 
 describe('the title one Candidate gets', () => {
   it('uses the title the Agent wrote, not the claim, and adds no routine prefix', () => {
-    const [command] = candidateIssueCommands([{
-      ...candidate,
-      title: 'Cache the skill detail response',
-      claim: 'Every TTL expiry re-runs six D1 queries at once, so the route sheds load.',
-    }], routine)
+    const [command] = candidateIssueCommands([
+      {
+        ...candidate,
+        title: 'Cache the skill detail response',
+        claim: 'Every TTL expiry re-runs six D1 queries at once, so the route sheds load.',
+      },
+    ], routine)
 
     expect(command?.title).toBe('Cache the skill detail response')
   })
@@ -597,15 +739,20 @@ describe('the title one Candidate gets', () => {
   })
 
   it('caps a title at the 256 characters GitHub accepts', () => {
-    expect(candidateIssueTitle({ title: 'a'.repeat(300), claim: 'unused' })).toHaveLength(256)
+    expect(candidateIssueTitle({
+      title: 'a'.repeat(300),
+      claim: 'unused',
+    })).toHaveLength(256)
   })
 
   it('keeps the claim in the body when the title is shorter', () => {
-    const [command] = candidateIssueCommands([{
-      ...candidate,
-      title: 'Cache the skill detail response',
-      claim: 'Every TTL expiry re-runs six D1 queries at once.',
-    }], routine)
+    const [command] = candidateIssueCommands([
+      {
+        ...candidate,
+        title: 'Cache the skill detail response',
+        claim: 'Every TTL expiry re-runs six D1 queries at once.',
+      },
+    ], routine)
 
     expect(command?.body).toContain('Every TTL expiry re-runs six D1 queries at once.')
   })

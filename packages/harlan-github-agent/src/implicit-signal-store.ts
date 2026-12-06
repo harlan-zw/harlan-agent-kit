@@ -207,9 +207,13 @@ export function recordClosureSignal(database: DatabaseSync, input: { subjectId: 
     ORDER BY completed_at DESC, id DESC
     LIMIT 1
   `).get(input.subjectId, headSha) as { id: string } | undefined
-  const kind = mergedAt === null ? 'ClosedUnmerged' : 'MergedUntouched'
+  const kind = mergedAt === null
+    ? 'ClosedUnmerged'
+    : 'MergedUntouched'
   insertSignal(database, {
-    id: signalId(mergedAt === null ? [kind, input.subjectId, headSha] : [kind, input.subjectId]),
+    id: signalId(mergedAt === null
+      ? [kind, input.subjectId, headSha]
+      : [kind, input.subjectId]),
     subjectId: input.subjectId,
     kind,
     headSha,
@@ -224,7 +228,12 @@ export function recordClosureSignal(database: DatabaseSync, input: { subjectId: 
 /** Records a person asking an agent to fix one Logged Review finding. */
 export function recordLoggedFindingSignal(database: DatabaseSync, input: { subjectId: number, headSha: string, fingerprint: string, reviewRunId: string, at: string }): void {
   insertSignal(database, {
-    id: signalId(['LoggedFindingPickedUp', input.subjectId, input.headSha, input.fingerprint]),
+    id: signalId([
+      'LoggedFindingPickedUp',
+      input.subjectId,
+      input.headSha,
+      input.fingerprint,
+    ]),
     subjectId: input.subjectId,
     kind: 'LoggedFindingPickedUp',
     headSha: input.headSha,
@@ -294,8 +303,12 @@ function recordRevertOf(database: DatabaseSync, input: { subjectId: number, pull
     LIMIT 1
   `).get(
     input.subjectId,
-    target._tag === 'PullRequest' ? target.number : null,
-    target._tag === 'Commit' ? target.sha : null,
+    target._tag === 'PullRequest'
+      ? target.number
+      : null,
+    target._tag === 'Commit'
+      ? target.sha
+      : null,
   ) as { id: number, payload: string } | undefined
   if (row === undefined)
     return
@@ -347,7 +360,9 @@ function reviewOf(row: ImplicitSignalListRow): ImplicitSignalReview | null {
   return {
     id: row.review_run_id,
     headSha: row.review_head_sha,
-    outcome: row.confidence === null ? { _tag: row.outcome_tag } : { _tag: row.outcome_tag, confidence: row.confidence },
+    outcome: row.confidence === null
+      ? { _tag: row.outcome_tag }
+      : { _tag: row.outcome_tag, confidence: row.confidence },
   }
 }
 
@@ -364,15 +379,31 @@ function signalOf(row: ImplicitSignalListRow): ImplicitSignal | null {
   switch (row.kind) {
     case 'HumanCommit':
       // The schema requires the Review run; a missing one means it was deleted.
-      return reviewRun === null ? null : { ...base, _tag: 'HumanCommit', reviewRun }
+      return reviewRun === null
+        ? null
+        : { ...base, _tag: 'HumanCommit', reviewRun }
     case 'ClosedUnmerged':
     case 'MergedUntouched':
       return { ...base, _tag: row.kind, reviewRun }
     case 'LoggedFindingPickedUp':
-      return row.finding_json === null ? null : { ...base, _tag: 'LoggedFindingPickedUp', reviewRun, finding: JSON.parse(row.finding_json) as LoggedReviewFinding }
+      return row.finding_json === null
+        ? null
+        : {
+            ...base,
+            _tag: 'LoggedFindingPickedUp',
+            reviewRun,
+            finding: JSON.parse(row.finding_json) as LoggedReviewFinding,
+          }
     case 'Reverted':
       // The schema requires the reverting pull request.
-      return row.reverted_by === null ? null : { ...base, _tag: 'Reverted', reviewRun, revertedBy: row.reverted_by }
+      return row.reverted_by === null
+        ? null
+        : {
+            ...base,
+            _tag: 'Reverted',
+            reviewRun,
+            revertedBy: row.reverted_by,
+          }
   }
 }
 
@@ -402,7 +433,9 @@ export function createImplicitSignalStore(database: DatabaseSync): ImplicitSigna
   return {
     listImplicitSignals: ({ kinds, limitPerKind, origin }) => {
       const limit = Math.max(0, Math.min(100, Math.trunc(limitPerKind)))
-      return [...new Set(kinds)]
+      return [
+        ...new Set(kinds),
+      ]
         .flatMap(kind => (latest.all(kind, origin, limit) as unknown as ImplicitSignalListRow[]).flatMap(row => signalOf(row) ?? []))
         .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
     },

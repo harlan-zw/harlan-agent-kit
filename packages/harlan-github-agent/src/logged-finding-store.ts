@@ -152,9 +152,15 @@ interface Candidate {
 function followUpControls(mapping: RepositoryMapping, pull: GitHubPullRequestItem): FollowUpControls | undefined {
   if (!canFileFollowUpIssue(mapping))
     return undefined
-  if (pull.state === 'open')
-    return { _tag: 'Open', repairOnHead: canRepairSelectedFindingOnHead(mapping, pull) }
-  return pull.mergedAt === null ? undefined : { _tag: 'Merged', headSha: pull.headSha }
+  if (pull.state === 'open') {
+    return {
+      _tag: 'Open',
+      repairOnHead: canRepairSelectedFindingOnHead(mapping, pull),
+    }
+  }
+  return pull.mergedAt === null
+    ? undefined
+    : { _tag: 'Merged', headSha: pull.headSha }
 }
 
 /** The status one follow-up issue shows in place of its control. */
@@ -177,7 +183,13 @@ export function loggedFindingStatuses(database: DatabaseSync, subjectId: number,
   const issues = (database.prepare(`SELECT dedupe_key AS fingerprint, state_tag, github_issue_number
     FROM follow_up_issues WHERE subject_id = ? AND kind = 'Finding'`)
     .all(subjectId) as Array<{ fingerprint: string, state_tag: string, github_issue_number: number | null }>)
-    .map((row): LoggedFindingStatus => ({ _tag: row.state_tag === 'Failed' ? 'IssueRefused' : 'Issue', fingerprint: row.fingerprint, status: issueStatus(row, true) }))
+    .map((row): LoggedFindingStatus => ({
+      _tag: row.state_tag === 'Failed'
+        ? 'IssueRefused'
+        : 'Issue',
+      fingerprint: row.fingerprint,
+      status: issueStatus(row, true),
+    }))
   const rows = database.prepare(`
     SELECT requests.fingerprint, requests.on_head, requests.dismissed, tasks.state_tag, tasks.progress_label, tasks.reason, tasks.evidence
     FROM logged_finding_requests AS requests LEFT JOIN tasks ON tasks.id = requests.task_id
@@ -200,18 +212,30 @@ export function loggedFindingStatuses(database: DatabaseSync, subjectId: number,
     status: row.dismissed === 1
       ? 'Dismissed.'
       : row.state_tag === null
-        ? row.on_head === 0 && pullRequest.mergedAt === null ? 'Queued after merge.' : 'Queued.'
+        ? row.on_head === 0 && pullRequest.mergedAt === null
+          ? 'Queued after merge.'
+          : 'Queued.'
         : row.state_tag === 'Completed'
           ? row.evidence ?? 'Completed.'
           : row.state_tag === 'Running'
             ? row.progress_label ?? 'Verifying the finding.'
             : row.state_tag === 'Publishing'
-              ? row.on_head === 1 ? 'Publishing the fix.' : 'Opening the repair pull request.'
-              : row.state_tag === 'Queued' ? 'Queued.' : row.reason === null ? 'Action required.' : publicFailureCause(row.reason),
+              ? row.on_head === 1
+                ? 'Publishing the fix.'
+                : 'Opening the repair pull request.'
+              : row.state_tag === 'Queued'
+                ? 'Queued.'
+                : row.reason === null
+                  ? 'Action required.'
+                  : publicFailureCause(row.reason),
   }))
   // One status per finding: a Repair shows in place of the refusal it outlived.
   const refused = issues.filter(issue => issue._tag === 'IssueRefused' && !repairs.some(repair => repair.fingerprint === issue.fingerprint))
-  return [...filed, ...repairs, ...refused]
+  return [
+    ...filed,
+    ...repairs,
+    ...refused,
+  ]
 }
 
 /** The newest confirmed canonical write, including closure after merge. */
@@ -283,13 +307,17 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
   function publishedBody(candidate: Candidate): string {
     const own = database.prepare('SELECT source_body, published_body, comment_id FROM logged_finding_comments WHERE subject_id = ?')
       .get(candidate.subject_id) as { source_body: string, published_body: string, comment_id: number } | undefined
-    return own?.source_body === candidate.body && own.comment_id === candidate.github_comment_id ? own.published_body : candidate.body
+    return own?.source_body === candidate.body && own.comment_id === candidate.github_comment_id
+      ? own.published_body
+      : candidate.body
   }
 
   function inlineFindings(reviewRunId: string): InlineFindingReceipt[] {
     const row = database.prepare('SELECT inline_findings FROM finding_thread_syncs WHERE review_run_id = ?')
       .get(reviewRunId) as { inline_findings: string } | undefined
-    return row === undefined ? [] : JSON.parse(row.inline_findings) as InlineFindingReceipt[]
+    return row === undefined
+      ? []
+      : JSON.parse(row.inline_findings) as InlineFindingReceipt[]
   }
 
   /** Each finding's thread beside the code, by fingerprint. After merge, only a resolved thread, which dismissed its finding, replaces its row's place in the Merged issue. */
@@ -306,7 +334,9 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
     const row = database.prepare(`SELECT state_tag, github_issue_number FROM follow_up_issues
       WHERE subject_id = ? AND kind = 'Merged' AND dedupe_key = ?`)
       .get(subjectId, headSha) as { state_tag: string, github_issue_number: number | null } | undefined
-    return row === undefined ? undefined : issueStatus(row, false)
+    return row === undefined
+      ? undefined
+      : issueStatus(row, false)
   }
 
   function decorate(body: string, findings: ReviewFinding[], subjectId: number, reviewRunId: string, pull: GitHubPullRequestItem, controls: FollowUpControls | undefined): string {
@@ -315,7 +345,9 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
       baseRef: pull.baseRef ?? undefined,
       // A merged pull request keeps an unresolved inline finding in its list, so the Merged issue can carry it.
       inline: inlineThreads(reviewRunId, pull, controls),
-      mergedIssue: controls?._tag === 'Merged' ? mergedIssue(subjectId, pull.headSha) : undefined,
+      mergedIssue: controls?._tag === 'Merged'
+        ? mergedIssue(subjectId, pull.headSha)
+        : undefined,
     })
   }
 
@@ -325,7 +357,12 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
       (id, subject_id, kind, dedupe_key, head_sha, fingerprints, title, body, marker, requested_by, requested_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(subject_id, kind, dedupe_key) DO NOTHING`)
-      .run(options.digest(JSON.stringify(['follow-up-issue', input.subjectId, input.kind, input.dedupeKey])), input.subjectId, input.kind, input.dedupeKey, input.headSha, JSON.stringify(input.fingerprints), input.issue.title, input.issue.body, input.issue.marker, input.requestedBy, input.at, input.at)
+      .run(options.digest(JSON.stringify([
+        'follow-up-issue',
+        input.subjectId,
+        input.kind,
+        input.dedupeKey,
+      ])), input.subjectId, input.kind, input.dedupeKey, input.headSha, JSON.stringify(input.fingerprints), input.issue.title, input.issue.body, input.issue.marker, input.requestedBy, input.at, input.at)
   }
 
   const listLoggedFindingThreadSelections: LoggedFindingStore['listLoggedFindingThreadSelections'] = taskId => database.prepare(`SELECT DISTINCT repositories.github AS repository, subjects.github_number AS pullRequestNumber
@@ -361,7 +398,9 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
         if (!active.some(target => target.repository === selection.repository && target.pullRequestNumber === selection.pullRequestNumber))
           heldSelections.delete(key)
       }
-      return [...heldSelections.values()]
+      return [
+        ...heldSelections.values(),
+      ]
     },
     listLoggedFindingThreadSelections,
     reconcileLoggedFindingThreads(repository, pullRequestNumber, threads, at) {
@@ -420,7 +459,12 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
           dedupeKey: pullRequest.headSha,
           headSha: pullRequest.headSha,
           fingerprints: rows.map(finding => finding.details.fingerprint),
-          issue: mergedFollowUpsIssue({ repository: candidate.repository, pullRequestNumber: candidate.github_number, headSha: pullRequest.headSha, findings: rows }),
+          issue: mergedFollowUpsIssue({
+            repository: candidate.repository,
+            pullRequestNumber: candidate.github_number,
+            headSha: pullRequest.headSha,
+            findings: rows,
+          }),
           requestedBy: input.requestedBy,
           at: input.at,
         })
@@ -436,7 +480,10 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
       const logged = (fingerprint: string) => findings.find((finding): finding is LoggedReviewFinding => finding._tag === 'Logged' && finding.details.fingerprint === fingerprint)
       // The signed webhook already verifies the comment's actor and pull request.
       // Recognize each exact control while GitHub's write response is still pending.
-      const inlineFingerprint = [...repairs, ...issues][0]
+      const inlineFingerprint = [
+        ...repairs,
+        ...issues,
+      ][0]
       const publishingInline = input.inline === true && inlineFingerprint !== undefined && database.prepare(`SELECT 1 FROM finding_thread_syncs
         WHERE review_run_id = ? AND state_tag IN ('Pending', 'Running')`).get(candidate.review_run_id) !== undefined
         && findings.some(finding => finding._tag === 'Logged'
@@ -468,17 +515,24 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
       // add a second kind. The same kind repeats safely, as a redelivery does.
       const owners = followUpOwners(statuses(candidate.subject_id, pullRequest))
       const ownedBy = (finding: LoggedReviewFinding | undefined, kind: 'Repair' | 'Issue') => finding !== undefined && owners.get(finding.details.fingerprint) === kind
-      if ([...repairFindings, ...dismissFindings, ...issueFindings].includes(undefined)
-        || issueFindings.some(finding => ownedBy(finding, 'Repair'))
-        || repairFindings.some(finding => ownedBy(finding, 'Issue'))
-        || repairFindings.some(finding => !routesToRepair(finding))
-        || dismissFindings.some(finding => !routesToRepair(finding) && (finding === undefined || !selectedOnHead(finding.details.fingerprint)))
-        || (dismissed.length > 0 && (input.inline === true || dismissed.some(fingerprint => repairs.includes(fingerprint))))) {
+      if ([
+        ...repairFindings,
+        ...dismissFindings,
+        ...issueFindings,
+      ].includes(undefined)
+      || issueFindings.some(finding => ownedBy(finding, 'Repair'))
+      || repairFindings.some(finding => ownedBy(finding, 'Issue'))
+      || repairFindings.some(finding => !routesToRepair(finding))
+      || dismissFindings.some(finding => !routesToRepair(finding) && (finding === undefined || !selectedOnHead(finding.details.fingerprint)))
+      || (dismissed.length > 0 && (input.inline === true || dismissed.some(fingerprint => repairs.includes(fingerprint))))) {
         return false
       }
       database.exec('BEGIN IMMEDIATE')
       try {
-        for (const finding of [...repairFindings, ...dismissFindings]) {
+        for (const finding of [
+          ...repairFindings,
+          ...dismissFindings,
+        ]) {
           if (finding === undefined)
             continue
           const fingerprint = finding.details.fingerprint
@@ -500,9 +554,21 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
             ON CONFLICT(subject_id, head_sha, base_ref, fingerprint) DO UPDATE SET on_head = excluded.on_head, dismissed = excluded.dismissed,
               inline_comment_id = excluded.inline_comment_id
               WHERE logged_finding_requests.task_id IS NULL AND logged_finding_requests.on_head = 0 AND excluded.on_head = 1
-          `).run(options.digest(JSON.stringify([candidate.subject_id, input.headSha, pullRequest.baseRef, fingerprint])), candidate.subject_id, input.headSha, pullRequest.baseRef, fingerprint, JSON.stringify(finding), input.requestedBy, input.at, Number(dismiss), input.inline ? input.commentId : null)
-          if (!dismiss)
-            recordLoggedFindingSignal(database, { subjectId: candidate.subject_id, headSha: input.headSha, fingerprint, reviewRunId: candidate.review_run_id, at: input.at })
+          `).run(options.digest(JSON.stringify([
+            candidate.subject_id,
+            input.headSha,
+            pullRequest.baseRef,
+            fingerprint,
+          ])), candidate.subject_id, input.headSha, pullRequest.baseRef, fingerprint, JSON.stringify(finding), input.requestedBy, input.at, Number(dismiss), input.inline ? input.commentId : null)
+          if (!dismiss) {
+            recordLoggedFindingSignal(database, {
+              subjectId: candidate.subject_id,
+              headSha: input.headSha,
+              fingerprint,
+              reviewRunId: candidate.review_run_id,
+              at: input.at,
+            })
+          }
         }
         for (const finding of issueFindings) {
           if (finding === undefined)
@@ -513,11 +579,22 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
             dedupeKey: finding.details.fingerprint,
             headSha: input.headSha,
             fingerprints: [finding.details.fingerprint],
-            issue: followUpIssue({ repository: candidate.repository, pullRequestNumber: candidate.github_number, headSha: input.headSha, finding }),
+            issue: followUpIssue({
+              repository: candidate.repository,
+              pullRequestNumber: candidate.github_number,
+              headSha: input.headSha,
+              finding,
+            }),
             requestedBy: input.requestedBy,
             at: input.at,
           })
-          recordLoggedFindingSignal(database, { subjectId: candidate.subject_id, headSha: input.headSha, fingerprint: finding.details.fingerprint, reviewRunId: candidate.review_run_id, at: input.at })
+          recordLoggedFindingSignal(database, {
+            subjectId: candidate.subject_id,
+            headSha: input.headSha,
+            fingerprint: finding.details.fingerprint,
+            reviewRunId: candidate.review_run_id,
+            at: input.at,
+          })
         }
         database.exec('COMMIT')
         return true
@@ -575,7 +652,9 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
     },
     getLoggedFindingForTask(taskId) {
       const row = database.prepare('SELECT finding_json FROM logged_finding_requests WHERE task_id = ?').get(taskId) as { finding_json: string } | undefined
-      return row === undefined ? null : JSON.parse(row.finding_json) as LoggedReviewFinding
+      return row === undefined
+        ? null
+        : JSON.parse(row.finding_json) as LoggedReviewFinding
     },
     loggedFindingRepairsHead(taskId) {
       return database.prepare('SELECT 1 FROM logged_finding_requests WHERE task_id = ? AND on_head = 1').get(taskId) !== undefined
@@ -599,7 +678,9 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
         if (!canFileFollowUpIssue(mapping))
           continue
         const expectedBody = publishedBody(candidate)
-        const body = decorate(candidate.body, JSON.parse(candidate.findings) as ReviewFinding[], candidate.subject_id, candidate.review_run_id, pullRequest, controls(candidate.repository) ? followUpControls(mapping, pullRequest) : undefined)
+        const body = decorate(candidate.body, JSON.parse(candidate.findings) as ReviewFinding[], candidate.subject_id, candidate.review_run_id, pullRequest, controls(candidate.repository)
+          ? followUpControls(mapping, pullRequest)
+          : undefined)
         if (body === expectedBody)
           continue
         const row = database.prepare(`INSERT INTO logged_finding_comments
@@ -616,7 +697,18 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
           const receipt = database.prepare('INSERT OR IGNORE INTO logged_finding_control_receipts (review_run_id, comment_id, body) VALUES (?, ?, ?)')
           for (const issued of [expectedBody, body])
             receipt.run(candidate.review_run_id, candidate.github_comment_id, normalizeLoggedFindingControls(githubAccountBody(issued, mapping.githubAccount)))
-          return { subjectId: candidate.subject_id, repository: candidate.repository, pullRequestNumber: candidate.github_number, headSha: pullRequest.headSha, commentId: candidate.github_comment_id, sourceBody: candidate.body, expectedBody, body, workerId, fence: row.fence }
+          return {
+            subjectId: candidate.subject_id,
+            repository: candidate.repository,
+            pullRequestNumber: candidate.github_number,
+            headSha: pullRequest.headSha,
+            commentId: candidate.github_comment_id,
+            sourceBody: candidate.body,
+            expectedBody,
+            body,
+            workerId,
+            fence: row.fence,
+          }
         }
       }
       return null
@@ -668,7 +760,17 @@ export function createLoggedFindingStore(database: DatabaseSync, options: {
           attempts = attempts + 1, updated_at = ? WHERE id = ?`)
           .run(workerId, fence, new Date(new Date(at).getTime() + leaseMilliseconds).toISOString(), at, row.id)
         database.exec('COMMIT')
-        return { id: row.id, repository: row.repository, repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping, pullRequestNumber: row.github_number, title: row.title, body: row.body, marker: row.marker, workerId, fence }
+        return {
+          id: row.id,
+          repository: row.repository,
+          repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
+          pullRequestNumber: row.github_number,
+          title: row.title,
+          body: row.body,
+          marker: row.marker,
+          workerId,
+          fence,
+        }
       }
       catch (error) {
         database.exec('ROLLBACK')

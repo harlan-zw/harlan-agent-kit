@@ -51,7 +51,10 @@ export function sessionText(value: unknown, name: string, maximum = 200): string
 }
 export function parseSessionMessage(value: unknown): SessionMessageRequest {
   const input = sessionRecord(value)
-  return { prompt: sessionText(input.prompt, 'prompt', 100_000), requestId: sessionText(input.requestId, 'request ID') }
+  return {
+    prompt: sessionText(input.prompt, 'prompt', 100_000),
+    requestId: sessionText(input.requestId, 'request ID'),
+  }
 }
 export function parseSessionHost(value: unknown): SessionHost {
   if (value !== 'desktop' && value !== 'hogwild')
@@ -71,7 +74,14 @@ export function parseStartSession(value: unknown): StartSessionRequest {
     throw new Error('Select a supported Reasoning effort.')
   if (provider === 'codex' && reasoningEffort === 'none')
     throw new Error('Select a supported Codex Reasoning effort.')
-  return { ...parseSessionMessage(input), host: parseSessionHost(input.host), projectId: sessionText(input.projectId, 'project ID'), provider, model, reasoningEffort }
+  return {
+    ...parseSessionMessage(input),
+    host: parseSessionHost(input.host),
+    projectId: sessionText(input.projectId, 'project ID'),
+    provider,
+    model,
+    reasoningEffort,
+  }
 }
 export function parseSessionProjects(value: unknown): SessionProject[] {
   if (!Array.isArray(value) || value.length > 2000)
@@ -92,5 +102,11 @@ export function parseSessionProjects(value: unknown): SessionProject[] {
 }
 export function parseSessionFence(value: unknown): SessionFence {
   const input = sessionRecord(value)
-  return { host: parseSessionHost(input.host), instanceId: sessionText(input.instanceId, 'host instance'), sessionId: sessionText(input.sessionId, 'Session ID'), turnId: sessionText(input.turnId, 'turn ID'), leaseToken: sessionText(input.leaseToken, 'lease token') }
+  return {
+    host: parseSessionHost(input.host),
+    instanceId: sessionText(input.instanceId, 'host instance'),
+    sessionId: sessionText(input.sessionId, 'Session ID'),
+    turnId: sessionText(input.turnId, 'turn ID'),
+    leaseToken: sessionText(input.leaseToken, 'lease token'),
+  }
 }

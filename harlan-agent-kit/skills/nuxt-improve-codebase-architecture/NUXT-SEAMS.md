@@ -177,7 +177,13 @@ One-time `nuxt.config.ts` setup so Nuxt skips `_`-prefixed paths:
 ```ts
 export default defineNuxtConfig({
   ignore: ['**/_*/**', '**/_*.{ts,vue}'],
-  components: [{ path: '~/components', pathPrefix: false, ignore: ['**/_*/**', '**/_*'] }],
+  components: [
+    {
+      path: '~/components',
+      pathPrefix: false,
+      ignore: ['**/_*/**', '**/_*']
+    }
+  ],
 })
 ```
 

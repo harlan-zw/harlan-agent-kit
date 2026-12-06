@@ -185,13 +185,23 @@ export default defineAppConfig({
     },
     input: {
       slots: { base: 'border-3 border-black bg-white font-mono' },
-      variants: { variant: { outline: 'focus:ring-0 focus:border-black focus:shadow-brutal-sm' } }
+      variants: {
+        variant: { outline: 'focus:ring-0 focus:border-black focus:shadow-brutal-sm' }
+      }
     },
     alert: {
       slots: { root: 'border-3 border-black', title: 'font-heading uppercase' },
       compoundVariants: [
-        { color: 'warning', variant: 'soft', class: { root: 'bg-yellow/20' } },
-        { color: 'error', variant: 'soft', class: { root: 'bg-red/20' } }
+        {
+          color: 'warning',
+          variant: 'soft',
+          class: { root: 'bg-yellow/20' }
+        },
+        {
+          color: 'error',
+          variant: 'soft',
+          class: { root: 'bg-red/20' }
+        }
       ]
     }
   }

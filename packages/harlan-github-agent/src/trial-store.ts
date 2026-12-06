@@ -354,7 +354,9 @@ export function createTrialStore(database: DatabaseSync): TrialStore {
         scheduledFor: row.scheduled_for,
         state: row.state_tag,
         evidence: row.evidence,
-        inputTokens: typeof row.input_tokens === 'number' ? row.input_tokens : null,
+        inputTokens: typeof row.input_tokens === 'number'
+          ? row.input_tokens
+          : null,
       })),
     listTrialIssueRoutes: ({ event, range }) => {
       const readings: TrialIssueRoute[] = []
@@ -385,13 +387,25 @@ export function createTrialStore(database: DatabaseSync): TrialStore {
         outcome: row.outcome_tag,
         failedGates: failedGates(row.gates),
         flagged: row.flagged === 1,
-        fileCount: typeof row.file_count === 'number' ? row.file_count : null,
+        fileCount: typeof row.file_count === 'number'
+          ? row.file_count
+          : null,
       })),
     firstTrialEventAt: ({ stream, event }) => (firstEvent.get(stream, event) as { at: string | null } | undefined)?.at ?? null,
     listReadyPullRequests: () => (readyPullRequests.all() as unknown as ReadyPullRequestRow[])
-      .map(row => ({ repository: row.repository, pullRequestNumber: row.pull_request_number, title: row.title, readyAt: row.ready_at })),
+      .map(row => ({
+        repository: row.repository,
+        pullRequestNumber: row.pull_request_number,
+        title: row.title,
+        readyAt: row.ready_at,
+      })),
     listTrialRetroCandidates: range => (retroCandidates.all(range.from, range.to) as unknown as RetroCandidateRow[])
-      .map(row => ({ repository: row.repository, createdAt: row.created_at, issueNumber: row.issue_number, mergedAt: row.merged_at })),
+      .map(row => ({
+        repository: row.repository,
+        createdAt: row.created_at,
+        issueNumber: row.issue_number,
+        mergedAt: row.merged_at,
+      })),
     listTrialReviewedMerges: range => (reviewedMerges.all(range.from, range.to) as unknown as ReviewedMergeRow[])
       .map(row => ({
         repository: row.repository,

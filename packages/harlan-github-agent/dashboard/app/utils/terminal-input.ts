@@ -23,19 +23,39 @@ function parseInput(value: unknown): TerminalResult<Input> {
   if (value.type === 'Text' || value.type === 'Paste') {
     if (!bytes(value.text, 65536))
       return { _tag: 'Err', reason: 'SizeLimit' }
-    return { _tag: 'Ok', value: { type: value.type, text: value.text } }
+    return {
+      _tag: 'Ok',
+      value: { type: value.type, text: value.text },
+    }
   }
   if (value.type === 'Resize') {
     if (!integer(value.cols, 2, 500) || !integer(value.rows, 2, 200) || value.cols * value.rows > 20_000)
       return { _tag: 'Err', reason: 'SizeLimit' }
-    return { _tag: 'Ok', value: { type: 'Resize', cols: value.cols, rows: value.rows } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Resize', cols: value.cols, rows: value.rows },
+    }
   }
-  if (value.type === 'Focus' && typeof value.focused === 'boolean')
-    return { _tag: 'Ok', value: { type: 'Focus', focused: value.focused } }
+  if (value.type === 'Focus' && typeof value.focused === 'boolean') {
+    return {
+      _tag: 'Ok',
+      value: { type: 'Focus', focused: value.focused },
+    }
+  }
   if (value.type === 'Mouse' && typeof value.action === 'string' && ['down', 'up', 'move', 'wheel'].includes(value.action)
     && typeof value.button === 'number' && [0, 1, 2, 3, 64, 65].includes(value.button)
     && integer(value.col, 1, 500) && integer(value.row, 1, 200) && integer(value.mods, 0, 7)) {
-    return { _tag: 'Ok', value: { type: 'Mouse', action: value.action as Extract<TerminalInput, { type: 'Mouse' }>['action'], button: value.button as Extract<TerminalInput, { type: 'Mouse' }>['button'], col: value.col, row: value.row, mods: value.mods } }
+    return {
+      _tag: 'Ok',
+      value: {
+        type: 'Mouse',
+        action: value.action as Extract<TerminalInput, { type: 'Mouse' }>['action'],
+        button: value.button as Extract<TerminalInput, { type: 'Mouse' }>['button'],
+        col: value.col,
+        row: value.row,
+        mods: value.mods,
+      },
+    }
   }
   if (value.type === 'Key' && record(value.event)) {
     const event = value.event
@@ -55,7 +75,10 @@ function parseInput(value: unknown): TerminalResult<Input> {
       parsed.unshiftedCodepoint = event.unshiftedCodepoint as number
     if (event.utf8 !== undefined)
       parsed.utf8 = event.utf8 as string
-    return { _tag: 'Ok', value: { type: 'Key', event: parsed } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Key', event: parsed },
+    }
   }
   return { _tag: 'Err', reason: 'InvalidRequest' }
 }
@@ -67,14 +90,29 @@ export function createTerminalInputChannel(options: { send: (message: TerminalCl
   return {
     setWriter(writer: TerminalWriter): void {
       if (writer && writer.viewId === options.viewId && state._tag !== 'Observer' && state.writer.lease === writer.lease) {
-        state = { ...state, writer: { ...writer }, _tag: state._tag === 'Detached' ? state.pending.size > 0 ? 'Uncertain' : 'Ready' : state._tag }
+        state = {
+          ...state,
+          writer: { ...writer },
+          _tag: state._tag === 'Detached'
+            ? state.pending.size > 0
+              ? 'Uncertain'
+              : 'Ready'
+            : state._tag,
+        }
         return
       }
       if (state._tag !== 'Observer' && state.pending.size > 0)
         unconfirmed = true
       state = writer && writer.viewId === options.viewId
-        ? { _tag: 'Ready', writer: { ...writer }, sequence: 0, pending: new Set() }
-        : state._tag === 'Observer' ? state : { ...state, _tag: 'Detached' }
+        ? {
+            _tag: 'Ready',
+            writer: { ...writer },
+            sequence: 0,
+            pending: new Set(),
+          }
+        : state._tag === 'Observer'
+          ? state
+          : { ...state, _tag: 'Detached' }
     },
     transmit(input: Input): TerminalResult<number> {
       if (state._tag === 'Observer' || state._tag === 'Detached')

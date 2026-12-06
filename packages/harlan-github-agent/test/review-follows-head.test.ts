@@ -22,9 +22,33 @@ function createStore() {
 
 function passedReviewGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
@@ -58,18 +82,52 @@ function recordRetryingReview(store: ReturnType<typeof openJournalStore>) {
   const repository = repositoryMapping()
   store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordObservation({ externalId: 'original', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
+  store.recordObservation({
+    externalId: 'original',
+    observedAt: '2026-08-13T01:00:00.000Z',
+    source: 'poll',
+    subject: pullRequestItem({ mergeState: 'clean' }),
+  })
   const task = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:00:30.000Z', 60 * 60_000)!
-  expect(store.recordReviewRun({ ...reviewRun, id: 'retained-review', revisionId: task.revisionId, gates: passedReviewGates(), confidence: 96, findings: [] })._tag).toBe('Inserted')
-  store.recordReviewPublication({ id: 'legacy-publication', reviewRunId: 'retained-review', body: '### READY', at: '2026-08-13T01:03:00.000Z', result: { _tag: 'Published', githubCommentId: 42, url: 'url' } })
-  expect(store.failWorkerTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: '2026-08-13T01:04:00.000Z', reason: 'GitHub request timed out.' })).toBe('Retrying')
+  expect(store.recordReviewRun({
+    ...reviewRun,
+    id: 'retained-review',
+    revisionId: task.revisionId,
+    gates: passedReviewGates(),
+    confidence: 96,
+    findings: [],
+  })._tag).toBe('Inserted')
+  store.recordReviewPublication({
+    id: 'legacy-publication',
+    reviewRunId: 'retained-review',
+    body: '### READY',
+    at: '2026-08-13T01:03:00.000Z',
+    result: { _tag: 'Published', githubCommentId: 42, url: 'url' },
+  })
+  expect(store.failWorkerTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: '2026-08-13T01:04:00.000Z',
+    reason: 'GitHub request timed out.',
+  })).toBe('Retrying')
   return task
 }
 
 function retainedGateInput(store: ReturnType<typeof openJournalStore>) {
   baseMoved(store, '2026-08-13T02:00:00.000Z', { mergeState: 'conflicting' })
   const revisionId = baseMoved(store, '2026-08-13T02:01:00.000Z', { baseSha: 'base789' })
-  return { reviewRunId: 'retained-review', repository: 'harlan-zw/example', pullRequestNumber: 24, revisionId, expectedHeadSha: 'abc123', gates: passedReviewGates(), body: '### READY', desiredOutcome: 'READY' as const, at: '2026-08-13T02:02:00.000Z' }
+  return {
+    reviewRunId: 'retained-review',
+    repository: 'harlan-zw/example',
+    pullRequestNumber: 24,
+    revisionId,
+    expectedHeadSha: 'abc123',
+    gates: passedReviewGates(),
+    body: '### READY',
+    desiredOutcome: 'READY' as const,
+    at: '2026-08-13T02:02:00.000Z',
+  }
 }
 
 describe('review work follows the head commit', () => {
@@ -77,51 +135,120 @@ describe('review work follows the head commit', () => {
     const store = createStore()
     const task = recordRetryingReview(store)
     const running = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:05:00.000Z', 3600000)!
-    const merged = pullRequestItem({ mergeState: 'clean', state: 'closed', mergedAt: '2026-08-13T01:06:00.000Z', baseSha: 'merged-base' })
+    const merged = pullRequestItem({
+      mergeState: 'clean',
+      state: 'closed',
+      mergedAt: '2026-08-13T01:06:00.000Z',
+      baseSha: 'merged-base',
+    })
     store.recordExactPullRequestObservation({ externalId: 'merged', observedAt: '2026-08-13T01:06:00.000Z', subject: merged })
-    expect(store.heartbeatWorkerTask({ taskId: running.id, workerId: 'reviewer', fence: running.state.fence, at: '2026-08-13T01:07:00.000Z', leaseMilliseconds: 3600000 })).toBe(true)
-    expect(store.recordReviewRun({ ...reviewRun, id: 'after-merge', revisionId: task.revisionId, completedAt: '2026-08-13T01:07:00.000Z', gates: { ...passedReviewGates(), review: { _tag: 'Failed', reason: 'Drops bytes.', evidence: [] } }, confidence: 96, findings: [{ _tag: 'Open', resolution: 'Repair', summary: 'Drops bytes.', nextAction: 'Preserve bytes.' }] })._tag).toBe('Inserted')
-    const input = { taskId: running.id, workerId: 'reviewer', fence: running.state.fence, at: '2026-08-13T01:08:00.000Z' }
+    expect(store.heartbeatWorkerTask({
+      taskId: running.id,
+      workerId: 'reviewer',
+      fence: running.state.fence,
+      at: '2026-08-13T01:07:00.000Z',
+      leaseMilliseconds: 3600000,
+    })).toBe(true)
+    expect(store.recordReviewRun({
+      ...reviewRun,
+      id: 'after-merge',
+      revisionId: task.revisionId,
+      completedAt: '2026-08-13T01:07:00.000Z',
+      gates: {
+        ...passedReviewGates(),
+        review: { _tag: 'Failed', reason: 'Drops bytes.', evidence: [] },
+      },
+      confidence: 96,
+      findings: [
+        {
+          _tag: 'Open',
+          resolution: 'Repair',
+          summary: 'Drops bytes.',
+          nextAction: 'Preserve bytes.',
+        },
+      ],
+    })._tag).toBe('Inserted')
+    const input = {
+      taskId: running.id,
+      workerId: 'reviewer',
+      fence: running.state.fence,
+      at: '2026-08-13T01:08:00.000Z',
+    }
     const queued = store.queueReviewFixTaskForReview(input)
     expect(queued._tag).toBe('Queued')
     expect(store.queueReviewFixTaskForReview(input)).toEqual(queued)
     store.recordExactPullRequestObservation({ externalId: 'merged-again', observedAt: '2026-08-13T01:09:00.000Z', subject: merged })
     const repair = store.claimNextReviewFixTask('repair', '2026-08-13T01:10:00.000Z', 60000)!
     expect(repair.pullRequest.state).toBe('closed')
-    const staged = store.stagePublication({ taskId: repair.id, workerId: 'repair', fence: repair.state.fence, at: '2026-08-13T01:10:01.000Z', publication: {
-      _tag: 'OpenPullRequest',
-      taskKind: 'review_fix',
-      pullRequestNumber: 24,
-      pullRequestTitle: 'fix: preserve bytes',
-      pullRequestBody: 'Repair findings from #24.',
-      commitSha: 'fixed',
-      baseSha: 'latest-main',
-      baseRef: 'main',
-      expectedHeadSha: 'latest-main',
-      headRef: 'fix/review-24-abc123',
-      artifactRef: 'artifact',
-      patchDigest: 'digest',
-      changedFiles: 1,
-    } })
+    const staged = store.stagePublication({
+      taskId: repair.id,
+      workerId: 'repair',
+      fence: repair.state.fence,
+      at: '2026-08-13T01:10:01.000Z',
+      publication: {
+        _tag: 'OpenPullRequest',
+        taskKind: 'review_fix',
+        pullRequestNumber: 24,
+        pullRequestTitle: 'fix: preserve bytes',
+        pullRequestBody: 'Repair findings from #24.',
+        commitSha: 'fixed',
+        baseSha: 'latest-main',
+        baseRef: 'main',
+        expectedHeadSha: 'latest-main',
+        headRef: 'fix/review-24-abc123',
+        artifactRef: 'artifact',
+        patchDigest: 'digest',
+        changedFiles: 1,
+      },
+    })
     expect(staged._tag).toBe('Staged')
     store.recordExactPullRequestObservation({ externalId: 'merged-publishing', observedAt: '2026-08-13T01:10:02.000Z', subject: merged })
     const publication = store.claimNextPublication('publisher', '2026-08-13T01:10:03.000Z', 60000)
-    expect(publication).toMatchObject({ _tag: 'OpenPullRequest', taskKind: 'review_fix', headRef: 'fix/review-24-abc123', baseSha: 'latest-main' })
-    expect(store.completeReviewTask({ ...input, resolution: { _tag: 'Reviewed', reviewRunId: 'after-merge' }, evidence: 'after-merge' })).toBe(true)
+    expect(publication).toMatchObject({
+      _tag: 'OpenPullRequest',
+      taskKind: 'review_fix',
+      headRef: 'fix/review-24-abc123',
+      baseSha: 'latest-main',
+    })
+    expect(store.completeReviewTask({
+      ...input,
+      resolution: { _tag: 'Reviewed', reviewRunId: 'after-merge' },
+      evidence: 'after-merge',
+    })).toBe(true)
   })
 
-  it.each(['closed', 'queued', 'cancelled', 'dismissed'] as const)('stops Review when %s', (mode) => {
+  it.each([
+    'closed',
+    'queued',
+    'cancelled',
+    'dismissed',
+  ] as const)('stops Review when %s', (mode) => {
     const store = createStore()
     recordRetryingReview(store)
-    const task = mode === 'queued' ? null : store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:05:00.000Z', 3600000)!
-    const merged = pullRequestItem({ mergeState: 'clean', state: 'closed', mergedAt: mode === 'closed' ? null : '2026-08-13T01:06:00.000Z' })
+    const task = mode === 'queued'
+      ? null
+      : store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:05:00.000Z', 3600000)!
+    const merged = pullRequestItem({
+      mergeState: 'clean',
+      state: 'closed',
+      mergedAt: mode === 'closed'
+        ? null
+        : '2026-08-13T01:06:00.000Z',
+    })
     store.recordExactPullRequestObservation({ externalId: 'closed', observedAt: '2026-08-13T01:06:00.000Z', subject: merged })
     if (mode === 'cancelled')
       store.cancelTask({ taskId: task!.id, at: '2026-08-13T01:07:00.000Z' })
     if (mode === 'dismissed')
       store.dismissItem({ repository: merged.repository, itemNumber: merged.number, at: '2026-08-13T01:07:00.000Z' })
-    if (task !== null)
-      expect(store.heartbeatWorkerTask({ taskId: task.id, workerId: 'reviewer', fence: task.state.fence, at: '2026-08-13T01:08:00.000Z', leaseMilliseconds: 60000 })).toBe(false)
+    if (task !== null) {
+      expect(store.heartbeatWorkerTask({
+        taskId: task.id,
+        workerId: 'reviewer',
+        fence: task.state.fence,
+        at: '2026-08-13T01:08:00.000Z',
+        leaseMilliseconds: 60000,
+      })).toBe(false)
+    }
     expect(store.claimNextAdversarialReviewTask('other', '2026-08-13T01:09:00.000Z', 60000)).toBeNull()
   })
 
@@ -162,12 +289,23 @@ describe('review work follows the head commit', () => {
       },
     }, publication, false, new AbortController().signal)
 
-    expect(writes).toEqual(baseRef === 'main' ? ['comment', 'label'] : [])
-    expect(result._tag).toBe(baseRef === 'main' ? 'Ok' : 'Err')
-    expect(store.listReviewRuns(input.repository, 24)[0]?.gatePublication._tag).toBe(baseRef === 'main' ? 'Published' : 'Unpublished')
+    expect(writes).toEqual(baseRef === 'main'
+      ? ['comment', 'label']
+      : [])
+    expect(result._tag).toBe(baseRef === 'main'
+      ? 'Ok'
+      : 'Err')
+    expect(store.listReviewRuns(input.repository, 24)[0]?.gatePublication._tag).toBe(baseRef === 'main'
+      ? 'Published'
+      : 'Unpublished')
   })
 
-  it.each(['Dismissal', 'Pause', 'writes', 'review disabled'] as const)('stops a claimed Review before its GitHub write when %s revokes authority', async (change) => {
+  it.each([
+    'Dismissal',
+    'Pause',
+    'writes',
+    'review disabled',
+  ] as const)('stops a claimed Review before its GitHub write when %s revokes authority', async (change) => {
     const store = openJournalStore(':memory:', true)
     stores.push(store)
     recordRetryingReview(store)
@@ -188,9 +326,22 @@ describe('review work follows the head commit', () => {
             store.setRepositoryPaused(input.repository, true)
           if (change === 'writes')
             store.setRepositoryWritesEnabled(input.repository, false)
-          if (change === 'review disabled')
-            store.syncRepositories([repositoryMapping({ pullRequestReview: false })], '2026-08-13T02:02:01.000Z')
-          return Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] }))
+          if (change === 'review disabled') {
+            store.syncRepositories([
+              repositoryMapping({ pullRequestReview: false }),
+            ], '2026-08-13T02:02:01.000Z')
+          }
+          return Promise.resolve(ok({
+            baseChecks: { _tag: 'Available', checks: [] },
+            body: '',
+            checks: { _tag: 'Available', checks: [] },
+            comments: [],
+            priorAutomatedReview: { _tag: 'None' },
+            pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }),
+            findingDiscussions: [],
+            requiredChecks: { _tag: 'None' },
+            reviews: [],
+          }))
         },
         upsertReviewStatus: () => {
           writes.push('comment')
@@ -222,8 +373,22 @@ describe('review work follows the head commit', () => {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
         getPullRequestStatusIdentity: () => { throw new Error('Unexpected progress identity read.') },
         getPullRequestReviewSnapshot: () => {
-          store.syncRepositories([repositoryMapping({ writablePullRequestHeadPrefixes: ['different/'] })], '2026-08-13T02:02:01.000Z')
-          return Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] }))
+          store.syncRepositories([
+            repositoryMapping({
+              writablePullRequestHeadPrefixes: ['different/'],
+            }),
+          ], '2026-08-13T02:02:01.000Z')
+          return Promise.resolve(ok({
+            baseChecks: { _tag: 'Available', checks: [] },
+            body: '',
+            checks: { _tag: 'Available', checks: [] },
+            comments: [],
+            priorAutomatedReview: { _tag: 'None' },
+            pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }),
+            findingDiscussions: [],
+            requiredChecks: { _tag: 'None' },
+            reviews: [],
+          }))
         },
         upsertReviewStatus: () => {
           writes.push('comment')
@@ -262,7 +427,17 @@ describe('review work follows the head commit', () => {
       github: {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
         getPullRequestStatusIdentity: () => { throw new Error('Unexpected progress identity read.') },
-        getPullRequestReviewSnapshot: () => Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] })),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({
+          baseChecks: { _tag: 'Available', checks: [] },
+          body: '',
+          checks: { _tag: 'Available', checks: [] },
+          comments: [],
+          priorAutomatedReview: { _tag: 'None' },
+          pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }),
+          findingDiscussions: [],
+          requiredChecks: { _tag: 'None' },
+          reviews: [],
+        })),
         upsertReviewStatus: () => {
           writes.push('comment')
           return Promise.resolve(ok({ commentId: 43, url: 'url' }))
@@ -297,7 +472,17 @@ describe('review work follows the head commit', () => {
       github: {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
         getPullRequestStatusIdentity: () => { throw new Error('Unexpected progress identity read.') },
-        getPullRequestReviewSnapshot: () => Promise.resolve(ok({ baseChecks: { _tag: 'Available', checks: [] }, body: '', checks: { _tag: 'Available', checks: [] }, comments: [], priorAutomatedReview: { _tag: 'None' }, pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }), findingDiscussions: [], requiredChecks: { _tag: 'None' }, reviews: [] })),
+        getPullRequestReviewSnapshot: () => Promise.resolve(ok({
+          baseChecks: { _tag: 'Available', checks: [] },
+          body: '',
+          checks: { _tag: 'Available', checks: [] },
+          comments: [],
+          priorAutomatedReview: { _tag: 'None' },
+          pullRequest: pullRequestItem({ baseSha: 'base789', mergeState: 'clean' }),
+          findingDiscussions: [],
+          requiredChecks: { _tag: 'None' },
+          reviews: [],
+        })),
         upsertReviewStatus: () => {
           writes.push('comment')
           return Promise.resolve(ok({ commentId: 43, url: 'url' }))
@@ -312,7 +497,12 @@ describe('review work follows the head commit', () => {
     expect(writes).toEqual([])
   })
 
-  it.each(['Dismissal', 'Pause', 'review disabled', 'policy'] as const)('does not Auto merge published READY evidence after %s revokes authority', async (change) => {
+  it.each([
+    'Dismissal',
+    'Pause',
+    'review disabled',
+    'policy',
+  ] as const)('does not Auto merge published READY evidence after %s revokes authority', async (change) => {
     const store = openJournalStore(':memory:', true)
     stores.push(store)
     recordRetryingReview(store)
@@ -321,15 +511,30 @@ describe('review work follows the head commit', () => {
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
     const publication = store.claimNextTerminalReviewStatus('publisher', input.at, 60_000)!
-    expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:02:01.000Z', commentId: 43, url: 'url' })).toBe(true)
+    expect(store.completeReviewStatus({
+      commandId: publication.id,
+      workerId: publication.workerId,
+      fence: publication.fence,
+      at: '2026-08-13T02:02:01.000Z',
+      commentId: 43,
+      url: 'url',
+    })).toBe(true)
     if (change === 'Dismissal')
       store.dismissItem({ repository: input.repository, itemNumber: 24, at: '2026-08-13T02:02:02.000Z' })
     if (change === 'Pause')
       store.setRepositoryPaused(input.repository, true)
-    if (change === 'review disabled')
-      store.syncRepositories([repositoryMapping({ pullRequestReview: false })], '2026-08-13T02:02:02.000Z')
-    if (change === 'policy')
-      store.syncRepositories([repositoryMapping({ writablePullRequestHeadPrefixes: ['different/'] })], '2026-08-13T02:02:02.000Z')
+    if (change === 'review disabled') {
+      store.syncRepositories([
+        repositoryMapping({ pullRequestReview: false }),
+      ], '2026-08-13T02:02:02.000Z')
+    }
+    if (change === 'policy') {
+      store.syncRepositories([
+        repositoryMapping({
+          writablePullRequestHeadPrefixes: ['different/'],
+        }),
+      ], '2026-08-13T02:02:02.000Z')
+    }
     const merges: string[] = []
     const controller = createAutoMergeController({
       changedLines: changedLinesSource(),
@@ -362,7 +567,13 @@ describe('review work follows the head commit', () => {
 
       const input = retainedGateInput(store)
       expect(store.getDashboardSnapshot('2026-08-13T02:01:01.000Z').tasks.find(candidate => candidate.id === task.id)?.state._tag).toBe('Superseded')
-      expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({ reviewRunId: 'retained-review', revisionId: input.revisionId, gatePublication: { _tag: 'Unpublished' } })])
+      expect(store.listReviewGateRefreshes()).toEqual([
+        expect.objectContaining({
+          reviewRunId: 'retained-review',
+          revisionId: input.revisionId,
+          gatePublication: { _tag: 'Unpublished' },
+        }),
+      ])
       const staged = store.stageReviewGateStatus(input)
       expect(staged._tag).toBe('Staged')
       const publication = store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:02:00.000Z', 60_000)!
@@ -372,13 +583,35 @@ describe('review work follows the head commit', () => {
       const recovered = store.claimNextTerminalReviewStatus('another-publisher', '2026-08-13T02:03:00.000Z', 60_000)!
       expect(recovered).not.toBeNull()
       expect(recovered).toMatchObject({ id: publication.id, outcomeUnknown: true, fence: publication.fence + 1 })
-      expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:03:01.000Z', commentId: 42, url: 'url' })).toBe(false)
-      expect(store.completeReviewStatus({ commandId: recovered.id, workerId: recovered.workerId, fence: recovered.fence, at: '2026-08-13T02:03:02.000Z', commentId: 42, url: 'url' })).toBe(true)
+      expect(store.completeReviewStatus({
+        commandId: publication.id,
+        workerId: publication.workerId,
+        fence: publication.fence,
+        at: '2026-08-13T02:03:01.000Z',
+        commentId: 42,
+        url: 'url',
+      })).toBe(false)
+      expect(store.completeReviewStatus({
+        commandId: recovered.id,
+        workerId: recovered.workerId,
+        fence: recovered.fence,
+        at: '2026-08-13T02:03:02.000Z',
+        commentId: 42,
+        url: 'url',
+      })).toBe(true)
 
       const reopened = openJournalStore(path, true)
       try {
-        expect(reopened.storedReviewForHead(repository.github, 24, 'abc123')).toMatchObject({ _tag: 'Current', run: { id: 'retained-review', gatePublication: { _tag: 'Published', publicationId: publication.id } } })
-        expect(reopened.listReviewRuns(repository.github, 24)).toEqual([expect.objectContaining({ id: 'retained-review', startedAt: reviewRun.startedAt, completedAt: reviewRun.completedAt })])
+        expect(reopened.storedReviewForHead(repository.github, 24, 'abc123')).toMatchObject({
+          _tag: 'Current',
+          run: {
+            id: 'retained-review',
+            gatePublication: { _tag: 'Published', publicationId: publication.id },
+          },
+        })
+        expect(reopened.listReviewRuns(repository.github, 24)).toEqual([
+          expect.objectContaining({ id: 'retained-review', startedAt: reviewRun.startedAt, completedAt: reviewRun.completedAt }),
+        ])
         expect(reopened.claimNextAdversarialReviewTask('another-reviewer', '2026-08-13T02:03:00.000Z', 60_000)).toBeNull()
       }
       finally {
@@ -399,15 +632,43 @@ describe('review work follows the head commit', () => {
     if (staged._tag !== 'Staged')
       throw new Error('Expected staged retained gates.')
     const publication = store.claimNextTerminalReviewStatus('publisher', input.at, 60_000)!
-    expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:02:01.000Z', commentId: 42, url: 'url' })).toBe(true)
+    expect(store.completeReviewStatus({
+      commandId: publication.id,
+      workerId: publication.workerId,
+      fence: publication.fence,
+      at: '2026-08-13T02:02:01.000Z',
+      commentId: 42,
+      url: 'url',
+    })).toBe(true)
 
     // Fresh CI evidence changes the gates, never the comment body.
-    const gates = { ...passedReviewGates(), ci: { _tag: 'Passed' as const, evidence: [{ label: 'required-ci', sha256: 'd'.repeat(64) }] } }
+    const gates = {
+      ...passedReviewGates(),
+      ci: {
+        _tag: 'Passed' as const,
+        evidence: [
+          {
+            label: 'required-ci',
+            sha256: 'd'.repeat(64),
+          },
+        ],
+      },
+    }
     expect(store.stageReviewGateStatus({ ...input, gates, at: '2026-08-13T02:03:00.000Z' })).toEqual({ _tag: 'Duplicate', commandId: publication.id })
     expect(store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:03:00.000Z', 60_000)).toBeNull()
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({ gates, gatePublication: { _tag: 'Published', publicationId: publication.id } })])
+    expect(store.listReviewGateRefreshes()).toEqual([
+      expect.objectContaining({
+        gates,
+        gatePublication: { _tag: 'Published', publicationId: publication.id },
+      }),
+    ])
 
-    expect(store.stageReviewGateStatus({ ...input, gates, reconciliationId: 'Missing:42:2026-08-13T02:04:00.000Z', at: '2026-08-13T02:04:00.000Z' })).toEqual({ _tag: 'Staged', commandId: publication.id })
+    expect(store.stageReviewGateStatus({
+      ...input,
+      gates,
+      reconciliationId: 'Missing:42:2026-08-13T02:04:00.000Z',
+      at: '2026-08-13T02:04:00.000Z',
+    })).toEqual({ _tag: 'Staged', commandId: publication.id })
     expect(store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:04:00.000Z', 60_000)).toMatchObject({ id: publication.id })
   })
 
@@ -422,7 +683,17 @@ describe('review work follows the head commit', () => {
   })
 
   describe.each(['Pending', 'Running'] as const)('retained gate Publication while %s', (state) => {
-    it.each(['head', 'target', 'policy', 'Dismissal', 'writes', 'Pause', 'closed', 'active Review', 'newer Review'] as const)('rejects authority lost through %s', (change) => {
+    it.each([
+      'head',
+      'target',
+      'policy',
+      'Dismissal',
+      'writes',
+      'Pause',
+      'closed',
+      'active Review',
+      'newer Review',
+    ] as const)('rejects authority lost through %s', (change) => {
       const store = openJournalStore(':memory:', true)
       stores.push(store)
       recordRetryingReview(store)
@@ -430,7 +701,9 @@ describe('review work follows the head commit', () => {
       const staged = store.stageReviewGateStatus(input)
       if (staged._tag !== 'Staged')
         throw new Error('Expected staged retained gates.')
-      const publication = state === 'Running' ? store.claimNextTerminalReviewStatus('publisher', input.at, 60_000)! : null
+      const publication = state === 'Running'
+        ? store.claimNextTerminalReviewStatus('publisher', input.at, 60_000)!
+        : null
       if (state === 'Running')
         expect(publication).not.toBeNull()
       const at = '2026-08-13T02:02:01.000Z'
@@ -445,7 +718,11 @@ describe('review work follows the head commit', () => {
           baseMoved(store, at, { state: 'closed', baseSha: 'base789' })
           break
         case 'policy':
-          store.syncRepositories([repositoryMapping({ writablePullRequestHeadPrefixes: ['different/'] })], at)
+          store.syncRepositories([
+            repositoryMapping({
+              writablePullRequestHeadPrefixes: ['different/'],
+            }),
+          ], at)
           break
         case 'Dismissal':
           store.dismissItem({ repository: input.repository, itemNumber: 24, at })
@@ -457,11 +734,27 @@ describe('review work follows the head commit', () => {
           store.setRepositoryPaused(input.repository, true)
           break
         case 'active Review':
-          store.requestReviewRerun({ repository: input.repository, pullRequestNumber: 24, revisionId: input.revisionId, requestId: 'rerun', source: 'dashboard', requestedBy: 'harlan-zw', at })
+          store.requestReviewRerun({
+            repository: input.repository,
+            pullRequestNumber: 24,
+            revisionId: input.revisionId,
+            requestId: 'rerun',
+            source: 'dashboard',
+            requestedBy: 'harlan-zw',
+            at,
+          })
           expect(store.claimNextAdversarialReviewTask('new-reviewer', at, 60_000)).not.toBeNull()
           break
         case 'newer Review':
-          expect(store.recordReviewRun({ ...reviewRun, id: 'newer-review', revisionId: input.revisionId, completedAt: at, gates: passedReviewGates(), confidence: 97, findings: [] })._tag).toBe('Inserted')
+          expect(store.recordReviewRun({
+            ...reviewRun,
+            id: 'newer-review',
+            revisionId: input.revisionId,
+            completedAt: at,
+            gates: passedReviewGates(),
+            confidence: 97,
+            findings: [],
+          })._tag).toBe('Inserted')
           break
       }
       if (publication === null) {
@@ -469,9 +762,23 @@ describe('review work follows the head commit', () => {
         expect(store.claimNextTerminalReviewStatus('publisher', at, 60_000)).toBeNull()
       }
       else {
-        expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at, commentId: 42, url: 'url' })).toBe(false)
+        expect(store.completeReviewStatus({
+          commandId: publication.id,
+          workerId: publication.workerId,
+          fence: publication.fence,
+          at,
+          commentId: 42,
+          url: 'url',
+        })).toBe(false)
         expect(store.claimNextTerminalReviewStatus('replacement-publisher', '2026-08-13T02:03:00.000Z', 60_000)).toBeNull()
-        expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:03:01.000Z', commentId: 42, url: 'url' })).toBe(false)
+        expect(store.completeReviewStatus({
+          commandId: publication.id,
+          workerId: publication.workerId,
+          fence: publication.fence,
+          at: '2026-08-13T02:03:01.000Z',
+          commentId: 42,
+          url: 'url',
+        })).toBe(false)
       }
       expect(store.listReviewRuns(input.repository, 24).find(run => run.id === input.reviewRunId)?.gatePublication).toEqual({ _tag: 'Unpublished' })
     })
@@ -483,11 +790,36 @@ describe('review work follows the head commit', () => {
     const before = openJournalStore(path)
     const repository = repositoryMapping()
     before.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
-    before.recordObservation({ externalId: 'original', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
+    before.recordObservation({
+      externalId: 'original',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'clean' }),
+    })
     const task = before.claimNextAdversarialReviewTask('worker', '2026-08-13T01:00:00.000Z', 60 * 60_000)!
-    before.recordReviewRun({ ...reviewRun, id: 'retained-review', revisionId: task.revisionId, gates: passedReviewGates(), confidence: 96, findings: [] })
-    before.completeReviewTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: '2026-08-13T01:03:00.000Z', evidence: 'retained-review', resolution: { _tag: 'Reviewed', reviewRunId: 'retained-review' } })
-    before.recordReviewPublication({ id: 'original-publication', reviewRunId: 'retained-review', body: '### READY', at: '2026-08-13T01:04:00.000Z', result: { _tag: 'Published', githubCommentId: 42, url: 'url' } })
+    before.recordReviewRun({
+      ...reviewRun,
+      id: 'retained-review',
+      revisionId: task.revisionId,
+      gates: passedReviewGates(),
+      confidence: 96,
+      findings: [],
+    })
+    before.completeReviewTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: '2026-08-13T01:03:00.000Z',
+      evidence: 'retained-review',
+      resolution: { _tag: 'Reviewed', reviewRunId: 'retained-review' },
+    })
+    before.recordReviewPublication({
+      id: 'original-publication',
+      reviewRunId: 'retained-review',
+      body: '### READY',
+      at: '2026-08-13T01:04:00.000Z',
+      result: { _tag: 'Published', githubCommentId: 42, url: 'url' },
+    })
     const currentRevision = baseMoved(before, '2026-08-13T02:00:00.000Z')
     before.close()
 
@@ -499,13 +831,37 @@ describe('review work follows the head commit', () => {
     const store = openJournalStore(path)
     try {
       expect(store.listReviewRuns(repository.github, 24)[0]?.gatePublication).toEqual({ _tag: 'Unpublished' })
-      expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({ reviewRunId: 'retained-review', revisionId: currentRevision, baseRef: 'main' })])
-      const staged = store.stageReviewGateStatus({ reviewRunId: 'retained-review', repository: repository.github, pullRequestNumber: 24, revisionId: currentRevision, expectedHeadSha: 'abc123', gates: passedReviewGates(), body: '### READY', desiredOutcome: 'READY', at: '2026-08-13T02:01:00.000Z' })
+      expect(store.listReviewGateRefreshes()).toEqual([
+        expect.objectContaining({ reviewRunId: 'retained-review', revisionId: currentRevision, baseRef: 'main' }),
+      ])
+      const staged = store.stageReviewGateStatus({
+        reviewRunId: 'retained-review',
+        repository: repository.github,
+        pullRequestNumber: 24,
+        revisionId: currentRevision,
+        expectedHeadSha: 'abc123',
+        gates: passedReviewGates(),
+        body: '### READY',
+        desiredOutcome: 'READY',
+        at: '2026-08-13T02:01:00.000Z',
+      })
       expect(staged._tag).toBe('Staged')
       const publication = store.claimNextTerminalReviewStatus('publisher', '2026-08-13T02:01:00.000Z', 60_000)!
       expect(publication).not.toBeNull()
-      expect(store.completeReviewStatus({ commandId: publication.id, workerId: publication.workerId, fence: publication.fence, at: '2026-08-13T02:01:01.000Z', commentId: 42, url: 'url' })).toBe(true)
-      expect(store.listReviewRuns(repository.github, 24)[0]).toMatchObject({ revisionId: task.revisionId, startedAt: reviewRun.startedAt, completedAt: reviewRun.completedAt, gatePublication: { _tag: 'Published', publicationId: publication.id } })
+      expect(store.completeReviewStatus({
+        commandId: publication.id,
+        workerId: publication.workerId,
+        fence: publication.fence,
+        at: '2026-08-13T02:01:01.000Z',
+        commentId: 42,
+        url: 'url',
+      })).toBe(true)
+      expect(store.listReviewRuns(repository.github, 24)[0]).toMatchObject({
+        revisionId: task.revisionId,
+        startedAt: reviewRun.startedAt,
+        completedAt: reviewRun.completedAt,
+        gatePublication: { _tag: 'Published', publicationId: publication.id },
+      })
       const reopened = openJournalStore(path)
       try {
         expect(reopened.listReviewRuns(repository.github, 24)[0]?.gatePublication).toEqual({ _tag: 'Published', publicationId: publication.id })
@@ -522,7 +878,9 @@ describe('review work follows the head commit', () => {
 
   it('keeps a running Review when only the base branch moves', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'running-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -579,7 +937,9 @@ describe('review work follows the head commit', () => {
 
   it('keeps a READY verdict refreshing after the base branch moves', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ready-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -618,12 +978,14 @@ describe('review work follows the head commit', () => {
 
     const movedRevisionId = baseMoved(store, '2026-08-13T02:00:00.000Z')
 
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({
-      reviewRunId: 'ready-run',
-      revisionId: movedRevisionId,
-      headSha: 'abc123',
-      commentId: 42,
-    })])
+    expect(store.listReviewGateRefreshes()).toEqual([
+      expect.objectContaining({
+        reviewRunId: 'ready-run',
+        revisionId: movedRevisionId,
+        headSha: 'abc123',
+        commentId: 42,
+      }),
+    ])
     const snapshot = store.getDashboardSnapshot('2026-08-13T02:00:30.000Z')
     expect(snapshot.tasks.filter(item => item.kind === 'adversarial_review').map(item => item.state._tag)).toEqual(['Completed'])
     expect(snapshot.queue).toEqual([])
@@ -631,7 +993,9 @@ describe('review work follows the head commit', () => {
 
   it('keeps a Repair and its findings after the base branch moves', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'blocked-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -650,7 +1014,9 @@ describe('review work follows the head commit', () => {
       id: 'blocked-run',
       revisionId: observed.revisionId,
       gates,
-      findings: [{ _tag: 'Open', summary: 'Unsafe command input.', nextAction: 'Apply the guarded fix.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Unsafe command input.', nextAction: 'Apply the guarded fix.' },
+      ],
     })
     const queued = store.queueReviewFixTaskForReview({
       taskId: review.id,
@@ -675,7 +1041,9 @@ describe('review work follows the head commit', () => {
 
   it('leaves one Review Task when mergeability flaps after the base branch moves', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'flapping-review',
       observedAt: '2026-08-13T01:00:00.000Z',

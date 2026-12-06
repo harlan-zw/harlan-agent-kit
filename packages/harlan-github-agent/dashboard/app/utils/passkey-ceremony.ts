@@ -32,7 +32,9 @@ export function runPasskeyOperation<Options, Credential, Value>(dependencies: {
   function phase(value: PasskeyPhase) {
     clearTimeout(timer)
     dependencies.phase(value)
-    timer = setTimeout(finish, value === 'WaitingForBrowser' ? dependencies.browserMs ?? 120000 : dependencies.requestMs ?? 15000, { _tag: 'TimedOut', phase: value })
+    timer = setTimeout(finish, value === 'WaitingForBrowser'
+      ? dependencies.browserMs ?? 120000
+      : dependencies.requestMs ?? 15000, { _tag: 'TimedOut', phase: value })
   }
   phase('Preparing')
   void Promise.resolve().then(async () => {
@@ -49,5 +51,8 @@ export function runPasskeyOperation<Options, Credential, Value>(dependencies: {
     const value = await dependencies.verify(credential, controller.signal)
     finish({ _tag: 'Ok', value })
   }).catch(cause => finish({ _tag: 'Failed', cause }))
-  return { result, cancel: () => finish({ _tag: 'Cancelled' }) }
+  return {
+    result,
+    cancel: () => finish({ _tag: 'Cancelled' }),
+  }
 }

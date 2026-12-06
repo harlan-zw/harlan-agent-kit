@@ -9,7 +9,14 @@ import { describe, expect, it } from 'vitest'
 import { opencodeAgentEnvironment } from '../src/agent-context.ts'
 import { createDesktopSessionProvider } from '../src/desktop-session-provider.ts'
 
-const request: AgentTurnRequest = { model: 'test-model', prompt: 'Explain this code.', outputSchema: undefined, sessionId: null, signal: new AbortController().signal, workspace: '/tmp' }
+const request: AgentTurnRequest = {
+  model: 'test-model',
+  prompt: 'Explain this code.',
+  outputSchema: undefined,
+  sessionId: null,
+  signal: new AbortController().signal,
+  workspace: '/tmp',
+}
 
 async function collect(events: AsyncIterable<AgentEvent>) {
   const result: AgentEvent[] = []
@@ -24,15 +31,23 @@ describe('desktop session provider', () => {
     const publicShim = join(home, '.local/share/harlan-agent-kit/github-bin')
     await mkdir(publicShim, { recursive: true })
     let path: string | undefined
-    const provider = createDesktopSessionProvider({ provider: 'codex', environment: { HOME: home, PATH: '/usr/local/bin:/usr/bin' }, createCodex: (env) => {
-      path = env.PATH
-      return {
-        startThread: () => ({ runStreamed: async () => ({ events: (async function* () {})() }) }),
-        resumeThread: () => {
-          throw new Error('Unexpected resume.')
-        },
-      }
-    } })
+    const provider = createDesktopSessionProvider({
+      provider: 'codex',
+      environment: { HOME: home, PATH: '/usr/local/bin:/usr/bin' },
+      createCodex: (env) => {
+        path = env.PATH
+        return {
+          startThread: () => ({
+            runStreamed: async () => ({
+              events: (async function* () {})(),
+            }),
+          }),
+          resumeThread: () => {
+            throw new Error('Unexpected resume.')
+          },
+        }
+      },
+    })
     await collect(provider.runTurn(request))
     expect(path).toBe('/usr/local/bin:/usr/bin')
   })
@@ -48,13 +63,29 @@ describe('desktop session provider', () => {
         resumeThread: (id, input) => {
           resumed = id
           options = input
-          return { runStreamed: async (_prompt, input) => {
-            turn = input
-            return { events: (async function* () {
-              yield { type: 'item.completed', item: { id: 'answer', type: 'agent_message', text: 'Use { value: 1 } here.' } } as ThreadEvent
-              yield { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1, cached_input_tokens: 0, reasoning_output_tokens: 0, cache_write_input_tokens: 0 } } as ThreadEvent
-            })() }
-          } }
+          return {
+            runStreamed: async (_prompt, input) => {
+              turn = input
+              return {
+                events: (async function* () {
+                  yield {
+                    type: 'item.completed',
+                    item: { id: 'answer', type: 'agent_message', text: 'Use { value: 1 } here.' },
+                  } as ThreadEvent
+                  yield {
+                    type: 'turn.completed',
+                    usage: {
+                      input_tokens: 1,
+                      output_tokens: 1,
+                      cached_input_tokens: 0,
+                      reasoning_output_tokens: 0,
+                      cache_write_input_tokens: 0,
+                    },
+                  } as ThreadEvent
+                })(),
+              }
+            },
+          }
         },
       }),
     })
@@ -66,18 +97,27 @@ describe('desktop session provider', () => {
   })
 
   it('reports a missing Codex conversation instead of silently starting another', async () => {
-    const provider = createDesktopSessionProvider({ provider: 'codex', environment: process.env, createCodex: () => ({
-      startThread: () => { throw new Error('Must not start a fresh conversation.') },
-      resumeThread: () => ({ runStreamed: async () => { throw new Error('no rollout found for thread id') } }),
-    }) })
+    const provider = createDesktopSessionProvider({
+      provider: 'codex',
+      environment: process.env,
+      createCodex: () => ({
+        startThread: () => { throw new Error('Must not start a fresh conversation.') },
+        resumeThread: () => ({
+          runStreamed: async () => { throw new Error('no rollout found for thread id') },
+        }),
+      }),
+    })
     await expect(collect(provider.runTurn({ ...request, sessionId: 'missing' }))).rejects.toThrow('no rollout found')
   })
 
   it('delivers the plain prompt to opencode and preserves prose containing JSON', async () => {
     let args: string[] = []
-    const provider = createDesktopSessionProvider({ provider: 'opencode', environment: process.env, launchOpencode: (input, options) => {
-      args = input
-      return spawn(process.execPath, ['-e', `
+    const provider = createDesktopSessionProvider({
+      provider: 'opencode',
+      environment: process.env,
+      launchOpencode: (input, options) => {
+        args = input
+        return spawn(process.execPath, ['-e', `
           let prompt = '';
           process.stdin.on('data', data => { prompt += data });
           process.stdin.on('end', () => {
@@ -85,15 +125,30 @@ describe('desktop session provider', () => {
             console.log(JSON.stringify({type:'step_finish',sessionID:'ses_saved123',part:{reason:'stop'}}));
           });
         `], options)
-    } })
+      },
+    })
     const events = await collect(provider.runTurn({ ...request, sessionId: 'ses_saved123', reasoningEffort: 'high' }))
-    expect(args).toEqual(['run', '--standalone', '--format', 'json', '--auto', '--model', 'test-model#high', '--session', 'ses_saved123'])
+    expect(args).toEqual([
+      'run',
+      '--standalone',
+      '--format',
+      'json',
+      '--auto',
+      '--model',
+      'test-model#high',
+      '--session',
+      'ses_saved123',
+    ])
     expect(events).toContainEqual({ _tag: 'Message', text: 'Reply: {"value":1}. Explain this code.' })
     expect(events.at(-1)).toEqual({ _tag: 'TurnCompleted' })
   })
 
   it('reports opencode exit failure when no completion event arrives', async () => {
-    const provider = createDesktopSessionProvider({ provider: 'opencode', environment: process.env, launchOpencode: (_args, options) => spawn(process.execPath, ['-e', 'process.stderr.write("Login expired"); process.exit(1)'], options) })
+    const provider = createDesktopSessionProvider({
+      provider: 'opencode',
+      environment: process.env,
+      launchOpencode: (_args, options) => spawn(process.execPath, ['-e', 'process.stderr.write("Login expired"); process.exit(1)'], options),
+    })
     expect(await collect(provider.runTurn(request))).toContainEqual({ _tag: 'Failed', reason: 'The opencode session failed: Login expired' })
   })
 })
@@ -101,21 +156,36 @@ describe('desktop session provider', () => {
 it('preserves process ownership through context and repository environment for both providers', async () => {
   const workspace = await mkdtemp(join(tmpdir(), 'session-owner-env-'))
   await writeFile(join(workspace, '.env'), 'HARLAN_SESSION_PROCESS_OWNER=repository-value\n')
-  const environment = opencodeAgentEnvironment({ context: { claudeHome: workspace, instructionPaths: [], skillDirectories: [] }, environment: { ...process.env, HARLAN_SESSION_PROCESS_OWNER: 'trusted-turn-owner' } })
+  const environment = opencodeAgentEnvironment({
+    context: { claudeHome: workspace, instructionPaths: [], skillDirectories: [] },
+    environment: { ...process.env, HARLAN_SESSION_PROCESS_OWNER: 'trusted-turn-owner' },
+  })
   if (environment._tag === 'Err')
     throw new Error(environment.error)
   try {
     for (const kind of ['codex', 'opencode'] as const) {
       let owner: string | undefined
-      const provider = createDesktopSessionProvider({ provider: kind, environment: environment.value, createCodex: (env) => {
-        owner = env.HARLAN_SESSION_PROCESS_OWNER
-        return { startThread: () => ({ runStreamed: async () => ({ events: (async function* () {})() }) }), resumeThread: () => {
-          throw new Error('Unexpected resume.')
-        } }
-      }, launchOpencode: (_args, options) => {
-        owner = options.env?.HARLAN_SESSION_PROCESS_OWNER
-        return spawn(process.execPath, ['-e', `process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({type:'step_finish',part:{reason:'stop'}})))`], options)
-      } })
+      const provider = createDesktopSessionProvider({
+        provider: kind,
+        environment: environment.value,
+        createCodex: (env) => {
+          owner = env.HARLAN_SESSION_PROCESS_OWNER
+          return {
+            startThread: () => ({
+              runStreamed: async () => ({
+                events: (async function* () {})(),
+              }),
+            }),
+            resumeThread: () => {
+              throw new Error('Unexpected resume.')
+            },
+          }
+        },
+        launchOpencode: (_args, options) => {
+          owner = options.env?.HARLAN_SESSION_PROCESS_OWNER
+          return spawn(process.execPath, ['-e', `process.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({type:'step_finish',part:{reason:'stop'}})))`], options)
+        },
+      })
       await collect(provider.runTurn({ ...request, workspace }))
       expect(owner).toBe('trusted-turn-owner')
     }
@@ -124,6 +194,14 @@ it('preserves process ownership through context and repository environment for b
 })
 
 it('accepts the successful V2 CLI reply when its terminal step event is absent', async () => {
-  const provider = createDesktopSessionProvider({ provider: 'opencode', environment: process.env, launchOpencode: (_args, options) => spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => console.log(JSON.stringify({type:"text",sessionID:"ses_v2",part:{text:"V2 reply"}})))'], options) })
-  expect(await collect(provider.runTurn(request))).toEqual([{ _tag: 'SessionStarted', sessionId: 'ses_v2' }, { _tag: 'Message', text: 'V2 reply' }, { _tag: 'TurnCompleted' }])
+  const provider = createDesktopSessionProvider({
+    provider: 'opencode',
+    environment: process.env,
+    launchOpencode: (_args, options) => spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => console.log(JSON.stringify({type:"text",sessionID:"ses_v2",part:{text:"V2 reply"}})))'], options),
+  })
+  expect(await collect(provider.runTurn(request))).toEqual([
+    { _tag: 'SessionStarted', sessionId: 'ses_v2' },
+    { _tag: 'Message', text: 'V2 reply' },
+    { _tag: 'TurnCompleted' },
+  ])
 })

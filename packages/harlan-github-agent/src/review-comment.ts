@@ -51,7 +51,12 @@ const POLICY_LINK = `[AI policy](${POLICY_URL})`
  */
 export type StatusDot = 'work' | 'ready' | 'act' | 'done'
 
-const dots: Record<StatusDot, string> = { work: '⚪', ready: '🟢', act: '🟠', done: '🟣' }
+const dots: Record<StatusDot, string> = {
+  work: '⚪',
+  ready: '🟢',
+  act: '🟠',
+  done: '🟣',
+}
 
 /**
  * The first visible line of every comment: a dot, the outcome in bold, and one fact only this comment knows.
@@ -61,12 +66,16 @@ const dots: Record<StatusDot, string> = { work: '⚪', ready: '🟢', act: '🟠
  * them before a reader reaches the comment.
  */
 export function statusLine(dot: StatusDot, outcome: string, detail?: string): string {
-  return `${dots[dot]} **${outcome}**${detail === undefined || detail === '' ? '' : ` · ${detail}`}`
+  return `${dots[dot]} **${outcome}**${detail === undefined || detail === ''
+    ? ''
+    : ` · ${detail}`}`
 }
 
 /** `1 issue`, `2 issues`. */
 export function plural(count: number, one: string, many = `${one}s`): string {
-  return `${count} ${count === 1 ? one : many}`
+  return `${count} ${count === 1
+    ? one
+    : many}`
 }
 
 /** Sentence case for an outcome word stored in capitals, such as `BLOCKED`. */
@@ -81,7 +90,9 @@ function validRepository(repository: string | undefined): repository is string {
 /** A short commit SHA in a code span, linked to the commit when the repository is known. */
 export function commitLink(repository: string | undefined, sha: string): string {
   const short = `\`${sha.slice(0, 7)}\``
-  return validRepository(repository) && /^[a-f\d]{6,64}$/i.test(sha) ? `[${short}](https://github.com/${repository}/commit/${sha})` : short
+  return validRepository(repository) && /^[a-f\d]{6,64}$/i.test(sha)
+    ? `[${short}](https://github.com/${repository}/commit/${sha})`
+    : short
 }
 
 /**
@@ -101,8 +112,12 @@ export function findingLocation(repository: string | undefined, headSha: string,
     return ''
   const encodedPath = segments.map(segment => encodeURIComponent(segment).replace(/[!'()*]/g, character => `%${character.charCodeAt(0).toString(16).toUpperCase()}`)).join('/')
   const hasLine = line !== null && Number.isSafeInteger(line) && line > 0
-  const name = `${segments.at(-1)!.replaceAll('`', '')}${hasLine ? `:${line}` : ''}`
-  return `[\`${name}\`](https://github.com/${repository}/blob/${headSha}/${encodedPath}${hasLine ? `#L${line}` : ''})`
+  const name = `${segments.at(-1)!.replaceAll('`', '')}${hasLine
+    ? `:${line}`
+    : ''}`
+  return `[\`${name}\`](https://github.com/${repository}/blob/${headSha}/${encodedPath}${hasLine
+    ? `#L${line}`
+    : ''})`
 }
 
 /**
@@ -195,12 +210,20 @@ interface FollowUpParts {
 function followUpParts(repository: string | undefined, headSha: string, finding: LoggedFinding): FollowUpParts {
   const location = findingLocation(repository, headSha, finding)
   const proof = cleanText(finding.details.proof).replaceAll(/\s+/g, ' ')
-  const fix = finding.nextAction === undefined ? '' : findingNextAction(finding.nextAction).replaceAll(/\s+/g, ' ')
+  const fix = finding.nextAction === undefined
+    ? ''
+    : findingNextAction(finding.nextAction).replaceAll(/\s+/g, ' ')
   return {
-    head: `- \`${finding.impact}\` ${cleanLine(finding.summary)}${location === '' ? '' : ` · ${location}`}`,
+    head: `- \`${finding.impact}\` ${cleanLine(finding.summary)}${location === ''
+      ? ''
+      : ` · ${location}`}`,
     proof,
-    fix: fix === '' ? '' : `Fix: ${fix}`,
-    fingerprint: /^[a-f\d]{64}$/i.test(finding.details.fingerprint) ? finding.details.fingerprint : undefined,
+    fix: fix === ''
+      ? ''
+      : `Fix: ${fix}`,
+    fingerprint: /^[a-f\d]{64}$/i.test(finding.details.fingerprint)
+      ? finding.details.fingerprint
+      : undefined,
   }
 }
 
@@ -227,15 +250,23 @@ function inlineStart(text: string): string {
  */
 function followUpLines(parts: FollowUpParts, shown: { fix: boolean, proof: boolean }, surface: FollowUpSurface): string[] {
   const detail = [
-    ...(shown.proof && parts.proof !== '' ? [parts.proof] : []),
-    ...(shown.fix && parts.fix !== '' ? [parts.fix] : []),
+    ...(shown.proof && parts.proof !== ''
+      ? [parts.proof]
+      : []),
+    ...(shown.fix && parts.fix !== ''
+      ? [parts.fix]
+      : []),
   ]
-  const marker = parts.fingerprint === undefined ? '' : ` ${followUpRowMarker(parts.fingerprint)}`
+  const marker = parts.fingerprint === undefined
+    ? ''
+    : ` ${followUpRowMarker(parts.fingerprint)}`
   if (surface === 'Issue' || detail.length === 0)
     return [`${[parts.head, ...detail].join('<br>')}${marker}`]
   return [
     `${parts.head}${marker}`,
-    `  ${inlineStart(detail.join('<br>'))}${parts.fingerprint === undefined ? '' : ` ${followUpDetailMarker(parts.fingerprint)}`}`,
+    `  ${inlineStart(detail.join('<br>'))}${parts.fingerprint === undefined
+      ? ''
+      : ` ${followUpDetailMarker(parts.fingerprint)}`}`,
   ]
 }
 
@@ -261,7 +292,9 @@ export interface FittedFollowUps {
  * The budget includes the notes `fitNotes` writes under the list.
  */
 export function fitFollowUpRows(repository: string | undefined, headSha: string, findings: readonly LoggedFinding[], budget: number, surface: FollowUpSurface = 'Comment'): FittedFollowUps {
-  const decoration = surface === 'Comment' ? FOLLOW_UP_DECORATION : 0
+  const decoration = surface === 'Comment'
+    ? FOLLOW_UP_DECORATION
+    : 0
   let room = budget - FIT_NOTES
   const listed: Array<{ finding: LoggedFinding, parts: FollowUpParts, fix: boolean, proof: boolean }> = []
   for (const finding of findings) {
@@ -270,7 +303,12 @@ export function fitFollowUpRows(repository: string | undefined, headSha: string,
     if (cost > room)
       break
     room -= cost
-    listed.push({ finding, parts, fix: false, proof: false })
+    listed.push({
+      finding,
+      parts,
+      fix: false,
+      proof: false,
+    })
   }
   /** What showing one more part of an entry adds to the body. */
   const added = (entry: typeof listed[number], shown: { fix: boolean, proof: boolean }): number =>
@@ -295,7 +333,10 @@ export function fitFollowUpRows(repository: string | undefined, headSha: string,
     entry.proof = true
   }
   return {
-    rows: listed.map(entry => ({ finding: entry.finding, lines: followUpLines(entry.parts, entry, surface) })),
+    rows: listed.map(entry => ({
+      finding: entry.finding,
+      lines: followUpLines(entry.parts, entry, surface),
+    })),
     proofsLeftOut,
     unlisted: findings.length - listed.length,
   }
@@ -304,8 +345,12 @@ export function fitFollowUpRows(repository: string | undefined, headSha: string,
 /** The small print under a cut list, which says what it left out. */
 export function fitNotes(fitted: FittedFollowUps): string[] {
   return [
-    ...(fitted.unlisted === 0 ? [] : [`<sub>${plural(fitted.unlisted, 'more follow-up', 'more follow-ups')} not listed to fit GitHub's size limit.</sub>`, '']),
-    ...(fitted.proofsLeftOut === 0 ? [] : [`<sub>${plural(fitted.proofsLeftOut, 'proof')} left out to fit GitHub's size limit.</sub>`, '']),
+    ...(fitted.unlisted === 0
+      ? []
+      : [`<sub>${plural(fitted.unlisted, 'more follow-up', 'more follow-ups')} not listed to fit GitHub's size limit.</sub>`, '']),
+    ...(fitted.proofsLeftOut === 0
+      ? []
+      : [`<sub>${plural(fitted.proofsLeftOut, 'proof')} left out to fit GitHub's size limit.</sub>`, '']),
   ]
 }
 
@@ -363,7 +408,14 @@ export function followUpSection(repository: string | undefined, headSha: string,
   const fitted = fitFollowUpRows(repository, headSha, ordered, budget - SECTION_OVERHEAD)
   const groups = followUpGroups.flatMap((group) => {
     const rows = fitted.rows.filter(({ finding }) => followUpGroup(finding) === group)
-    return rows.length === 0 ? [] : [followUpGroupLabel(group, baseRef), '', ...rows.flatMap(({ lines }) => lines), '']
+    return rows.length === 0
+      ? []
+      : [
+          followUpGroupLabel(group, baseRef),
+          '',
+          ...rows.flatMap(({ lines }) => lines),
+          '',
+        ]
   })
   return [
     ...(fitted.rows.length === 0
@@ -376,7 +428,9 @@ export function followUpSection(repository: string | undefined, headSha: string,
           '',
         ]),
     ...fitNotes(fitted),
-    ...(hidden === 0 ? [] : [`<sub>${plural(hidden, 'note')} below ${FOLLOW_UP_FLOOR}/100 not shown.</sub>`, '']),
+    ...(hidden === 0
+      ? []
+      : [`<sub>${plural(hidden, 'note')} below ${FOLLOW_UP_FLOOR}/100 not shown.</sub>`, '']),
   ]
 }
 
@@ -415,8 +469,14 @@ const commandSpans: Record<PullRequestCommand, string> = {
 export function automatedDisclosure(input: AutomatedDisclosure): string {
   const commands = (['Rerun', 'Stop', 'Change'] as const).filter(command => input.commands?.includes(command)).map(command => commandSpans[command])
   return `<sub>${[
-    ...(input.at === undefined ? [] : [relativeTime(input.at)]),
-    `${AGENT_LINK} automated ${input.kind}, ${input.disclaimer ?? 'not Harlan\'s'}${input.merge === true ? '; a person merges' : ''}`,
+    ...(input.at === undefined
+      ? []
+      : [
+          relativeTime(input.at),
+        ]),
+    `${AGENT_LINK} automated ${input.kind}, ${input.disclaimer ?? 'not Harlan\'s'}${input.merge === true
+      ? '; a person merges'
+      : ''}`,
     POLICY_LINK,
     ...commands,
   ].join(' · ')}</sub>`
@@ -451,7 +511,10 @@ export function withoutCommands(body: string): string {
     return lines.slice(0, -1).join('\n').trimEnd()
   if (!isCanonicalFooter(last))
     return body
-  return [...lines.slice(0, -1), last.replaceAll(/ · `@harlan-agent [^`]+`/g, '')].join('\n')
+  return [
+    ...lines.slice(0, -1),
+    last.replaceAll(/ · `@harlan-agent [^`]+`/g, ''),
+  ].join('\n')
 }
 
 /** Puts a block above the comment's footer, so the disclosure and commands stay last. */
@@ -460,7 +523,12 @@ export function aboveFooter(body: string, block: string): string {
   const last = lines.at(-1)
   if (last === undefined || !isCanonicalFooter(last))
     return `${body}\n\n${block}`
-  return [...lines.slice(0, -1), block, '', last].join('\n')
+  return [
+    ...lines.slice(0, -1),
+    block,
+    '',
+    last,
+  ].join('\n')
 }
 
 export type PriorAutomatedReview
@@ -547,7 +615,9 @@ export function canonicalCommentOutcome(body: string): CanonicalCommentOutcome |
   if (state !== undefined) {
     switch (state._tag) {
       case 'Review':
-        return ['READY', 'PENDING', 'BLOCKED'].includes(String(state.outcome)) ? state.outcome as CanonicalCommentOutcome : null
+        return ['READY', 'PENDING', 'BLOCKED'].includes(String(state.outcome))
+          ? state.outcome as CanonicalCommentOutcome
+          : null
       case 'ReviewSkipped':
         return 'SKIPPED'
       case 'WaitingForBaselineRepair':
@@ -562,7 +632,11 @@ export function canonicalCommentOutcome(body: string): CanonicalCommentOutcome |
   if (status !== undefined)
     return statusOutcomes[status] ?? null
   const heading = body.match(LEGACY_HEADING)?.[1]
-  return heading === undefined ? null : heading === 'REVIEW SKIPPED' ? 'SKIPPED' : heading as CanonicalCommentOutcome
+  return heading === undefined
+    ? null
+    : heading === 'REVIEW SKIPPED'
+      ? 'SKIPPED'
+      : heading as CanonicalCommentOutcome
 }
 
 /**
@@ -600,7 +674,9 @@ function automatedReviewWorkflowState(body: string): AutomatedReviewWorkflowStat
 /** The head commit a canonical comment answers for: its workflow marker, else its reviewed-sha marker. */
 export function canonicalCommentHead(body: string): string | undefined {
   const head = workflowStateMarker(body)?.headSha
-  return typeof head === 'string' ? head : automatedReviewHead(body)
+  return typeof head === 'string'
+    ? head
+    : automatedReviewHead(body)
 }
 
 export function automatedReviewHead(body: string): string | undefined {
@@ -656,19 +732,25 @@ type OpenFinding = Extract<ReviewFinding, { _tag: 'Open' }>
  */
 export function issueRows(repository: string | undefined, headSha: string, findings: readonly OpenFinding[]): string[] {
   return findings.flatMap((finding, index) => {
-    const score = finding.impact === undefined ? '' : ` \`${finding.impact}/100\``
+    const score = finding.impact === undefined
+      ? ''
+      : ` \`${finding.impact}/100\``
     const location = findingLocation(repository, headSha, finding)
     const action = finding.resolution === 'Dismissal'
       ? 'Dismissal recommended.'
       : `Fix: ${cleanLine(findingNextAction(finding.nextAction))}`
     return [
       `${index + 1}. **${cleanLine(finding.summary)}**${score}  `,
-      `   ${location === '' ? action : `${location} · ${action}`}`,
+      `   ${location === ''
+        ? action
+        : `${location} · ${action}`}`,
     ]
   })
 }
 
 /** Findings a Repair already fixed, struck through. */
 export function fixedRows(findings: readonly ReviewFinding[]): string[] {
-  return findings.flatMap(finding => finding._tag === 'Fixed' ? [`- ~~${cleanLine(finding.summary)}~~ fixed`] : [])
+  return findings.flatMap(finding => finding._tag === 'Fixed'
+    ? [`- ~~${cleanLine(finding.summary)}~~ fixed`]
+    : [])
 }

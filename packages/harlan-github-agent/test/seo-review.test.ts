@@ -26,7 +26,10 @@ routines:
   })
 
   it('refuses a report longer than the issue can hold', () => {
-    const parsed = seoReview.parseResponse({ candidates: [], report: 'x'.repeat(MAXIMUM_REPORT_DETAIL_LENGTH + 1) })
+    const parsed = seoReview.parseResponse({
+      candidates: [],
+      report: 'x'.repeat(MAXIMUM_REPORT_DETAIL_LENGTH + 1),
+    })
     expect(parsed._tag).toBe('Err')
   })
 

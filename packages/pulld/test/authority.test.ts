@@ -17,9 +17,21 @@ async function fixture() {
   roots.push(root)
   const configurationPath = join(root, 'config.yml')
   const input = {
-    github: { app_id: 123, private_key_path: '/private/key.pem', allowed_owners: ['harlan-zw'] },
+    github: {
+      app_id: 123,
+      private_key_path: '/private/key.pem',
+      allowed_owners: ['harlan-zw'],
+    },
     storage: { path: '/private/legacy/state.sqlite' },
-    repositories: [{ github: 'harlan-zw/harlan-agent-kit', checkout: '/repos/harlan-agent-kit', enabled: true, ownership: 'owned', writable_pr_authors: ['maintainer', 'trusted[bot]'] }],
+    repositories: [
+      {
+        github: 'harlan-zw/harlan-agent-kit',
+        checkout: '/repos/harlan-agent-kit',
+        enabled: true,
+        ownership: 'owned',
+        writable_pr_authors: ['maintainer', 'trusted[bot]'],
+      },
+    ],
   }
   const write = () => writeFile(configurationPath, stringify(input), { mode: 0o600 })
   await write()
@@ -27,14 +39,60 @@ async function fixture() {
   if (settings._tag === 'Err')
     throw new Error(settings.error.message)
   const repository = { fullName: 'harlan-zw/harlan-agent-kit', id: 7, installationId: 9 }
-  const snapshot: PullRequestSnapshot = { repository, number: 11, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), title: 'Change', body: '', author: { login: 'maintainer', kind: 'User', id: 6 }, draft: false, state: 'open', changedFiles: 1, updatedAt: new Date().toISOString(), labels: [], headRepository: 'outside/fork' }
-  const event: EventEnvelope = { repository, id: 'poll:11', source: 'poll', name: 'pull_request', action: 'observed', actor: null, target: { _tag: 'PullRequest', number: 11, headSha: snapshot.headSha, baseSha: snapshot.baseSha }, occurredAt: snapshot.updatedAt, receivedAt: snapshot.updatedAt, semanticKey: 'pr:11', data: {} }
+  const snapshot: PullRequestSnapshot = {
+    repository,
+    number: 11,
+    headSha: 'a'.repeat(40),
+    baseSha: 'b'.repeat(40),
+    title: 'Change',
+    body: '',
+    author: { login: 'maintainer', kind: 'User', id: 6 },
+    draft: false,
+    state: 'open',
+    changedFiles: 1,
+    updatedAt: new Date().toISOString(),
+    labels: [],
+    headRepository: 'outside/fork',
+  }
+  const event: EventEnvelope = {
+    repository,
+    id: 'poll:11',
+    source: 'poll',
+    name: 'pull_request',
+    action: 'observed',
+    actor: null,
+    target: {
+      _tag: 'PullRequest',
+      number: 11,
+      headSha: snapshot.headSha,
+      baseSha: snapshot.baseSha,
+    },
+    occurredAt: snapshot.updatedAt,
+    receivedAt: snapshot.updatedAt,
+    semanticKey: 'pr:11',
+    data: {},
+  }
   let reads = 0
-  const authorize = createKitRunAuthorizer({ configurationPath, settings: settings.value, repository, client: { snapshot: async () => {
-    reads++
-    return ok(snapshot)
-  } } })
-  return { input, write, configurationPath, snapshot, event, authorize, reads: () => reads }
+  const authorize = createKitRunAuthorizer({
+    configurationPath,
+    settings: settings.value,
+    repository,
+    client: {
+      snapshot: async () => {
+        reads++
+        return ok(snapshot)
+      },
+    },
+  })
+  return {
+    input,
+    write,
+    configurationPath,
+    snapshot,
+    event,
+    authorize,
+    reads: () => reads,
+  }
 }
 
 it.each([
@@ -55,10 +113,18 @@ it('uses the current pull request author instead of event text or the webhook se
   f.event.actor = { id: 6, login: 'maintainer', kind: 'User' }
   f.event.data = { author: 'maintainer' }
   f.snapshot.author.login = 'outside'
-  expect(await f.authorize({ event: f.event })).toMatchObject({ _tag: 'Err', error: { _tag: 'Authorization' } })
+  expect(await f.authorize({ event: f.event })).toMatchObject({
+    _tag: 'Err',
+    error: { _tag: 'Authorization' },
+  })
 })
 
-it.each(['manual', 'command', 'conversation', 'free response'] as const)('preserves explicit %s authority after Core authorizes the actor', async (authority) => {
+it.each([
+  'manual',
+  'command',
+  'conversation',
+  'free response',
+] as const)('preserves explicit %s authority after Core authorizes the actor', async (authority) => {
   const f = await fixture()
   f.snapshot.author.login = 'outside'
   if (authority === 'manual')
@@ -73,7 +139,17 @@ it.each(['manual', 'command', 'conversation', 'free response'] as const)('preser
   expect(f.reads()).toBe(0)
 })
 
-it.each(['owner', 'repository', 'ownership', 'authentication', 'app', 'key', 'checkout', 'storage', 'trust'] as const)('honors %s revocation without restarting the controller', async (change) => {
+it.each([
+  'owner',
+  'repository',
+  'ownership',
+  'authentication',
+  'app',
+  'key',
+  'checkout',
+  'storage',
+  'trust',
+] as const)('honors %s revocation without restarting the controller', async (change) => {
   const f = await fixture()
   expect(await f.authorize({ event: f.event })).toEqual(ok(undefined))
   const mapping = f.input.repositories[0]!
@@ -103,10 +179,18 @@ it('rejects current authority with unsafe file permissions even for an explicit 
   const f = await fixture()
   f.event.source = 'manual'
   await chmod(f.configurationPath, 0o644)
-  expect(await f.authorize({ event: f.event })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+  expect(await f.authorize({ event: f.event })).toMatchObject({
+    _tag: 'Err',
+    error: { _tag: 'Configuration' },
+  })
 })
 
-it.each(['head', 'base', 'repository', 'installation'] as const)('rejects a changed %s identity', async (change) => {
+it.each([
+  'head',
+  'base',
+  'repository',
+  'installation',
+] as const)('rejects a changed %s identity', async (change) => {
   const f = await fixture()
   if (change === 'head')
     f.snapshot.headSha = 'c'.repeat(40)
@@ -116,7 +200,10 @@ it.each(['head', 'base', 'repository', 'installation'] as const)('rejects a chan
     f.snapshot.repository = { ...f.snapshot.repository, id: 99 }
   if (change === 'installation')
     f.snapshot.repository = { ...f.snapshot.repository, installationId: 99 }
-  expect(await f.authorize({ event: f.event })).toMatchObject({ _tag: 'Err', error: { _tag: 'Authorization' } })
+  expect(await f.authorize({ event: f.event })).toMatchObject({
+    _tag: 'Err',
+    error: { _tag: 'Authorization' },
+  })
 })
 
 it('propagates an unavailable current snapshot without granting trust', async () => {
@@ -125,6 +212,13 @@ it('propagates an unavailable current snapshot without granting trust', async ()
   if (settings._tag === 'Err')
     throw new Error(settings.error.message)
   const denied = err({ _tag: 'Transient', message: 'Snapshot unavailable.' })
-  const authorize = createKitRunAuthorizer({ configurationPath: f.configurationPath, settings: settings.value, repository: f.event.repository, client: { snapshot: async () => denied } })
+  const authorize = createKitRunAuthorizer({
+    configurationPath: f.configurationPath,
+    settings: settings.value,
+    repository: f.event.repository,
+    client: {
+      snapshot: async () => denied,
+    },
+  })
   expect(await authorize({ event: f.event })).toEqual(denied)
 })

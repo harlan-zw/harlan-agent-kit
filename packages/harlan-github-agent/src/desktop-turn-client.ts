@@ -5,7 +5,9 @@ export class DesktopControllerRejection extends Error {
   readonly path: string
 
   constructor(path: string, status: number, detail: string) {
-    super(`The Controller rejected ${path} with HTTP ${status}.${detail === '' ? '' : ` ${detail}`}`)
+    super(`The Controller rejected ${path} with HTTP ${status}.${detail === ''
+      ? ''
+      : ` ${detail}`}`)
     this.path = path
   }
 }
@@ -63,7 +65,10 @@ export function createDesktopTurnLease(options: { signal: AbortSignal, stop: () 
           abort = () => reject(controller.signal.reason)
           controller.signal.addEventListener('abort', abort, { once: true })
         })
-        const answer = await Promise.race([send(), cancelled])
+        const answer = await Promise.race([
+          send(),
+          cancelled,
+        ])
         controller.signal.throwIfAborted()
         return answer
       }

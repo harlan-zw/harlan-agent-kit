@@ -54,7 +54,14 @@ export function createReviewStaticReader(workspace: string): { read: (path: unkn
       let end = Math.min(bytesRead, maximumFileBytes)
       while (end > 0 && end < bytesRead && (bytes[end]! & 0xC0) === 0x80)
         end--
-      return { _tag: 'Read', text: bytes.subarray(0, end).toString('utf8'), truncated: bytesRead > end, ...(bytesRead > end ? { nextOffset: Number(offset) + end } : {}) }
+      return {
+        _tag: 'Read',
+        text: bytes.subarray(0, end).toString('utf8'),
+        truncated: bytesRead > end,
+        ...(bytesRead > end
+          ? { nextOffset: Number(offset) + end }
+          : {}),
+      }
     }
     finally {
       await file.close()
@@ -127,8 +134,13 @@ export function createReviewStaticReader(workspace: string): { read: (path: unkn
           truncated ||= result.truncated
           const lines = result.text.split('\n')
           for (let index = 0; index < lines.length && matches.length < maximumMatches; index++) {
-            if (lines[index]!.includes(input))
-              matches.push({ path, line: index + 1, text: lines[index]!.slice(0, 300) })
+            if (lines[index]!.includes(input)) {
+              matches.push({
+                path,
+                line: index + 1,
+                text: lines[index]!.slice(0, 300),
+              })
+            }
           }
         }
       }

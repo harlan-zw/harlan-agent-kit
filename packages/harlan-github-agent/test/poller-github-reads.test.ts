@@ -18,18 +18,25 @@ it('shares GitHub HTTP reads across overlapping repository observations', async 
   const github = createGitHubSource({
     actorLogin: () => 'harlan-github-agent[bot]',
     issueCutoff: '2026-07-01',
-    tokens: { getToken: async () => ok({ token: 'test', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => {} },
+    tokens: {
+      getToken: async () => ok({ token: 'test', expiresAt: '2126-01-01T00:00:00Z' }),
+      invalidate: () => {},
+    },
     createClient: token => new Octokit({
       auth: token,
       retry: { enabled: false },
-      request: { fetch: async (url: string) => {
-        requests.push(new URL(url).pathname)
-        if (requests.length === 1) {
-          entered()
-          await held
-        }
-        return new Response('[]', { headers: { 'content-type': 'application/json' } })
-      } },
+      request: {
+        fetch: async (url: string) => {
+          requests.push(new URL(url).pathname)
+          if (requests.length === 1) {
+            entered()
+            await held
+          }
+          return new Response('[]', {
+            headers: { 'content-type': 'application/json' },
+          })
+        },
+      },
     }),
   })
   const observations: unknown[] = []
@@ -49,7 +56,10 @@ it('shares GitHub HTTP reads across overlapping repository observations', async 
   await poller.stop()
 
   expect(requests).toHaveLength(4)
-  expect(observations).toEqual([ok([]), ok([])])
+  expect(observations).toEqual([
+    ok([]),
+    ok([]),
+  ])
   expect(requests.filter(path => path.endsWith('/issues'))).toHaveLength(2)
   expect(requests.filter(path => path.endsWith('/pulls'))).toHaveLength(2)
 })

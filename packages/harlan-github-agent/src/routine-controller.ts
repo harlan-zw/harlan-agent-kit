@@ -124,7 +124,10 @@ function mappedRepositories(repositories: readonly Pick<RepositoryMapping, 'gith
 
 function groupByRepository(routines: readonly Routine[]): RepositoryRoutines[] {
   const groups = new Map<string, string[]>()
-  routines.forEach(routine => groups.set(routine.repository, [...(groups.get(routine.repository) ?? []), routine.name]))
+  routines.forEach(routine => groups.set(routine.repository, [
+    ...(groups.get(routine.repository) ?? []),
+    routine.name,
+  ]))
   return [...groups].map(([repository, names]) => ({ repository, names }))
 }
 
@@ -167,7 +170,10 @@ export function retireUnmappedRoutines(dependencies: RoutineMappingDependencies)
         at,
       }),
     }))
-  return { retired, deferred: groupByRepository(deferred) }
+  return {
+    retired,
+    deferred: groupByRepository(deferred),
+  }
 }
 
 export interface RoutinePlanDependencies {
@@ -213,7 +219,9 @@ export function planRoutineRuns(dependencies: RoutinePlanDependencies): RoutineP
       unmapped.push(routine)
       continue
     }
-    const lastRunAt = routine.lastRunAt === null ? null : new Date(routine.lastRunAt)
+    const lastRunAt = routine.lastRunAt === null
+      ? null
+      : new Date(routine.lastRunAt)
 
     let due: { scheduledFor: Date, missed: string | null } | null = null
     for (const cron of routine.crons) {
@@ -221,7 +229,9 @@ export function planRoutineRuns(dependencies: RoutinePlanDependencies): RoutineP
       if (expression._tag === 'Err')
         continue
       const decision = dueRoutine({
-        ...(dependencies.catchUpMinutes === undefined ? {} : { catchUpMinutes: dependencies.catchUpMinutes }),
+        ...(dependencies.catchUpMinutes === undefined
+          ? {}
+          : { catchUpMinutes: dependencies.catchUpMinutes }),
         expression: expression.value,
         lastRunAt,
         now,
@@ -231,7 +241,9 @@ export function planRoutineRuns(dependencies: RoutinePlanDependencies): RoutineP
         continue
       const candidate = {
         scheduledFor: decision.scheduledFor,
-        missed: decision._tag === 'Missed' ? decision.reason : null,
+        missed: decision._tag === 'Missed'
+          ? decision.reason
+          : null,
       }
       // The newest instant wins, so two expressions naming the same morning
       // produce one run and not two.
@@ -261,5 +273,9 @@ export function planRoutineRuns(dependencies: RoutinePlanDependencies): RoutineP
     skipped.push(run)
   }
 
-  return { opened, skipped, unmapped: groupByRepository(unmapped) }
+  return {
+    opened,
+    skipped,
+    unmapped: groupByRepository(unmapped),
+  }
 }

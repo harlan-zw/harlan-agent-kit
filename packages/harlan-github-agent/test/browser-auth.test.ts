@@ -14,7 +14,15 @@ it('consumes a challenge once and binds it to its browser, ceremony and session'
   const directory = mkdtempSync(join(tmpdir(), 'browser-auth-'))
   directories.push(directory)
   const store = openBrowserAuthStore(join(directory, 'auth.sqlite'))
-  store.challenge({ hash: 'browser', challenge: 'nonce', ceremony: 'registration', sessionHash: 'session', origin: 'http://localhost:43177', rpId: 'localhost', expires: 200 })
+  store.challenge({
+    hash: 'browser',
+    challenge: 'nonce',
+    ceremony: 'registration',
+    sessionHash: 'session',
+    origin: 'http://localhost:43177',
+    rpId: 'localhost',
+    expires: 200,
+  })
   expect(store.consume('browser', 'registration', 'different', 100)).toBeNull()
   expect(store.consume('browser', 'authentication', null, 100)).toBeNull()
   expect(store.consume('browser', 'registration', 'session', 100)?.challenge).toBe('nonce')
@@ -40,8 +48,20 @@ it('refuses wrong origins, malformed bodies and oversized unauthenticated ceremo
   const directory = mkdtempSync(join(tmpdir(), 'browser-auth-'))
   directories.push(directory)
   const store = openBrowserAuthStore(join(directory, 'auth.sqlite'))
-  const auth = createBrowserAuth({ origin: 'http://localhost:43177', rpId: 'localhost', store, now: () => 1000, surface: { _tag: 'TerminalHost' }, bootstrapKind: 'pairing', bootstrap: body => body.token === 'fixture' })
-  const request = (body: string, origin = auth.origin) => new Request(`${auth.origin}/api/browser-auth/bootstrap`, { method: 'POST', headers: { host: 'localhost:43177', origin }, body })
+  const auth = createBrowserAuth({
+    origin: 'http://localhost:43177',
+    rpId: 'localhost',
+    store,
+    now: () => 1000,
+    surface: { _tag: 'TerminalHost' },
+    bootstrapKind: 'pairing',
+    bootstrap: body => body.token === 'fixture',
+  })
+  const request = (body: string, origin = auth.origin) => new Request(`${auth.origin}/api/browser-auth/bootstrap`, {
+    method: 'POST',
+    headers: { host: 'localhost:43177', origin },
+    body,
+  })
   expect((await auth.handle(request('{"token":"fixture"}', 'https://foreign.example')))?.status).toBe(403)
   expect((await auth.handle(request('{broken')))?.status).toBe(400)
   expect((await auth.handle(request('x'.repeat(65537))))?.status).toBe(413)
@@ -50,7 +70,11 @@ it('refuses wrong origins, malformed bodies and oversized unauthenticated ceremo
   expect(response?.status).toBe(200)
   const cookie = response!.headers.getSetCookie()[0]!.split(';')[0]!
   expect(auth.session(new Headers({ cookie }))).not.toBeNull()
-  expect((await auth.handle(new Request(`${auth.origin}/api/browser-auth/logout`, { method: 'POST', headers: { host: 'localhost:43177', origin: auth.origin, cookie }, body: '{}' })))?.status).toBe(200)
+  expect((await auth.handle(new Request(`${auth.origin}/api/browser-auth/logout`, {
+    method: 'POST',
+    headers: { host: 'localhost:43177', origin: auth.origin, cookie },
+    body: '{}',
+  })))?.status).toBe(200)
   expect(auth.session(new Headers({ cookie }))).toBeNull()
   store.close()
 })

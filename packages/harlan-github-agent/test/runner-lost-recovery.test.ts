@@ -12,8 +12,25 @@ import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 const stores: Array<ReturnType<typeof openJournalStore>> = []
 afterEach(() => stores.splice(0).forEach(store => store.close()))
 const at = '2026-09-30T00:00:00.000Z'
-const check = (overrides: Partial<GitHubCheck> = {}): GitHubCheck => ({ id: 1, name: 'test', source: { _tag: 'CheckRun', appId: 15368 }, status: 'completed', conclusion: 'success', failure: { _tag: 'NotAsked' }, ...overrides })
-const healthy = (): GitHubChecksSnapshot => ({ _tag: 'Available', checks: [check()] })
+function check(overrides: Partial<GitHubCheck> = {}): GitHubCheck {
+  return {
+    id: 1,
+    name: 'test',
+    source: { _tag: 'CheckRun', appId: 15368 },
+    status: 'completed',
+    conclusion: 'success',
+    failure: { _tag: 'NotAsked' },
+    ...overrides,
+  }
+}
+function healthy(): GitHubChecksSnapshot {
+  return {
+    _tag: 'Available',
+    checks: [
+      check(),
+    ],
+  }
+}
 
 function setup() {
   const repository = repositoryMapping()
@@ -21,9 +38,19 @@ function setup() {
   stores.push(store)
   store.syncRepositories([repository], at)
   store.setRepositoryWritesEnabled(repository.github, true)
-  const loss = () => store.recordIncident({ scope: { _tag: 'Repository', repository: repository.github }, kind: 'runner_lost', severity: 'warning', operation: 'read_checks', message: 'A runner lost its job.', recovery: { _tag: 'ActionRequired' }, at })
+  const loss = () => store.recordIncident({
+    scope: { _tag: 'Repository', repository: repository.github },
+    kind: 'runner_lost',
+    severity: 'warning',
+    operation: 'read_checks',
+    message: 'A runner lost its job.',
+    recovery: { _tag: 'ActionRequired' },
+    at,
+  })
   loss()
-  const items: GitHubItem[] = [pullRequestItem({ mergeState: 'clean' })]
+  const items: GitHubItem[] = [
+    pullRequestItem({ mergeState: 'clean' }),
+  ]
   let finalItems = items
   let headChecks = healthy()
   let baseChecks = healthy()
@@ -38,15 +65,28 @@ function setup() {
       sourceReads++
       if (sourceReads % 2 === 0)
         onFinalRead()
-      const sourceItems = sourceReads % 2 === 0 ? finalItems : items
+      const sourceItems = sourceReads % 2 === 0
+        ? finalItems
+        : items
       return ok(sourceItems.flatMap(item => item.kind === 'pull_request' && item.state === 'open'
-        ? [{ number: item.number, headSha: item.headSha, baseSha: item.baseSha, ...(item.baseRef === undefined ? {} : { baseRef: item.baseRef }) }]
+        ? [
+            {
+              number: item.number,
+              headSha: item.headSha,
+              baseSha: item.baseSha,
+              ...(item.baseRef === undefined
+                ? {}
+                : { baseRef: item.baseRef }),
+            },
+          ]
         : []))
     },
     getDefaultBranchSnapshot: async () => ok({ baseSha: defaultSha, baseChecks: defaultChecks }),
     getCommitChecks: async (_mapping, sha, role) => {
       reads.push(`${role}:${sha}`)
-      return checksBySha.get(sha) ?? (role === 'head' ? headChecks : baseChecks)
+      return checksBySha.get(sha) ?? (role === 'head'
+        ? headChecks
+        : baseChecks)
     },
   }
   return {
@@ -63,7 +103,12 @@ function setup() {
     setFinal: (value: GitHubItem[]) => { finalItems = value },
     onFinal: (run: () => void) => { onFinalRead = run },
     moveDefault: () => { defaultSha = 'moved-default' },
-    run: (signal = new AbortController().signal) => resolveRecoveredRunnerIncidents({ repository, github, store, now: () => new Date(at) }, signal),
+    run: (signal = new AbortController().signal) => resolveRecoveredRunnerIncidents({
+      repository,
+      github,
+      store,
+      now: () => new Date(at),
+    }, signal),
   }
 }
 
@@ -77,7 +122,15 @@ describe('runner Incident recovery', () => {
 
   it('retires runner loss when completed jobs prove a real step failure, while preserving its CI result', async () => {
     const probe = setup()
-    const failed: GitHubChecksSnapshot = { _tag: 'Available', checks: [check({ conclusion: 'failure', failure: { _tag: 'StepFailed' } })] }
+    const failed: GitHubChecksSnapshot = {
+      _tag: 'Available',
+      checks: [
+        check({
+          conclusion: 'failure',
+          failure: { _tag: 'StepFailed' },
+        }),
+      ],
+    }
     probe.setHead(failed)
     probe.setBase(failed)
     expect(await probe.run()).toEqual(ok(1))
@@ -88,12 +141,49 @@ describe('runner Incident recovery', () => {
     const snapshots: GitHubChecksSnapshot[] = [
       { _tag: 'Unavailable', reason: 'GitHub unavailable.' },
       { _tag: 'Available', checks: [] },
-      { _tag: 'Available', checks: [check({ status: 'in_progress', conclusion: null })] },
-      { _tag: 'Available', checks: [check({ status: 'queued', conclusion: null })] },
-      { _tag: 'Available', checks: [check({ conclusion: 'failure', failure: { _tag: 'RunnerLost', incompleteSteps: 3 } })] },
-      { _tag: 'Available', checks: [check({ conclusion: 'failure', failure: { _tag: 'Unknown', reason: 'No steps.' } })] },
-      { _tag: 'Available', checks: [check({ conclusion: 'failure' })] },
-      { _tag: 'Available', checks: [check({ conclusion: 'skipped' }), check({ conclusion: 'neutral' })] },
+      {
+        _tag: 'Available',
+        checks: [
+          check({ status: 'in_progress', conclusion: null }),
+        ],
+      },
+      {
+        _tag: 'Available',
+        checks: [
+          check({ status: 'queued', conclusion: null }),
+        ],
+      },
+      {
+        _tag: 'Available',
+        checks: [
+          check({
+            conclusion: 'failure',
+            failure: { _tag: 'RunnerLost', incompleteSteps: 3 },
+          }),
+        ],
+      },
+      {
+        _tag: 'Available',
+        checks: [
+          check({
+            conclusion: 'failure',
+            failure: { _tag: 'Unknown', reason: 'No steps.' },
+          }),
+        ],
+      },
+      {
+        _tag: 'Available',
+        checks: [
+          check({ conclusion: 'failure' }),
+        ],
+      },
+      {
+        _tag: 'Available',
+        checks: [
+          check({ conclusion: 'skipped' }),
+          check({ conclusion: 'neutral' }),
+        ],
+      },
     ]
     const probe = setup()
     for (const snapshot of snapshots) {
@@ -103,35 +193,74 @@ describe('runner Incident recovery', () => {
         probe.setBase(snapshot)
       else
         probe.setDefault(snapshot)
-      expect(await probe.run()).toMatchObject({ _tag: snapshot._tag === 'Unavailable' ? 'Err' : 'Ok' })
+      expect(await probe.run()).toMatchObject({
+        _tag: snapshot._tag === 'Unavailable'
+          ? 'Err'
+          : 'Ok',
+      })
       expect(probe.store.listIncidents()).toHaveLength(1)
     }
   })
 
   it('includes an untrusted author and its nondefault base in the complete scope', async () => {
     const probe = setup()
-    probe.items.push(pullRequestItem({ number: 25, author: 'dependabot[bot]', headSha: 'other-head', baseSha: 'stack-base', baseRef: 'stack' }))
-    probe.setChecks('stack-base', { _tag: 'Available', checks: [check({ conclusion: 'failure', failure: { _tag: 'RunnerLost', incompleteSteps: 1 } })] })
+    probe.items.push(pullRequestItem({
+      number: 25,
+      author: 'dependabot[bot]',
+      headSha: 'other-head',
+      baseSha: 'stack-base',
+      baseRef: 'stack',
+    }))
+    probe.setChecks('stack-base', {
+      _tag: 'Available',
+      checks: [
+        check({
+          conclusion: 'failure',
+          failure: { _tag: 'RunnerLost', incompleteSteps: 1 },
+        }),
+      ],
+    })
     expect(await probe.run()).toEqual(ok(0))
     expect(probe.reads).toContain('base:stack-base')
     probe.setChecks('stack-base', healthy())
     expect(await probe.run()).toEqual(ok(1))
   })
 
-  it.each(['head', 'base', 'baseRef', 'new-pr', 'default', 'policy', 'writes', 'new-loss', 'abort'] as const)('defers a concurrent %s change', async (change) => {
+  it.each([
+    'head',
+    'base',
+    'baseRef',
+    'new-pr',
+    'default',
+    'policy',
+    'writes',
+    'new-loss',
+    'abort',
+  ] as const)('defers a concurrent %s change', async (change) => {
     const probe = setup()
     probe.onFinal(() => {
       if (change === 'head' || change === 'base' || change === 'baseRef') {
-        probe.setFinal([pullRequestItem({ [change === 'head' ? 'headSha' : change === 'base' ? 'baseSha' : 'baseRef']: 'moved' })])
+        probe.setFinal([
+          pullRequestItem({ [change === 'head'
+            ? 'headSha'
+            : change === 'base'
+              ? 'baseSha'
+              : 'baseRef']: 'moved' }),
+        ])
       }
       else if (change === 'new-pr') {
-        probe.setFinal([...probe.items, pullRequestItem({ number: 26 })])
+        probe.setFinal([
+          ...probe.items,
+          pullRequestItem({ number: 26 }),
+        ])
       }
       else if (change === 'default') {
         probe.moveDefault()
       }
       else if (change === 'policy') {
-        probe.store.syncRepositories([{ ...probe.repository, defaultBranch: 'other-main' }], at)
+        probe.store.syncRepositories([
+          { ...probe.repository, defaultBranch: 'other-main' },
+        ], at)
       }
       else if (change === 'writes') {
         probe.store.setRepositoryWritesEnabled(probe.repository.github, false)
@@ -143,7 +272,14 @@ describe('runner Incident recovery', () => {
     const controller = new AbortController()
     if (change === 'abort')
       probe.onFinal(() => controller.abort())
-    expect(await probe.run(controller.signal)).toMatchObject({ _tag: change === 'abort' ? 'Err' : 'Ok', ...(change === 'abort' ? {} : { value: 0 }) })
+    expect(await probe.run(controller.signal)).toMatchObject({
+      _tag: change === 'abort'
+        ? 'Err'
+        : 'Ok',
+      ...(change === 'abort'
+        ? {}
+        : { value: 0 }),
+    })
     expect(probe.store.listIncidents()).toHaveLength(1)
   })
 
@@ -165,23 +301,54 @@ describe('runner Incident recovery', () => {
     let calls = 0
     const recoverRunnerIncidents = (repository: typeof probe.repository, signal: AbortSignal) => {
       calls++
-      return resolveRecoveredRunnerIncidents({ repository, github: probe.github, store: probe.store, now: () => new Date(at) }, signal)
+      return resolveRecoveredRunnerIncidents({
+        repository,
+        github: probe.github,
+        store: probe.store,
+        now: () => new Date(at),
+      }, signal)
     }
-    expect((await reconcileRepository(probe.repository, { github, store: probe.store, now: () => new Date(at), recoverRunnerIncidents }))._tag).toBe('Ok')
+    expect((await reconcileRepository(probe.repository, {
+      github,
+      store: probe.store,
+      now: () => new Date(at),
+      recoverRunnerIncidents,
+    }))._tag).toBe('Ok')
     expect(calls).toBe(1)
     expect(probe.reads).toContain('head:other-head')
     expect(probe.store.listIncidents()).toEqual([])
     probe.loss()
     github.listOpenItems = async () => err({ repository: probe.repository.github, message: 'Incomplete poll.' })
-    expect((await reconcileRepository(probe.repository, { github, store: probe.store, now: () => new Date(at), recoverRunnerIncidents }))._tag).toBe('Err')
+    expect((await reconcileRepository(probe.repository, {
+      github,
+      store: probe.store,
+      now: () => new Date(at),
+      recoverRunnerIncidents,
+    }))._tag).toBe('Err')
     expect(calls).toBe(1)
     expect(probe.store.listIncidents()).toContainEqual(expect.objectContaining({ kind: 'runner_lost' }))
   })
 
   it('reopens later loss and preserves unrelated operations and repositories', async () => {
     const probe = setup()
-    probe.store.recordIncident({ scope: { _tag: 'Repository', repository: probe.repository.github }, kind: 'unknown', severity: 'error', operation: 'review_gate_refresh', message: 'CI failed.', recovery: { _tag: 'ActionRequired' }, at })
-    probe.store.recordIncident({ scope: { _tag: 'Repository', repository: 'other/repo' }, kind: 'runner_lost', severity: 'warning', operation: 'read_checks', message: 'Another runner lost.', recovery: { _tag: 'ActionRequired' }, at })
+    probe.store.recordIncident({
+      scope: { _tag: 'Repository', repository: probe.repository.github },
+      kind: 'unknown',
+      severity: 'error',
+      operation: 'review_gate_refresh',
+      message: 'CI failed.',
+      recovery: { _tag: 'ActionRequired' },
+      at,
+    })
+    probe.store.recordIncident({
+      scope: { _tag: 'Repository', repository: 'other/repo' },
+      kind: 'runner_lost',
+      severity: 'warning',
+      operation: 'read_checks',
+      message: 'Another runner lost.',
+      recovery: { _tag: 'ActionRequired' },
+      at,
+    })
     expect(await probe.run()).toEqual(ok(1))
     expect(probe.store.listIncidents()).toHaveLength(2)
     probe.loss()
@@ -190,8 +357,17 @@ describe('runner Incident recovery', () => {
 
   it('recovers an old warning beneath more than 50 unrelated Incidents', async () => {
     const probe = setup()
-    for (let index = 0; index < 60; index++)
-      probe.store.recordIncident({ scope: { _tag: 'Service' }, kind: 'unknown', severity: 'error', operation: 'unrelated', message: `Other failure ${index}.`, recovery: { _tag: 'ActionRequired' }, at: '2026-09-30T00:01:00.000Z' })
+    for (let index = 0; index < 60; index++) {
+      probe.store.recordIncident({
+        scope: { _tag: 'Service' },
+        kind: 'unknown',
+        severity: 'error',
+        operation: 'unrelated',
+        message: `Other failure ${index}.`,
+        recovery: { _tag: 'ActionRequired' },
+        at: '2026-09-30T00:01:00.000Z',
+      })
+    }
     expect(probe.store.listIncidents()).toContainEqual(expect.objectContaining({ kind: 'runner_lost' }))
     expect(await probe.run()).toEqual(ok(1))
     expect(probe.store.listRunnerLostIncidents(probe.repository.github)).toEqual([])

@@ -78,7 +78,12 @@ function stagedTerminalStatus(path = ':memory:') {
     at: '2026-08-13T01:01:20.000Z',
     evidence: 'review-1',
   })
-  return { pullRequest, repository, staged, store }
+  return {
+    pullRequest,
+    repository,
+    staged,
+    store,
+  }
 }
 
 function snapshot(pullRequest: ReturnType<typeof pullRequestItem>) {
@@ -230,7 +235,9 @@ describe('review status scheduler', () => {
         },
         stampAgentLabel: () => {
           labelWrites += 1
-          return Promise.resolve(labelWrites === 1 ? err('GitHub refused the label.') : ok(undefined))
+          return Promise.resolve(labelWrites === 1
+            ? err('GitHub refused the label.')
+            : ok(undefined))
         },
       },
       intervalMilliseconds: 5_000,
@@ -269,7 +276,9 @@ describe('review status scheduler', () => {
     const published: string[] = []
     const scheduler = createReviewStatusScheduler({
       checkRuns: {
-        publisher: { upsertReviewCheckRun: () => Promise.resolve(err(reason)) },
+        publisher: {
+          upsertReviewCheckRun: () => Promise.resolve(err(reason)),
+        },
         report: (_repository, report) => reports.push(report._tag),
       },
       github: {

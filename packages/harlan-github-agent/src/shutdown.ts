@@ -50,12 +50,16 @@ export function stopWithin(stop: (stages: ShutdownStages) => Promise<void>, opti
       resolve({
         _tag: 'Overran',
         milliseconds: at - startedAt,
-        running: [...running.values()].map(stage => ({ name: stage.name, milliseconds: at - stage.startedAt })),
+        running: [
+          ...running.values(),
+        ].map(stage => ({ name: stage.name, milliseconds: at - stage.startedAt })),
       })
     }, options.timeoutMilliseconds)
     stop(stages).then(() => {
       clearTimeout(timeout)
-      const slowest = finished.reduce<ShutdownStageTiming | null>((current, stage) => current === null || stage.milliseconds > current.milliseconds ? stage : current, null)
+      const slowest = finished.reduce<ShutdownStageTiming | null>((current, stage) => current === null || stage.milliseconds > current.milliseconds
+        ? stage
+        : current, null)
       resolve({ _tag: 'Stopped', milliseconds: now() - startedAt, slowest })
     }, (error: unknown) => {
       clearTimeout(timeout)

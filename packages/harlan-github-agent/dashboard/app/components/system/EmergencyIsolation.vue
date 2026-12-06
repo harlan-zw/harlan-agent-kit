@@ -65,7 +65,15 @@ async function isolate() {
     browser: optionsJSON => startAuthentication({ optionsJSON }),
     verify: async (response, signal) => {
       submitted = true
-      const result = await api<{ accepted: boolean }>(`/api/emergency-isolation/${action.value}`, { method: 'POST', body: { ceremonyId, response, confirmation: poweroff.value ? 'POWER-OFF-HOGWILD' : 'ISOLATE-HOGWILD' }, signal })
+      const result = await api<{ accepted: boolean }>(`/api/emergency-isolation/${action.value}`, {
+        method: 'POST',
+        body: {
+          ceremonyId,
+          response,
+          confirmation: poweroff.value ? 'POWER-OFF-HOGWILD' : 'ISOLATE-HOGWILD',
+        },
+        signal,
+      })
       if (result.accepted !== true)
         throw new Error('Unconfirmed isolation')
       return result
@@ -82,7 +90,11 @@ async function isolate() {
     outcome.value = 'uncertain'
   else error.value = 'Passkey confirmation did not finish. No host action was sent.'
 }
-const progress = computed(() => phase.value === 'Preparing' ? 'Preparing the Passkey request.' : phase.value === 'WaitingForBrowser' ? 'Confirm with your Passkey.' : poweroff.value ? 'Requesting power off.' : 'Requesting isolation.')
+const progress = computed(() => phase.value === 'Preparing'
+  ? 'Preparing the Passkey request.'
+  : phase.value === 'WaitingForBrowser'
+    ? 'Confirm with your Passkey.'
+    : poweroff.value ? 'Requesting power off.' : 'Requesting isolation.')
 const description = computed(() => poweroff.value
   ? 'This stops all work and takes agent.harlanzw.com and hogwild.harlanzw.com offline. Someone must physically turn Hogwild back on.'
   : 'This stops workloads and disconnects this site. Power stays on. Restore access later through admin recovery SSH.')

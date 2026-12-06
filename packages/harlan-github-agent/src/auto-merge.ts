@@ -118,8 +118,15 @@ export function comparedChangedFiles(commits: { baseSha: string, headSha: string
     return { _tag: 'Unavailable', reason: comparison.error }
   if (!comparison.value.complete)
     return { _tag: 'Unavailable', reason: 'GitHub lists at most 300 files in one comparison, so some may be missing.' }
-  const paths = comparison.value.files.flatMap(file => file._tag === 'Changed' && file.previousPath !== null ? [file.path, file.previousPath] : [file.path])
-  return { _tag: 'Read', baseSha: commits.baseSha, headSha: commits.headSha, paths }
+  const paths = comparison.value.files.flatMap(file => file._tag === 'Changed' && file.previousPath !== null
+    ? [file.path, file.previousPath]
+    : [file.path])
+  return {
+    _tag: 'Read',
+    baseSha: commits.baseSha,
+    headSha: commits.headSha,
+    paths,
+  }
 }
 
 export interface AutoMergeInput {
@@ -155,7 +162,9 @@ function changedFilesHold(changedFiles: HeadChangedFiles, pullRequest: GitHubPul
   if (changedFiles.paths.length === 0)
     return hold('ChangedFilesUnavailable', 'GitHub lists no changed file for the head commit.')
   const path = changedFiles.paths.find(isProtectedPath)
-  return path === undefined ? null : hold('ProtectedPath', `${path} is a Protected path. Auto merge never merges it.`)
+  return path === undefined
+    ? null
+    : hold('ProtectedPath', `${path} is a Protected path. Auto merge never merges it.`)
 }
 
 function latestReviewForHead(attempts: ReviewRun[], headSha: string, baseRef: string): ReviewRun | undefined {
@@ -259,7 +268,12 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
   if (confidence < minimumConfidence)
     return hold('BelowConfidence', `Review confidence is below ${minimumConfidence}.`)
 
-  return { _tag: 'Merge', headSha: pullRequest.headSha, method: policy.method, reviewRunId: attempt.id }
+  return {
+    _tag: 'Merge',
+    headSha: pullRequest.headSha,
+    method: policy.method,
+    reviewRunId: attempt.id,
+  }
 }
 
 /**
@@ -272,5 +286,8 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
 export function heldOnlyByLabel(input: AutoMergeInput): boolean {
   return !input.pullRequest.autoMerge
     && autoMergeDecision(input)._tag === 'Hold'
-    && autoMergeDecision({ ...input, pullRequest: { ...input.pullRequest, autoMerge: true } })._tag === 'Merge'
+    && autoMergeDecision({
+      ...input,
+      pullRequest: { ...input.pullRequest, autoMerge: true },
+    })._tag === 'Merge'
 }

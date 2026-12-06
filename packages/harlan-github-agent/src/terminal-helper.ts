@@ -128,7 +128,9 @@ export async function runTerminalHelper(config: TerminalHelperConfig) {
           writeTerminalHistory(config.directory, config.intent.session.id, snapshots)
         }
         catch (cause) {
-          console.error('Terminal history save failed', cause instanceof Error ? cause.message : String(cause))
+          console.error('Terminal history save failed', cause instanceof Error
+            ? cause.message
+            : String(cause))
         }
       },
     },
@@ -151,7 +153,9 @@ export async function runTerminalHelper(config: TerminalHelperConfig) {
       .catch((cause) => {
         console.error(
           'Terminal scope stop failed',
-          cause instanceof Error ? cause.message : String(cause),
+          cause instanceof Error
+            ? cause.message
+            : String(cause),
         )
       })
   })
@@ -303,7 +307,9 @@ export async function runTerminalHelper(config: TerminalHelperConfig) {
       ).catch((cause) => {
         console.error(
           'Terminal Worktree claim renewal failed',
-          cause instanceof Error ? cause.message : String(cause),
+          cause instanceof Error
+            ? cause.message
+            : String(cause),
         )
       })
     },
@@ -329,7 +335,9 @@ async function main() {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   void main().catch((cause) => {
-    console.error(cause instanceof Error ? cause.message : String(cause))
+    console.error(cause instanceof Error
+      ? cause.message
+      : String(cause))
     process.exit(1)
   })
 }

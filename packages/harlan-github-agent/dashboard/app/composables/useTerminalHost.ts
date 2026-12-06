@@ -25,9 +25,17 @@ function createTerminalHost() {
   const controller = computed(() => state.value._tag === 'Dashboard' || state.value._tag === 'Legacy' || (state.value._tag === 'Available' && state.value.capabilities.controller))
   const readOnly = computed(() => state.value._tag === 'Available' && state.value.capabilities.controllerReadOnly)
   function controllerPath(path: string): string {
-    return readOnly.value ? `/api/maintenance${path.slice('/api'.length)}` : path
+    return readOnly.value
+      ? `/api/maintenance${path.slice('/api'.length)}`
+      : path
   }
-  return { state, controller, readOnly, controllerPath, start }
+  return {
+    state,
+    controller,
+    readOnly,
+    controllerPath,
+    start,
+  }
 }
 
 export const useTerminalHost = createSharedComposable(createTerminalHost)

@@ -20,7 +20,12 @@ describe('stack base before the agent runs', () => {
   })
 
   it('stacks on an open Baseline repair, because the default branch is broken', () => {
-    expect(chooseStackBase({ defaultBranch: 'main', candidates: [candidate()] })).toEqual({
+    expect(chooseStackBase({
+      defaultBranch: 'main',
+      candidates: [
+        candidate(),
+      ],
+    })).toEqual({
       _tag: 'Stacked',
       ref: 'fix/baseline-ci-70a5f7bd49f2',
       pullRequestNumber: 101,
@@ -31,22 +36,34 @@ describe('stack base before the agent runs', () => {
   it('ignores an issue work pull request, which proves nothing about the default branch', () => {
     expect(chooseStackBase({
       defaultBranch: 'main',
-      candidates: [candidate({ taskKind: 'issue_work', headRef: 'fix/issue-9' })],
+      candidates: [
+        candidate({ taskKind: 'issue_work', headRef: 'fix/issue-9' }),
+      ],
     })).toEqual({ _tag: 'DefaultBranch', ref: 'main' })
   })
 
   it('ignores a Baseline repair that is itself stacked', () => {
     expect(chooseStackBase({
       defaultBranch: 'main',
-      candidates: [candidate({ baseRef: 'fix/other' })],
+      candidates: [
+        candidate({ baseRef: 'fix/other' }),
+      ],
     })).toEqual({ _tag: 'DefaultBranch', ref: 'main' })
   })
 
   it('stacks on the newest Baseline repair when several are open', () => {
     const chosen = chooseStackBase({
       defaultBranch: 'main',
-      candidates: [candidate({ pullRequestNumber: 101 }), candidate({ pullRequestNumber: 140, headRef: 'fix/baseline-ci-later', headSha: 'later-head' })],
+      candidates: [
+        candidate({ pullRequestNumber: 101 }),
+        candidate({ pullRequestNumber: 140, headRef: 'fix/baseline-ci-later', headSha: 'later-head' }),
+      ],
     })
-    expect(chosen).toEqual({ _tag: 'Stacked', ref: 'fix/baseline-ci-later', pullRequestNumber: 140, headSha: 'later-head' })
+    expect(chosen).toEqual({
+      _tag: 'Stacked',
+      ref: 'fix/baseline-ci-later',
+      pullRequestNumber: 140,
+      headSha: 'later-head',
+    })
   })
 })

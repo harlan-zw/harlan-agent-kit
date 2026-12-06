@@ -41,8 +41,14 @@ describe('risk profile presets and Voronoi triangle resolution', () => {
         const budget = 100 - speed - mustWork
         const resolved = resolvePresetBucket({ speed, mustWork, budget })
         expect(resolved._tag).toBe('Ok')
-        if (resolved._tag === 'Ok')
-          expect(['strict', 'balanced', 'frugal', 'rapid']).toContain(resolved.value)
+        if (resolved._tag === 'Ok') {
+          expect([
+            'strict',
+            'balanced',
+            'frugal',
+            'rapid',
+          ]).toContain(resolved.value)
+        }
         count++
       }
     }
@@ -94,7 +100,9 @@ describe('risk profile presets and Voronoi triangle resolution', () => {
       expect(resolved.value.verifyAfterMerge.mode).toBe('deploy-and-smoke')
     }
 
-    const fromTriangle = resolveReviewPolicy({ triangle: { speed: 10, mustWork: 85, budget: 5 } })
+    const fromTriangle = resolveReviewPolicy({
+      triangle: { speed: 10, mustWork: 85, budget: 5 },
+    })
     expect(fromTriangle._tag).toBe('Ok')
     if (fromTriangle._tag === 'Ok')
       expect(fromTriangle.value.preset).toBe('strict')
@@ -105,7 +113,12 @@ describe('risk profile presets and Voronoi triangle resolution', () => {
     expect(selectEffectiveModelTier(BUILTIN_REVIEW_POLICIES.frugal, { ease: 5, worth: 2, hasProtectedPaths: true })).toBe('flagship')
     expect(selectEffectiveModelTier(BUILTIN_REVIEW_POLICIES.rapid, { ease: 2, worth: 3, hasProtectedPaths: false })).toBe('flagship')
     expect(selectEffectiveModelTier(BUILTIN_REVIEW_POLICIES.rapid, { ease: 5, worth: 5, hasProtectedPaths: false })).toBe('flagship')
-    expect(selectEffectiveModelTier(BUILTIN_REVIEW_POLICIES.rapid, { ease: 5, worth: 2, hasProtectedPaths: false, isExternalFork: true })).toBe('flagship')
+    expect(selectEffectiveModelTier(BUILTIN_REVIEW_POLICIES.rapid, {
+      ease: 5,
+      worth: 2,
+      hasProtectedPaths: false,
+      isExternalFork: true,
+    })).toBe('flagship')
   })
 })
 
@@ -125,7 +138,10 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
     expect(t1.face).toBe('Fast · V60')
     expect(t1.fastEligible).toBe(true)
 
-    const t2 = assess({ worth: 5, floor: floor({ easeFloor: 5 }) })
+    const t2 = assess({
+      worth: 5,
+      floor: floor({ easeFloor: 5 }),
+    })
     expect(t2.verdict).toBe('Delicate')
     expect(t2.face).toBe('Delicate · V100')
     expect(t2.fastEligible).toBe(false)
@@ -133,7 +149,10 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
   })
 
   it('t3/T4/T5: handles protected paths, Reconsider, and Misaligned with doc citation guard', () => {
-    const protectedPr = assess({ worth: 3, floor: floor({ hasProtectedPaths: true, easeFloor: 2 }) })
+    const protectedPr = assess({
+      worth: 3,
+      floor: floor({ hasProtectedPaths: true, easeFloor: 2 }),
+    })
     expect(protectedPr.verdict).toBe('Delicate')
     expect(protectedPr.fastEligible).toBe(false)
 
@@ -162,19 +181,27 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
     const blockedWhilePending = assess({
       ciStatus: 'pending',
       requiredChecksPending: true,
-      findings: [{ severity: 'high', confidence: 85 }],
+      findings: [
+        { severity: 'high', confidence: 85 },
+      ],
     })
     expect(blockedWhilePending.verdict).toBe('Blocked')
 
     const failingWhilePending = assess({ ciStatus: 'failing', requiredChecksPending: true })
     expect(failingWhilePending.verdict).toBe('Unproven')
 
-    expect(hasAdvisoryFindingRisk([{ severity: 'high', confidence: 79 }])).toBe(true)
+    expect(hasAdvisoryFindingRisk([
+      { severity: 'high', confidence: 79 },
+    ])).toBe(true)
     expect(hasAdvisoryFindingRisk([
       { severity: 'medium', confidence: 80 },
       { severity: 'medium', confidence: 82 },
     ])).toBe(true)
-    const advisoryPr = assess({ findings: [{ severity: 'high', confidence: 79 }] })
+    const advisoryPr = assess({
+      findings: [
+        { severity: 'high', confidence: 79 },
+      ],
+    })
     expect(advisoryPr.fastEligible).toBe(false)
     expect(advisoryPr.verdict).toBe('Review')
   })
@@ -188,7 +215,9 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
 
     const exhaustedRepair = assess({
       repairRound: BUILTIN_REVIEW_POLICIES.balanced.repairMaxRounds,
-      findings: [{ severity: 'critical', confidence: 95 }],
+      findings: [
+        { severity: 'critical', confidence: 95 },
+      ],
     })
     expect(exhaustedRepair.verdict).toBe('Delicate')
     expect(exhaustedRepair.needsYou).toBe(true)
@@ -206,18 +235,32 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
     expect(prosePr.worth).toBe(2)
     expect(prosePr.value).toBe(40)
 
-    const bloat = assess({ worth: 1, floor: floor({ easeFloor: 2 }) })
+    const bloat = assess({
+      worth: 1,
+      floor: floor({ easeFloor: 2 }),
+    })
     expect(bloat.verdict).toBe('Reject')
-    const usefulHard = assess({ worth: 2, floor: floor({ easeFloor: 2 }) })
+    const usefulHard = assess({
+      worth: 2,
+      floor: floor({ easeFloor: 2 }),
+    })
     expect(usefulHard.verdict).toBe('Delicate')
   })
 
   it('applies preset differences: strict blocks non-docs Fast merge; rapid allows sanity-only Fast merge', () => {
-    const strictCode = assess({ policy: BUILTIN_REVIEW_POLICIES.strict, isProseOnly: false, floor: floor({ prodFiles: 1 }) })
+    const strictCode = assess({
+      policy: BUILTIN_REVIEW_POLICIES.strict,
+      isProseOnly: false,
+      floor: floor({ prodFiles: 1 }),
+    })
     expect(strictCode.fastEligible).toBe(false)
     expect(strictCode.verdict).toBe('Review')
 
-    const strictDocs = assess({ policy: BUILTIN_REVIEW_POLICIES.strict, isProseOnly: true, floor: floor({ prodFiles: 0, isProseOnly: true }) })
+    const strictDocs = assess({
+      policy: BUILTIN_REVIEW_POLICIES.strict,
+      isProseOnly: true,
+      floor: floor({ prodFiles: 0, isProseOnly: true }),
+    })
     expect(strictDocs.fastEligible).toBe(true)
     expect(strictDocs.verdict).toBe('Fast')
 
@@ -233,12 +276,37 @@ describe('w · C · E pull request scoring (T1-T16 + red-team guardrails)', () =
 
   it('sorts findings deterministically by severity, confidence, path, and line', () => {
     const sorted = sortReviewFindings([
-      { severity: 'low', confidence: 99, path: 'a.ts', line: 1 },
-      { severity: 'high', confidence: 80, path: 'b.ts', line: 2 },
-      { severity: 'high', confidence: 90, path: 'c.ts', line: 1 },
-      { severity: 'critical', confidence: 75, path: 'z.ts', line: 9 },
+      {
+        severity: 'low',
+        confidence: 99,
+        path: 'a.ts',
+        line: 1,
+      },
+      {
+        severity: 'high',
+        confidence: 80,
+        path: 'b.ts',
+        line: 2,
+      },
+      {
+        severity: 'high',
+        confidence: 90,
+        path: 'c.ts',
+        line: 1,
+      },
+      {
+        severity: 'critical',
+        confidence: 75,
+        path: 'z.ts',
+        line: 9,
+      },
     ])
-    expect(sorted.map(f => `${f.severity}:${f.confidence}`)).toEqual(['critical:75', 'high:90', 'high:80', 'low:99'])
+    expect(sorted.map(f => `${f.severity}:${f.confidence}`)).toEqual([
+      'critical:75',
+      'high:90',
+      'high:80',
+      'low:99',
+    ])
   })
 })
 
@@ -289,12 +357,19 @@ describe('issue scoring, intake, drift detection, and cross-repo ranking', () =>
   it('ranks cross-repo Needs you and Service queues by Value, FleetPriority, then Ease', () => {
     const balancedPr = {
       id: 'balanced-v60',
-      assessment: assess({ worth: 3, floor: floor({ easeFloor: 3 }) }),
+      assessment: assess({
+        worth: 3,
+        floor: floor({ easeFloor: 3 }),
+      }),
       fleetPriority: BUILTIN_REVIEW_POLICIES.balanced.fleetPriority,
     }
     const rapidPr = {
       id: 'rapid-v60',
-      assessment: assess({ worth: 3, floor: floor({ easeFloor: 3 }), policy: BUILTIN_REVIEW_POLICIES.balanced }),
+      assessment: assess({
+        worth: 3,
+        floor: floor({ easeFloor: 3 }),
+        policy: BUILTIN_REVIEW_POLICIES.balanced,
+      }),
       fleetPriority: BUILTIN_REVIEW_POLICIES.rapid.fleetPriority,
     }
     const fastPr = {
@@ -308,22 +383,64 @@ describe('issue scoring, intake, drift detection, and cross-repo ranking', () =>
       fleetPriority: BUILTIN_REVIEW_POLICIES.strict.fleetPriority,
     }
 
-    expect(rankNeedsYouPullRequests([rapidPr, fastPr, balancedPr, highValuePr]).map(e => e.id)).toEqual([
+    expect(rankNeedsYouPullRequests([
+      rapidPr,
+      fastPr,
+      balancedPr,
+      highValuePr,
+    ]).map(e => e.id)).toEqual([
       'strict-v100',
       'balanced-v60',
       'rapid-v60',
     ])
 
     const rankedQueue = rankServiceQueue([
-      { kind: 'routine', id: 'r1', value: 100, fleetPriority: 4 },
-      { kind: 'issue_ready', id: 'i1', value: 80, fleetPriority: 4, ease: 4 },
-      { kind: 'pr_review_repair', id: 'p1', value: 60, fleetPriority: 3, ease: 4 },
+      {
+        kind: 'routine',
+        id: 'r1',
+        value: 100,
+        fleetPriority: 4,
+      },
+      {
+        kind: 'issue_ready',
+        id: 'i1',
+        value: 80,
+        fleetPriority: 4,
+        ease: 4,
+      },
+      {
+        kind: 'pr_review_repair',
+        id: 'p1',
+        value: 60,
+        fleetPriority: 3,
+        ease: 4,
+      },
     ])
     expect(rankedQueue.map(e => e.id)).toEqual(['p1', 'i1', 'r1'])
 
     const issues = rankIssues([
-      { id: 'wait', fleetPriority: 4, score: evaluateIssueScore({ kind: 'chore', worth: 0, hasSufficientContext: true, confidence: 80, ease: 3 }) },
-      { id: 'ready', fleetPriority: 3, score: evaluateIssueScore({ kind: 'bug', worth: 4, hasSufficientContext: true, confidence: 90, ease: 4 }) },
+      {
+        id: 'wait',
+        fleetPriority: 4,
+        score: evaluateIssueScore({
+          kind: 'chore',
+          worth: 0,
+          hasSufficientContext: true,
+          confidence: 80,
+          ease: 3,
+        }),
+      },
+      {
+        id: 'ready',
+        fleetPriority: 3,
+        score: evaluateIssueScore({
+          kind: 'bug',
+          worth: 4,
+          hasSufficientContext: true,
+          confidence: 90,
+          ease: 4,
+        }),
+      },
     ])
     expect(issues.map(i => i.id)).toEqual(['ready', 'wait'])
   })
@@ -331,7 +448,10 @@ describe('issue scoring, intake, drift detection, and cross-repo ranking', () =>
   it('prevents rapid fast-merge on Reviewable floors, supports repoHasNoCi, and guards prototype preset names', () => {
     const rapidReviewable = assess({
       policy: BUILTIN_REVIEW_POLICIES.rapid,
-      floor: floor({ risk: { _tag: 'Reviewable', reason: 'File removed' }, easeFloor: 3 }),
+      floor: floor({
+        risk: { _tag: 'Reviewable', reason: 'File removed' },
+        easeFloor: 3,
+      }),
     })
     expect(rapidReviewable.verdict).toBe('Review')
     expect(rapidReviewable.fastEligible).toBe(false)
@@ -340,8 +460,18 @@ describe('issue scoring, intake, drift detection, and cross-repo ranking', () =>
     expect(noCi.verdict).toBe('Review')
     expect(noCi.needsYou).toBe(true)
 
-    expect(resolveReviewPolicy({ preset: 'constructor', presets: { custom: {} } })._tag).toBe('Err')
-    const customStrict = resolveReviewPolicy({ preset: 'strict', presets: { strict: { addReviewers: ['perf'] } } })
+    expect(resolveReviewPolicy({
+      preset: 'constructor',
+      presets: { custom: {} },
+    })._tag).toBe('Err')
+    const customStrict = resolveReviewPolicy({
+      preset: 'strict',
+      presets: {
+        strict: {
+          addReviewers: ['perf'],
+        },
+      },
+    })
     expect(customStrict._tag).toBe('Ok')
     if (customStrict._tag === 'Ok') {
       expect(customStrict.value.preset).toBe('strict')

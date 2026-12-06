@@ -40,7 +40,14 @@ it('starts helpers with launcher tools available when the user manager has a dif
     const host = createTerminalSystemdHost(process.execPath, `${tools}:relative-tools:`, managerRun)
     await host.start({
       unit: 'harlan-terminal-000000000000000000000000.service',
-      artifact: { entry, digest, wasm, wasmDigest: createHash('sha256').update('fixture-engine').digest('hex'), claimScript, claimDigest: createHash('sha256').update('fixture-claim').digest('hex') },
+      artifact: {
+        entry,
+        digest,
+        wasm,
+        wasmDigest: createHash('sha256').update('fixture-engine').digest('hex'),
+        claimScript,
+        claimDigest: createHash('sha256').update('fixture-claim').digest('hex'),
+      },
       config: join(root, 'config.json'),
       reservationId: 'fixture-reservation',
       memoryGiB: 1,
@@ -49,7 +56,14 @@ it('starts helpers with launcher tools available when the user manager has a dif
     await writeFile(claimScript, 'changed-claim')
     await expect(host.start({
       unit: 'harlan-terminal-000000000000000000000000.service',
-      artifact: { entry, digest, wasm, wasmDigest: createHash('sha256').update('fixture-engine').digest('hex'), claimScript, claimDigest: createHash('sha256').update('fixture-claim').digest('hex') },
+      artifact: {
+        entry,
+        digest,
+        wasm,
+        wasmDigest: createHash('sha256').update('fixture-engine').digest('hex'),
+        claimScript,
+        claimDigest: createHash('sha256').update('fixture-claim').digest('hex'),
+      },
       config: join(root, 'config.json'),
       reservationId: 'fixture-reservation',
       memoryGiB: 1,

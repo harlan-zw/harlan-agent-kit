@@ -22,7 +22,12 @@ export interface AgentSlotCounts {
 
 export function agentSlotSizing(ceiling: number, memoryBytes: number, perAgentGiB: number): AgentSlotSizing {
   const suggested = Math.max(0, Math.min(ceiling, Math.floor(memoryBytes / (perAgentGiB * 1024 ** 3))))
-  return { ceiling, suggested, agentMemoryBytes: memoryBytes, perAgentGiB }
+  return {
+    ceiling,
+    suggested,
+    agentMemoryBytes: memoryBytes,
+    perAgentGiB,
+  }
 }
 
 /**

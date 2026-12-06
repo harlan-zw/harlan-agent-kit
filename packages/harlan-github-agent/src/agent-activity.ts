@@ -27,8 +27,12 @@ export function redactSecrets(text: string): string {
 
 export function truncateOutput(text: string): string {
   const lines = text.split('\n')
-  const tail = lines.length > maximumOutputLines ? lines.slice(-maximumOutputLines).join('\n') : text
-  return tail.length > maximumOutputCharacters ? tail.slice(-maximumOutputCharacters) : tail
+  const tail = lines.length > maximumOutputLines
+    ? lines.slice(-maximumOutputLines).join('\n')
+    : text
+  return tail.length > maximumOutputCharacters
+    ? tail.slice(-maximumOutputCharacters)
+    : tail
 }
 
 /**
@@ -36,8 +40,14 @@ export function truncateOutput(text: string): string {
  * Returns undefined for events that say nothing about what the agent is doing.
  */
 export function agentActivityFromEvent(event: AgentEvent, at: string): AgentActivityItem | undefined {
-  if (event._tag === 'Progress')
-    return { _tag: 'Progress', at, percent: event.percent, text: redactSecrets(event.text) }
+  if (event._tag === 'Progress') {
+    return {
+      _tag: 'Progress',
+      at,
+      percent: event.percent,
+      text: redactSecrets(event.text),
+    }
+  }
   if (event._tag === 'CommandCompleted') {
     return {
       _tag: 'Command',
@@ -58,12 +68,21 @@ export function agentActivityFromEvent(event: AgentEvent, at: string): AgentActi
   }
   if (event._tag === 'FileChanged')
     return { _tag: 'FileChange', at, changes: event.changes }
-  if (event._tag === 'Reasoning')
-    return { _tag: 'Reasoning', at, text: redactSecrets(event.text) }
+  if (event._tag === 'Reasoning') {
+    return {
+      _tag: 'Reasoning',
+      at,
+      text: redactSecrets(event.text),
+    }
+  }
   if (event._tag === 'ContextBudgetWarned') {
     // A controller notice reads as a Reasoning line, so every activity reader
     // shows it without a new item kind.
-    return { _tag: 'Reasoning', at, text: contextBudgetWarningText(event) }
+    return {
+      _tag: 'Reasoning',
+      at,
+      text: contextBudgetWarningText(event),
+    }
   }
   return undefined
 }
@@ -104,7 +123,12 @@ export function createAgentActivityLog(options: AgentActivityLogOptions = {}): A
       && previous?._tag === 'Command'
       && previous.command === item.command
       && previous.exitCode === null
-    const next = supersedes ? [...current.slice(0, -1), item] : [...current, item]
+    const next = supersedes
+      ? [
+          ...current.slice(0, -1),
+          item,
+        ]
+      : [...current, item]
     entries.delete(taskId)
     entries.set(taskId, next.slice(-itemLimit))
     if (entries.size > agentLimit) {

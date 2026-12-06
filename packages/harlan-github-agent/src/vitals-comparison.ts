@@ -61,10 +61,26 @@ interface MeasuredReport extends ReportEvidence {
   dataRequests: { url: string, resourceBytes: number, statusCode: number }[]
 }
 
-const limits = { manifest: 1024 * 1024, report: 2 * 1024 * 1024, document: 4 * 1024 * 1024, data: 4 * 1024 * 1024, total: 128 * 1024 * 1024 }
+const limits = {
+  manifest: 1024 * 1024,
+  report: 2 * 1024 * 1024,
+  document: 4 * 1024 * 1024,
+  data: 4 * 1024 * 1024,
+  total: 128 * 1024 * 1024,
+}
 const metricNames = ['lcp', 'fcp', 'tbt', 'cls'] as const
-const auditNames = { lcp: 'largest-contentful-paint', fcp: 'first-contentful-paint', tbt: 'total-blocking-time', cls: 'cumulative-layout-shift' } as const
-const thresholds: Record<VitalsComparisonTarget['metric'], { absolute: number, percent: number }> = { lcp: { absolute: 500, percent: 20 }, fcp: { absolute: 300, percent: 20 }, tbt: { absolute: 200, percent: 50 }, cls: { absolute: 0.05, percent: 0 } }
+const auditNames = {
+  lcp: 'largest-contentful-paint',
+  fcp: 'first-contentful-paint',
+  tbt: 'total-blocking-time',
+  cls: 'cumulative-layout-shift',
+} as const
+const thresholds: Record<VitalsComparisonTarget['metric'], { absolute: number, percent: number }> = {
+  lcp: { absolute: 500, percent: 20 },
+  fcp: { absolute: 300, percent: 20 },
+  tbt: { absolute: 200, percent: 50 },
+  cls: { absolute: 0.05, percent: 0 },
+}
 
 function fail(reason: string): never {
   throw Object.assign(new Error(reason), { _tag: 'InvalidVitalsEvidence' as const })
@@ -102,7 +118,14 @@ export function parseVitalsComparisonRequest(value: unknown): VitalsComparisonRe
   const targets = value.targets.map(parseTarget)
   if (new Set(targets.map(target => JSON.stringify(target))).size !== targets.length)
     fail('The vitals comparison targets must be distinct.')
-  return { id: value.id, taskId: value.taskId, revisionId: value.revisionId, baseSha: value.baseSha, issuedAt: value.issuedAt, targets }
+  return {
+    id: value.id,
+    taskId: value.taskId,
+    revisionId: value.revisionId,
+    baseSha: value.baseSha,
+    issuedAt: value.issuedAt,
+    targets,
+  }
 }
 
 export function vitalsEvidenceDirectory(request: VitalsComparisonRequest, home: string): string {
@@ -124,30 +147,34 @@ function parseUrl(value: unknown): string {
 function parseManifest(value: unknown, request: VitalsComparisonRequest): Manifest {
   if (!record(value) || value.schemaVersion !== 1 || value.requestId !== request.id || value.taskId !== request.taskId || value.revisionId !== request.revisionId || value.baseSha !== request.baseSha || value.issuedAt !== request.issuedAt || !Array.isArray(value.targets) || value.targets.length !== request.targets.length)
     fail('The vitals manifest does not match its request.')
-  return { targets: value.targets.map((entry, index) => {
-    const target = parseTarget(entry)
-    if (JSON.stringify(target) !== JSON.stringify(request.targets[index]) || !record(entry))
-      fail('The vitals manifest target does not match its request.')
-    const sides = (['before', 'after'] as const).map((side) => {
-      const candidate = entry[side]
-      if (!record(candidate) || !Array.isArray(candidate.dataResources) || candidate.dataResources.length > 64)
-        fail('The vitals data resource list is invalid.')
-      const url = parseUrl(candidate.url)
-      if (new URL(url).pathname !== target.path || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname))
-        fail('The vitals evidence URL does not match its target.')
-      const dataResources = candidate.dataResources.map((resource) => {
-        if (!record(resource))
+  return {
+    targets: value.targets.map((entry, index) => {
+      const target = parseTarget(entry)
+      if (JSON.stringify(target) !== JSON.stringify(request.targets[index]) || !record(entry))
+        fail('The vitals manifest target does not match its request.')
+      const sides = (['before', 'after'] as const).map((side) => {
+        const candidate = entry[side]
+        if (!record(candidate) || !Array.isArray(candidate.dataResources) || candidate.dataResources.length > 64)
           fail('The vitals data resource list is invalid.')
-        return { url: parseUrl(resource.url) }
+        const url = parseUrl(candidate.url)
+        if (new URL(url).pathname !== target.path || !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname))
+          fail('The vitals evidence URL does not match its target.')
+        const dataResources = candidate.dataResources.map((resource) => {
+          if (!record(resource))
+            fail('The vitals data resource list is invalid.')
+          return {
+            url: parseUrl(resource.url),
+          }
+        })
+        if (new Set(dataResources.map(resource => resource.url)).size !== dataResources.length)
+          fail('The vitals data resource URLs must be distinct.')
+        return { url, dataResources }
       })
-      if (new Set(dataResources.map(resource => resource.url)).size !== dataResources.length)
-        fail('The vitals data resource URLs must be distinct.')
-      return { url, dataResources }
-    })
-    if (sides[0]!.url !== sides[1]!.url)
-      fail('Both comparison sides must use the same page URL.')
-    return { ...target, before: sides[0]!, after: sides[1]! }
-  }) }
+      if (sides[0]!.url !== sides[1]!.url)
+        fail('Both comparison sides must use the same page URL.')
+      return { ...target, before: sides[0]!, after: sides[1]! }
+    }),
+  }
 }
 
 function boundedJson(buffer: Buffer): unknown {
@@ -176,12 +203,17 @@ function boundedJson(buffer: Buffer): unknown {
 }
 
 function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, entry) => record(entry) ? Object.fromEntries(Object.entries(entry).sort(([left], [right]) => left.localeCompare(right))) : entry)
+  return JSON.stringify(value, (_key, entry) => record(entry)
+    ? Object.fromEntries(Object.entries(entry).sort(([left], [right]) => left.localeCompare(right)))
+    : entry)
 }
 
 function privateMetadata(metadata: Stats, directory: boolean): void {
-  if ((directory ? !metadata.isDirectory() : !metadata.isFile()) || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) !== 0 || (!directory && metadata.nlink !== 1))
+  if ((directory
+    ? !metadata.isDirectory()
+    : !metadata.isFile()) || metadata.uid !== process.getuid?.() || (metadata.mode & 0o077) !== 0 || (!directory && metadata.nlink !== 1)) {
     fail('Vitals evidence must use private directories and regular private files.')
+  }
 }
 
 async function openRoot(directory: string): Promise<FileHandle> {
@@ -273,12 +305,29 @@ function parseReport(buffer: Buffer, request: VitalsComparisonRequest, target: V
     if (data) {
       if (!number(item.resourceSize) || !number(item.statusCode) || !Number.isInteger(item.statusCode) || item.statusCode < 100 || item.statusCode > 599)
         fail('A Lighthouse data request lacks its response size or status.')
-      dataRequests.push({ url: parseUrl(item.url), resourceBytes: item.resourceSize, statusCode: item.statusCode })
+      dataRequests.push({
+        url: parseUrl(item.url),
+        resourceBytes: item.resourceSize,
+        statusCode: item.statusCode,
+      })
     }
   }
   if (documentBytes === undefined)
     fail('The measured page document did not return a successful response.')
-  return { sha256: hash(buffer), bytes: buffer.byteLength, fetchTime: value.fetchTime, durationMs: value.timing.total, metrics, transferBytes: transfer.numericValue, documentBytes, settings: canonical(value.configSettings), lighthouseVersion: value.lighthouseVersion, hostUserAgent: value.environment.hostUserAgent, networkUserAgent: value.environment.networkUserAgent, dataRequests }
+  return {
+    sha256: hash(buffer),
+    bytes: buffer.byteLength,
+    fetchTime: value.fetchTime,
+    durationMs: value.timing.total,
+    metrics,
+    transferBytes: transfer.numericValue,
+    documentBytes,
+    settings: canonical(value.configSettings),
+    lighthouseVersion: value.lighthouseVersion,
+    hostUserAgent: value.environment.hostUserAgent,
+    networkUserAgent: value.environment.networkUserAgent,
+    dataRequests,
+  }
 }
 
 function metrics(values: unknown): Metrics {
@@ -294,35 +343,70 @@ function hashEvidence(value: unknown): HashEvidence {
 }
 
 function statistics(reports: readonly ReportEvidence[]): Pick<SideSummary, 'median' | 'range' | 'transferBytes'> {
-  const summarizeMetric = (operation: (values: number[]) => number): Metrics => Object.fromEntries(metricNames.map(metric => [metric, operation(reports.map(report => report.metrics[metric]))])) as Metrics
+  const summarizeMetric = (operation: (values: number[]) => number): Metrics => Object.fromEntries(metricNames.map(metric => [
+    metric,
+    operation(reports.map(report => report.metrics[metric])),
+  ])) as Metrics
   const transfers = reports.map(report => report.transferBytes)
-  return { median: summarizeMetric(values => values.toSorted((left, right) => left - right)[1]!), range: summarizeMetric(values => Math.max(...values) - Math.min(...values)), transferBytes: { median: transfers.toSorted((left, right) => left - right)[1]!, range: Math.max(...transfers) - Math.min(...transfers) } }
+  return {
+    median: summarizeMetric(values => values.toSorted((left, right) => left - right)[1]!),
+    range: summarizeMetric(values => Math.max(...values) - Math.min(...values)),
+    transferBytes: { median: transfers.toSorted((left, right) => left - right)[1]!, range: Math.max(...transfers) - Math.min(...transfers) },
+  }
 }
 
 function improvement(target: VitalsComparisonTarget, before: SideSummary, after: SideSummary): VitalsComparisonSummary['improvement'] {
   const absolute = before.median[target.metric] - after.median[target.metric]
-  return { absolute, percent: before.median[target.metric] === 0 ? 0 : 100 * absolute / before.median[target.metric], requiredAbsolute: thresholds[target.metric].absolute, requiredPercent: thresholds[target.metric].percent }
+  return {
+    absolute,
+    percent: before.median[target.metric] === 0
+      ? 0
+      : 100 * absolute / before.median[target.metric],
+    requiredAbsolute: thresholds[target.metric].absolute,
+    requiredPercent: thresholds[target.metric].percent,
+  }
 }
 
 function parseSummary(value: unknown): VitalsComparisonSummary {
-  if (!record(value) || !record(value.runner) || !text(value.runner.lighthouseVersion, 100) || !text(value.runner.hostUserAgent, 2048) || !text(value.runner.networkUserAgent, 2048) || !text(value.runner.settingsSha256, 64) || !/^[\da-f]{64}$/i.test(value.runner.settingsSha256) || !record(value.improvement) || !['absolute', 'percent', 'requiredAbsolute', 'requiredPercent'].every(key => typeof value.improvement === 'object' && value.improvement !== null && typeof (value.improvement as Record<string, unknown>)[key] === 'number' && Number.isFinite((value.improvement as Record<string, unknown>)[key])))
+  if (!record(value) || !record(value.runner) || !text(value.runner.lighthouseVersion, 100) || !text(value.runner.hostUserAgent, 2048) || !text(value.runner.networkUserAgent, 2048) || !text(value.runner.settingsSha256, 64) || !/^[\da-f]{64}$/i.test(value.runner.settingsSha256) || !record(value.improvement) || ![
+    'absolute',
+    'percent',
+    'requiredAbsolute',
+    'requiredPercent',
+  ].every(key => typeof value.improvement === 'object' && value.improvement !== null && typeof (value.improvement as Record<string, unknown>)[key] === 'number' && Number.isFinite((value.improvement as Record<string, unknown>)[key]))) {
     fail('The vitals comparison summary is invalid.')
+  }
   const parseSide = (side: unknown): SideSummary => {
     if (!record(side) || !Array.isArray(side.reports) || side.reports.length !== 3 || !Array.isArray(side.dataResources) || side.dataResources.length > 64 || !record(side.transferBytes) || !number(side.transferBytes.median) || !number(side.transferBytes.range))
       fail('The vitals comparison side is invalid.')
     const reports = side.reports.map((report) => {
       if (!record(report) || !timestamp(report.fetchTime) || !number(report.durationMs) || report.durationMs <= 0 || !number(report.transferBytes))
         fail('The vitals report provenance is invalid.')
-      return { ...hashEvidence(report), fetchTime: report.fetchTime, durationMs: report.durationMs, metrics: metrics(report.metrics), transferBytes: report.transferBytes }
+      return {
+        ...hashEvidence(report),
+        fetchTime: report.fetchTime,
+        durationMs: report.durationMs,
+        metrics: metrics(report.metrics),
+        transferBytes: report.transferBytes,
+      }
     })
     const computed = statistics(reports)
     if (canonical(metrics(side.median)) !== canonical(computed.median) || canonical(metrics(side.range)) !== canonical(computed.range) || side.transferBytes.median !== computed.transferBytes.median || side.transferBytes.range !== computed.transferBytes.range)
       fail('The vitals summary does not match its measured samples.')
-    return { ...computed, reports, document: hashEvidence(side.document), dataResources: side.dataResources.map((resource) => {
-      if (!record(resource) || !number(resource.statusCode) || !Number.isInteger(resource.statusCode) || resource.statusCode < 100 || resource.statusCode > 599)
-        fail('A vitals data resource status is invalid.')
-      return { ...hashEvidence(resource), url: parseUrl(resource.url), statusCode: resource.statusCode }
-    }) }
+    return {
+      ...computed,
+      reports,
+      document: hashEvidence(side.document),
+      dataResources: side.dataResources.map((resource) => {
+        if (!record(resource) || !number(resource.statusCode) || !Number.isInteger(resource.statusCode) || resource.statusCode < 100 || resource.statusCode > 599)
+          fail('A vitals data resource status is invalid.')
+        return {
+          ...hashEvidence(resource),
+          url: parseUrl(resource.url),
+          statusCode: resource.statusCode,
+        }
+      }),
+    }
   }
   const target = parseTarget(value.target)
   const before = parseSide(value.before)
@@ -330,7 +414,19 @@ function parseSummary(value: unknown): VitalsComparisonSummary {
   const computed = improvement(target, before, after)
   if (Object.entries(computed).some(([key, entry]) => (value.improvement as Record<string, unknown>)[key] !== entry))
     fail('The vitals improvement does not match its measured samples.')
-  return { target, before, after, runner: { lighthouseVersion: value.runner.lighthouseVersion, hostUserAgent: value.runner.hostUserAgent, networkUserAgent: value.runner.networkUserAgent, settingsSha256: value.runner.settingsSha256, url: parseUrl(value.runner.url) }, improvement: computed }
+  return {
+    target,
+    before,
+    after,
+    runner: {
+      lighthouseVersion: value.runner.lighthouseVersion,
+      hostUserAgent: value.runner.hostUserAgent,
+      networkUserAgent: value.runner.networkUserAgent,
+      settingsSha256: value.runner.settingsSha256,
+      url: parseUrl(value.runner.url),
+    },
+    improvement: computed,
+  }
 }
 
 export function parseVitalsComparisonResult(value: unknown): VitalsComparisonResult {
@@ -345,11 +441,31 @@ export function parseVitalsComparisonResult(value: unknown): VitalsComparisonRes
   const changedFixtures = comparisons.some(changedData)
   if ((value._tag === 'Accepted' && (rejected || changedFixtures)) || (value._tag === 'RejectedCandidate' && !rejected) || (value._tag === 'FixtureReviewRequired' && (rejected || !changedFixtures)))
     fail('The vitals outcome does not match its measured comparison.')
-  return { _tag: value._tag as 'Accepted' | 'RejectedCandidate' | 'FixtureReviewRequired', requestId: value.requestId, reason: value.reason, comparisons }
+  return {
+    _tag: value._tag as 'Accepted' | 'RejectedCandidate' | 'FixtureReviewRequired',
+    requestId: value.requestId,
+    reason: value.reason,
+    comparisons,
+  }
 }
 
 function summarize(reports: MeasuredReport[], document: Buffer, dataResources: ResourceEvidence[]): SideSummary {
-  return { ...statistics(reports), reports: reports.map(({ sha256, bytes, fetchTime, durationMs, metrics, transferBytes }) => ({ sha256, bytes, fetchTime, durationMs, metrics, transferBytes })), document: { sha256: hash(document), bytes: document.byteLength }, dataResources }
+  return {
+    ...statistics(reports),
+    reports: reports.map(({ sha256, bytes, fetchTime, durationMs, metrics, transferBytes }) => ({
+      sha256,
+      bytes,
+      fetchTime,
+      durationMs,
+      metrics,
+      transferBytes,
+    })),
+    document: {
+      sha256: hash(document),
+      bytes: document.byteLength,
+    },
+    dataResources,
+  }
 }
 
 async function readSide(root: FileHandle, side: 'before' | 'after', manifest: ManifestSide, request: VitalsComparisonRequest, target: VitalsComparisonTarget, budget: { remaining: number }): Promise<{ summary: SideSummary, reports: MeasuredReport[] }> {
@@ -358,7 +474,9 @@ async function readSide(root: FileHandle, side: 'before' | 'after', manifest: Ma
     const reports: MeasuredReport[] = []
     for (const sample of [1, 2, 3])
       reports.push(parseReport(await readBounded(directory, `sample-${sample}.json`, limits.report, budget), request, target, manifest.url))
-    const required = [...new Set(reports.flatMap(report => report.dataRequests.map(item => item.url)))].sort()
+    const required = [
+      ...new Set(reports.flatMap(report => report.dataRequests.map(item => item.url))),
+    ].sort()
     if (JSON.stringify(required) !== JSON.stringify(manifest.dataResources.map(resource => resource.url).toSorted()))
       fail('Captured data resources do not cover the measured requests.')
     const dataResources: ResourceEvidence[] = []
@@ -368,14 +486,22 @@ async function readSide(root: FileHandle, side: 'before' | 'after', manifest: Ma
       const statusCode = rows[0]!.statusCode
       if (rows.some(item => item.resourceBytes !== buffer.byteLength || item.statusCode !== statusCode))
         fail('Captured data bytes do not match the measured response sizes.')
-      dataResources.push({ url: resource.url, sha256: hash(buffer), bytes: buffer.byteLength, statusCode })
+      dataResources.push({
+        url: resource.url,
+        sha256: hash(buffer),
+        bytes: buffer.byteLength,
+        statusCode,
+      })
     }
     const document = await readBounded(directory, 'document.html', limits.document, budget)
     if (document.byteLength === 0)
       fail('The measured page document is missing.')
     if (reports.some(report => report.documentBytes !== document.byteLength))
       fail('Captured HTML bytes do not match the measured page document sizes.')
-    return { summary: summarize(reports, document, dataResources), reports }
+    return {
+      summary: summarize(reports, document, dataResources),
+      reports,
+    }
   }
   finally {
     await directory.close()
@@ -410,7 +536,10 @@ async function inspect(request: VitalsComparisonRequest, directory: string): Pro
       try {
         const before = await readSide(targetRoot, 'before', target.before, request, target, budget)
         const after = await readSide(targetRoot, 'after', target.after, request, target, budget)
-        const reports = [...before.reports, ...after.reports]
+        const reports = [
+          ...before.reports,
+          ...after.reports,
+        ]
         const first = reports[0]!
         for (const [sample, report] of reports.entries()) {
           if (report.settings !== first.settings || report.lighthouseVersion !== first.lighthouseVersion || report.hostUserAgent !== first.hostUserAgent || report.networkUserAgent !== first.networkUserAgent)
@@ -420,7 +549,19 @@ async function inspect(request: VitalsComparisonRequest, directory: string): Pro
             fail('The Lighthouse samples overlap or are out of order.')
         }
         const metric = target.metric
-        const comparison = { target: { path: target.path, strategy: target.strategy, metric }, before: before.summary, after: after.summary, runner: { lighthouseVersion: first.lighthouseVersion, hostUserAgent: first.hostUserAgent, networkUserAgent: first.networkUserAgent, settingsSha256: hash(first.settings), url: target.before.url }, improvement: improvement(target, before.summary, after.summary) }
+        const comparison = {
+          target: { path: target.path, strategy: target.strategy, metric },
+          before: before.summary,
+          after: after.summary,
+          runner: {
+            lighthouseVersion: first.lighthouseVersion,
+            hostUserAgent: first.hostUserAgent,
+            networkUserAgent: first.networkUserAgent,
+            settingsSha256: hash(first.settings),
+            url: target.before.url,
+          },
+          improvement: improvement(target, before.summary, after.summary),
+        }
         rejected ||= rejectedComparison(comparison)
         changedFixtures ||= changedData(comparison)
         comparisons.push(comparison)
@@ -429,17 +570,39 @@ async function inspect(request: VitalsComparisonRequest, directory: string): Pro
         await targetRoot.close()
       }
     }
-    const timeline = [...new Map(comparisons.flatMap(comparison => [...comparison.before.reports, ...comparison.after.reports]).map(report => [report.sha256, report])).values()].sort((left, right) => Date.parse(left.fetchTime) - Date.parse(right.fetchTime))
+    const timeline = [
+      ...new Map(comparisons.flatMap(comparison => [
+        ...comparison.before.reports,
+        ...comparison.after.reports,
+      ]).map(report => [report.sha256, report])).values(),
+    ].sort((left, right) => Date.parse(left.fetchTime) - Date.parse(right.fetchTime))
     for (const [index, report] of timeline.entries()) {
       const previous = timeline[index - 1]
       if (previous && Date.parse(report.fetchTime) < Date.parse(previous.fetchTime) + previous.durationMs)
         fail('The Lighthouse samples overlap across comparison targets.')
     }
-    if (rejected)
-      return { _tag: 'RejectedCandidate', requestId: request.id, reason: 'The candidate fails metric, variation, or regression acceptance. Revert the experiment.', comparisons }
-    if (changedFixtures)
-      return { _tag: 'FixtureReviewRequired', requestId: request.id, reason: 'Measured data resources differ. Review their meaning before accepting a performance claim.', comparisons }
-    return { _tag: 'Accepted', requestId: request.id, reason: 'The measured comparison passes. Styling and interaction acceptance still require separate verification.', comparisons }
+    if (rejected) {
+      return {
+        _tag: 'RejectedCandidate',
+        requestId: request.id,
+        reason: 'The candidate fails metric, variation, or regression acceptance. Revert the experiment.',
+        comparisons,
+      }
+    }
+    if (changedFixtures) {
+      return {
+        _tag: 'FixtureReviewRequired',
+        requestId: request.id,
+        reason: 'Measured data resources differ. Review their meaning before accepting a performance claim.',
+        comparisons,
+      }
+    }
+    return {
+      _tag: 'Accepted',
+      requestId: request.id,
+      reason: 'The measured comparison passes. Styling and interaction acceptance still require separate verification.',
+      comparisons,
+    }
   }
   finally {
     await root.close()
@@ -458,7 +621,29 @@ export async function readVitalsComparison(request: VitalsComparisonRequest, dir
 
 export function vitalsComparisonInstructions(request: VitalsComparisonRequest, directory: string): string {
   const parsed = parseVitalsComparisonRequest(request)
-  const manifest = { schemaVersion: 1, requestId: parsed.id, taskId: parsed.taskId, revisionId: parsed.revisionId, baseSha: parsed.baseSha, issuedAt: parsed.issuedAt, targets: parsed.targets.map(target => ({ ...target, before: { url: `http://localhost:4173${target.path}`, dataResources: [{ url: 'http://localhost:4173/api/example.json' }] }, after: { url: `http://localhost:4173${target.path}`, dataResources: [{ url: 'http://localhost:4173/api/example.json' }] } })) }
+  const manifest = {
+    schemaVersion: 1,
+    requestId: parsed.id,
+    taskId: parsed.taskId,
+    revisionId: parsed.revisionId,
+    baseSha: parsed.baseSha,
+    issuedAt: parsed.issuedAt,
+    targets: parsed.targets.map(target => ({
+      ...target,
+      before: {
+        url: `http://localhost:4173${target.path}`,
+        dataResources: [
+          { url: 'http://localhost:4173/api/example.json' },
+        ],
+      },
+      after: {
+        url: `http://localhost:4173${target.path}`,
+        dataResources: [
+          { url: 'http://localhost:4173/api/example.json' },
+        ],
+      },
+    })),
+  }
   return `Required Vitals comparison artifacts: ${directory}
 Use umask 077. Keep every artifact private and inside this provided directory.
 Write manifest.json with this request binding. Replace example URLs with the measured URLs:
@@ -482,7 +667,12 @@ async function prepareDirectory(request: VitalsComparisonRequest): Promise<strin
   const directory = vitalsEvidenceDirectory(request, home)
   let current = await openRoot(home)
   try {
-    for (const [index, name] of ['scratch', 'vitals-review', request.taskId, request.id].entries()) {
+    for (const [index, name] of [
+      'scratch',
+      'vitals-review',
+      request.taskId,
+      request.id,
+    ].entries()) {
       await mkdir(`/proc/self/fd/${current.fd}/${name}`, { mode: 0o700 }).catch((error: unknown) => {
         if (error instanceof Error && 'code' in error && error.code === 'EEXIST' && index < 3)
           return // Existing parents are checked through the pinned directory before use.
@@ -516,7 +706,9 @@ async function main(): Promise<void> {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   main().catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : 'The vitals comparison failed.'}\n`)
+    process.stderr.write(`${error instanceof Error
+      ? error.message
+      : 'The vitals comparison failed.'}\n`)
     process.exitCode = 1
   })
 }

@@ -30,7 +30,12 @@ it('keeps session inventory and valid history cleanup available when an ended ar
   const damaged = join(f.directory, 'sessions', first.value.id, 'history.json')
   await mkdir(damaged)
   writeTerminalHistory(f.directory, second.value.id, [
-    { id: 'expired', generation: second.value.generation, expiresAt: 0, lines: ['expired'] },
+    {
+      id: 'expired',
+      generation: second.value.generation,
+      expiresAt: 0,
+      lines: ['expired'],
+    },
   ])
 
   expect(await manager.sessions()).toEqual(expect.arrayContaining([
@@ -41,7 +46,12 @@ it('keeps session inventory and valid history cleanup available when an ended ar
   await expect(readFile(join(f.directory, 'sessions', second.value.id, 'history.json'))).rejects.toMatchObject({ code: 'ENOENT' })
   await rm(damaged, { recursive: true })
   writeTerminalHistory(f.directory, first.value.id, [
-    { id: 'recovered', generation: first.value.generation, expiresAt: 0, lines: ['expired'] },
+    {
+      id: 'recovered',
+      generation: first.value.generation,
+      expiresAt: 0,
+      lines: ['expired'],
+    },
   ])
   expect(await manager.sessions()).toHaveLength(2)
   await expect(readFile(damaged)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -54,7 +64,9 @@ it('starts when ended-session history cannot be pruned and retries after storage
   if (launched._tag !== 'Ok')
     throw new Error('Fixture launch failed')
   f.empty()
-  expect(await original.sessions()).toMatchObject([{ id: launched.value.id, state: 'Exited' }])
+  expect(await original.sessions()).toMatchObject([
+    { id: launched.value.id, state: 'Exited' },
+  ])
   await original.close()
   const history = join(f.directory, 'sessions', launched.value.id, 'history.json')
   await mkdir(history)
@@ -63,13 +75,22 @@ it('starts when ended-session history cannot be pruned and retries after storage
 
   expect(f.logged).toContainEqual(expect.objectContaining({ code: 'EISDIR' }))
   await rm(history, { recursive: true })
-  expect(await recovered.sessions()).toMatchObject([{ id: launched.value.id, state: 'Exited' }])
+  expect(await recovered.sessions()).toMatchObject([
+    { id: launched.value.id, state: 'Exited' },
+  ])
 })
 
 it('reports authoritative aggregate host memory without private broker diagnostics', async () => {
   const fixture_ = await fixture()
   const manager = await fixture_.manager()
-  expect(await manager.capacity()).toMatchObject({ _tag: 'Available', memoryGiB: 16, reservedGiB: 0, sessionMemoryGiB: 8, manualPolicy: { _tag: 'Enabled', memoryGiB: 32 }, regular: { _tag: 'Allowed' } })
+  expect(await manager.capacity()).toMatchObject({
+    _tag: 'Available',
+    memoryGiB: 16,
+    reservedGiB: 0,
+    sessionMemoryGiB: 8,
+    manualPolicy: { _tag: 'Enabled', memoryGiB: 32 },
+    regular: { _tag: 'Allowed' },
+  })
 })
 it('removes expired helper history during manager startup without a reader', async () => {
   const fixture_ = await fixture()
@@ -79,7 +100,12 @@ it('removes expired helper history during manager startup without a reader', asy
     throw new Error('Fixture launch failed')
   const path = join(fixture_.directory, 'sessions', launched.value.id)
   writeTerminalHistory(fixture_.directory, launched.value.id, [
-    { id: 'snapshot', generation: 'generation', expiresAt: 0, lines: ['expired terminal output'] },
+    {
+      id: 'snapshot',
+      generation: 'generation',
+      expiresAt: 0,
+      lines: ['expired terminal output'],
+    },
   ])
   fixture_.empty()
   await helper.close()
@@ -127,7 +153,9 @@ async function fixture(providerArguments: Partial<Record<TerminalProvider, strin
     bootId: 'boot',
     hostLabel: 'Fixture',
     controller: false,
-    projects: [{ id: 'project', name: 'Project', path: directory }],
+    projects: [
+      { id: 'project', name: 'Project', path: directory },
+    ],
     providers: {
       codex: { executable: '/bin/fixture', argv: providerArguments.codex ?? [], available: true },
       claude: { executable: '/bin/fixture', argv: providerArguments.claude ?? [], available: true },
@@ -145,12 +173,45 @@ async function fixture(providerArguments: Partial<Record<TerminalProvider, strin
     claimScript: '/claim',
     memoryGiB: 1,
     admission: {
-      completedReceipt: async value => receipt && value.requestId === receipt.requestId && value.fingerprint === receipt.fingerprint && value.key === receipt.key && value.reservationId === receipt.reservationId && value.unit === receipt.unit ? receiptResult : { _tag: 'Conflict' },
+      completedReceipt: async value => receipt && value.requestId === receipt.requestId && value.fingerprint === receipt.fingerprint && value.key === receipt.key && value.reservationId === receipt.reservationId && value.unit === receipt.unit
+        ? receiptResult
+        : { _tag: 'Conflict' },
       status: async () => ({ _tag: 'Unavailable', reason: 'Fixture' }),
-      capacity: async () => ({ _tag: 'Capacity', memoryGiB: 16, reservedGiB: 0, agentSlots: 2, agentSlotsUsed: 0, maintenanceReserve: 1, forcedGiB: 0, sessionMemoryGiB: 8, memory: { _tag: 'Physical', totalGiB: 64, availableGiB: 48 }, manualPolicy: { _tag: 'Enabled', memoryGiB: 32, agentSlotsMax: 4, physicalReserveGiB: 4 }, regular: refused ? { _tag: 'AtCapacity', reason: 'Slots', memoryGiB: 16, reservedGiB: 0 } : { _tag: 'Allowed' }, manual: { _tag: 'Allowed' } }),
+      capacity: async () => ({
+        _tag: 'Capacity',
+        memoryGiB: 16,
+        reservedGiB: 0,
+        agentSlots: 2,
+        agentSlotsUsed: 0,
+        maintenanceReserve: 1,
+        forcedGiB: 0,
+        sessionMemoryGiB: 8,
+        memory: { _tag: 'Physical', totalGiB: 64, availableGiB: 48 },
+        manualPolicy: {
+          _tag: 'Enabled',
+          memoryGiB: 32,
+          agentSlotsMax: 4,
+          physicalReserveGiB: 4,
+        },
+        regular: refused
+          ? {
+              _tag: 'AtCapacity',
+              reason: 'Slots',
+              memoryGiB: 16,
+              reservedGiB: 0,
+            }
+          : { _tag: 'Allowed' },
+        manual: { _tag: 'Allowed' },
+      }),
       reserve: async (value) => {
         reserveCount++
-        receipt = { requestId: value.requestId, fingerprint: value.fingerprint, key: value.key, reservationId: 'reservation', unit: value.unit }
+        receipt = {
+          requestId: value.requestId,
+          fingerprint: value.fingerprint,
+          key: value.key,
+          reservationId: 'reservation',
+          unit: value.unit,
+        }
         return value.admission === 'ManualOverride'
           ? manualUnavailable
             ? { _tag: 'Unavailable', reason: 'Physical memory cannot be verified' }
@@ -187,7 +248,9 @@ async function fixture(providerArguments: Partial<Record<TerminalProvider, strin
           return { _tag: 'Missing' }
         if (raceRelease && emptyChecks++ > 0)
           await delay(15)
-        return released && raceRelease ? { _tag: 'Missing' } : { _tag: 'Empty' }
+        return released && raceRelease
+          ? { _tag: 'Missing' }
+          : { _tag: 'Empty' }
       },
       release: async () => {
         released = releaseResult._tag === 'Empty'
@@ -315,7 +378,11 @@ describe('durable terminal launch and ownership', () => {
       throw new Error('Fixture launch failed')
     await writeTerminalExit(f.directory, launched.value.id, launched.value.generation, { code: 23 })
     expect(await manager.sessions()).toMatchObject([
-      { id: launched.value.id, state: 'Stopping', exit: { code: 23 } },
+      {
+        id: launched.value.id,
+        state: 'Stopping',
+        exit: { code: 23 },
+      },
     ])
     await manager.close()
     const recovered = await f.manager()
@@ -326,7 +393,11 @@ describe('durable terminal launch and ownership', () => {
     f.empty()
 
     expect(await recovered.sessions()).toMatchObject([
-      { id: launched.value.id, state: 'Exited', exit: { code: 23 } },
+      {
+        id: launched.value.id,
+        state: 'Exited',
+        exit: { code: 23 },
+      },
     ])
   })
   it('continues startup after one persisted running session inspection failure', async () => {
@@ -359,7 +430,16 @@ describe('durable terminal launch and ownership', () => {
     f.admission.reserve = async (value) => {
       await originalReserve(value)
       requests.push(structuredClone(value))
-      return responseLost ? { _tag: 'Unavailable', reason: 'Connection ended after committed admission' } : { _tag: 'Admitted', disposition: 'Existing', reservationId: 'reservation', unit: value.unit, hostId: 'host', bootId: 'boot' }
+      return responseLost
+        ? { _tag: 'Unavailable', reason: 'Connection ended after committed admission' }
+        : {
+            _tag: 'Admitted',
+            disposition: 'Existing',
+            reservationId: 'reservation',
+            unit: value.unit,
+            hostId: 'host',
+            bootId: 'boot',
+          }
     }
     f.admission.reconcile = async () => ({ _tag: 'Unknown', reason: 'Committed Starting charge has no verified scope' })
     const cancellations: Parameters<TerminalAdmission['cancel']>[0][] = []
@@ -380,12 +460,17 @@ describe('durable terminal launch and ownership', () => {
     await recovered.retryQueued()
     expect(f.reserveCount()).toBe(3)
     responseLost = false
-    expect(await recovered.forceQueued(queued.value.id, 'another-browser-attempt')).toMatchObject({ _tag: 'Ok', value: { id: queued.value.id, state: 'Unknown' } })
+    expect(await recovered.forceQueued(queued.value.id, 'another-browser-attempt')).toMatchObject({
+      _tag: 'Ok',
+      value: { id: queued.value.id, state: 'Unknown' },
+    })
     expect(requests).toHaveLength(3)
     expect(requests.every(value => value.requestId === 'manual:unverified-memory' && value.admission === 'ManualOverride')).toBe(true)
     expect(f.starts).toHaveLength(0)
     expect(await recovered.stop(queued.value.id)).toEqual({ _tag: 'Err', reason: 'OwnershipUnknown' })
-    expect(cancellations).toEqual([{ key: `terminal:${queued.value.id}`, reservationId: 'reservation' }])
+    expect(cancellations).toEqual([
+      { key: `terminal:${queued.value.id}`, reservationId: 'reservation' },
+    ])
   })
   it('releases an adopted Worktree after another client sweeps the proven-empty charge', async () => {
     const f = await fixture()
@@ -416,7 +501,14 @@ describe('durable terminal launch and ownership', () => {
     expect(f.reserveCount()).toBe(1)
   })
   it.each(['codex', 'claude', 'opencode'] as const)('launches %s with only its configured provider arguments', async (provider) => {
-    const arguments_ = provider === 'codex' ? ['--ask-for-approval', 'on-request', '--sandbox', 'workspace-write'] : []
+    const arguments_ = provider === 'codex'
+      ? [
+          '--ask-for-approval',
+          'on-request',
+          '--sandbox',
+          'workspace-write',
+        ]
+      : []
     const fixture_ = await fixture({ [provider]: arguments_ })
     const manager = await fixture_.manager()
     await manager.launch({ ...launch, provider })
@@ -424,8 +516,26 @@ describe('durable terminal launch and ownership', () => {
   })
 
   it.each([
-    ['restricted', 'codex', ['--ask-for-approval', 'on-request', '--sandbox', 'workspace-write']],
-    ['full_access', 'codex', ['--ask-for-approval', 'never', '--sandbox', 'danger-full-access']],
+    [
+      'restricted',
+      'codex',
+      [
+        '--ask-for-approval',
+        'on-request',
+        '--sandbox',
+        'workspace-write',
+      ],
+    ],
+    [
+      'full_access',
+      'codex',
+      [
+        '--ask-for-approval',
+        'never',
+        '--sandbox',
+        'danger-full-access',
+      ],
+    ],
     ['restricted', 'claude', []],
     ['full_access', 'claude', []],
     ['restricted', 'opencode', []],
@@ -466,7 +576,10 @@ describe('durable terminal launch and ownership', () => {
     const manager = await fixture_.manager()
     await manager.launch(launch)
     fixture_.raceRelease()
-    await Promise.all([manager.sessions(), manager.sessions()])
+    await Promise.all([
+      manager.sessions(),
+      manager.sessions(),
+    ])
     expect((await manager.sessions())[0]?.state).toBe('Exited')
     expect(fixture_.releases).toHaveLength(1)
   })
@@ -481,7 +594,10 @@ describe('durable terminal launch and ownership', () => {
     const restarted = await fixture_.manager()
     expect((await restarted.sessions())[0]?.state).toBe('Queued')
     fixture_.allow()
-    await Promise.all([restarted.retryQueued(), restarted.retryQueued()])
+    await Promise.all([
+      restarted.retryQueued(),
+      restarted.retryQueued(),
+    ])
     expect((await restarted.sessions())[0]?.state).toBe('Running')
     const replay = await restarted.launch(launch)
     expect(replay._tag === 'Ok' && replay.value.state).toBe('Running')
@@ -512,7 +628,10 @@ describe('durable terminal launch and ownership', () => {
     const queued = await manager.launch(launch)
     if (queued._tag !== 'Ok')
       throw new Error('Fixture did not queue')
-    const results = await Promise.all([manager.forceQueued(queued.value.id, 'force'), manager.forceQueued(queued.value.id, 'force')])
+    const results = await Promise.all([
+      manager.forceQueued(queued.value.id, 'force'),
+      manager.forceQueued(queued.value.id, 'force'),
+    ])
     expect(results.map(value => value._tag === 'Ok' && value.value.id)).toEqual([queued.value.id, queued.value.id])
     expect(f.starts).toHaveLength(1)
     expect(f.reserveCount()).toBe(2)
@@ -548,8 +667,15 @@ describe('durable terminal launch and ownership', () => {
     f.allow()
     await manager.launch({ ...launch, requestId: 'third' })
     expect(f.reserveCount()).toBe(1)
-    await Promise.all([manager.retryQueued(), manager.retryQueued()])
-    expect(f.starts).toEqual([first._tag === 'Ok' ? `harlan-terminal-${first.value.id}.service` : 'missing'])
+    await Promise.all([
+      manager.retryQueued(),
+      manager.retryQueued(),
+    ])
+    expect(f.starts).toEqual([
+      first._tag === 'Ok'
+        ? `harlan-terminal-${first.value.id}.service`
+        : 'missing',
+    ])
     await manager.retryQueued()
     expect(f.starts).toHaveLength(2)
   })
@@ -561,7 +687,10 @@ describe('durable terminal launch and ownership', () => {
     if (queued._tag !== 'Ok')
       throw new Error('Fixture did not queue')
     f.allow()
-    await Promise.all([manager.retryQueued(), manager.forceQueued(queued.value.id, 'force')])
+    await Promise.all([
+      manager.retryQueued(),
+      manager.forceQueued(queued.value.id, 'force'),
+    ])
     expect(f.starts).toHaveLength(1)
     expect(f.reserveCount()).toBe(2)
   })
@@ -570,7 +699,9 @@ describe('durable terminal launch and ownership', () => {
     const manager = await f.manager()
     const initialPrompt = '--help; $(touch secret)\nKeep this exact text.'
     await manager.launch({ ...launch, provider, initialPrompt })
-    expect(f.arguments_[0]).toEqual(provider === 'opencode' ? [`--prompt=${initialPrompt}`] : ['--', initialPrompt])
+    expect(f.arguments_[0]).toEqual(provider === 'opencode'
+      ? [`--prompt=${initialPrompt}`]
+      : ['--', initialPrompt])
     expect(await manager.launch({ ...launch, provider, initialPrompt: 'Different work' })).toEqual({ _tag: 'Err', reason: 'LaunchConflict' })
     expect(f.starts).toHaveLength(1)
   })

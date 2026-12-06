@@ -33,8 +33,12 @@ const newVersion = bumpVersion(oldVersion, bumpType)
 // Read the same reachable history that the new tag will contain.
 const git = (...args: string[]) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
 const releaseTags = git('tag', '--merged', 'HEAD', '--list', 'v[0-9]*')
-const previousTag = releaseTags ? git('describe', '--tags', '--match', 'v[0-9]*', '--abbrev=0', 'HEAD') : undefined
-const range = previousTag ? `${previousTag}..HEAD` : 'HEAD'
+const previousTag = releaseTags
+  ? git('describe', '--tags', '--match', 'v[0-9]*', '--abbrev=0', 'HEAD')
+  : undefined
+const range = previousTag
+  ? `${previousTag}..HEAD`
+  : 'HEAD'
 const fields = git('log', '--reverse', '-z', '--format=%h%x00%s%x00%b', range, '--').split('\0')
 const groups = new Map<string, string[]>([
   ['breaking change', []],
@@ -47,9 +51,13 @@ for (let i = 0; i + 2 < fields.length; i += 3) {
   const [hash, subject, body] = fields.slice(i, i + 3)
   const conventional = subject.match(/^([a-z]+)(?:\([^()]+\))?(!)?: .+/i)
   const breaking = body.match(/^BREAKING[ -]CHANGE: .*/m)
-  const type = conventional?.[2] || breaking ? 'breaking change' : conventional?.[1].toLowerCase() ?? 'other'
+  const type = conventional?.[2] || breaking
+    ? 'breaking change'
+    : conventional?.[1].toLowerCase() ?? 'other'
   const entries = groups.get(type) ?? []
-  entries.push(`  • ${subject} (${hash})${breaking ? `\n    ${breaking[0]}` : ''}`)
+  entries.push(`  • ${subject} (${hash})${breaking
+    ? `\n    ${breaking[0]}`
+    : ''}`)
   groups.set(type, entries)
 }
 
@@ -59,8 +67,11 @@ for (const [type, entries] of groups) {
   if (entries.length)
     console.log(`\n${type} (${entries.length})\n${entries.join('\n')}`)
 }
-if (!fields[0])
-  console.log(previousTag ? `\nNo commits since ${previousTag}.` : '\nNo commits.')
+if (!fields[0]) {
+  console.log(previousTag
+    ? `\nNo commits since ${previousTag}.`
+    : '\nNo commits.')
+}
 
 const uncommitted = git('status', '--short')
 if (uncommitted)

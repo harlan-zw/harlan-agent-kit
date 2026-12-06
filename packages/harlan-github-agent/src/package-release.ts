@@ -120,7 +120,9 @@ function hasIncompatibleDeclaration(file: PackageReleaseInput['files'][number]):
       node.asteriskToken?.kind,
       node.modifiers?.map(modifier => print(modifier, source)),
       node.typeParameters?.map(parameter => print(parameter, source)),
-      node.type === undefined ? null : print(node.type, source),
+      node.type === undefined
+        ? null
+        : print(node.type, source),
     ])
     return !exported(after).some((node) => {
       if (!ts.isFunctionDeclaration(node) || identity(old, before) !== identity(node, after)
@@ -162,15 +164,40 @@ function classifyPackageRelease(input: Omit<PackageReleaseInput, 'merged' | 'sou
   if (type === undefined)
     return unavailable('This pull request does not need a package release.')
   const types = input.commits.map(commit => /^([a-z]+)(?:\([^\n]*\))?:/i.exec(commit)?.[1]?.toLowerCase())
-  if (types.some(type => type === undefined || !['feat', 'fix', 'perf', 'docs', 'chore', 'test', 'style', 'refactor', 'build', 'ci', 'revert'].includes(type)))
+  if (types.some(type => type === undefined || ![
+    'feat',
+    'fix',
+    'perf',
+    'docs',
+    'chore',
+    'test',
+    'style',
+    'refactor',
+    'build',
+    'ci',
+    'revert',
+  ].includes(type))) {
     return unavailable('An unreleased commit needs a release classification.')
-  const bump = type === 'feat' || types.includes('feat') ? 'minor' : 'patch'
+  }
+  const bump = type === 'feat' || types.includes('feat')
+    ? 'minor'
+    : 'patch'
   if (bump === 'minor' && type !== 'feat')
     return unavailable('Unreleased features require minor. Use a feature pull request.')
-  const version = bump === 'minor' ? `${previous[0]}.${previous[1] + 1}.0` : `${previous[0]}.${previous[1]}.${previous[2] + 1}`
+  const version = bump === 'minor'
+    ? `${previous[0]}.${previous[1] + 1}.0`
+    : `${previous[0]}.${previous[1]}.${previous[2] + 1}`
   if (stableVersion(version) === null || ![input.previousVersion, version].includes(input.currentVersion))
     return unavailable('The package version does not match this patch or minor release.')
-  return { ...phase, bump, version, previousVersion: input.previousVersion, previousTag: input.previousTag, packageName: input.packageName, headSha: input.headSha }
+  return {
+    ...phase,
+    bump,
+    version,
+    previousVersion: input.previousVersion,
+    previousTag: input.previousTag,
+    packageName: input.packageName,
+    headSha: input.headSha,
+  }
 }
 
 export const PACKAGE_RELEASE_MARKER = '<!-- harlan-agent-kit:package-release -->'
@@ -181,7 +208,17 @@ export const PACKAGE_RELEASE_MARKER = '<!-- harlan-agent-kit:package-release -->
  * The marker leads, because the release parsers find their comment by it.
  */
 export function releaseComment(status: string, body: readonly string[] = []): string {
-  return [PACKAGE_RELEASE_MARKER, status, '', ...body, ...(body.length === 0 ? [] : ['']), automatedDisclosure({ kind: 'release' }), ''].join('\n')
+  return [
+    PACKAGE_RELEASE_MARKER,
+    status,
+    '',
+    ...body,
+    ...(body.length === 0
+      ? []
+      : ['']),
+    automatedDisclosure({ kind: 'release' }),
+    '',
+  ].join('\n')
 }
 
 /** `nuxt-seo@6.1.0` in a code span, the name a release goes by. */
@@ -227,7 +264,9 @@ export interface PackageReleaseRequest {
 }
 
 function record(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {}
 }
 
 /** Authority comes from a verified webhook sender, never the comment's author. */
@@ -240,14 +279,18 @@ export function releaseRequest(event: string, payload: unknown): PackageReleaseR
   const after = comment.body
   if (typeof before !== 'string' || typeof after !== 'string' || !before.startsWith(PACKAGE_RELEASE_MARKER))
     return null
-  const controls = [...before.matchAll(/^- \[([ xX])\] Release (patch|minor)( after merge)?$/gm)]
+  const controls = [
+    ...before.matchAll(/^- \[([ xX])\] Release (patch|minor)( after merge)?$/gm),
+  ]
   const control = controls[0]
   if (controls.length !== 1 || control === undefined)
     return null
   const selected = control[1] === ' '
   if (!selected && control[3] === undefined)
     return null
-  const next = selected ? ['x', 'X'] : [' ']
+  const next = selected
+    ? ['x', 'X']
+    : [' ']
   if (!next.some(mark => after === before.replace(control[0], control[0].replace(/\[[ x]\]/i, `[${mark}]`))))
     return null
   const repository = record(input.repository).full_name
@@ -259,7 +302,15 @@ export function releaseRequest(event: string, payload: unknown): PackageReleaseR
     || typeof requestedBy !== 'string' || typeof commentAuthor !== 'string') {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, commentId: comment.id, requestedBy, commentAuthor, before, selected }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    commentId: comment.id,
+    requestedBy,
+    commentAuthor,
+    before,
+    selected,
+  }
 }
 
 export interface PackageReleaseCommand {
@@ -275,7 +326,9 @@ export function packageReleaseCommand(event: string, payload: unknown): PackageR
   if (event !== 'issue_comment' || input.action !== 'created')
     return null
   const comment = record(input.comment)
-  const match = typeof comment.body === 'string' ? /^do release(?: (patch|minor))?$/i.exec(comment.body.trim()) : null
+  const match = typeof comment.body === 'string'
+    ? /^do release(?: (patch|minor))?$/i.exec(comment.body.trim())
+    : null
   const issue = record(input.issue)
   const repository = record(input.repository).full_name
   const requestedBy = record(input.sender).login
@@ -284,7 +337,13 @@ export function packageReleaseCommand(event: string, payload: unknown): PackageR
     || typeof requestedBy !== 'string' || record(comment.user).login !== requestedBy) {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, commentId: comment.id, requestedBy, bump: match[1]?.toLowerCase() as 'patch' | 'minor' | undefined ?? 'auto' }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    commentId: comment.id,
+    requestedBy,
+    bump: match[1]?.toLowerCase() as 'patch' | 'minor' | undefined ?? 'auto',
+  }
 }
 
 /** The one control below a Release note draft. It never matches a release control. */
@@ -318,7 +377,9 @@ export function releaseNoteApproval(event: string, payload: unknown): ReleaseNot
   const after = comment.body
   if (typeof before !== 'string' || typeof after !== 'string' || !before.startsWith(PACKAGE_RELEASE_MARKER))
     return null
-  const controls = [...before.matchAll(/^- \[([ xX])\] Add this draft to the GitHub release$/gm)]
+  const controls = [
+    ...before.matchAll(/^- \[([ xX])\] Add this draft to the GitHub release$/gm),
+  ]
   const control = controls[0]
   if (controls.length !== 1 || control === undefined || control[1] !== ' ')
     return null
@@ -335,5 +396,12 @@ export function releaseNoteApproval(event: string, payload: unknown): ReleaseNot
     || typeof requestedBy !== 'string' || typeof commentAuthor !== 'string') {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, commentId: comment.id, requestedBy, commentAuthor, before }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    commentId: comment.id,
+    requestedBy,
+    commentAuthor,
+    before,
+  }
 }

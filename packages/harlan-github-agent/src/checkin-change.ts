@@ -21,7 +21,9 @@ export type CheckinChange
 type WorkflowRuns = RoutineGitHubEvidence['workflowRuns']
 
 function workflowMatches(entry: Record<string, string | number | null>, workflow: string): boolean {
-  const path = typeof entry.path === 'string' ? entry.path.split('@')[0] : null
+  const path = typeof entry.path === 'string'
+    ? entry.path.split('@')[0]
+    : null
   return entry.name === workflow || path === workflow || path === `.github/workflows/${workflow}`
 }
 
@@ -38,8 +40,14 @@ export function readDeployEvidence(
   const runs = workflows.flatMap(workflow => workflowRuns.entries
     .filter(entry => entry.head_branch === mapping.defaultBranch && workflowMatches(entry, workflow))
     .flatMap((entry) => {
-      const at = typeof entry.updated_at === 'string' ? entry.updated_at : entry.created_at
-      return typeof at === 'string' ? [{ workflow, at }] : []
+      const at = typeof entry.updated_at === 'string'
+        ? entry.updated_at
+        : entry.created_at
+      return typeof at === 'string'
+        ? [
+            { workflow, at },
+          ]
+        : []
     }))
   // A truncated list may have dropped the very run that deployed.
   const missing = workflows.find(workflow => !runs.some(run => run.workflow === workflow))
@@ -82,7 +90,9 @@ export function checkinChange(input: {
   if (deploys._tag === 'Unavailable')
     return { _tag: 'Changed', reason: `Deploy evidence is unavailable: ${deploys.reason}` }
   const since = Date.parse(baseline.createdAt)
-  const deployed = deploys._tag === 'Available' ? deploys.runs.find(run => Date.parse(run.at) > since) : undefined
+  const deployed = deploys._tag === 'Available'
+    ? deploys.runs.find(run => Date.parse(run.at) > since)
+    : undefined
   if (deployed !== undefined)
     return { _tag: 'Changed', reason: `${deployed.workflow} ran on the default branch at ${deployed.at}.` }
   return {

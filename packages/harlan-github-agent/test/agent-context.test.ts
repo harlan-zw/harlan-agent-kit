@@ -40,10 +40,23 @@ describe('loadAgentContext', () => {
         await writeFile(join(directory, 'SKILL.md'), 'Declared policy.\n')
       }
       const result = await loadAgentContext(paths)
-      if (status === 0)
-        expect(result).toMatchObject({ _tag: 'Ok', value: { skillDirectories: [join(paths.skillsRoot, 'pr'), ...paths.requiredSkillDirectories] } })
-      else
-        expect(result).toMatchObject({ _tag: 'Err', error: expect.stringContaining(`Command failed: ${binary}`) })
+      if (status === 0) {
+        expect(result).toMatchObject({
+          _tag: 'Ok',
+          value: {
+            skillDirectories: [
+              join(paths.skillsRoot, 'pr'),
+              ...paths.requiredSkillDirectories,
+            ],
+          },
+        })
+      }
+      else {
+        expect(result).toMatchObject({
+          _tag: 'Err',
+          error: expect.stringContaining(`Command failed: ${binary}`),
+        })
+      }
     }
     finally {
       await rm(root, { recursive: true })
@@ -60,16 +73,33 @@ describe('loadAgentContext', () => {
         instructionsPath: join(root, 'AGENTS.md'),
         skillsRoot: join(root, 'personal'),
         requiredSkillDirectories: [],
-        declaredSkills: { binary, manifest: join(root, 'skilld.json'), dataRoot: join(root, 'store'), environment: {} },
+        declaredSkills: {
+          binary,
+          manifest: join(root, 'skilld.json'),
+          dataRoot: join(root, 'store'),
+          environment: {},
+        },
       }
       await writeFile(paths.instructionsPath, '# Instructions\n')
       await mkdir(join(paths.skillsRoot, 'pr'), { recursive: true })
       await writeFile(join(paths.skillsRoot, 'pr/SKILL.md'), 'Personal policy.\n')
       const result = await loadAgentContext(paths)
-      if (status === 0)
-        expect(result).toMatchObject({ _tag: 'Ok', value: { skillDirectories: [join(paths.skillsRoot, 'pr')] } })
-      else
-        expect(result).toMatchObject({ _tag: 'Err', error: expect.stringContaining('pnpm sync:skills') })
+      if (status === 0) {
+        expect(result).toMatchObject({
+          _tag: 'Ok',
+          value: {
+            skillDirectories: [
+              join(paths.skillsRoot, 'pr'),
+            ],
+          },
+        })
+      }
+      else {
+        expect(result).toMatchObject({
+          _tag: 'Err',
+          error: expect.stringContaining('pnpm sync:skills'),
+        })
+      }
     }
     finally {
       await rm(root, { recursive: true })
@@ -77,12 +107,22 @@ describe('loadAgentContext', () => {
   })
   it('requires portable Skills and passes their directories to OpenCode', async () => {
     const root = await mkdtemp(join(tmpdir(), 'portable-context-'))
-    const paths = { claudeHome: root, instructionsPath: join(root, 'AGENTS.md'), skillsRoot: join(root, 'personal'), requiredSkillDirectories: [join(root, 'portable/im-part-human')] }
+    const paths = {
+      claudeHome: root,
+      instructionsPath: join(root, 'AGENTS.md'),
+      skillsRoot: join(root, 'personal'),
+      requiredSkillDirectories: [
+        join(root, 'portable/im-part-human'),
+      ],
+    }
     try {
       await writeFile(paths.instructionsPath, '# Instructions\n')
       await mkdir(join(paths.skillsRoot, 'pr'), { recursive: true })
       await writeFile(join(paths.skillsRoot, 'pr/SKILL.md'), 'Personal PR policy.\n')
-      await expect(loadAgentContext(paths)).resolves.toMatchObject({ _tag: 'Err', error: expect.stringContaining('im-part-human') })
+      await expect(loadAgentContext(paths)).resolves.toMatchObject({
+        _tag: 'Err',
+        error: expect.stringContaining('im-part-human'),
+      })
       await mkdir(paths.requiredSkillDirectories[0]!, { recursive: true })
       await writeFile(join(paths.requiredSkillDirectories[0]!, 'SKILL.md'), 'Portable writing.\n')
       const result = await loadAgentContext(paths)
@@ -93,10 +133,16 @@ describe('loadAgentContext', () => {
       expect(environment._tag).toBe('Ok')
       if (environment._tag === 'Err')
         return
-      expect(JSON.parse(environment.value.OPENCODE_CONFIG_CONTENT!).skills).toEqual([join(paths.skillsRoot, 'pr'), ...paths.requiredSkillDirectories])
+      expect(JSON.parse(environment.value.OPENCODE_CONFIG_CONTENT!).skills).toEqual([
+        join(paths.skillsRoot, 'pr'),
+        ...paths.requiredSkillDirectories,
+      ])
       await mkdir(join(paths.skillsRoot, 'im-part-human'), { recursive: true })
       await writeFile(join(paths.skillsRoot, 'im-part-human/SKILL.md'), 'Duplicate.\n')
-      await expect(loadAgentContext(paths)).resolves.toMatchObject({ _tag: 'Err', error: expect.stringContaining('Duplicate Skill') })
+      await expect(loadAgentContext(paths)).resolves.toMatchObject({
+        _tag: 'Err',
+        error: expect.stringContaining('Duplicate Skill'),
+      })
     }
     finally {
       await rm(root, { recursive: true })
@@ -114,12 +160,20 @@ describe('loadAgentContext', () => {
     }))
 
     try {
-      await expect(loadAgentContext({ claudeHome: join(root, '.claude'), instructionsPath, skillsRoot, requiredSkillDirectories: [] })).resolves.toEqual({
+      await expect(loadAgentContext({
+        claudeHome: join(root, '.claude'),
+        instructionsPath,
+        skillsRoot,
+        requiredSkillDirectories: [],
+      })).resolves.toEqual({
         _tag: 'Ok',
         value: {
           claudeHome: join(root, '.claude'),
           instructionPaths: [instructionsPath],
-          skillDirectories: [join(skillsRoot, 'pr'), join(skillsRoot, 'unit-tests')],
+          skillDirectories: [
+            join(skillsRoot, 'pr'),
+            join(skillsRoot, 'unit-tests'),
+          ],
         },
       })
     }
@@ -151,7 +205,11 @@ describe('loadAgentContext', () => {
 describe('opencodeAgentEnvironment', () => {
   it('keeps the standard OpenCode install reachable with a restricted service PATH', () => {
     const result = opencodeAgentEnvironment({
-      context: { claudeHome: '/agent-home/.claude', instructionPaths: ['/global/AGENTS.md'], skillDirectories: ['/skills/pr'] },
+      context: {
+        claudeHome: '/agent-home/.claude',
+        instructionPaths: ['/global/AGENTS.md'],
+        skillDirectories: ['/skills/pr'],
+      },
       environment: { HOME: '/agent-home', PATH: '/usr/bin:/bin' },
     })
 
@@ -186,13 +244,22 @@ describe('opencodeAgentEnvironment', () => {
     expect(JSON.parse(result.value.OPENCODE_CONFIG_CONTENT ?? '')).toEqual({
       instructions: ['/repo/CONTRIBUTING.md', '/home/harlan/.codex/AGENTS.md'],
       share: 'disabled',
-      skills: ['/custom/skill', 'https://example.com/skills/', '/kit/skills/pr', '/kit/skills/unit-tests'],
+      skills: [
+        '/custom/skill',
+        'https://example.com/skills/',
+        '/kit/skills/pr',
+        '/kit/skills/unit-tests',
+      ],
     })
   })
 
   it('rejects malformed existing OpenCode configuration', () => {
     expect(opencodeAgentEnvironment({
-      context: { claudeHome: '/agent-home/.claude', instructionPaths: ['/global/AGENTS.md'], skillDirectories: ['/skills/pr'] },
+      context: {
+        claudeHome: '/agent-home/.claude',
+        instructionPaths: ['/global/AGENTS.md'],
+        skillDirectories: ['/skills/pr'],
+      },
       environment: { OPENCODE_CONFIG_CONTENT: '{' },
     })).toEqual({
       _tag: 'Err',
@@ -291,7 +358,9 @@ describe('findRepositoryMemory', () => {
     try {
       await expect(findRepositoryMemory({ claudeHome, checkoutPath: '/home/harlan/pkg/harlan-agent-kit' }))
         .resolves
-        .toEqual({ indexPath: join(memory, 'MEMORY.md') })
+        .toEqual({
+          indexPath: join(memory, 'MEMORY.md'),
+        })
     }
     finally {
       await rm(root, { recursive: true })
@@ -302,7 +371,10 @@ describe('findRepositoryMemory', () => {
     const root = await mkdtemp(join(tmpdir(), 'harlan-agent-memory-'))
 
     try {
-      await expect(findRepositoryMemory({ claudeHome: join(root, '.claude'), checkoutPath: '/home/harlan/pkg/unwritten' }))
+      await expect(findRepositoryMemory({
+        claudeHome: join(root, '.claude'),
+        checkoutPath: '/home/harlan/pkg/unwritten',
+      }))
         .resolves
         .toBeNull()
     }

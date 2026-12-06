@@ -8,8 +8,12 @@ Here is a Nuxt UI v4 dashboard header I wrote. It looks generic and flat.
 ```vue
 <template>
   <div class="p-4">
-    <h1 class="text-xl">Sites</h1>
-    <p class="text-sm">271 sites syncing</p>
+    <h1 class="text-xl">
+      Sites
+    </h1>
+    <p class="text-sm">
+      271 sites syncing
+    </p>
     <UButton>Add site</UButton>
   </div>
 </template>

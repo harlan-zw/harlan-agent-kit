@@ -41,7 +41,11 @@ const statusLabel: Record<Status, string | undefined> = {
   neutral: undefined,
 }
 
-const alignClass = computed(() => align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start')
+const alignClass = computed(() => align === 'right'
+  ? 'justify-end'
+  : align === 'center'
+    ? 'justify-center'
+    : 'justify-start')
 
 const ariaLabel = computed(() => {
   const label = statusLabel[status]

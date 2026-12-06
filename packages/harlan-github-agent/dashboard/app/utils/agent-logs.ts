@@ -26,12 +26,30 @@ export function agentLogs(snapshot: DashboardSnapshot): AgentLog[] {
   for (const agent of snapshot.agents) {
     if (agent._tag !== 'ActiveAgent')
       continue
-    logs.push({ id: agent.id, kind: 'Task', repository: agent.repository, title: `${agent.repository}#${agent.itemNumber}: ${agent.title}`, host: assignments.get(agent.id) ?? null, startedAt: agent.startedAt, phase: agent.progress.label, activity: agent.activity })
+    logs.push({
+      id: agent.id,
+      kind: 'Task',
+      repository: agent.repository,
+      title: `${agent.repository}#${agent.itemNumber}: ${agent.title}`,
+      host: assignments.get(agent.id) ?? null,
+      startedAt: agent.startedAt,
+      phase: agent.progress.label,
+      activity: agent.activity,
+    })
   }
   for (const run of snapshot.routineRuns) {
     if (run.state._tag !== 'Running')
       continue
-    logs.push({ id: run.id, kind: 'Routine', repository: run.repository, title: `${run.repository}: ${run.name}`, host: assignments.get(run.id) ?? null, startedAt: run.createdAt, phase: run.progress.label, activity: run.activity })
+    logs.push({
+      id: run.id,
+      kind: 'Routine',
+      repository: run.repository,
+      title: `${run.repository}: ${run.name}`,
+      host: assignments.get(run.id) ?? null,
+      startedAt: run.createdAt,
+      phase: run.progress.label,
+      activity: run.activity,
+    })
   }
   return logs.sort((left, right) => right.startedAt.localeCompare(left.startedAt) || left.id.localeCompare(right.id))
 }

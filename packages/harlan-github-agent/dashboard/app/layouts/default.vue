@@ -34,7 +34,13 @@ useEventListener(() => window.visualViewport, 'scroll', updateViewport)
 /** On a phone, Sessions follows the visual viewport so the keyboard never covers the composer. */
 const sessionHeight = computed(() => sessionPage.value && phoneInput.value && Number.isFinite(visualHeight.value)
   && viewportScale.value === 1
-  ? { position: 'fixed' as const, top: `${viewportTop.value}px`, left: '0', right: '0', height: `${visualHeight.value}px` }
+  ? {
+      position: 'fixed' as const,
+      top: `${viewportTop.value}px`,
+      left: '0',
+      right: '0',
+      height: `${visualHeight.value}px`,
+    }
   : undefined)
 const terminalHost = useTerminalHost()
 /** The phone tab bar shows wherever the controller is reachable, except on Sessions. */

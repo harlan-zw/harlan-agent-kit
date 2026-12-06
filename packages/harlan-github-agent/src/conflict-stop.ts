@@ -35,7 +35,9 @@ function branches(mapping: RepositoryMapping, pullRequest: GitHubPullRequestItem
   const fork = pullRequest.headRepository.toLowerCase() !== mapping.github.toLowerCase()
   return {
     base: pullRequest.baseRef ?? mapping.defaultBranch,
-    head: fork ? `${pullRequest.headRepository}:${pullRequest.headRef}` : pullRequest.headRef,
+    head: fork
+      ? `${pullRequest.headRepository}:${pullRequest.headRef}`
+      : pullRequest.headRef,
   }
 }
 

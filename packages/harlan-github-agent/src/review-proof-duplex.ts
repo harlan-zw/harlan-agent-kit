@@ -18,7 +18,12 @@ export function parseReviewProofCallback(input: unknown): ReviewProofCallback | 
     || !('input' in input) || Object.keys(input).length !== 4 || Buffer.byteLength(JSON.stringify(input)) > 80_000) {
     throw new Error('The Review proof callback is invalid.')
   }
-  return { _tag: 'ReviewProofCallback', id: input.id, action: input.action, input: input.input }
+  return {
+    _tag: 'ReviewProofCallback',
+    id: input.id,
+    action: input.action,
+    input: input.input,
+  }
 }
 
 /** Trusted desktop child callback channel. No controller credential enters the child. */
@@ -83,7 +88,12 @@ export function createReviewProofDuplex(input: Readable, output: Writable): { au
       reject(new Error('The controller proof callback timed out.'))
     }, 45_000)
     pending.set(id, { resolve, reject, timer })
-    output.write(`${JSON.stringify({ _tag: 'ReviewProofCallback', id, action, input: value })}\n`)
+    output.write(`${JSON.stringify({
+      _tag: 'ReviewProofCallback',
+      id,
+      action,
+      input: value,
+    })}\n`)
   })
   return {
     close,

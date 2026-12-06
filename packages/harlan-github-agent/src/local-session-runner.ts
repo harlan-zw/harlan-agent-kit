@@ -68,7 +68,9 @@ export function createLocalSessionRunner(options: {
   })
   return {
     activeCount: () => reservations.size,
-    holds: (sessionId: string) => pending.has(sessionId) || [...reservations.values()].some(permit => permit.sessionId === sessionId),
+    holds: (sessionId: string) => pending.has(sessionId) || [
+      ...reservations.values(),
+    ].some(permit => permit.sessionId === sessionId),
     release(turnId: string): void {
       const permit = reservations.get(turnId)
       if (permit === undefined)

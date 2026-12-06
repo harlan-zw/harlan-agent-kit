@@ -99,7 +99,9 @@ const SEVERITY_ORDER: Record<ReviewFindingSeverity, number> = {
 
 /** Sanitizes potentially NaN or out-of-range numeric confidence values (fail-closed to 0). */
 export function sanitizeConfidence(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 0
+  return Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.round(value)))
+    : 0
 }
 
 /**
@@ -149,7 +151,9 @@ export function worthToValue(worth: WorthTier, visionFit: VisionFit = 'Aligned')
   if (visionFit === 'Misaligned' || worth === 0)
     return 0
   const base = worth * 20
-  return visionFit === 'Reconsider' ? Math.min(base, 60) : base
+  return visionFit === 'Reconsider'
+    ? Math.min(base, 60)
+    : base
 }
 
 /**
@@ -161,7 +165,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
   const untrusted = input.isUntrustedAuthor === true || input.isFork === true
 
   // Guardrail: pure prose-only pull requests cannot inflate Worth above W2.
-  const worth: WorthTier = input.isProseOnly && input.worth > 2 ? 2 : input.worth
+  const worth: WorthTier = input.isProseOnly && input.worth > 2
+    ? 2
+    : input.worth
 
   // Guardrail: without a cited trusted doc, never emit Misaligned (prevents hallucinated Rejects).
   let visionFit: VisionFit = input.visionFit ?? 'Aligned'
@@ -171,7 +177,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
   // Guardrail: BatchedFollowUp requires trusted author + >=2 verified linked refs + targeted tests.
   const rawScope: ScopeFit = input.scopeFit ?? 'Focused'
   const validBatch = !untrusted && (input.verifiedLinkedRefs ?? 0) >= 2 && input.hasTargetedTest === true
-  const scopeFit: ScopeFit = rawScope === 'BatchedFollowUp' && !validBatch ? 'ScopeCreep' : rawScope
+  const scopeFit: ScopeFit = rawScope === 'BatchedFollowUp' && !validBatch
+    ? 'ScopeCreep'
+    : rawScope
 
   const findings = input.findings ?? []
   const blockingFindings = findings.filter(isBlockingFinding).length
@@ -196,7 +204,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
     confidence = input.hasTargetedTest ? 75 : 65
   }
   else if (input.ciStatus === 'missing' && input.repoHasNoCi === true) {
-    confidence = input.hasTargetedTest || input.isProseOnly ? 75 : 65
+    confidence = input.hasTargetedTest || input.isProseOnly
+      ? 75
+      : 65
   }
   else {
     confidence = 40
@@ -210,7 +220,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
     confidence = Math.min(confidence, 40)
 
   const isHardReject = visionFit === 'Misaligned' || worth === 0 || scopeFit === 'WrongPremise'
-  const value = isHardReject ? 0 : worthToValue(worth, visionFit)
+  const value = isHardReject
+    ? 0
+    : worthToValue(worth, visionFit)
 
   const make = (verdict: PullRequestVerdict, fastEligible: boolean, skipRepair: boolean, needsYou: boolean, reason: string): PullRequestAssessment => {
     // Untrusted/fork pull requests never auto-merge, never auto-repair, and never vanish from Needs you.
@@ -226,7 +238,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
       verdict: finalVerdict,
       value,
       face: `${finalVerdict} · V${value}`,
-      serviceLabel: finalVerdict === 'Reject' ? 'Dismissal recommended' : finalVerdict,
+      serviceLabel: finalVerdict === 'Reject'
+        ? 'Dismissal recommended'
+        : finalVerdict,
       worth,
       visionFit,
       scopeFit,
@@ -253,7 +267,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
     if (repairExhausted) {
       return make('Delicate', false, true, true, 'Repair budget exhausted with open blocking findings; escalated to Needs you.')
     }
-    return make('Blocked', false, visionFit === 'Reconsider', false, `${blockingFindings} blocking ${blockingFindings === 1 ? 'finding requires' : 'findings require'} repair before merge.`)
+    return make('Blocked', false, visionFit === 'Reconsider', false, `${blockingFindings} blocking ${blockingFindings === 1
+      ? 'finding requires'
+      : 'findings require'} repair before merge.`)
   }
 
   // 3. Failing CI takes precedence BEFORE Pending.

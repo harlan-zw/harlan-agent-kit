@@ -16,7 +16,13 @@ export const ciReview: RoutineDefinition = {
         items: {
           ...candidateRoutine.schema.properties.candidates.items,
           required: [...candidateRoutine.schema.properties.candidates.items.required, 'urgency'],
-          properties: { ...candidateRoutine.schema.properties.candidates.items.properties, urgency: { type: 'string', enum: ['urgent', 'maintenance'] } },
+          properties: {
+            ...candidateRoutine.schema.properties.candidates.items.properties,
+            urgency: {
+              type: 'string',
+              enum: ['urgent', 'maintenance'],
+            },
+          },
         },
       },
     },
@@ -50,16 +56,24 @@ Do not duplicate Baseline repair or work already owned by an open issue or pull 
         groups.push([candidate])
       else group.push(candidate)
     }
-    return ok({ ...parsed.value, candidates: [...urgent, ...groups.map(group => group.length === 1
-      ? group[0]!
-      : ({
-          fingerprint: `ci-maintenance#${createHash('sha256').update(group.map(candidate => candidate.fingerprint).join('\n')).digest('hex').slice(0, 16)}`,
-          title: 'Resolve CI maintenance findings',
-          target: group.map(candidate => candidate.target).join(', '),
-          claim: group.map(candidate => `${candidate.fingerprint}: ${candidate.claim}`).join('\n\n'),
-          verification: [...new Set(group.map(candidate => candidate.verification))].join(' && '),
-          estimatedChangedFiles: group.reduce((total, candidate) => total + candidate.estimatedChangedFiles, 0),
-        }))] })
+    return ok({
+      ...parsed.value,
+      candidates: [
+        ...urgent,
+        ...groups.map(group => group.length === 1
+          ? group[0]!
+          : ({
+              fingerprint: `ci-maintenance#${createHash('sha256').update(group.map(candidate => candidate.fingerprint).join('\n')).digest('hex').slice(0, 16)}`,
+              title: 'Resolve CI maintenance findings',
+              target: group.map(candidate => candidate.target).join(', '),
+              claim: group.map(candidate => `${candidate.fingerprint}: ${candidate.claim}`).join('\n\n'),
+              verification: [
+                ...new Set(group.map(candidate => candidate.verification)),
+              ].join(' && '),
+              estimatedChangedFiles: group.reduce((total, candidate) => total + candidate.estimatedChangedFiles, 0),
+            })),
+      ],
+    })
   },
   issueWork: {
     ...candidateRoutine.issueWork,

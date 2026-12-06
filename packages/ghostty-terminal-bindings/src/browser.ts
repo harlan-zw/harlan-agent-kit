@@ -31,20 +31,34 @@ export function browserKeyEvent(event: BrowserKeyboardEvent, layout?: ReadonlyMa
     | (event.ctrlKey ? Mods.CTRL : 0)
     | (event.altKey ? Mods.ALT : 0)
     | (event.metaKey ? Mods.SUPER : 0)
-    | (event.getModifierState('CapsLock') ? Mods.CAPSLOCK : 0)
-    | (event.getModifierState('NumLock') ? Mods.NUMLOCK : 0)
+    | (event.getModifierState('CapsLock')
+      ? Mods.CAPSLOCK
+      : 0)
+    | (event.getModifierState('NumLock')
+      ? Mods.NUMLOCK
+      : 0)
   const consumedMods = printable
-    ? (event.shiftKey ? Mods.SHIFT : 0) | (altGraph ? Mods.CTRL | Mods.ALT : 0)
+    ? (event.shiftKey ? Mods.SHIFT : 0) | (altGraph
+        ? Mods.CTRL | Mods.ALT
+        : 0)
     : Mods.NONE
   const utf8 = printable ? event.key : undefined
-  const unshifted = printable ? (layout?.get(event.code) ?? event.key.toLowerCase()).codePointAt(0) : undefined
+  const unshifted = printable
+    ? (layout?.get(event.code) ?? event.key.toLowerCase()).codePointAt(0)
+    : undefined
   return {
-    action: event.type === 'keyup' ? KeyAction.RELEASE : event.repeat ? KeyAction.REPEAT : KeyAction.PRESS,
+    action: event.type === 'keyup'
+      ? KeyAction.RELEASE
+      : event.repeat ? KeyAction.REPEAT : KeyAction.PRESS,
     key,
     mods,
     consumedMods,
     composing: false,
-    ...(utf8 === undefined ? {} : { utf8 }),
-    ...(unshifted === undefined ? {} : { unshiftedCodepoint: unshifted }),
+    ...(utf8 === undefined
+      ? {}
+      : { utf8 }),
+    ...(unshifted === undefined
+      ? {}
+      : { unshiftedCodepoint: unshifted }),
   }
 }

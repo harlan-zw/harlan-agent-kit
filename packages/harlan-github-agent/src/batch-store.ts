@@ -80,7 +80,12 @@ function digest(value: string): string {
 function batchState(row: BatchRow): BatchState {
   switch (row.state_tag) {
     case 'Queued': return { _tag: 'Queued' }
-    case 'Running': return { _tag: 'Running', workerId: row.worker_id ?? '', fence: row.fence, leaseExpiresAt: row.lease_expires_at ?? '' }
+    case 'Running': return {
+      _tag: 'Running',
+      workerId: row.worker_id ?? '',
+      fence: row.fence,
+      leaseExpiresAt: row.lease_expires_at ?? '',
+    }
     case 'Completed': return { _tag: 'Completed' }
     case 'Failed': return { _tag: 'Failed', reason: row.reason ?? 'The Batch failed.' }
   }
@@ -90,7 +95,12 @@ function unitState(row: UnitRow): BatchUnitState {
   switch (row.state_tag) {
     case 'Waiting': return { _tag: 'Waiting' }
     case 'Running': return { _tag: 'Running' }
-    case 'Published': return { _tag: 'Published', pullRequestNumber: row.pull_request_number ?? 0, headRef: row.head_ref ?? '', headSha: row.head_sha ?? '' }
+    case 'Published': return {
+      _tag: 'Published',
+      pullRequestNumber: row.pull_request_number ?? 0,
+      headRef: row.head_ref ?? '',
+      headSha: row.head_sha ?? '',
+    }
     case 'ActionRequired': return { _tag: 'ActionRequired', reason: row.reason ?? 'Action required.' }
     case 'Failed': return { _tag: 'Failed', reason: row.reason ?? 'The unit failed.' }
   }
@@ -123,7 +133,9 @@ export function normalizeBatchPlan(
   const seen = new Set<number>()
   const normalized: PlannedBatchUnit[] = []
   for (const [index, candidate] of units.entries()) {
-    const issueNumbers = [...new Set(candidate.issueNumbers)]
+    const issueNumbers = [
+      ...new Set(candidate.issueNumbers),
+    ]
     if (issueNumbers.length === 0)
       return err(`Unit ${index} names no issue.`)
     for (const issueNumber of issueNumbers) {
@@ -138,8 +150,13 @@ export function normalizeBatchPlan(
     normalized.push({ issueNumbers, dependsOn: candidate.dependsOn, rationale: candidate.rationale })
   }
   for (const issueNumber of reservedIssues) {
-    if (!seen.has(issueNumber))
-      normalized.push({ issueNumbers: [issueNumber], dependsOn: null, rationale: 'The plan did not place this issue, so it runs alone.' })
+    if (!seen.has(issueNumber)) {
+      normalized.push({
+        issueNumbers: [issueNumber],
+        dependsOn: null,
+        rationale: 'The plan did not place this issue, so it runs alone.',
+      })
+    }
   }
   return ok(normalized)
 }
@@ -183,7 +200,9 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
         issueNumber: row.issue_number,
         title: row.title,
         body: '',
-        triageSummary: triage === null ? null : `${triage.summary} Difficulty ${triage.difficulty} of 5. Next action: ${triage.nextAction}`,
+        triageSummary: triage === null
+          ? null
+          : `${triage.summary} Difficulty ${triage.difficulty} of 5. Next action: ${triage.nextAction}`,
         relatedIssues: triage?.relatedIssues ?? [],
         target: row.target,
       }
@@ -195,7 +214,9 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
     repository: row.repository,
     state: batchState(row),
     issues: readIssues(row.id, row.repository),
-    units: row.plan === null ? null : readUnits(row.id),
+    units: row.plan === null
+      ? null
+      : readUnits(row.id),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   })
@@ -279,7 +300,11 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       `).run(batchId, chosen[0]!.repository_id, at, at)
       const reserve = database.prepare('INSERT INTO batch_tasks (batch_id, task_id) VALUES (?, ?)')
       chosen.forEach(row => reserve.run(batchId, row.task_id))
-      opened.push({ batchId, repository, issueNumbers: chosen.map(row => row.github_number) })
+      opened.push({
+        batchId,
+        repository,
+        issueNumbers: chosen.map(row => row.github_number),
+      })
     }
     return opened
   })
@@ -304,7 +329,11 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
         ORDER BY tasks.updated_at, tasks.id
       `).all(row.id) as Array<{ task_id: string, updated_at: string }>
       const task = tasks.find(task => dependencies.canClaimIssueWorkTask(task.task_id, now))
-      return task === undefined ? [] : [{ row, queuedAt: task.updated_at }]
+      return task === undefined
+        ? []
+        : [
+            { row, queuedAt: task.updated_at },
+          ]
     }).sort((left, right) => {
       const leftPriority = (JSON.parse(left.row.policy_json) as RepositoryMapping).priority ?? 0
       const rightPriority = (JSON.parse(right.row.policy_json) as RepositoryMapping).priority ?? 0
@@ -324,10 +353,22 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
     `).run(workerId, fence, leaseExpiresAt, now, row.id, row.fence)
     if (update.changes !== 1)
       throw new Error(`Batch claim lost for ${row.id}.`)
-    const batch = readBatch({ ...row, state_tag: 'Running', worker_id: workerId, fence, lease_expires_at: leaseExpiresAt, updated_at: now })
+    const batch = readBatch({
+      ...row,
+      state_tag: 'Running',
+      worker_id: workerId,
+      fence,
+      lease_expires_at: leaseExpiresAt,
+      updated_at: now,
+    })
     return {
       ...batch,
-      state: { _tag: 'Running', workerId, fence, leaseExpiresAt },
+      state: {
+        _tag: 'Running',
+        workerId,
+        fence,
+        leaseExpiresAt,
+      },
       repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
     }
   })
@@ -383,7 +424,9 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
         position,
         primaryTaskId,
         JSON.stringify(planned.issueNumbers),
-        planned.dependsOn === null ? null : unitIds[planned.dependsOn]!,
+        planned.dependsOn === null
+          ? null
+          : unitIds[planned.dependsOn]!,
         planned.rationale,
         input.at,
       )
@@ -437,12 +480,24 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
     } | undefined
     if (row === undefined)
       return { _tag: 'Unavailable', reason: 'The unit does not exist.' }
-    if (row.state_tag === 'Published' && row.pull_request_number !== null && row.head_ref !== null && row.head_sha !== null)
-      return { _tag: 'Published', pullRequestNumber: row.pull_request_number, headRef: row.head_ref, headSha: row.head_sha }
+    if (row.state_tag === 'Published' && row.pull_request_number !== null && row.head_ref !== null && row.head_sha !== null) {
+      return {
+        _tag: 'Published',
+        pullRequestNumber: row.pull_request_number,
+        headRef: row.head_ref,
+        headSha: row.head_sha,
+      }
+    }
     if (row.state_tag === 'ActionRequired' || row.state_tag === 'Failed')
       return { _tag: 'Unavailable', reason: row.reason ?? 'The unit did not publish.' }
-    if (row.publication_state === 'Published' && row.published_number !== null && row.publication_head_ref !== null && row.commit_sha !== null)
-      return { _tag: 'Published', pullRequestNumber: row.published_number, headRef: row.publication_head_ref, headSha: row.commit_sha }
+    if (row.publication_state === 'Published' && row.published_number !== null && row.publication_head_ref !== null && row.commit_sha !== null) {
+      return {
+        _tag: 'Published',
+        pullRequestNumber: row.published_number,
+        headRef: row.publication_head_ref,
+        headSha: row.commit_sha,
+      }
+    }
     if (row.publication_state === 'Failed')
       return { _tag: 'Unavailable', reason: row.publication_reason ?? 'The unit publication failed.' }
     if (row.task_state === 'Failed' || row.task_state === 'ActionRequired' || row.task_state === 'Superseded')
@@ -454,14 +509,18 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
 
   const settleBatchUnit: BatchStore['settleBatchUnit'] = (input) => {
     const state = input.state
-    const published = state._tag === 'Published' ? state : null
+    const published = state._tag === 'Published'
+      ? state
+      : null
     return database.prepare(`
       UPDATE batch_units
       SET state_tag = ?, reason = ?, pull_request_number = ?, head_ref = ?, head_sha = ?, updated_at = ?
       WHERE id = ? AND state_tag IN ('Waiting', 'Running')
     `).run(
       state._tag,
-      state._tag === 'Published' ? null : state.reason,
+      state._tag === 'Published'
+        ? null
+        : state.reason,
       published?.pullRequestNumber ?? null,
       published?.headRef ?? null,
       published?.headSha ?? null,
@@ -499,7 +558,12 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
     })
     const reasons = new Map(rows.map((row) => {
       const others = (issuesByBatch.get(row.batch_id) ?? []).filter(number => number !== row.github_number).map(number => `#${number}`)
-      return [row.task_id, others.length === 0 ? 'Planned in a Batch.' : `Planned in a Batch with ${others.join(', ')}.`]
+      return [
+        row.task_id,
+        others.length === 0
+          ? 'Planned in a Batch.'
+          : `Planned in a Batch with ${others.join(', ')}.`,
+      ]
     }))
     const publishing = database.prepare(`
       SELECT combined.task_id, subjects.github_number

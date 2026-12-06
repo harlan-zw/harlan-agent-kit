@@ -74,17 +74,37 @@ function setup(findings: ReviewFinding[] = [finding]) {
     id: 'review-publication',
     reviewRunId: 'review-run',
     at: '2026-09-08T04:00:04.000Z',
-    body: terminalComment({ headSha: pullRequest.headSha, baseSha: pullRequest.baseSha, gates, findings, confidence: undefined, reportedChecks: [] }),
+    body: terminalComment({
+      headSha: pullRequest.headSha,
+      baseSha: pullRequest.baseSha,
+      gates,
+      findings,
+      confidence: undefined,
+      reportedChecks: [],
+    }),
     result: { _tag: 'Published', githubCommentId: 42, url: `${pullRequest.url}#issuecomment-42` },
   })
   store.close()
   const restarted = openJournalStore(path, true)
   cleanups.push(() => restarted.close())
-  const check = { id: 1, name: 'code', status: 'completed', conclusion: 'success', source: { _tag: 'CheckRun' as const, appId: 1 }, failure: { _tag: 'NotAsked' as const } }
+  const check = {
+    id: 1,
+    name: 'code',
+    status: 'completed',
+    conclusion: 'success',
+    source: { _tag: 'CheckRun' as const, appId: 1 },
+    failure: { _tag: 'NotAsked' as const },
+  }
   const live: PullRequestReviewSnapshot = {
     pullRequest,
-    baseChecks: { _tag: 'Available', checks: [check] },
-    checks: { _tag: 'Available', checks: [check] },
+    baseChecks: {
+      _tag: 'Available',
+      checks: [check],
+    },
+    checks: {
+      _tag: 'Available',
+      checks: [check],
+    },
     body: '',
     comments: [],
     reviews: [],
@@ -106,7 +126,13 @@ function setup(findings: ReviewFinding[] = [finding]) {
       stampAgentLabel: () => Promise.resolve(ok(undefined)),
     },
   }, new AbortController().signal)
-  return { store: restarted, sweep, live, mapping, task }
+  return {
+    store: restarted,
+    sweep,
+    live,
+    mapping,
+    task,
+  }
 }
 
 function publishStatus(store: JournalStore, minute = '10') {
@@ -154,7 +180,14 @@ describe('repair after base CI', () => {
     expect(store.claimNextReviewFixTask('repair', '2026-09-08T04:11:03.000Z', 60_000)?.kind).toBe('review_fix')
   })
 
-  it.each(['dismissed', 'manual', 'paused', 'writes-disabled', 'new-head', 'new-base'] as const)(
+  it.each([
+    'dismissed',
+    'manual',
+    'paused',
+    'writes-disabled',
+    'new-head',
+    'new-base',
+  ] as const)(
     'does not queue Repair when %s changes during the GitHub read',
     async (change) => {
       const { store, sweep, mapping, live } = setup()
@@ -176,7 +209,12 @@ describe('repair after base CI', () => {
             externalId: change,
             observedAt: '2026-09-08T04:09:00.000Z',
             source: 'poll',
-            subject: { ...live.pullRequest, ...(change === 'new-head' ? { headSha: 'new-head' } : { baseSha: 'new-base' }) },
+            subject: {
+              ...live.pullRequest,
+              ...(change === 'new-head'
+                ? { headSha: 'new-head' }
+                : { baseSha: 'new-base' }),
+            },
           })
         }
       })
@@ -195,7 +233,9 @@ describe('repair after base CI', () => {
   })
 
   it('does not repair a Review that recommends Dismissal', async () => {
-    const { store, sweep } = setup([{ ...finding, resolution: 'Dismissal' }])
+    const { store, sweep } = setup([
+      { ...finding, resolution: 'Dismissal' },
+    ])
 
     await sweep()
 
@@ -223,7 +263,12 @@ describe('repair after base CI', () => {
       })).toBe(true)
     }
     live.pullRequest = { ...live.pullRequest, baseSha: 'new-base' }
-    store.recordObservation({ externalId: 'base-moved', observedAt: '2026-09-08T04:11:00.000Z', source: 'poll', subject: live.pullRequest })
+    store.recordObservation({
+      externalId: 'base-moved',
+      observedAt: '2026-09-08T04:11:00.000Z',
+      source: 'poll',
+      subject: live.pullRequest,
+    })
 
     await sweep('2026-09-08T04:12:00.000Z')
 
@@ -233,7 +278,12 @@ describe('repair after base CI', () => {
   it('recovers the same reviewed head after its base moves', async () => {
     const { store, sweep, live } = setup()
     live.pullRequest = { ...live.pullRequest, baseSha: 'new-base' }
-    store.recordObservation({ externalId: 'base-moved', observedAt: '2026-09-08T04:09:00.000Z', source: 'poll', subject: live.pullRequest })
+    store.recordObservation({
+      externalId: 'base-moved',
+      observedAt: '2026-09-08T04:09:00.000Z',
+      source: 'poll',
+      subject: live.pullRequest,
+    })
 
     await sweep()
     publishStatus(store)
@@ -303,7 +353,14 @@ describe('repair after base CI', () => {
     expect(store.recordReviewPublication({
       id: 'explicit-publication',
       reviewRunId: 'explicit-review',
-      body: terminalComment({ headSha: live.pullRequest.headSha, baseSha: live.pullRequest.baseSha, gates: earlier.gates, findings: [finding], confidence: undefined, reportedChecks: [] }),
+      body: terminalComment({
+        headSha: live.pullRequest.headSha,
+        baseSha: live.pullRequest.baseSha,
+        gates: earlier.gates,
+        findings: [finding],
+        confidence: undefined,
+        reportedChecks: [],
+      }),
       at: '2026-09-08T04:12:04.000Z',
       result: { _tag: 'Published', githubCommentId: 42, url: live.pullRequest.url },
     })._tag).toBe('Inserted')

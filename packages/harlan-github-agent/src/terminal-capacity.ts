@@ -16,7 +16,9 @@ export type TerminalCapacity = {
 export type TerminalCapacityParseResult = { _tag: 'Ok', value: TerminalCapacity } | { _tag: 'Err', reason: 'InvalidRequest' }
 
 function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
 }
 function memory(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 4096
@@ -28,8 +30,16 @@ function decision(input: unknown): TerminalMemoryDecision | undefined {
   const value = record(input)
   if (value?._tag === 'Allowed' || value?._tag === 'Unavailable')
     return { _tag: value._tag }
-  if (value?._tag === 'AtCapacity' && typeof value.reason === 'string' && ['Memory', 'MemoryPressure', 'Slots', 'MaintenanceReserve', 'OverrideMemory', 'OverrideSlots'].includes(value.reason))
+  if (value?._tag === 'AtCapacity' && typeof value.reason === 'string' && [
+    'Memory',
+    'MemoryPressure',
+    'Slots',
+    'MaintenanceReserve',
+    'OverrideMemory',
+    'OverrideSlots',
+  ].includes(value.reason)) {
     return { _tag: 'AtCapacity', reason: value.reason as Extract<TerminalMemoryDecision, { _tag: 'AtCapacity' }>['reason'] }
+  }
 }
 
 // Root diagnostics remain private. Browser responses contain aggregate memory and policy only.
@@ -58,11 +68,35 @@ export function parseHostTerminalCapacity(input: unknown): TerminalCapacityParse
   else
     return invalid
   let manualPolicy: Extract<TerminalCapacity, { _tag: 'Available' }>['manualPolicy']
-  if (policy._tag === 'Disabled')
+  if (policy._tag === 'Disabled') {
     manualPolicy = { _tag: 'Disabled' }
-  else if (policy._tag === 'Enabled' && memory(policy.memoryGiB) && slots(policy.agentSlotsMax) && memory(policy.physicalReserveGiB))
-    manualPolicy = { _tag: 'Enabled', memoryGiB: policy.memoryGiB, agentSlotsMax: policy.agentSlotsMax, physicalReserveGiB: policy.physicalReserveGiB }
-  else
+  }
+  else if (policy._tag === 'Enabled' && memory(policy.memoryGiB) && slots(policy.agentSlotsMax) && memory(policy.physicalReserveGiB)) {
+    manualPolicy = {
+      _tag: 'Enabled',
+      memoryGiB: policy.memoryGiB,
+      agentSlotsMax: policy.agentSlotsMax,
+      physicalReserveGiB: policy.physicalReserveGiB,
+    }
+  }
+  else {
     return invalid
-  return { _tag: 'Ok', value: { _tag: 'Available', memoryGiB: value.memoryGiB, reservedGiB: value.reservedGiB, agentSlots: value.agentSlots, agentSlotsUsed: value.agentSlotsUsed, maintenanceReserve: value.maintenanceReserve, forcedGiB: value.forcedGiB, sessionMemoryGiB: value.sessionMemoryGiB, memory: physical, manualPolicy, regular, manual } }
+  }
+  return {
+    _tag: 'Ok',
+    value: {
+      _tag: 'Available',
+      memoryGiB: value.memoryGiB,
+      reservedGiB: value.reservedGiB,
+      agentSlots: value.agentSlots,
+      agentSlotsUsed: value.agentSlotsUsed,
+      maintenanceReserve: value.maintenanceReserve,
+      forcedGiB: value.forcedGiB,
+      sessionMemoryGiB: value.sessionMemoryGiB,
+      memory: physical,
+      manualPolicy,
+      regular,
+      manual,
+    },
+  }
 }

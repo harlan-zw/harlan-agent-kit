@@ -14,7 +14,9 @@ describe('issue triage evidence', () => {
       nextAction: 'Track the existing report.',
       relatedIssues: [],
       duplicateIssue: { number: 17, reason: 'Both reports reproduce the same chunk boundary error.' },
-      relatedPullRequests: [{ number: 25, reason: 'Changes the affected parser branch.' }],
+      relatedPullRequests: [
+        { number: 25, reason: 'Changes the affected parser branch.' },
+      ],
     }))
 
     expect(result).not.toBeNull()
@@ -72,7 +74,9 @@ describe('what a Needs info triage asks for', () => {
     relatedIssues: [],
     duplicateIssue: null,
     relatedPullRequests: [],
-    ...(ask === undefined ? {} : { ask }),
+    ...(ask === undefined
+      ? {}
+      : { ask }),
   })
 
   it('lists the exact missing items to the person who opened the issue', () => {

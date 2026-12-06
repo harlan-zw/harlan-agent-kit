@@ -23,9 +23,25 @@ describe('pulld review bridge', () => {
     const serviceProvider: AgentProvider = {
       name: 'codex',
       async* runTurn(request) {
-        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 100, cachedInput: 0, cacheWrite: 0, output: 40, reasoning: 0 }, scope: 'Turn' }
+        yield {
+          _tag: 'Usage',
+          usage: {
+            _tag: 'Available',
+            input: 100,
+            cachedInput: 0,
+            cacheWrite: 0,
+            output: 40,
+            reasoning: 0,
+          },
+          scope: 'Turn',
+        }
         if (request.prompt.includes('Independently challenge')) {
-          yield { _tag: 'Message', text: JSON.stringify({ accepted: ['correctness-0'] }) }
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              accepted: ['correctness-0'],
+            }),
+          }
         }
         else {
           yield {
@@ -33,18 +49,20 @@ describe('pulld review bridge', () => {
             text: JSON.stringify({
               premise: { verdict: 'sound', reason: 'Targeted parser fix.' },
               mergeRisk: { verdict: 'reviewable', reason: 'Changes public input guard.' },
-              findings: [{
-                path: 'src/parse.ts',
-                side: 'RIGHT',
-                line: 2,
-                title: 'Missing null guard',
-                body: 'Calling trim on undefined throws.',
-                evidence: 'return value.trim()',
-                severity: 'high',
-                confidence: 95,
-                impact: 88,
-                suggestion: 'return value?.trim() ?? ""',
-              }],
+              findings: [
+                {
+                  path: 'src/parse.ts',
+                  side: 'RIGHT',
+                  line: 2,
+                  title: 'Missing null guard',
+                  body: 'Calling trim on undefined throws.',
+                  evidence: 'return value.trim()',
+                  severity: 'high',
+                  confidence: 95,
+                  impact: 88,
+                  suggestion: 'return value?.trim() ?? ""',
+                },
+              ],
             }),
           }
         }
@@ -62,7 +80,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'Simplify trim helper',
         body: '',
-        files: [{ path: 'src/parse.ts', status: 'modified', truncated: false, additions: 1, deletions: 1, patch: '@@ -1,2 +1,2 @@\n export function clean(value) {\n-return String(value ?? "").trim()\n+return value.trim()\n' }],
+        files: [
+          {
+            path: 'src/parse.ts',
+            status: 'modified',
+            truncated: false,
+            additions: 1,
+            deletions: 1,
+            patch: '@@ -1,2 +1,2 @@\n export function clean(value) {\n-return String(value ?? "").trim()\n+return value.trim()\n',
+          },
+        ],
       },
     })
     expect(result._tag).toBe('Ok')
@@ -79,15 +106,44 @@ describe('pulld review bridge', () => {
     const rates = await loadPaybackRatesFromModelsDev({
       models: ['claude-opus-5-5', 'gpt-6.2-sol', 'unknown-model'],
       fetch: async () => new Response(JSON.stringify({
-        anthropic: { models: { 'claude-opus-5-5': { id: 'claude-opus-5-5', cost: { input: 5, output: 25, cache_read: 0.5, cache_write: 6.25 } } } },
-        openai: { models: { 'gpt-6.2-sol': { id: 'gpt-6.2-sol', cost: { input: 2, output: 10 } } } },
+        anthropic: {
+          models: {
+            'claude-opus-5-5': {
+              id: 'claude-opus-5-5',
+              cost: {
+                input: 5,
+                output: 25,
+                cache_read: 0.5,
+                cache_write: 6.25,
+              },
+            },
+          },
+        },
+        openai: {
+          models: {
+            'gpt-6.2-sol': {
+              id: 'gpt-6.2-sol',
+              cost: { input: 2, output: 10 },
+            },
+          },
+        },
       }), { status: 200 }),
     })
     expect(rates._tag).toBe('Ok')
     if (rates._tag !== 'Ok')
       return
-    expect(rates.value['claude-opus-5-5']).toEqual({ input: 5, cachedInput: 0.5, cacheWrite: 6.25, output: 25 })
-    expect(rates.value['gpt-6.2-sol']).toEqual({ input: 2, cachedInput: 2, cacheWrite: 2, output: 10 })
+    expect(rates.value['claude-opus-5-5']).toEqual({
+      input: 5,
+      cachedInput: 0.5,
+      cacheWrite: 6.25,
+      output: 25,
+    })
+    expect(rates.value['gpt-6.2-sol']).toEqual({
+      input: 2,
+      cachedInput: 2,
+      cacheWrite: 2,
+      output: 10,
+    })
     expect(rates.value['unknown-model']).toBeUndefined()
   })
 
@@ -99,7 +155,18 @@ describe('pulld review bridge', () => {
       name: 'codex',
       async* runTurn(request) {
         turns++
-        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 40, cachedInput: 0, cacheWrite: 0, output: 20, reasoning: 0 }, scope: 'Turn' }
+        yield {
+          _tag: 'Usage',
+          usage: {
+            _tag: 'Available',
+            input: 40,
+            cachedInput: 0,
+            cacheWrite: 0,
+            output: 20,
+            reasoning: 0,
+          },
+          scope: 'Turn',
+        }
         if (request.prompt.includes('Score direction independently')) {
           yield {
             _tag: 'Message',
@@ -129,10 +196,39 @@ describe('pulld review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
+          review: {
+            ignorePaths: [],
+            roles: ['correctness'],
+            proofMode: 'off',
+            mergeRisk: {
+              maximumChangedFiles: 20,
+              maximumChangedLines: 500,
+              sensitivePaths: [],
+              containedPaths: [],
+              requireTestChange: false,
+            },
+            learningsPath: '.pulld/learnings.md',
+            readAgentsMd: false,
+          },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
-          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
-          checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
+          gate: {
+            enabled: true,
+            skipProseOnly: true,
+            sanityMaxFiles: 3,
+            sanityMaxLines: 40,
+            directionMode: 'live',
+            directionMinLines: 80,
+            directionAlways: false,
+          },
+          checks: [
+            {
+              id: 'bundle-cpu',
+              paths: ['packages/**'],
+              mode: 'live',
+              always: false,
+              metrics: ['bundle-size', 'cpu-time'],
+            },
+          ],
         },
         learnings: null,
         agentsInstructions: null,
@@ -149,7 +245,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'feat(html): add jsdom parser',
         body: '',
-        files: [{ path: 'packages/mdream/src/parse.ts', status: 'added', truncated: false, additions: 40, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n' }],
+        files: [
+          {
+            path: 'packages/mdream/src/parse.ts',
+            status: 'added',
+            truncated: false,
+            additions: 40,
+            deletions: 0,
+            patch: '@@ -0,0 +1,1 @@\n+import { JSDOM } from "jsdom"\n',
+          },
+        ],
       },
     })
     expect(result._tag).toBe('Ok')
@@ -264,7 +369,15 @@ describe('pulld review bridge', () => {
       await git('checkout', '-b', 'pr-head')
       await writeFile(join(dir, 'src/code.ts'), 'export const value = 2\nexport const extra = 3\n')
       await writeFile(join(dir, 'src/notes.txt'), 'line one\nline two\n')
-      await writeFile(join(dir, 'src/data.bin'), Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x00, 0x02, 0x03]))
+      await writeFile(join(dir, 'src/data.bin'), Buffer.from([
+        0x89,
+        0x50,
+        0x4E,
+        0x47,
+        0x00,
+        0x02,
+        0x03,
+      ]))
       await git('add', '.')
       await git('commit', '-m', 'update files')
       const headSha = (await git('rev-parse', 'HEAD')).stdout.trim()
@@ -320,7 +433,18 @@ describe('pulld review bridge', () => {
     const serviceProvider: AgentProvider = {
       name: 'codex',
       async* runTurn(request) {
-        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 50, cachedInput: 0, cacheWrite: 0, output: 20, reasoning: 0 }, scope: 'Turn' }
+        yield {
+          _tag: 'Usage',
+          usage: {
+            _tag: 'Available',
+            input: 50,
+            cachedInput: 0,
+            cacheWrite: 0,
+            output: 20,
+            reasoning: 0,
+          },
+          scope: 'Turn',
+        }
         if (request.prompt.includes('Score direction independently')) {
           yield {
             _tag: 'Message',
@@ -354,7 +478,9 @@ describe('pulld review bridge', () => {
       model: 'gpt-5.4',
       workspace: '/tmp/pulld-auto-merge',
       onReviewConfidence(confidence) {
-        capturedConfidence = capturedConfidence === undefined ? confidence : Math.min(capturedConfidence, confidence)
+        capturedConfidence = capturedConfidence === undefined
+          ? confidence
+          : Math.min(capturedConfidence, confidence)
       },
     })
 
@@ -366,9 +492,30 @@ describe('pulld review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
+          review: {
+            ignorePaths: [],
+            roles: ['correctness'],
+            proofMode: 'off',
+            mergeRisk: {
+              maximumChangedFiles: 20,
+              maximumChangedLines: 500,
+              sensitivePaths: [],
+              containedPaths: [],
+              requireTestChange: false,
+            },
+            learningsPath: '.pulld/learnings.md',
+            readAgentsMd: false,
+          },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
-          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'live', directionMinLines: 0, directionAlways: true },
+          gate: {
+            enabled: true,
+            skipProseOnly: true,
+            sanityMaxFiles: 0,
+            sanityMaxLines: 0,
+            directionMode: 'live',
+            directionMinLines: 0,
+            directionAlways: true,
+          },
         },
         learnings: null,
         agentsInstructions: null,
@@ -385,7 +532,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'fix(parser): handle empty tag',
         body: '',
-        files: [{ path: 'src/parse.ts', status: 'modified', truncated: false, additions: 3, deletions: 1, patch: '@@ -1,2 +1,4 @@\n+if (!tag) return\n' }],
+        files: [
+          {
+            path: 'src/parse.ts',
+            status: 'modified',
+            truncated: false,
+            additions: 3,
+            deletions: 1,
+            patch: '@@ -1,2 +1,4 @@\n+if (!tag) return\n',
+          },
+        ],
       },
     })
     expect(result._tag).toBe('Ok')
@@ -432,13 +588,25 @@ describe('pulld review bridge', () => {
       skillDigest: 'digest',
       startedAt: '2026-12-04T00:00:00Z',
       completedAt: '2026-12-04T00:01:00Z',
-      usage: { _tag: 'Available' as const, input: 50, cachedInput: 0, cacheWrite: 0, output: 20, reasoning: 0 },
+      usage: {
+        _tag: 'Available' as const,
+        input: 50,
+        cachedInput: 0,
+        cacheWrite: 0,
+        output: 20,
+        reasoning: 0,
+      },
       gates: {
         merge: { _tag: 'Passed' as const, evidence: [] },
         review: { _tag: 'Passed' as const, evidence: [] },
         ci: { _tag: 'Passed' as const, evidence: [] },
       },
-      outcome: { _tag: 'Ready' as const, ...(adapted.confidence === undefined ? {} : { confidence: adapted.confidence }) },
+      outcome: {
+        _tag: 'Ready' as const,
+        ...(adapted.confidence === undefined
+          ? {}
+          : { confidence: adapted.confidence }),
+      },
       findings: [],
       feedback: null,
       publications: [publication],
@@ -450,7 +618,12 @@ describe('pulld review bridge', () => {
     }
     const decision = autoMergeDecision({
       attempts: [baseAttempt],
-      changedFiles: { _tag: 'Read', baseSha, headSha, paths: ['src/parse.ts'] },
+      changedFiles: {
+        _tag: 'Read',
+        baseSha,
+        headSha,
+        paths: ['src/parse.ts'],
+      },
       mergedWithFailingChecks: null,
       policy: { _tag: 'Enabled', minimumConfidence: 90, method: 'squash' },
       pullRequest,
@@ -459,8 +632,18 @@ describe('pulld review bridge', () => {
     expect(decision._tag).toBe('Merge')
 
     const lowConfidenceDecision = autoMergeDecision({
-      attempts: [{ ...baseAttempt, outcome: { _tag: 'Ready', confidence: 85 } }],
-      changedFiles: { _tag: 'Read', baseSha, headSha, paths: ['src/parse.ts'] },
+      attempts: [
+        {
+          ...baseAttempt,
+          outcome: { _tag: 'Ready', confidence: 85 },
+        },
+      ],
+      changedFiles: {
+        _tag: 'Read',
+        baseSha,
+        headSha,
+        paths: ['src/parse.ts'],
+      },
       mergedWithFailingChecks: null,
       policy: { _tag: 'Enabled', minimumConfidence: 90, method: 'squash' },
       pullRequest,
@@ -491,21 +674,25 @@ describe('pulld review bridge', () => {
       coverage: 'complete',
       outcome: 'actionable',
       premise: { verdict: 'wrong', reason: 'Reimplements an existing helper.' },
-      findings: [{
-        id: 'finding-1',
-        path: 'src/helper.ts',
-        side: 'RIGHT',
-        line: 4,
-        title: 'Minor naming issue',
-        body: 'Prefer existing naming.',
-        evidence: 'export function foo() {}',
-        evidenceKind: 'static',
-        severity: 'medium',
-        confidence: 85,
-        impact: 75,
-        fingerprint: 'f'.repeat(64),
-      }],
-      fingerprints: ['f'.repeat(64)],
+      findings: [
+        {
+          id: 'finding-1',
+          path: 'src/helper.ts',
+          side: 'RIGHT',
+          line: 4,
+          title: 'Minor naming issue',
+          body: 'Prefer existing naming.',
+          evidence: 'export function foo() {}',
+          evidenceKind: 'static',
+          severity: 'medium',
+          confidence: 85,
+          impact: 75,
+          fingerprint: 'f'.repeat(64),
+        },
+      ],
+      fingerprints: [
+        'f'.repeat(64),
+      ],
       repeated: 0,
       rejected: 0,
       omittedFiles: 0,
@@ -526,7 +713,18 @@ describe('pulld review bridge', () => {
       async* runTurn(request) {
         // Mimic real Codex CLI usage: 15,621 built-in system+tool input tokens on a small prompt
         // and multi-step tool-calling output exceeding Pulld's single-completion 3072-token cap.
-        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 250_000, cachedInput: 230_000, cacheWrite: 0, output: 5_200, reasoning: 2_100 }, scope: 'Turn' }
+        yield {
+          _tag: 'Usage',
+          usage: {
+            _tag: 'Available',
+            input: 250_000,
+            cachedInput: 230_000,
+            cacheWrite: 0,
+            output: 5_200,
+            reasoning: 2_100,
+          },
+          scope: 'Turn',
+        }
         if (request.prompt.includes('Score direction independently')) {
           yield {
             _tag: 'Message',
@@ -572,9 +770,30 @@ describe('pulld review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
+          review: {
+            ignorePaths: [],
+            roles: ['correctness', 'security'],
+            proofMode: 'off',
+            mergeRisk: {
+              maximumChangedFiles: 20,
+              maximumChangedLines: 500,
+              sensitivePaths: [],
+              containedPaths: [],
+              requireTestChange: false,
+            },
+            learningsPath: '.pulld/learnings.md',
+            readAgentsMd: false,
+          },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
-          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
+          gate: {
+            enabled: true,
+            skipProseOnly: true,
+            sanityMaxFiles: 0,
+            sanityMaxLines: 0,
+            directionMode: 'shadow',
+            directionMinLines: 0,
+            directionAlways: true,
+          },
         },
         learnings: null,
         agentsInstructions: null,
@@ -591,7 +810,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'chore(ci): upgrade workflow',
         body: '',
-        files: [{ path: '.github/workflows/pulld-review.yml', status: 'modified', truncated: false, additions: 4, deletions: 2, patch: '@@ -1,2 +1,4 @@\n+ref: head\n' }],
+        files: [
+          {
+            path: '.github/workflows/pulld-review.yml',
+            status: 'modified',
+            truncated: false,
+            additions: 4,
+            deletions: 2,
+            patch: '@@ -1,2 +1,4 @@\n+ref: head\n',
+          },
+        ],
       },
     })
 
@@ -616,7 +844,18 @@ describe('pulld review bridge', () => {
             return
           }
           await new Promise(resolve => setTimeout(resolve, 15))
-          yield { _tag: 'Usage', usage: { _tag: 'Available', input: 15_000, cachedInput: 0, cacheWrite: 0, output: 200, reasoning: 50 }, scope: 'Turn' }
+          yield {
+            _tag: 'Usage',
+            usage: {
+              _tag: 'Available',
+              input: 15_000,
+              cachedInput: 0,
+              cacheWrite: 0,
+              output: 200,
+              reasoning: 50,
+            },
+            scope: 'Turn',
+          }
           if (request.prompt.includes('Score direction independently')) {
             yield {
               _tag: 'Message',
@@ -663,9 +902,30 @@ describe('pulld review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
+          review: {
+            ignorePaths: [],
+            roles: ['correctness', 'security'],
+            proofMode: 'off',
+            mergeRisk: {
+              maximumChangedFiles: 20,
+              maximumChangedLines: 500,
+              sensitivePaths: [],
+              containedPaths: [],
+              requireTestChange: false,
+            },
+            learningsPath: '.pulld/learnings.md',
+            readAgentsMd: false,
+          },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
-          gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
+          gate: {
+            enabled: true,
+            skipProseOnly: true,
+            sanityMaxFiles: 0,
+            sanityMaxLines: 0,
+            directionMode: 'shadow',
+            directionMinLines: 0,
+            directionAlways: true,
+          },
         },
         learnings: null,
         agentsInstructions: null,
@@ -682,7 +942,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'chore: promote directionMode to live',
         body: '',
-        files: [{ path: '.pulld.yaml', status: 'modified', truncated: false, additions: 1, deletions: 1, patch: '@@ -1,1 +1,1 @@\n-  directionMode: shadow\n+  directionMode: live\n' }],
+        files: [
+          {
+            path: '.pulld.yaml',
+            status: 'modified',
+            truncated: false,
+            additions: 1,
+            deletions: 1,
+            patch: '@@ -1,1 +1,1 @@\n-  directionMode: shadow\n+  directionMode: live\n',
+          },
+        ],
       },
     })
 
@@ -698,9 +967,25 @@ describe('pulld review bridge', () => {
     const serviceProvider: AgentProvider = {
       name: 'codex',
       async* runTurn(request) {
-        yield { _tag: 'Usage', usage: { _tag: 'Available', input: 500, cachedInput: 0, cacheWrite: 0, output: 100, reasoning: 0 }, scope: 'Turn' }
+        yield {
+          _tag: 'Usage',
+          usage: {
+            _tag: 'Available',
+            input: 500,
+            cachedInput: 0,
+            cacheWrite: 0,
+            output: 100,
+            reasoning: 0,
+          },
+          scope: 'Turn',
+        }
         if (request.prompt.includes('Independently challenge')) {
-          yield { _tag: 'Message', text: JSON.stringify({ accepted: ['correctness-0'] }) }
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify({
+              accepted: ['correctness-0'],
+            }),
+          }
         }
         else {
           if (request.prompt.includes('missing-null-guard'))
@@ -711,20 +996,22 @@ describe('pulld review bridge', () => {
               confidence: 93,
               premise: { verdict: 'sound', reason: 'Targeted parser fix.' },
               mergeRisk: { verdict: 'reviewable', reason: 'Changes parser input guard.' },
-              findings: [{
-                path: 'src/parse.ts',
-                side: 'RIGHT',
-                line: 2,
-                title: 'Missing null guard',
-                body: 'Calling trim on undefined throws.',
-                evidence: 'return value.trim()',
-                severity: 'high',
-                confidence: 95,
-                impact: 88,
-                suggestion: 'return value?.trim() ?? ""',
-                identity: 'missing-null-guard',
-                regressionTest: 'Call parse(undefined) and assert it returns an empty string instead of throwing TypeError.',
-              }],
+              findings: [
+                {
+                  path: 'src/parse.ts',
+                  side: 'RIGHT',
+                  line: 2,
+                  title: 'Missing null guard',
+                  body: 'Calling trim on undefined throws.',
+                  evidence: 'return value.trim()',
+                  severity: 'high',
+                  confidence: 95,
+                  impact: 88,
+                  suggestion: 'return value?.trim() ?? ""',
+                  identity: 'missing-null-guard',
+                  regressionTest: 'Call parse(undefined) and assert it returns an empty string instead of throwing TypeError.',
+                },
+              ],
             }),
           }
         }
@@ -736,7 +1023,14 @@ describe('pulld review bridge', () => {
       provider: serviceProvider,
       model: 'gpt-6.2-sol',
       workspace: '/tmp/pulld-identity',
-      priorFindings: [{ identity: 'missing-null-guard', summary: 'Missing null guard', path: 'src/parse.ts', line: 2 }],
+      priorFindings: [
+        {
+          identity: 'missing-null-guard',
+          summary: 'Missing null guard',
+          path: 'src/parse.ts',
+          line: 2,
+        },
+      ],
       onFindingMetadata(meta) {
         metadata.push(meta)
       },
@@ -751,7 +1045,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'fix(parse): trim input',
         body: '',
-        files: [{ path: 'src/parse.ts', status: 'modified', truncated: false, additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n export function parse(value?: string) {\n+  return value.trim()\n }\n' }],
+        files: [
+          {
+            path: 'src/parse.ts',
+            status: 'modified',
+            truncated: false,
+            additions: 2,
+            deletions: 1,
+            patch: '@@ -1,2 +1,3 @@\n export function parse(value?: string) {\n+  return value.trim()\n }\n',
+          },
+        ],
       },
     })
     expect(result._tag).toBe('Ok')
@@ -769,7 +1072,11 @@ describe('pulld review bridge', () => {
     const hugeBody = 'A'.repeat(80_000)
     const composed = composePulldSnapshotBody({
       body: hugeBody,
-      conversationContext: JSON.stringify({ comments: [{ author: 'harlan-zw', body: 'Keep streaming parity.' }] }),
+      conversationContext: JSON.stringify({
+        comments: [
+          { author: 'harlan-zw', body: 'Keep streaming parity.' },
+        ],
+      }),
       mediaLines: 'Image unavailable: screenshot-1.png (oversize)',
     })
     expect(composed.length).toBeLessThanOrEqual(60_000)
@@ -796,7 +1103,13 @@ describe('pulld review bridge', () => {
               resolve()
             }, { once: true })
           })
-          return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+          return {
+            _tag: 'Ok',
+            value: {
+              text: JSON.stringify({ findings: [] }),
+              usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 },
+            },
+          }
         },
       },
       snapshot: {
@@ -804,7 +1117,16 @@ describe('pulld review bridge', () => {
         baseSha,
         title: 'feat: slow review',
         body: '',
-        files: [{ path: 'src/app.ts', status: 'modified', truncated: false, additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n export const ok = true\n+export const next = 1\n' }],
+        files: [
+          {
+            path: 'src/app.ts',
+            status: 'modified',
+            truncated: false,
+            additions: 2,
+            deletions: 1,
+            patch: '@@ -1,2 +1,3 @@\n export const ok = true\n+export const next = 1\n',
+          },
+        ],
       },
     })
     await expect(slowResult).rejects.toThrow(/Workflow drain exceeded 30ms/)
@@ -834,7 +1156,13 @@ describe('pulld review bridge', () => {
       provider: {
         id: 'clean-mock',
         async generate() {
-          return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+          return {
+            _tag: 'Ok',
+            value: {
+              text: JSON.stringify({ findings: [] }),
+              usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 },
+            },
+          }
         },
       },
       snapshot: {
@@ -843,8 +1171,22 @@ describe('pulld review bridge', () => {
         title: 'fix: ignore dist bundle',
         body: '',
         files: [
-          { path: 'dist/action.mjs', status: 'modified', truncated: true, additions: 10_000, deletions: 9_000, patch: null },
-          { path: 'src/review.ts', status: 'modified', truncated: false, additions: 3, deletions: 1, patch: '@@ -1,2 +1,4 @@\n export const ok = true\n+export const kept = 1\n' },
+          {
+            path: 'dist/action.mjs',
+            status: 'modified',
+            truncated: true,
+            additions: 10_000,
+            deletions: 9_000,
+            patch: null,
+          },
+          {
+            path: 'src/review.ts',
+            status: 'modified',
+            truncated: false,
+            additions: 3,
+            deletions: 1,
+            patch: '@@ -1,2 +1,4 @@\n export const ok = true\n+export const kept = 1\n',
+          },
         ],
       },
     })
@@ -860,8 +1202,21 @@ describe('pulld review bridge', () => {
     const baseInput = {
       headSha: 'a'.repeat(40),
       title: 'fix(core): guard empty input',
-      files: [{ path: 'src/index.ts', status: 'modified', additions: 12, deletions: 2 }],
-      gate: { ...DEFAULT_REPO_CONFIG.gate!, enabled: true, directionMode: 'off' as const, sanityMaxFiles: 0, sanityMaxLines: 0 },
+      files: [
+        {
+          path: 'src/index.ts',
+          status: 'modified',
+          additions: 12,
+          deletions: 2,
+        },
+      ],
+      gate: {
+        ...DEFAULT_REPO_CONFIG.gate!,
+        enabled: true,
+        directionMode: 'off' as const,
+        sanityMaxFiles: 0,
+        sanityMaxLines: 0,
+      },
       checks: [],
       mergeRiskPolicy: BUILTIN_REVIEW_POLICIES.balanced.mergeRisk,
     }
@@ -880,7 +1235,10 @@ describe('pulld review bridge', () => {
       const plan = planPullRequestReview({ ...baseInput, reviewPolicy: policy })
       expect(plan.multiAgentPool).toBe(false)
       expect(plan.reviewers).toEqual(['correctness'])
-      expect(resolveReviewPool(policy)).toEqual({ reviewers: ['correctness'], multiAgentPool: false })
+      expect(resolveReviewPool(policy)).toEqual({
+        reviewers: ['correctness'],
+        multiAgentPool: false,
+      })
     }
     expect(resolveReviewPool(BUILTIN_REVIEW_POLICIES.strict)).toEqual({
       reviewers: ['correctness', 'security', 'regression'],
@@ -901,7 +1259,13 @@ describe('pulld review bridge', () => {
         repoContext: {
           config: {
             ...DEFAULT_REPO_CONFIG,
-            gate: { ...DEFAULT_REPO_CONFIG.gate!, enabled: true, directionMode: 'off', sanityMaxFiles: 0, sanityMaxLines: 0 },
+            gate: {
+              ...DEFAULT_REPO_CONFIG.gate!,
+              enabled: true,
+              directionMode: 'off',
+              sanityMaxFiles: 0,
+              sanityMaxLines: 0,
+            },
             checks: [],
           },
           agentsInstructions: null,
@@ -911,7 +1275,13 @@ describe('pulld review bridge', () => {
           id: 'pool-mock',
           async generate() {
             reviewTurns++
-            return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+            return {
+              _tag: 'Ok',
+              value: {
+                text: JSON.stringify({ findings: [] }),
+                usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 },
+              },
+            }
           },
         },
         snapshot: {
@@ -919,7 +1289,16 @@ describe('pulld review bridge', () => {
           baseSha,
           title: 'fix(core): tighten guard',
           body: '',
-          files: [{ path: 'src/guard.ts', status: 'modified', truncated: false, additions: 5, deletions: 1, patch: '@@ -1,2 +1,6 @@\n+if (!value) return\n' }],
+          files: [
+            {
+              path: 'src/guard.ts',
+              status: 'modified',
+              truncated: false,
+              additions: 5,
+              deletions: 1,
+              patch: '@@ -1,2 +1,6 @@\n+if (!value) return\n',
+            },
+          ],
         },
       })
       return { result, reviewTurns }

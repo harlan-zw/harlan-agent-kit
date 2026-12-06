@@ -12,7 +12,9 @@ import { resolveUiIcon } from '../../utils/ui-icons.ts'
  */
 const { name } = defineProps<{ name?: UiIcon }>()
 
-const resolved = computed(() => name === undefined ? undefined : resolveUiIcon(name))
+const resolved = computed(() => name === undefined
+  ? undefined
+  : resolveUiIcon(name))
 </script>
 
 <template>

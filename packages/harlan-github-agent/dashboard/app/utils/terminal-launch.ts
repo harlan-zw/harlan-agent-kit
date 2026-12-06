@@ -3,7 +3,9 @@ import type { TerminalLaunch } from '../../../src/terminal-protocol.ts'
 export type TerminalLaunchIntent = TerminalLaunch & { mode: 'Regular' | 'Force' }
 
 export function retainedTerminalLaunch(previous: TerminalLaunchIntent | undefined, selection: Omit<TerminalLaunch, 'requestId'>): TerminalLaunchIntent | undefined {
-  return previous?.projectId === selection.projectId && previous.provider === selection.provider && previous.initialPrompt === selection.initialPrompt ? previous : undefined
+  return previous?.projectId === selection.projectId && previous.provider === selection.provider && previous.initialPrompt === selection.initialPrompt
+    ? previous
+    : undefined
 }
 
 export function terminalLaunchBlocked(previous: TerminalLaunchIntent | undefined, selection: Omit<TerminalLaunch, 'requestId'>): boolean {

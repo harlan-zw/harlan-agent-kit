@@ -9,16 +9,42 @@ afterEach(() => stores.splice(0).forEach(store => store.close()))
 
 function passedGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
 function reviewStoreAt(effort: 'low' | undefined) {
   const store = openJournalStore(':memory:')
   stores.push(store)
-  store.syncRepositories([repositoryMapping()], '2026-09-22T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-09-22T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'dashboard-reasoning-effort',
     observedAt: '2026-09-22T00:01:00.000Z',
@@ -39,7 +65,9 @@ function reviewStoreAt(effort: 'low' | undefined) {
     provider: 'codex',
     sessionId: 'session-1',
     model: 'gpt-5.6-sol',
-    ...(effort === undefined ? {} : { reasoningEffort: effort }),
+    ...(effort === undefined
+      ? {}
+      : { reasoningEffort: effort }),
     agentVersion: '1.2.3',
     skillDigest: 'f'.repeat(64),
     startedAt: '2026-09-22T00:02:00.000Z',

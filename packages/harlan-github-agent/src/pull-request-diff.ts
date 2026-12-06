@@ -59,7 +59,11 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
       || !Number.isSafeInteger(response.changed_files) || Number(response.changed_files) < 0) {
       return malformed()
     }
-    return { base: response.base.sha, head: response.head.sha, count: Number(response.changed_files) }
+    return {
+      base: response.base.sha,
+      head: response.head.sha,
+      count: Number(response.changed_files),
+    }
   }
   function matches(expected: Revision, current: { base: string, head: string }) {
     return expected.base === current.base && expected.head === current.head
@@ -79,7 +83,15 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
       const files: File[] = []
       let fileBytes = 0
       const seen = new Set<string>()
-      const statuses: Record<string, string> = { added: 'A', removed: 'D', modified: 'M', renamed: 'R', copied: 'C', changed: 'M', unchanged: ' ' }
+      const statuses: Record<string, string> = {
+        added: 'A',
+        removed: 'D',
+        modified: 'M',
+        renamed: 'R',
+        copied: 'C',
+        changed: 'M',
+        unchanged: ' ',
+      }
       for (let page = 1; page <= 30; page++) {
         const response = await read(value, 'GET /repos/{owner}/{repo}/pulls/{number}/files', { number: value.number, per_page: 100, page }, signal)
         if (!Array.isArray(response) || response.length > 100)
@@ -90,10 +102,18 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
             return malformed()
           }
           seen.add(file.filename)
-          fileBytes += Buffer.byteLength(file.filename) + Buffer.byteLength(typeof file.previous_filename === 'string' ? file.previous_filename : '')
+          fileBytes += Buffer.byteLength(file.filename) + Buffer.byteLength(typeof file.previous_filename === 'string'
+            ? file.previous_filename
+            : '')
           if (fileBytes > 1024 * 1024)
             return err('TooLarge')
-          files.push({ path: file.filename, previousPath: file.status === 'renamed' ? file.previous_filename as string : file.filename, status: statuses[file.status]! })
+          files.push({
+            path: file.filename,
+            previousPath: file.status === 'renamed'
+              ? file.previous_filename as string
+              : file.filename,
+            status: statuses[file.status]!,
+          })
         }
         if (response.length < 100)
           break
@@ -106,8 +126,22 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
       const id = hash(JSON.stringify({ ...value, mergeBase, files }))
       if (snapshots.size >= 8)
         snapshots.delete(snapshots.keys().next().value!)
-      snapshots.set(id, { ...value, id, mergeBase, files, expiresAt: dependencies.now() + 60000 })
-      return ok({ id, base: mergeBase, source: { _tag: 'Comparison' as const, base: mergeBase, head: value.head }, files: files.map(({ path, status }) => ({ path, status })), coverage: before.count > files.length ? { _tag: 'Incomplete' as const, reason: 'GitHubFileLimit' as const } : { _tag: 'Complete' as const } })
+      snapshots.set(id, {
+        ...value,
+        id,
+        mergeBase,
+        files,
+        expiresAt: dependencies.now() + 60000,
+      })
+      return ok({
+        id,
+        base: mergeBase,
+        source: { _tag: 'Comparison' as const, base: mergeBase, head: value.head },
+        files: files.map(({ path, status }) => ({ path, status })),
+        coverage: before.count > files.length
+          ? { _tag: 'Incomplete' as const, reason: 'GitHubFileLimit' as const }
+          : { _tag: 'Complete' as const },
+      })
     })
   }
   async function contents(value: Snapshot, commit: string, filename: string, signal: AbortSignal): Promise<Result<string, TerminalDiffError>> {
@@ -157,7 +191,9 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
           return undefined
         }
       })()
-      return decoded === undefined ? err('Binary') : ok(decoded)
+      return decoded === undefined
+        ? err('Binary')
+        : ok(decoded)
     }
     return err('Unavailable')
   }
@@ -178,8 +214,12 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
       if (!matches(snapshot, await revision(snapshot, signal)))
         return err('Changed')
       const [oldText, newText] = await Promise.all([
-        selected.status === 'A' ? Promise.resolve(ok('')) : contents(snapshot, snapshot.mergeBase, selected.previousPath, signal),
-        selected.status === 'D' ? Promise.resolve(ok('')) : contents(snapshot, snapshot.head, selected.path, signal),
+        selected.status === 'A'
+          ? Promise.resolve(ok(''))
+          : contents(snapshot, snapshot.mergeBase, selected.previousPath, signal),
+        selected.status === 'D'
+          ? Promise.resolve(ok(''))
+          : contents(snapshot, snapshot.head, selected.path, signal),
       ])
       if (oldText._tag === 'Err')
         return oldText
@@ -187,7 +227,12 @@ export function createPullRequestDiffSource(dependencies: Dependencies) {
         return newText
       if (!matches(snapshot, await revision(snapshot, signal)))
         return err('Changed')
-      return ok({ path: value.path, generation: hash(`${snapshot.id}\0${value.path}\0${oldText.value}\0${newText.value}`), oldText: oldText.value, newText: newText.value })
+      return ok({
+        path: value.path,
+        generation: hash(`${snapshot.id}\0${value.path}\0${oldText.value}\0${newText.value}`),
+        oldText: oldText.value,
+        newText: newText.value,
+      })
     })
   }
   return { list, file }

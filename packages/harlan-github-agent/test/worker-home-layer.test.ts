@@ -13,30 +13,86 @@ async function fixture(root: string) {
   const controller = join(root, 'controller')
   const worker = join(root, 'worker')
   const primary = join(root, 'primary')
-  await Promise.all([mkdir(controller), mkdir(join(worker, '.codex'), { recursive: true }), mkdir(primary)])
+  await Promise.all([
+    mkdir(controller),
+    mkdir(join(worker, '.codex'), { recursive: true }),
+    mkdir(primary),
+  ])
   await writeFile(join(worker, '.codex/auth.json'), 'login-1', { mode: 0o600 })
   await writeFile(join(worker, '.codex/AGENTS.md'), 'Shared instructions.')
   await execute('git', ['init', primary])
-  await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
+  await execute('git', [
+    '-C',
+    primary,
+    '-c',
+    'user.name=Agent',
+    '-c',
+    'user.email=agent@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'test: seed fixture',
+  ])
   const wtConfig = join(root, 'wt.toml')
   await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-  await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'layer', '--base', 'HEAD', '--yes'])
-  const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+  await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'switch',
+    '--create',
+    'layer',
+    '--base',
+    'HEAD',
+    '--yes',
+  ])
+  const worktrees = JSON.parse((await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'list',
+    '--format=json',
+  ])).stdout)
   const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'layer').worktree.path as string
   const profile = join(root, 'worker.json')
-  await writeFile(profile, JSON.stringify({ home: worker, tools: ['/usr/bin'], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-  return { controller, worker, workspace, profile, layers: join(controller, '.local/share/harlan-github-agent/agent-home-layers') }
+  await writeFile(profile, JSON.stringify({
+    home: worker,
+    tools: ['/usr/bin'],
+    readOnlyPaths: [],
+    codex: '/usr/bin/true',
+    opencode: '/usr/bin/true',
+  }))
+  return {
+    controller,
+    worker,
+    workspace,
+    profile,
+    layers: join(controller, '.local/share/harlan-github-agent/agent-home-layers'),
+  }
 }
 
 async function run(sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>>, script: string) {
-  return execute(sandbox.binary, [...sandbox.args, '/usr/bin/bash', '-c', script], { env: sandbox.environment })
+  return execute(sandbox.binary, [
+    ...sandbox.args,
+    '/usr/bin/bash',
+    '-c',
+    script,
+  ], { env: sandbox.environment })
 }
 
 it.skipIf(homeOverlayMissing)('keeps home writes outside the persisted paths to one turn', async () => {
   const root = await mkdtemp(join(tmpdir(), 'agent-home-layer-'))
   try {
     const { controller, worker, workspace, profile, layers } = await fixture(root)
-    const first = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'owner/site:sentry-checkin:2026-11-24T00:00:00.000Z' })
+    const first = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'owner/site:sentry-checkin:2026-11-24T00:00:00.000Z',
+    })
     try {
       await run(first, `
         set -e
@@ -70,7 +126,13 @@ it.skipIf(homeOverlayMissing)('keeps home writes outside the persisted paths to 
     expect(await readFile(join(worker, '.local/share/pnpm/package-manager-store/v11/entry'), 'utf8')).toBe('manager\n')
     expect(await readFile(join(worker, '.local/state/sentry-checkin/history.tsv'), 'utf8')).toBe('run\n')
 
-    const second = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'opaque-issue-work-task' })
+    const second = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'opaque-issue-work-task',
+    })
     try {
       const result = await run(second, `
         test ! -e ~/.bashrc || exit 10
@@ -102,7 +164,13 @@ it.skipIf(homeOverlayMissing)('replaces what Codex loads as configuration, instr
     // An alias from before the home layer must not decide where a mask lands.
     await writeFile(join(root, 'outside'), 'outside data')
     await symlink(join(root, 'outside'), join(worker, '.codex/.env'))
-    const sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'opaque-issue-work-task' })
+    const sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'opaque-issue-work-task',
+    })
     try {
       const result = await run(sandbox, `
         test ! -s ~/.codex/config.toml || exit 10
@@ -124,7 +192,14 @@ it.skipIf(homeOverlayMissing)('replaces what Codex loads as configuration, instr
       await sandbox.release()
     }
     expect(await readFile(join(root, 'outside'), 'utf8')).toBe('outside data')
-    for (const directory of ['plugins', 'skills', 'rules', 'prompts', 'shell_snapshots', 'agents'])
+    for (const directory of [
+      'plugins',
+      'skills',
+      'rules',
+      'prompts',
+      'shell_snapshots',
+      'agents',
+    ])
       await expect(readFile(join(worker, '.codex', directory, 'turn-file'))).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(worker, '.codex/AGENTS.md'), 'utf8')).toBe('Shared instructions.')
   }
@@ -140,7 +215,13 @@ it.skipIf(homeOverlayMissing)('mounts controller worker.md over the shared home 
     const instructions = join(controller, '.local/share/harlan-agent-kit/worker.md')
     await mkdir(join(controller, '.local/share/harlan-agent-kit'), { recursive: true })
     await writeFile(instructions, 'Slim worker instructions.')
-    const sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'opaque-issue-work-task' })
+    const sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'opaque-issue-work-task',
+    })
     try {
       const result = await run(sandbox, `
         test "$(cat ~/.codex/AGENTS.md)" = 'Slim worker instructions.' || exit 10
@@ -167,7 +248,12 @@ it.skipIf(homeOverlayMissing)('refuses a persisted path that aliases a directory
     await mkdir(join(worker, '.cargo'))
     await symlink(join(controller, 'private'), join(worker, '.cargo/registry'))
 
-    await expect(prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex' })).rejects.toThrow('without aliases')
+    await expect(prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+    })).rejects.toThrow('without aliases')
     await expect(readdir(layers)).resolves.toEqual([])
   }
   finally {
@@ -180,7 +266,14 @@ it.skipIf(homeOverlayMissing)('starts concurrent first turns on a home that pred
   try {
     const { controller, workspace, profile, layers } = await fixture(root)
     // A Service restart starts several Agents at once, before any turn created the Codex mount points.
-    const sandboxes = await Promise.all(Array.from({ length: 4 }, (_, index) => prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: `concurrent-${index}`, readOnly: true })))
+    const sandboxes = await Promise.all(Array.from({ length: 4 }, (_, index) => prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: `concurrent-${index}`,
+      readOnly: true,
+    })))
     await Promise.all(sandboxes.map(sandbox => sandbox.release()))
     await expect(readdir(layers)).resolves.toEqual([])
   }
@@ -194,18 +287,45 @@ it.skipIf(homeOverlayMissing)('loads the kit Codex Skills and guards from the re
   try {
     const { controller, worker, workspace, profile } = await fixture(root)
     const kit = join(root, 'service/harlan-agent-kit')
-    await Promise.all([mkdir(join(kit, '.codex-plugin'), { recursive: true }), mkdir(join(kit, 'hooks'), { recursive: true }), mkdir(join(kit, 'skills/fixture'), { recursive: true })])
+    await Promise.all([
+      mkdir(join(kit, '.codex-plugin'), { recursive: true }),
+      mkdir(join(kit, 'hooks'), { recursive: true }),
+      mkdir(join(kit, 'skills/fixture'), { recursive: true }),
+    ])
     await writeFile(join(kit, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'harlan-agent-kit', version: '9.9.9', skills: './skills/' }))
     await writeFile(join(kit, 'skills/fixture/SKILL.md'), '---\nname: fixture\ndescription: Fixture Skill.\n---\n')
     // The real guards parse commands with awk. A guard that cannot run it allows the command.
     await writeFile(join(kit, 'hooks/guard.sh'), '#!/bin/bash\nawk \'/worktree add/ { print "deny" }\'\n', { mode: 0o755 })
-    // eslint-disable-next-line no-template-curly-in-string -- Codex hook files name the plugin root literally.
-    await writeFile(join(kit, 'hooks/codex.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: '^Bash$', hooks: [{ type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh', timeout: 10 }] }] } }))
+    await writeFile(join(kit, 'hooks/codex.json'), JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: '^Bash$',
+            hooks: [
+              // eslint-disable-next-line no-template-curly-in-string -- Codex hook files name the plugin root literally.
+              { type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh', timeout: 10 },
+            ],
+          },
+        ],
+      },
+    }))
     // A Skill copy in the shared home is not the trusted source.
     await mkdir(join(worker, '.codex/skills/harlan-agent-kit/fixture'), { recursive: true })
     await writeFile(join(worker, '.codex/skills/harlan-agent-kit/planted'), 'shared copy')
-    await writeFile(profile, JSON.stringify({ home: worker, tools: ['/usr/bin'], readOnlyPaths: [kit], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-    const sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'opaque-issue-work-task' })
+    await writeFile(profile, JSON.stringify({
+      home: worker,
+      tools: ['/usr/bin'],
+      readOnlyPaths: [kit],
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+    }))
+    const sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'opaque-issue-work-task',
+    })
     try {
       const result = await run(sandbox, `
         test ! -s ~/.codex/config.toml || exit 10
@@ -224,8 +344,17 @@ it.skipIf(homeOverlayMissing)('loads the kit Codex Skills and guards from the re
     }
     const reviewHome = join(root, 'review')
     await mkdir(reviewHome)
-    for (const context of [{ provider: 'codex', reviewHome }, { provider: 'opencode' }] as const) {
-      const other = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, readOnly: true, ...context })
+    for (const context of [
+      { provider: 'codex', reviewHome },
+      { provider: 'opencode' },
+    ] as const) {
+      const other = await prepareAgentSandbox({
+        workspace,
+        environment: { HOME: controller },
+        profilePath: profile,
+        readOnly: true,
+        ...context,
+      })
       try {
         const result = await run(other, 'test ! -e /etc/codex && test ! -e ~/.codex/skills/harlan-agent-kit/fixture && echo absent')
         expect(result.stdout.trim()).toBe('absent')
@@ -247,7 +376,13 @@ it('refuses Agent turns on a host whose bubblewrap cannot mount the home layer',
     const unsupported = { _tag: 'Unsupported' as const, reason: 'Agent turns need bubblewrap 0.10 or later, with overlay mounts, for the worker home (fixture).' }
 
     await expect(checkAgentWorker({ HOME: controller }, profile, { homeOverlay: unsupported })).rejects.toThrow('bubblewrap 0.10 or later')
-    await expect(prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', homeOverlay: unsupported })).rejects.toThrow('bubblewrap 0.10 or later')
+    await expect(prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      homeOverlay: unsupported,
+    })).rejects.toThrow('bubblewrap 0.10 or later')
   }
   finally {
     await rm(root, { recursive: true, force: true })

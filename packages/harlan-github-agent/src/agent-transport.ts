@@ -30,7 +30,9 @@ export async function createAgentTransport(socketPath: string): Promise<{ url: s
     close: () => new Promise((resolve, reject) => {
       for (const socket of sockets)
         socket.destroy()
-      server.close(error => error ? reject(error) : resolve())
+      server.close(error => error
+        ? reject(error)
+        : resolve())
     }),
   }
 }

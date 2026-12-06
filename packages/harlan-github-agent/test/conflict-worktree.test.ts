@@ -21,7 +21,15 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH,
@@ -79,7 +87,12 @@ function fixture(conflictPath = 'file.txt', extraPath?: string): { checkout: str
       pullRequestNumber: 1,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       pullRequest: pullRequestItem({ number: 1, baseSha: staleBaseSha, headSha }),
     },
@@ -102,7 +115,12 @@ describe('conflict worktree', () => {
     stores.push(store)
     store.syncRepositories([task.repositoryMapping], '2026-08-13T01:00:00.000Z')
     store.setRepositoryWritesEnabled(task.repository, true)
-    const observed = store.recordObservation({ externalId: 'conflict-retry', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: task.pullRequest })
+    const observed = store.recordObservation({
+      externalId: 'conflict-retry',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: task.pullRequest,
+    })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new pull request.')
     const first = store.claimNextConflictTask('first-agent', '2026-08-13T01:00:01.000Z', 60_000)!
@@ -110,17 +128,35 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const retained = await conflicted(manager, first)
     writeFileSync(join(retained.path, 'file.txt'), 'stale unverified resolution\n')
-    store.needsAttentionTask({ taskId: first.id, workerId: first.state.workerId, fence: first.state.fence, at: '2026-08-13T01:00:02.000Z', reason: 'Cargo is unavailable.', evidence: 'Unverified local merge.' })
+    store.needsAttentionTask({
+      taskId: first.id,
+      workerId: first.state.workerId,
+      fence: first.state.fence,
+      at: '2026-08-13T01:00:02.000Z',
+      reason: 'Cargo is unavailable.',
+      evidence: 'Unverified local merge.',
+    })
     writeFileSync(join(checkout, 'file.txt'), 'newest actual base\n')
     git(checkout, 'commit', '-am', 'advance the base again')
     git(checkout, 'push', 'origin', 'main')
     const actualBaseSha = git(checkout, 'rev-parse', 'HEAD')
 
-    expect(store.requestReviewRerun({ repository: task.repository, pullRequestNumber: task.pullRequestNumber, revisionId: observed.revisionId, requestId: 'toolchain-fixed', source: 'dashboard', requestedBy: 'dashboard', at: '2026-08-13T01:00:03.000Z' })).toEqual({ _tag: 'Queued', taskId: first.id })
+    expect(store.requestReviewRerun({
+      repository: task.repository,
+      pullRequestNumber: task.pullRequestNumber,
+      revisionId: observed.revisionId,
+      requestId: 'toolchain-fixed',
+      source: 'dashboard',
+      requestedBy: 'dashboard',
+      at: '2026-08-13T01:00:03.000Z',
+    })).toEqual({ _tag: 'Queued', taskId: first.id })
     const retry = store.claimNextConflictTask('fresh-agent', '2026-08-13T01:00:04.000Z', 60_000)!
     const fresh = await conflicted(manager, retry)
 
@@ -138,12 +174,27 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
 
     const result = await manager.prepare(task, new AbortController().signal)
 
-    expect(result).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ _tag: 'Conflicted', worktree: expect.objectContaining({ baseSha: currentBaseSha, conflictedFiles: ['file.txt'] }) }) }))
+    expect(result).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        _tag: 'Conflicted',
+        worktree: expect.objectContaining({
+          baseSha: currentBaseSha,
+          conflictedFiles: ['file.txt'],
+        }),
+      }),
+    }))
   })
 
   it('reports a clean merge instead of a failure when the base merges without conflicts', async () => {
@@ -160,12 +211,23 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
-    const result = await manager.prepare({ ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/clean' } }, new AbortController().signal)
+    const result = await manager.prepare({
+      ...task,
+      pullRequest: { ...task.pullRequest, baseRef: 'feature/clean' },
+    }, new AbortController().signal)
 
-    expect(result).toEqual(ok({ _tag: 'CleanMerge', headSha: task.pullRequest.headSha, baseSha: cleanBaseSha, baseRef: 'feature/clean' }))
+    expect(result).toEqual(ok({
+      _tag: 'CleanMerge',
+      headSha: task.pullRequest.headSha,
+      baseSha: cleanBaseSha,
+      baseRef: 'feature/clean',
+    }))
   })
 
   it('reports the Git error when the merge fails for a reason other than conflicts', async () => {
@@ -181,12 +243,21 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
-    const result = await manager.prepare({ ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/unrelated' } }, new AbortController().signal)
+    const result = await manager.prepare({
+      ...task,
+      pullRequest: { ...task.pullRequest, baseRef: 'feature/unrelated' },
+    }, new AbortController().signal)
 
-    expect(result).toEqual({ _tag: 'Err', error: expect.stringContaining('refusing to merge unrelated histories') })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: expect.stringContaining('refusing to merge unrelated histories'),
+    })
   })
 
   it('merges the stacked base branch instead of the default branch', async () => {
@@ -203,12 +274,30 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
 
-    const result = await manager.prepare({ ...task, pullRequest: { ...task.pullRequest, baseRef: 'feature/parent' } }, new AbortController().signal)
+    const result = await manager.prepare({
+      ...task,
+      pullRequest: { ...task.pullRequest, baseRef: 'feature/parent' },
+    }, new AbortController().signal)
 
-    expect(result).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ _tag: 'Conflicted', worktree: expect.objectContaining({ baseSha: parentSha, conflictedFiles: ['file.txt'] }) }) }))
+    expect(result).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        _tag: 'Conflicted',
+        worktree: expect.objectContaining({
+          baseSha: parentSha,
+          conflictedFiles: ['file.txt'],
+        }),
+      }),
+    }))
     if (result._tag === 'Err' || result.value._tag !== 'Conflicted')
       throw new Error('Expected a conflicted worktree.')
     expect(git(result.value.worktree.path, 'rev-parse', 'MERGE_HEAD')).toBe(parentSha)
@@ -220,14 +309,23 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
 
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-    expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }))
+    expect(verified).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 1 }),
+    }))
     expect(git(prepared.path, 'diff', '--name-only', '--diff-filter=U')).toBe('')
   })
 
@@ -247,7 +345,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     if (location === 'index')
@@ -257,7 +358,10 @@ describe('conflict worktree', () => {
 
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-    expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }))
+    expect(verified).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 1 }),
+    }))
     if (verified._tag === 'Err')
       throw new Error(verified.error)
     const committed = await manager.commit(task, prepared, verified.value, 'fix: resolve by deleting the file', new AbortController().signal)
@@ -271,7 +375,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -298,7 +405,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -317,11 +427,18 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, '�file.txt'), 'resolved\n')
-    const invalidPath = Buffer.concat([Buffer.from(`${prepared.path}/`), Buffer.from([0xFF]), Buffer.from('file.txt')])
+    const invalidPath = Buffer.concat([
+      Buffer.from(`${prepared.path}/`),
+      Buffer.from([0xFF]),
+      Buffer.from('file.txt'),
+    ])
     writeFileSync(invalidPath, 'unauthorized\n')
     git(prepared.path, 'add', '--all')
 
@@ -337,7 +454,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -360,7 +480,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -382,7 +505,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -405,14 +531,23 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), `${'resolved line\n'.repeat(100_000)}`)
 
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-    expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 1 }) }))
+    expect(verified).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 1 }),
+    }))
   })
 
   it('permits a merge commit that keeps the pull request file unchanged', async () => {
@@ -421,14 +556,23 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'pull request\n')
 
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-    expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 0 }) }))
+    expect(verified).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 0 }),
+    }))
     if (verified._tag === 'Err')
       throw new Error(verified.error)
     const committed = await manager.commit(task, prepared, verified.value, 'merge: reconcile parser changes', new AbortController().signal)
@@ -437,7 +581,17 @@ describe('conflict worktree', () => {
     expect(git(prepared.path, 'show', '--no-patch', '--format=%an <%ae>')).toBe('Harlan Wilton <harlan@harlanzw.com>')
     expect(git(prepared.path, 'show', '--no-patch', '--format=%s')).toBe('merge: reconcile parser changes')
   })
-  it.each(['file.txt', '\nfile.txt', ' file.txt', '\tfile.txt', 'file.txt ', 'file.txt\t', 'file.txt\n', 'éfile.txt', '\uFEFFfile.txt'])('publishes a resolution with the exact path %j across Git settings', async (conflictPath) => {
+  it.each([
+    'file.txt',
+    '\nfile.txt',
+    ' file.txt',
+    '\tfile.txt',
+    'file.txt ',
+    'file.txt\t',
+    'file.txt\n',
+    'éfile.txt',
+    '\uFEFFfile.txt',
+  ])('publishes a resolution with the exact path %j across Git settings', async (conflictPath) => {
     // Git scales blob name abbreviation with the object count of a repository,
     // so the checkout that resolves a conflict and the controller mirror that
     // publishes it disagreed on the same commit and every publication failed.
@@ -446,7 +600,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     }
     const manager = createConflictWorktreeManager(options)
     const prepared = await conflicted(manager, task)
@@ -507,7 +664,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     expect(prepared.conflictedFiles).toEqual(['file.txt'])
@@ -517,7 +677,10 @@ describe('conflict worktree', () => {
 
     const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-    expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 2 }) }))
+    expect(verified).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 2 }),
+    }))
     expect(git(prepared.path, 'diff', '--cached', '--name-only', 'HEAD').split('\n').sort()).toEqual(['file.txt', 'helper.ts'])
   })
 
@@ -525,14 +688,22 @@ describe('conflict worktree', () => {
     // A Markdown hard line break ends in two spaces on purpose.
     const hardBreak = '1. **CONSEQUENCE_TITLE** `IMPACT/100`  \nWhy it matters.\n'
     // Git prints raw paths in check output, so the reader must not split on `:` or a leading `+`.
-    const markdownPaths = ['review-contract.md', '+review-contract.md', '\nreview-contract.md', 'notes:2: draft.md']
+    const markdownPaths = [
+      'review-contract.md',
+      '+review-contract.md',
+      '\nreview-contract.md',
+      'notes:2: draft.md',
+    ]
 
     function conflictManager(remote: string, root: string): ConflictWorktreeManager {
       return createConflictWorktreeManager({
         gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
         remoteUrl: () => remote,
         root,
-        tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+        tokens: {
+          getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+          invalidate: () => undefined,
+        },
       })
     }
 
@@ -554,7 +725,10 @@ describe('conflict worktree', () => {
 
       const verified = await manager.verify(task, prepared, new AbortController().signal)
 
-      expect(verified).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 2 }) }))
+      expect(verified).toEqual(expect.objectContaining({
+        _tag: 'Ok',
+        value: expect.objectContaining({ changedFiles: 2 }),
+      }))
     })
 
     it.each(markdownPaths)('rejects only the trailing whitespace the resolution adds beside %j', async (path) => {
@@ -580,11 +754,19 @@ describe('conflict worktree', () => {
         writeFileSync(join(checkout, 'file.txt'), 'pull request  \n')
         git(checkout, 'commit', '-am', 'pull request hard break')
         git(checkout, 'push', 'origin', 'HEAD:refs/pull/1/head')
-        current = { ...task, pullRequest: { ...task.pullRequest, headSha: git(checkout, 'rev-parse', 'HEAD') } }
+        current = {
+          ...task,
+          pullRequest: {
+            ...task.pullRequest,
+            headSha: git(checkout, 'rev-parse', 'HEAD'),
+          },
+        }
       }
       const manager = conflictManager(remote, root)
       const prepared = await conflicted(manager, current)
-      writeFileSync(join(prepared.path, 'file.txt'), side === 'base' ? 'pull request\ncurrent base  \n' : 'pull request  \ncurrent base\n')
+      writeFileSync(join(prepared.path, 'file.txt'), side === 'base'
+        ? 'pull request\ncurrent base  \n'
+        : 'pull request  \ncurrent base\n')
 
       const verified = await manager.verify(current, prepared, new AbortController().signal)
 
@@ -612,7 +794,10 @@ describe('conflict worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await conflicted(manager, task)
     writeFileSync(join(prepared.path, 'file.txt'), 'resolved\n')
@@ -632,31 +817,55 @@ describe('conflict worker against a real merge', () => {
       gitIdentity: { name: 'Test Agent', email: 'agent@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     // The Agent claims a resolved merge but never edits file.txt, so Git's markers stay in it.
     const worker = createConflictWorker({
-      github: { getPullRequest: () => Promise.resolve(ok(task.pullRequest)), isBranchProtected: () => Promise.resolve(ok(false)) },
+      github: {
+        getPullRequest: () => Promise.resolve(ok(task.pullRequest)),
+        isBranchProtected: () => Promise.resolve(ok(false)),
+      },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
         outcome: 'resolved_with_failures',
         summary: 'Merged. keep.ts still fails its test.',
-        checks: [{ command: 'pnpm vitest run keep.test.ts', outcome: 'failed', details: 'keep.ts exports the old value.' }],
+        checks: [
+          { command: 'pnpm vitest run keep.test.ts', outcome: 'failed', details: 'keep.ts exports the old value.' },
+        ],
         commitMessage: 'merge: keep both changes',
         unavailableCheck: { command: '', error: '' },
-        failures: [{ command: 'pnpm vitest run keep.test.ts', paths: ['keep.ts'] }],
+        failures: [
+          {
+            command: 'pnpm vitest run keep.test.ts',
+            paths: ['keep.ts'],
+          },
+        ],
       }))),
-      store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger, updateAgentProgress: () => true },
+      store: {
+        getWorkerSession: () => null,
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
       validateMapping: mapping => Promise.resolve(ok(mapping)),
-      worktrees: { ...manager, commit: (...args) => {
-        commits += 1
-        return manager.commit(...args)
-      } },
+      worktrees: {
+        ...manager,
+        commit: (...args) => {
+          commits += 1
+          return manager.commit(...args)
+        },
+      },
     })
 
     const result = await worker.run(task, new AbortController().signal)
 
-    expect(result).toEqual({ _tag: 'Err', error: expect.stringContaining('file.txt:1: leftover conflict marker') })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: expect.stringContaining('file.txt:1: leftover conflict marker'),
+    })
     expect(commits).toBe(0)
   })
 })

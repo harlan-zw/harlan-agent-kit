@@ -8,7 +8,13 @@ const policy = '[AI policy](https://harlanzw.com/blog/ai-in-open-source)'
 
 describe('automatedDisclosure', () => {
   it('names the bot, says it is not Harlan, and links the policy, whatever the comment is', () => {
-    const kinds = ['review', 'repair', 'status', 'triage', 'release'] as const
+    const kinds = [
+      'review',
+      'repair',
+      'status',
+      'triage',
+      'release',
+    ] as const
 
     kinds.forEach((kind) => {
       expect(automatedDisclosure({ kind })).toBe(`<sub>${kit} automated ${kind}, not Harlan's · ${policy}</sub>`)
@@ -16,7 +22,11 @@ describe('automatedDisclosure', () => {
   })
 
   it('says a person merges on a verdict, and lists the accepted commands in code spans', () => {
-    expect(automatedDisclosure({ kind: 'review', merge: true, commands: ['Change', 'Rerun'] }))
+    expect(automatedDisclosure({
+      kind: 'review',
+      merge: true,
+      commands: ['Change', 'Rerun'],
+    }))
       .toBe(`<sub>${kit} automated review, not Harlan's; a person merges · ${policy} · \`@harlan-agent rerun\` · \`@harlan-agent <change>\`</sub>`)
   })
 
@@ -30,7 +40,12 @@ describe('automatedDisclosure', () => {
   })
 
   it('reads as one line that the comment readers know as its footer', () => {
-    const line = automatedDisclosure({ kind: 'review', merge: true, at: '2026-11-23T15:03:00.000Z', commands: ['Rerun'] })
+    const line = automatedDisclosure({
+      kind: 'review',
+      merge: true,
+      at: '2026-11-23T15:03:00.000Z',
+      commands: ['Rerun'],
+    })
     expect(line.split('\n')).toHaveLength(1)
     expect(isCanonicalFooter(line)).toBe(true)
     expect(isCanonicalFooter('Comment `@harlan-agent rerun` to review this commit again.')).toBe(true)
@@ -55,7 +70,12 @@ describe('a dedicated GitHub account', () => {
   }
 
   it('names the account in the footer and drops "not Harlan\'s", with or without a time', () => {
-    const body = `🟢 **Ready**\n\n${automatedDisclosure({ kind: 'review', merge: true, at: '2026-11-23T15:03:00.000Z', commands: ['Rerun'] })}`
+    const body = `🟢 **Ready**\n\n${automatedDisclosure({
+      kind: 'review',
+      merge: true,
+      at: '2026-11-23T15:03:00.000Z',
+      commands: ['Rerun'],
+    })}`
     expect(githubAccountBody(body, account)).toBe(`🟢 **Ready**\n\n<sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Brundlefly](https://github.com/harlan-zw/brundlefly) automated review; a person merges · ${policy} · \`@harlan-agent rerun\`</sub>`)
     expect(githubAccountBody(automatedDisclosure({ kind: 'triage', disclaimer: 'not Harlan\'s commitment' }), account))
       .toBe(`<sub>[Brundlefly](https://github.com/harlan-zw/brundlefly) automated triage · ${policy}</sub>`)

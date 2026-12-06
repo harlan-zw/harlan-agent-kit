@@ -101,12 +101,18 @@ export const AGENT_LABELS = {
  * the PENDING label a person can filter on.
  */
 export function reviewVerdictLabel(outcome: ReviewOutcomeName | 'WAITING'): AgentLabelState {
-  return outcome === 'PENDING' ? 'NO_VERDICT' : outcome === 'WAITING' ? 'PENDING' : outcome
+  return outcome === 'PENDING'
+    ? 'NO_VERDICT'
+    : outcome === 'WAITING'
+      ? 'PENDING'
+      : outcome
 }
 
 /** The label name one state writes, or a plain description for `NO_VERDICT`. */
 export function agentLabelStateName(state: AgentLabelState): string {
-  return state === 'NO_VERDICT' ? 'no verdict' : AGENT_LABELS[state].name
+  return state === 'NO_VERDICT'
+    ? 'no verdict'
+    : AGENT_LABELS[state].name
 }
 
 /**
@@ -121,8 +127,19 @@ export interface AgentLabelPlan {
   remove: string[]
 }
 
-const reviewStates = ['RUNNING', 'READY', 'PENDING', 'BLOCKED'] as const satisfies readonly AgentLabelState[]
-const issueTriageStates = ['READY_TO_IMPLEMENT', 'READY_TO_SPEC', 'NEEDS_INFO', 'WAIT_TO_IMPLEMENT', 'DISCUSSION'] as const satisfies readonly AgentLabelState[]
+const reviewStates = [
+  'RUNNING',
+  'READY',
+  'PENDING',
+  'BLOCKED',
+] as const satisfies readonly AgentLabelState[]
+const issueTriageStates = [
+  'READY_TO_IMPLEMENT',
+  'READY_TO_SPEC',
+  'NEEDS_INFO',
+  'WAIT_TO_IMPLEMENT',
+  'DISCUSSION',
+] as const satisfies readonly AgentLabelState[]
 const pullRequestTriageStates = ['ADVERSARIAL_REVIEW_REQUIRED', 'ADVERSARIAL_REVIEW_SKIPPED'] as const satisfies readonly AgentLabelState[]
 const ownedLabels = new Set(Object.values(AGENT_LABELS).map(label => label.name.toLowerCase()))
 
@@ -130,20 +147,32 @@ function mutuallyExclusiveLabels(state: AgentLabelState): Set<string> {
   const states = (issueTriageStates as readonly AgentLabelState[]).includes(state)
     ? issueTriageStates
     : (['READY', 'PENDING', 'BLOCKED'] as readonly AgentLabelState[]).includes(state)
-        ? [...reviewStates, ...pullRequestTriageStates]
+        ? [
+            ...reviewStates,
+            ...pullRequestTriageStates,
+          ]
         : (pullRequestTriageStates as readonly AgentLabelState[]).includes(state)
             ? pullRequestTriageStates
             : reviewStates
   return new Set(states.map(value => AGENT_LABELS[value].name.toLowerCase()))
 }
 
-const noVerdictLabels = new Set((['READY', 'PENDING', 'BLOCKED', ...pullRequestTriageStates] as const).map(value => AGENT_LABELS[value].name.toLowerCase()))
+const noVerdictLabels = new Set(([
+  'READY',
+  'PENDING',
+  'BLOCKED',
+  ...pullRequestTriageStates,
+] as const).map(value => AGENT_LABELS[value].name.toLowerCase()))
 
 export function planAgentLabels(state: AgentLabelState, current: string[]): AgentLabelPlan {
   // The Running label answers whether an Agent works here, not the verdict, so
   // it stays with whichever Task stamped it.
-  if (state === 'NO_VERDICT')
-    return { add: null, remove: current.filter(label => noVerdictLabels.has(label.toLowerCase())) }
+  if (state === 'NO_VERDICT') {
+    return {
+      add: null,
+      remove: current.filter(label => noVerdictLabels.has(label.toLowerCase())),
+    }
+  }
   const wanted = AGENT_LABELS[state]
   const present = current.map(label => label.toLowerCase())
   const exclusive = mutuallyExclusiveLabels(state)
@@ -154,7 +183,9 @@ export function planAgentLabels(state: AgentLabelState, current: string[]): Agen
     }
   }
   return {
-    add: present.includes(wanted.name.toLowerCase()) ? null : wanted,
+    add: present.includes(wanted.name.toLowerCase())
+      ? null
+      : wanted,
     // Review progress and Issue triage answer different questions. A final
     // Review outcome replaces its temporary Pull request triage route.
     remove: current.filter(label =>

@@ -85,16 +85,34 @@ export interface RepositoryTokenDependencies {
  * the only write it serves and a narrower token cannot touch comments.
  */
 function permissions(access: GitHubRepositoryAccess): Record<string, PermissionLevel> {
-  if (access === 'read')
-    return { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }
+  if (access === 'read') {
+    return {
+      contents: 'read',
+      issues: 'read',
+      metadata: 'read',
+      pull_requests: 'read',
+    }
+  }
   if (access === 'deployments_read')
     return { deployments: 'read', metadata: 'read' }
-  if (access === 'checks_read')
-    return { actions: 'read', checks: 'read', metadata: 'read', statuses: 'read' }
+  if (access === 'checks_read') {
+    return {
+      actions: 'read',
+      checks: 'read',
+      metadata: 'read',
+      statuses: 'read',
+    }
+  }
   if (access === 'check_write')
     return { checks: 'write', metadata: 'read' }
-  if (access === 'item_write')
-    return { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }
+  if (access === 'item_write') {
+    return {
+      contents: 'read',
+      issues: 'write',
+      metadata: 'read',
+      pull_requests: 'write',
+    }
+  }
   if (access === 'review_thread_write')
     return { contents: 'write', metadata: 'read', pull_requests: 'write' }
   if (access === 'pull_request_merge')
@@ -122,7 +140,9 @@ function shortGrants(requested: Record<string, PermissionLevel>, granted: Record
 function errorStatus(error: unknown): number | undefined {
   if (typeof error !== 'object' || error === null || !('status' in error))
     return undefined
-  return typeof error.status === 'number' ? error.status : undefined
+  return typeof error.status === 'number'
+    ? error.status
+    : undefined
 }
 
 export function createRepositoryTokenProvider(dependencies: RepositoryTokenDependencies): GitHubTokenProvider {
@@ -136,8 +156,12 @@ export function createRepositoryTokenProvider(dependencies: RepositoryTokenDepen
     const status = errorStatus(error)
     return err({
       repository,
-      message: error instanceof Error ? error.message : 'GitHub App authentication failed.',
-      ...(status === undefined ? {} : { status }),
+      message: error instanceof Error
+        ? error.message
+        : 'GitHub App authentication failed.',
+      ...(status === undefined
+        ? {}
+        : { status }),
     })
   }
 
@@ -176,7 +200,9 @@ export function createRepositoryTokenProvider(dependencies: RepositoryTokenDepen
     async getToken(repository, access, signal) {
       const tokenKey = `${repository.toLowerCase()}:${access}`
       const refresh = stale.delete(tokenKey)
-      const cachedToken = refresh ? undefined : tokens.get(tokenKey)
+      const cachedToken = refresh
+        ? undefined
+        : tokens.get(tokenKey)
       if (cachedToken !== undefined && Date.parse(cachedToken.expiresAt) - now().getTime() > 60_000)
         return ok(cachedToken)
 
@@ -238,14 +264,20 @@ export function createGitHubAppTokenProvider(options: GitHubAppTokenProviderOpti
       const read = (name: string) => app.octokit.rest.apps.getRepoInstallation({
         owner,
         repo: name,
-        ...(signal === undefined ? {} : { request: { signal } }),
+        ...(signal === undefined
+          ? {}
+          : {
+              request: { signal },
+            }),
       }).then(response => ({ installationId: response.data.id, repositoryName: name }))
       return read(repo).catch(async (error: unknown) => {
         // Unlike repository metadata, this endpoint does not redirect old names.
         if (errorStatus(error) !== 404)
           throw error
         const current = await options.resolveRenamedRepository(repository)
-        const match = current === undefined ? null : /^([^/]+)\/([^/]+)$/.exec(current)
+        const match = current === undefined
+          ? null
+          : /^([^/]+)\/([^/]+)$/.exec(current)
         if (match === null || match[1]!.toLowerCase() !== owner.toLowerCase()
           || current!.toLowerCase() === repository.toLowerCase()) {
           throw error
@@ -260,7 +292,9 @@ export function createGitHubAppTokenProvider(options: GitHubAppTokenProviderOpti
       permissions: input.permissions,
       // Octokit keeps its own token cache for a whole hour, so a refresh has to
       // reach past it or the caller is handed back the credential it rejected.
-      ...(input.refresh ? { refresh: true } : {}),
+      ...(input.refresh
+        ? { refresh: true }
+        : {}),
     }).then((authentication) => {
       const value = authentication as { token: string, expiresAt: string, permissions?: Record<string, PermissionLevel> }
       return { token: value.token, expiresAt: value.expiresAt, permissions: value.permissions ?? {} }
@@ -296,12 +330,17 @@ export function createUserTokenProvider(options: UserTokenProviderOptions): GitH
         .then((token): Result<GitHubRepositoryToken, GitHubTokenError> => {
           if (token.trim().length === 0)
             return err({ repository, message: 'The GitHub CLI returned no token.' })
-          cached = { token: token.trim(), expiresAt: new Date(now().getTime() + cacheMilliseconds).toISOString() }
+          cached = {
+            token: token.trim(),
+            expiresAt: new Date(now().getTime() + cacheMilliseconds).toISOString(),
+          }
           return ok(cached)
         })
         .catch((error: unknown) => err({
           repository,
-          message: error instanceof Error ? error.message : 'The GitHub CLI token could not be read.',
+          message: error instanceof Error
+            ? error.message
+            : 'The GitHub CLI token could not be read.',
         }))
     },
   }
@@ -315,7 +354,9 @@ export interface RoutedTokenProviderOptions {
 }
 
 export function createRoutedTokenProvider(options: RoutedTokenProviderOptions): GitHubTokenProvider {
-  const provider = (repository: string): GitHubTokenProvider => options.usesUserToken(repository) ? options.user : options.app
+  const provider = (repository: string): GitHubTokenProvider => options.usesUserToken(repository)
+    ? options.user
+    : options.app
   return {
     getToken: (repository, access, signal) => provider(repository).getToken(repository, access, signal),
     invalidate: (repository, access) => provider(repository).invalidate(repository, access),
@@ -391,7 +432,10 @@ export function createAuthenticatedClient(options: AuthenticatedClientOptions): 
       ? options.responseCache.request(async (endpoint) => {
           // Octokit's inner hooks bind the original options object.
           const headers = requestOptions.headers
-          requestOptions.headers = { ...headers, ...endpoint.headers }
+          requestOptions.headers = {
+            ...headers,
+            ...endpoint.headers,
+          }
           try {
             return await send()
           }

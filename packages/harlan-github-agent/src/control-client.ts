@@ -157,10 +157,18 @@ function parsePullRequestApproval(value: unknown): Parsed<PullRequestApproval> {
   const approval = record(input?.approval)
   if (input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
     return err('The Service returned an invalid pull request Approval.')
-  if (approval?._tag === 'ReviewApproved' && typeof approval.approvedAt === 'string')
-    return ok({ _tag: input._tag, approval: { _tag: approval._tag, approvedAt: approval.approvedAt } })
-  if (approval?._tag === 'ReviewRequired' || approval?._tag === 'NotRequired')
-    return ok({ _tag: input._tag, approval: { _tag: approval._tag } })
+  if (approval?._tag === 'ReviewApproved' && typeof approval.approvedAt === 'string') {
+    return ok({
+      _tag: input._tag,
+      approval: { _tag: approval._tag, approvedAt: approval.approvedAt },
+    })
+  }
+  if (approval?._tag === 'ReviewRequired' || approval?._tag === 'NotRequired') {
+    return ok({
+      _tag: input._tag,
+      approval: { _tag: approval._tag },
+    })
+  }
   return err('The Service returned an invalid pull request Approval.')
 }
 
@@ -191,8 +199,21 @@ function parseActivity(value: unknown, taskId: string): Parsed<Result<AgentActiv
     if (failure._tag === 'TaskNotFound')
       return ok(err({ _tag: 'TaskNotFound', taskId, message: failure.message }))
     if (failure._tag === 'TaskActivityUnavailable' && typeof failure.state === 'string'
-      && ['Queued', 'Running', 'Publishing', 'Completed', 'Failed', 'ActionRequired', 'Superseded'].includes(failure.state)) {
-      return ok(err({ _tag: 'TaskActivityUnavailable', taskId, state: failure.state as DashboardTask['state']['_tag'], message: failure.message }))
+      && [
+        'Queued',
+        'Running',
+        'Publishing',
+        'Completed',
+        'Failed',
+        'ActionRequired',
+        'Superseded',
+      ].includes(failure.state)) {
+      return ok(err({
+        _tag: 'TaskActivityUnavailable',
+        taskId,
+        state: failure.state as DashboardTask['state']['_tag'],
+        message: failure.message,
+      }))
     }
   }
   return err('The Service returned invalid Task activity.')
@@ -306,7 +327,12 @@ function parseRestartRequest(value: unknown): Parsed<RestartRequest> {
   const validOperation = operation?._tag === 'Restart'
     || (operation?._tag === 'Update' && typeof operation.targetCommit === 'string' && (operation.preparation === 'Pending' || operation.preparation === 'Ready'))
   if (input === undefined
-    || !['Requested', 'Restarting', 'Completed', 'ActionRequired'].includes(String(input._tag))
+    || ![
+      'Requested',
+      'Restarting',
+      'Completed',
+      'ActionRequired',
+    ].includes(String(input._tag))
     || typeof input.id !== 'string'
     || (input.source !== 'dashboard' && input.source !== 'tray' && input.source !== 'helper' && input.source !== 'schedule')
     || !validOperation
@@ -419,8 +445,15 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
     const response = await options.fetch(new URL(input.path, baseUrl), {
       method: input.method,
       headers,
-      ...(input.body === undefined ? {} : { body: JSON.stringify(input.body) }),
-    }).then(value => ok(value), reason => err({ _tag: 'NetworkFailure' as const, message: caughtMessage(reason) }))
+      ...(input.body === undefined
+        ? {}
+        : {
+            body: JSON.stringify(input.body),
+          }),
+    }).then(value => ok(value), reason => err({
+      _tag: 'NetworkFailure' as const,
+      message: caughtMessage(reason),
+    }))
     if (response._tag === 'Err')
       return response
 
@@ -449,42 +482,114 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       : err({ _tag: 'InvalidResponse', message: parsed.error })
   }
 
-  const health = () => request({ method: 'GET', path: 'health', parse: parseHealth, acceptedStatuses: [200, 503] })
+  const health = () => request({
+    method: 'GET',
+    path: 'health',
+    parse: parseHealth,
+    acceptedStatuses: [200, 503],
+  })
   const state = () => request({ method: 'GET', path: 'api/state', parse: parseState })
 
   return ok({
     contributorAnalysis: () => request({ method: 'GET', path: 'api/contributor-analysis', parse: parseContributorAnalysis }),
-    changeContributorTrust: body => request({ method: 'POST', path: 'api/contributor-analysis/trust', body, parse: parseContributorAnalysis }),
+    changeContributorTrust: body => request({
+      method: 'POST',
+      path: 'api/contributor-analysis/trust',
+      body,
+      parse: parseContributorAnalysis,
+    }),
     trustedContributors: () => request({ method: 'GET', path: 'api/trusted-contributors', parse: parseTrustedContributors }),
-    changeTrustedContributor: body => request({ method: 'POST', path: 'api/trusted-contributors', body, parse: parseTrustedContributors }),
-    approveIssue: (repository, issueNumber, revisionId) => request({ method: 'POST', path: 'api/issues/approve', body: { repository, issueNumber, revisionId }, parse: parseIssueApproval }),
-    reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({ method: 'POST', path: 'api/approvals', body: { repository, pullRequestNumber, revisionId, kind: 'review' }, parse: parsePullRequestApproval }),
+    changeTrustedContributor: body => request({
+      method: 'POST',
+      path: 'api/trusted-contributors',
+      body,
+      parse: parseTrustedContributors,
+    }),
+    approveIssue: (repository, issueNumber, revisionId) => request({
+      method: 'POST',
+      path: 'api/issues/approve',
+      body: { repository, issueNumber, revisionId },
+      parse: parseIssueApproval,
+    }),
+    reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({
+      method: 'POST',
+      path: 'api/approvals',
+      body: {
+        repository,
+        pullRequestNumber,
+        revisionId,
+        kind: 'review',
+      },
+      parse: parsePullRequestApproval,
+    }),
     handoffs(query) {
       const search = new URLSearchParams({ repository: query.repository })
-      for (const [key, value] of [['after', query.after], ['limit', query.limit], ['wait-seconds', query.waitSeconds]] as const) {
+      for (const [key, value] of [
+        ['after', query.after],
+        ['limit', query.limit],
+        ['wait-seconds', query.waitSeconds],
+      ] as const) {
         if (value !== undefined)
           search.set(key, String(value))
       }
       return request({ method: 'GET', path: `api/handoffs?${search}`, parse: parseHandoffPage })
     },
-    postHandoff: input => request({ method: 'POST', path: 'api/handoffs', body: input, parse: parseHandoffReceipt }),
+    postHandoff: input => request({
+      method: 'POST',
+      path: 'api/handoffs',
+      body: input,
+      parse: parseHandoffReceipt,
+    }),
     async reviews(query) {
       const target = parsePullRequestWatchTarget(query)
-      if (target._tag === 'Err' || (query.head !== undefined && !/^[a-f\d]{40}$/.test(query.head)))
-        return err({ _tag: 'InvalidResponse', message: target._tag === 'Err' ? target.error : 'Set head to one full head SHA.' })
-      const search = new URLSearchParams({ repository: query.repository, pull_request: String(query.number) })
+      if (target._tag === 'Err' || (query.head !== undefined && !/^[a-f\d]{40}$/.test(query.head))) {
+        return err({
+          _tag: 'InvalidResponse',
+          message: target._tag === 'Err'
+            ? target.error
+            : 'Set head to one full head SHA.',
+        })
+      }
+      const search = new URLSearchParams({
+        repository: query.repository,
+        pull_request: String(query.number),
+      })
       const result = await request({ method: 'GET', path: `api/reviews?${search}`, parse: parseReviews })
-      return result._tag === 'Err' ? result : ok({ runs: result.value.runs.filter(run => query.head === undefined || run.headSha === query.head) })
+      return result._tag === 'Err'
+        ? result
+        : ok({
+            runs: result.value.runs.filter(run => query.head === undefined || run.headSha === query.head),
+          })
     },
-    recoverRepair: body => request({ method: 'POST', path: 'api/tasks/recover-repair', body, acceptedStatuses: [200, 202], parse: parseRepairRecoveryResponse }),
-    registerCompletion: body => request({ method: 'POST', path: 'api/tasks/register-completion', body, parse: parseCompletionRegistration }),
+    recoverRepair: body => request({
+      method: 'POST',
+      path: 'api/tasks/recover-repair',
+      body,
+      acceptedStatuses: [200, 202],
+      parse: parseRepairRecoveryResponse,
+    }),
+    registerCompletion: body => request({
+      method: 'POST',
+      path: 'api/tasks/register-completion',
+      body,
+      parse: parseCompletionRegistration,
+    }),
     watchPullRequest(target, watchOptions = {}) {
       const parsed = parsePullRequestWatchTarget(target)
       if (parsed._tag === 'Err')
         return Promise.resolve(err({ _tag: 'InvalidResponse', message: parsed.error }))
       const url = new URL('api/items/pull-request-events', baseUrl)
-      url.search = new URLSearchParams({ repository: target.repository, number: String(target.number) }).toString()
-      return watchPullRequestStream({ url, target, authorization, fetch: options.fetch, options: watchOptions })
+      url.search = new URLSearchParams({
+        repository: target.repository,
+        number: String(target.number),
+      }).toString()
+      return watchPullRequestStream({
+        url,
+        target,
+        authorization,
+        fetch: options.fetch,
+        options: watchOptions,
+      })
     },
     health,
     state,
@@ -502,12 +607,23 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       const parsed = parseIncidentResolutionRequest(input)
       if (parsed._tag === 'Err')
         return err({ _tag: 'InvalidResponse', message: parsed.error })
-      return request({ method: 'POST', path: 'api/incidents/resolve', body: parsed.value, parse: parseIncidentResolutionReceipt })
+      return request({
+        method: 'POST',
+        path: 'api/incidents/resolve',
+        body: parsed.value,
+        parse: parseIncidentResolutionReceipt,
+      })
     },
     incidents: () => request({ method: 'GET', path: 'api/incidents', parse: parseIncidents }),
     async activity(taskId) {
-      const result = await request({ method: 'GET', path: `api/tasks/activity?${new URLSearchParams({ task: taskId })}`, parse: value => parseActivity(value, taskId) })
-      return result._tag === 'Err' ? result : result.value
+      const result = await request({
+        method: 'GET',
+        path: `api/tasks/activity?${new URLSearchParams({ task: taskId })}`,
+        parse: value => parseActivity(value, taskId),
+      })
+      return result._tag === 'Err'
+        ? result
+        : result.value
     },
     workflowEvents(query = {}) {
       const search = new URLSearchParams()
@@ -515,18 +631,72 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
         search.set('stream', query.stream)
       if (query.limit !== undefined)
         search.set('limit', String(query.limit))
-      const suffix = search.size === 0 ? '' : `?${search.toString()}`
+      const suffix = search.size === 0
+        ? ''
+        : `?${search.toString()}`
       return request({ method: 'GET', path: `api/workflow-events${suffix}`, parse: parseWorkflowEvents })
     },
-    pause: () => request({ method: 'POST', path: 'api/agents/pause', body: { source: 'cli', confirmGlobal: true }, parse: parseAgentControl }),
-    resume: () => request({ method: 'POST', path: 'api/agents/resume', body: { source: 'cli' }, parse: parseAgentControl }),
-    restart: () => request({ method: 'POST', path: 'api/service/restart', body: { source: 'helper' }, parse: parseRestartRequest, acceptedStatuses: [202] }),
+    pause: () => request({
+      method: 'POST',
+      path: 'api/agents/pause',
+      body: { source: 'cli', confirmGlobal: true },
+      parse: parseAgentControl,
+    }),
+    resume: () => request({
+      method: 'POST',
+      path: 'api/agents/resume',
+      body: { source: 'cli' },
+      parse: parseAgentControl,
+    }),
+    restart: () => request({
+      method: 'POST',
+      path: 'api/service/restart',
+      body: { source: 'helper' },
+      parse: parseRestartRequest,
+      acceptedStatuses: [202],
+    }),
     reloadExternalWatches: () => request({ method: 'POST', path: 'api/external-watches/reload', parse: parseExternalWatchReload }),
-    update: targetCommit => request({ method: 'POST', path: 'api/service/update', body: { source: 'helper', ...(targetCommit === undefined ? {} : { targetCommit }) }, parse: parseRestartRequest, acceptedStatuses: [202] }),
-    cancelTask: taskId => request({ method: 'POST', path: 'api/tasks/cancel', body: { taskId }, parse: parseCancellation }),
-    stopReview: (repository, pullRequestNumber, headSha) => request({ method: 'POST', path: 'api/reviews/stop', body: { repository, pullRequestNumber, headSha }, parse: parseStoppedReview }),
-    rerunIssueTriage: (repository, issueNumber, revisionId) => request({ method: 'POST', path: 'api/issues/rerun-triage', body: { repository, issueNumber, revisionId }, parse: parseIssueTriageRerun, acceptedStatuses: [202] }),
-    issueStatus: (repository, issueNumber) => request({ method: 'GET', path: `api/items/issue-status?${new URLSearchParams({ repository, number: String(issueNumber) })}`, parse: parseIssueStatus }),
-    runRoutine: routineId => request({ method: 'POST', path: 'api/routines/run', body: { routineId }, parse: parseRoutineRun, acceptedStatuses: [202] }),
+    update: targetCommit => request({
+      method: 'POST',
+      path: 'api/service/update',
+      body: {
+        source: 'helper',
+        ...(targetCommit === undefined
+          ? {}
+          : { targetCommit }),
+      },
+      parse: parseRestartRequest,
+      acceptedStatuses: [202],
+    }),
+    cancelTask: taskId => request({
+      method: 'POST',
+      path: 'api/tasks/cancel',
+      body: { taskId },
+      parse: parseCancellation,
+    }),
+    stopReview: (repository, pullRequestNumber, headSha) => request({
+      method: 'POST',
+      path: 'api/reviews/stop',
+      body: { repository, pullRequestNumber, headSha },
+      parse: parseStoppedReview,
+    }),
+    rerunIssueTriage: (repository, issueNumber, revisionId) => request({
+      method: 'POST',
+      path: 'api/issues/rerun-triage',
+      body: { repository, issueNumber, revisionId },
+      parse: parseIssueTriageRerun,
+      acceptedStatuses: [202],
+    }),
+    issueStatus: (repository, issueNumber) => request({ method: 'GET', path: `api/items/issue-status?${new URLSearchParams({
+      repository,
+      number: String(issueNumber),
+    })}`, parse: parseIssueStatus }),
+    runRoutine: routineId => request({
+      method: 'POST',
+      path: 'api/routines/run',
+      body: { routineId },
+      parse: parseRoutineRun,
+      acceptedStatuses: [202],
+    }),
   })
 }

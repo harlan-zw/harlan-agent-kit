@@ -29,7 +29,11 @@ function resolvedViteVersions(lock: {
 it('the staged install dir resolves vite through the workspace override', async () => {
   const staged = mkdtempSync(join(tmpdir(), 'notes-viewer-install-'))
   try {
-    await run('node', [join(packageDir, 'stage-install.mjs'), packageDir, staged])
+    await run('node', [
+      join(packageDir, 'stage-install.mjs'),
+      packageDir,
+      staged,
+    ])
     await run('pnpm', ['install', '--lockfile-only'], { cwd: staged })
     const lock = parse(readFileSync(join(staged, 'pnpm-lock.yaml'), 'utf8'))
     const workspace = parse(readFileSync(join(packageDir, '../../pnpm-workspace.yaml'), 'utf8'))

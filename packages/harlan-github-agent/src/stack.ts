@@ -26,5 +26,7 @@ export function chooseStackBase(input: {
   const repair = input.candidates
     .filter(candidate => candidate.taskKind === 'baseline_repair' && candidate.baseRef === input.defaultBranch)
     .sort((left, right) => right.pullRequestNumber - left.pullRequestNumber)[0]
-  return repair === undefined ? { _tag: 'DefaultBranch', ref: input.defaultBranch } : stacked(repair)
+  return repair === undefined
+    ? { _tag: 'DefaultBranch', ref: input.defaultBranch }
+    : stacked(repair)
 }

@@ -28,7 +28,13 @@ export function parseTimelineHistory(value: unknown): TimelineHistory | undefine
     return undefined
   const candidate = value as Partial<TimelineHistory>
   const deliveries = candidate.deliveries
-  const lists = [candidate.tasks, candidate.itemEvents, candidate.routineRuns, candidate.upcoming, candidate.pauses]
+  const lists = [
+    candidate.tasks,
+    candidate.itemEvents,
+    candidate.routineRuns,
+    candidate.upcoming,
+    candidate.pauses,
+  ]
   if (typeof candidate.generatedAt !== 'string' || !lists.every(Array.isArray))
     return undefined
   if (typeof deliveries !== 'object' || deliveries === null || typeof deliveries.start !== 'string' || typeof deliveries.bucketSeconds !== 'number' || deliveries.bucketSeconds <= 0 || !Array.isArray(deliveries.counts))
@@ -102,7 +108,18 @@ export interface TimeTick {
   day: boolean
 }
 
-const tickSteps = [5 * minute, 10 * minute, 15 * minute, 30 * minute, hour, 2 * hour, 3 * hour, 6 * hour, 12 * hour, day]
+const tickSteps = [
+  5 * minute,
+  10 * minute,
+  15 * minute,
+  30 * minute,
+  hour,
+  2 * hour,
+  3 * hour,
+  6 * hour,
+  12 * hour,
+  day,
+]
 
 /** Ticks at a step that keeps labels at least `spacing` pixels apart, in local time. */
 export function timeTicks(view: TimelineView, width: number, spacing = 110): TimeTick[] {
@@ -216,14 +233,26 @@ const itemKey = (repository: string, number: number): string => `${repository}#$
 
 function historyMarks(tasks: TimelineTaskRecord[] | undefined, events: TimelineItemEvent[] | undefined): TimelineMark[] {
   return [
-    ...(events ?? []).map((event): TimelineMark => ({ _tag: 'Event', at: Date.parse(event.at), event: event.event })),
-    ...(tasks ?? []).map((task): TimelineMark => ({ _tag: 'Span', start: Date.parse(task.startedAt), end: Date.parse(task.endedAt), work: task.work, outcome: task.outcome })),
+    ...(events ?? []).map((event): TimelineMark => ({
+      _tag: 'Event',
+      at: Date.parse(event.at),
+      event: event.event,
+    })),
+    ...(tasks ?? []).map((task): TimelineMark => ({
+      _tag: 'Span',
+      start: Date.parse(task.startedAt),
+      end: Date.parse(task.endedAt),
+      work: task.work,
+      outcome: task.outcome,
+    })),
   ]
 }
 
 function cardItemKey(card: BoardCard, snapshot: DashboardSnapshot): string | undefined {
   const identity = boardCardIdentity(card, snapshot)
-  return identity === undefined ? undefined : itemKey(identity.repository, identity.number)
+  return identity === undefined
+    ? undefined
+    : itemKey(identity.repository, identity.number)
 }
 
 /**
@@ -237,29 +266,77 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
   const tasksByItem = new Map<string, TimelineTaskRecord[]>()
   for (const task of history?.tasks ?? []) {
     const key = itemKey(task.repository, task.number)
-    tasksByItem.set(key, [...(tasksByItem.get(key) ?? []), task])
+    tasksByItem.set(key, [
+      ...(tasksByItem.get(key) ?? []),
+      task,
+    ])
   }
   const eventsByItem = new Map<string, TimelineItemEvent[]>()
   for (const event of history?.itemEvents ?? []) {
     const key = itemKey(event.repository, event.number)
-    eventsByItem.set(key, [...(eventsByItem.get(key) ?? []), event])
+    eventsByItem.set(key, [
+      ...(eventsByItem.get(key) ?? []),
+      event,
+    ])
   }
   const claimed = new Set<string>()
   const cardRow = (card: BoardCard, current: TimelineMark[]): TimelineRow => {
     const key = cardItemKey(card, snapshot)
     if (key !== undefined)
       claimed.add(key)
-    return { _tag: 'Card', key: card.key, card, marks: [...(key === undefined ? [] : historyMarks(tasksByItem.get(key), eventsByItem.get(key))), ...current] }
+    return {
+      _tag: 'Card',
+      key: card.key,
+      card,
+      marks: [
+        ...(key === undefined
+          ? []
+          : historyMarks(tasksByItem.get(key), eventsByItem.get(key))),
+        ...current,
+      ],
+    }
   }
 
-  const needsYou = columns.needsYou.map(card => cardRow(card, card._tag === 'NeedsYou' ? [{ _tag: 'Wait', since: Date.parse(card.entry.updatedAt), owner: 'You' }] : []))
-  const agentTasks = columns.agentTasks.map(card => cardRow(card, card._tag === 'AgentTask' ? [{ _tag: 'Wait', since: Date.parse(card.entry.updatedAt), owner: 'Agent' }] : []))
+  const needsYou = columns.needsYou.map(card => cardRow(card, card._tag === 'NeedsYou'
+    ? [
+        {
+          _tag: 'Wait',
+          since: Date.parse(card.entry.updatedAt),
+          owner: 'You',
+        },
+      ]
+    : []))
+  const agentTasks = columns.agentTasks.map(card => cardRow(card, card._tag === 'AgentTask'
+    ? [
+        {
+          _tag: 'Wait',
+          since: Date.parse(card.entry.updatedAt),
+          owner: 'Agent',
+        },
+      ]
+    : []))
   const running = columns.running.map(card => cardRow(card, card._tag === 'Running'
-    ? [{ _tag: 'Live', start: Date.parse(card.agent.startedAt), work: card.agent.role }]
-    : card._tag === 'Starting' ? [{ _tag: 'Queued', position: null }] : []))
+    ? [
+        {
+          _tag: 'Live',
+          start: Date.parse(card.agent.startedAt),
+          work: card.agent.role,
+        },
+      ]
+    : card._tag === 'Starting'
+      ? [
+          { _tag: 'Queued', position: null },
+        ]
+      : []))
   const upNext = [
-    ...columns.queued.map(card => cardRow(card, card._tag === 'Queued' ? [{ _tag: 'Queued', position: card.entry.position }] : [])),
-    ...columns.waiting.map(card => cardRow(card, [{ _tag: 'Queued', position: null }])),
+    ...columns.queued.map(card => cardRow(card, card._tag === 'Queued'
+      ? [
+          { _tag: 'Queued', position: card.entry.position },
+        ]
+      : [])),
+    ...columns.waiting.map(card => cardRow(card, [
+      { _tag: 'Queued', position: null },
+    ])),
   ]
 
   // Routines: every Routine with a run in view or an instant in the visible future.
@@ -268,17 +345,30 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
     const existing = routineRows.get(id)
     if (existing)
       return existing
-    const row = { name, repository, marks: [] as TimelineMark[], next: undefined as number | undefined, last: Number.NEGATIVE_INFINITY }
+    const row = {
+      name,
+      repository,
+      marks: [] as TimelineMark[],
+      next: undefined as number | undefined,
+      last: Number.NEGATIVE_INFINITY,
+    }
     routineRows.set(id, row)
     return row
   }
   for (const run of history?.routineRuns ?? []) {
     const at = Date.parse(run.scheduledFor)
-    const end = run.endedAt === null ? null : Date.parse(run.endedAt)
+    const end = run.endedAt === null
+      ? null
+      : Date.parse(run.endedAt)
     if ((end ?? at) < from || at > to)
       continue
     const row = routineRow(run.routineId, run.name, run.repository)
-    row.marks.push({ _tag: 'RoutineRun', at, end, result: run.result })
+    row.marks.push({
+      _tag: 'RoutineRun',
+      at,
+      end,
+      result: run.result,
+    })
     row.last = Math.max(row.last, at)
   }
   for (const instant of history?.upcoming ?? []) {
@@ -289,39 +379,97 @@ export function timelineSections(input: SectionInput): TimelineSection[] {
     row.marks.push({ _tag: 'RoutineNext', at })
     row.next = Math.min(row.next ?? at, at)
   }
-  const routines = [...routineRows.entries()]
+  const routines = [
+    ...routineRows.entries(),
+  ]
     .sort(([, a], [, b]) => (a.next ?? Number.POSITIVE_INFINITY) - (b.next ?? Number.POSITIVE_INFINITY) || b.last - a.last)
-    .map(([id, row]): TimelineRow & { due: boolean } => ({ _tag: 'Routine', key: `routine:${id}`, name: row.name, repository: row.repository, marks: row.marks, due: row.next !== undefined && row.next - now <= dueSoon }))
+    .map(([id, row]): TimelineRow & { due: boolean } => ({
+      _tag: 'Routine',
+      key: `routine:${id}`,
+      name: row.name,
+      repository: row.repository,
+      marks: row.marks,
+      due: row.next !== undefined && row.next - now <= dueSoon,
+    }))
 
   // Earlier: finished items in view that no live row claims, newest first.
-  const earlier = [...tasksByItem.entries()]
+  const earlier = [
+    ...tasksByItem.entries(),
+  ]
     .filter(([key]) => !claimed.has(key))
     .flatMap(([key, tasks]): TimelineRow[] => {
       const inView = tasks.filter(task => Date.parse(task.endedAt) >= from && Date.parse(task.startedAt) <= to)
       if (inView.length === 0)
         return []
       const last = tasks.at(-1)!
-      return [{
-        _tag: 'Item',
-        key: `item:${key}`,
-        item: { repository: last.repository, number: last.number, kind: last.kind, title: last.title, url: `https://github.com/${last.repository}/${last.kind === 'issue' ? 'issues' : 'pull'}/${last.number}` },
-        work: last.work,
-        marks: historyMarks(tasks, eventsByItem.get(key)),
-        lastAt: Math.max(...tasks.map(task => Date.parse(task.endedAt))),
-      }]
+      return [
+        {
+          _tag: 'Item',
+          key: `item:${key}`,
+          item: {
+            repository: last.repository,
+            number: last.number,
+            kind: last.kind,
+            title: last.title,
+            url: `https://github.com/${last.repository}/${last.kind === 'issue'
+              ? 'issues'
+              : 'pull'}/${last.number}`,
+          },
+          work: last.work,
+          marks: historyMarks(tasks, eventsByItem.get(key)),
+          lastAt: Math.max(...tasks.map(task => Date.parse(task.endedAt))),
+        },
+      ]
     })
-    .sort((a, b) => (b._tag === 'Item' ? b.lastAt : 0) - (a._tag === 'Item' ? a.lastAt : 0))
+    .sort((a, b) => (b._tag === 'Item'
+      ? b.lastAt
+      : 0) - (a._tag === 'Item'
+      ? a.lastAt
+      : 0))
 
   const dueRoutines = routines.filter(row => row.due)
   const otherRoutines = routines.filter(row => !row.due)
   const routineLimit = Math.max(Math.ceil(limit / 2) - dueRoutines.length, 2)
   const sections: TimelineSection[] = [
-    { _tag: 'NeedsYou', label: 'Needs you', rows: needsYou, folded: [] },
-    { _tag: 'AgentTasks', label: 'Agent tasks', rows: agentTasks, folded: [] },
-    { _tag: 'Running', label: 'Running', rows: running, folded: [] },
-    { _tag: 'UpNext', label: 'Up next', rows: upNext.slice(0, limit), folded: upNext.slice(limit) },
-    { _tag: 'Routines', label: 'Routines', rows: [...dueRoutines, ...otherRoutines.slice(0, routineLimit)], folded: otherRoutines.slice(routineLimit) },
-    { _tag: 'Earlier', label: 'Earlier', rows: earlier.slice(0, limit), folded: earlier.slice(limit) },
+    {
+      _tag: 'NeedsYou',
+      label: 'Needs you',
+      rows: needsYou,
+      folded: [],
+    },
+    {
+      _tag: 'AgentTasks',
+      label: 'Agent tasks',
+      rows: agentTasks,
+      folded: [],
+    },
+    {
+      _tag: 'Running',
+      label: 'Running',
+      rows: running,
+      folded: [],
+    },
+    {
+      _tag: 'UpNext',
+      label: 'Up next',
+      rows: upNext.slice(0, limit),
+      folded: upNext.slice(limit),
+    },
+    {
+      _tag: 'Routines',
+      label: 'Routines',
+      rows: [
+        ...dueRoutines,
+        ...otherRoutines.slice(0, routineLimit),
+      ],
+      folded: otherRoutines.slice(routineLimit),
+    },
+    {
+      _tag: 'Earlier',
+      label: 'Earlier',
+      rows: earlier.slice(0, limit),
+      folded: earlier.slice(limit),
+    },
   ]
   return sections.filter(section => section.rows.length > 0 || section._tag === 'NeedsYou')
 }
@@ -334,7 +482,9 @@ export function countdown(at: number, now: number): string {
   if (minutes < 60)
     return `in ${minutes}m`
   const hours = Math.floor(minutes / 60)
-  return minutes % 60 === 0 || hours >= 6 ? `in ${hours}h` : `in ${hours}h ${minutes % 60}m`
+  return minutes % 60 === 0 || hours >= 6
+    ? `in ${hours}h`
+    : `in ${hours}h ${minutes % 60}m`
 }
 
 /** What a hovered mark says, at the pointer. */

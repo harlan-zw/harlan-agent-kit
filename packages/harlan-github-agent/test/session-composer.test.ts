@@ -8,8 +8,23 @@ it('recovers a new Hogwild project selection and resets malformed stored selecti
 })
 
 it('rejects removed projects and projects only present on the other host', () => {
-  const project = { id: 'pkg/unhead', name: 'unhead', kind: 'pkg' as const, path: '/home/agent/pkg/unhead' }
-  const snapshot = { hosts: { desktop: { connected: true, current: true }, hogwild: { connected: true, current: true } }, projects: { desktop: [], hogwild: [project] }, sessions: [] }
+  const project = {
+    id: 'pkg/unhead',
+    name: 'unhead',
+    kind: 'pkg' as const,
+    path: '/home/agent/pkg/unhead',
+  }
+  const snapshot = {
+    hosts: {
+      desktop: { connected: true, current: true },
+      hogwild: { connected: true, current: true },
+    },
+    projects: {
+      desktop: [],
+      hogwild: [project],
+    },
+    sessions: [],
+  }
   expect(sessionProjectAvailable(snapshot, 'hogwild', project.id)).toBe(true)
   expect(sessionProjectAvailable(snapshot, 'desktop', project.id)).toBe(false)
   expect(sessionProjectAvailable(snapshot, 'hogwild', 'pkg/removed')).toBe(false)

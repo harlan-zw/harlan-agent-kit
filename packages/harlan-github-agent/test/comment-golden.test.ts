@@ -26,9 +26,21 @@ const head = '6aa6d8e1520848daef9646d402ea16ee3f9a4221'
 const base = '70edfe5f32699f7f6042c0bd66e8a68e3b282fc5'
 const prior = '19c6342ed161f0542c8da0656ec199a3fc118b14'
 const at = '2026-11-23T15:03:00.000Z'
-const evidence = [{ label: 'gate', sha256: 'a'.repeat(64) }]
+const evidence = [
+  {
+    label: 'gate',
+    sha256: 'a'.repeat(64),
+  },
+]
 const passed: ReviewGateState = { _tag: 'Passed', evidence }
-const gates = (overrides: Partial<ReviewGates> = {}): ReviewGates => ({ merge: passed, review: passed, ci: passed, ...overrides })
+function gates(overrides: Partial<ReviewGates> = {}): ReviewGates {
+  return {
+    merge: passed,
+    review: passed,
+    ci: passed,
+    ...overrides,
+  }
+}
 
 function followUp(impact: number, summary: string, line: number, scope?: 'change' | 'existing'): Extract<ReviewFinding, { _tag: 'Logged' }> {
   return {
@@ -36,7 +48,15 @@ function followUp(impact: number, summary: string, line: number, scope?: 'change
     impact,
     summary,
     nextAction: 'Query for span overlap with the viewport.',
-    details: { fingerprint: String(impact).padStart(64, 'f'), identity: summary, location: { path: 'src/timeline-store.ts', line }, proof: 'When a bar crosses the viewport edge, the query drops it.', ...(scope === undefined ? {} : { scope }) },
+    details: {
+      fingerprint: String(impact).padStart(64, 'f'),
+      identity: summary,
+      location: { path: 'src/timeline-store.ts', line },
+      proof: 'When a bar crosses the viewport edge, the query drops it.',
+      ...(scope === undefined
+        ? {}
+        : { scope }),
+    },
   }
 }
 const issue = {
@@ -45,10 +65,24 @@ const issue = {
   summary: 'Draft saves skip approval when HOME is unset',
   nextAction: 'Fail closed when neither XDG_CONFIG_HOME nor HOME is absolute.',
   resolution: 'Repair',
-  details: { fingerprint: 'b'.repeat(64), identity: 'home-unset', location: { path: 'hooks/himalaya-read-only.sh', line: 30 }, proof: 'With HOME unset, the config path resolves to /.config. The guard reads a missing file as permission.', regressionTest: 'Unset HOME and expect a denial.' },
+  details: {
+    fingerprint: 'b'.repeat(64),
+    identity: 'home-unset',
+    location: { path: 'hooks/himalaya-read-only.sh', line: 30 },
+    proof: 'With HOME unset, the config path resolves to /.config. The guard reads a missing file as permission.',
+    regressionTest: 'Unset HOME and expect a denial.',
+  },
 } satisfies Extract<ReviewFinding, { _tag: 'Open' }>
-const followUps = [followUp(79, 'Finished bars disappear at a viewport boundary', 83), followUp(55, 'Zero deliveries for an unmeasured interval', 208), followUp(29, 'Duplicate Task bars on wide viewports', 8)]
-const scopedFollowUps = [followUp(79, 'Finished bars disappear at a viewport boundary', 83, 'change'), followUp(55, 'Zero deliveries for an unmeasured interval', 208, 'existing'), followUp(29, 'Duplicate Task bars on wide viewports', 8, 'change')]
+const followUps = [
+  followUp(79, 'Finished bars disappear at a viewport boundary', 83),
+  followUp(55, 'Zero deliveries for an unmeasured interval', 208),
+  followUp(29, 'Duplicate Task bars on wide viewports', 8),
+]
+const scopedFollowUps = [
+  followUp(79, 'Finished bars disappear at a viewport boundary', 83, 'change'),
+  followUp(55, 'Zero deliveries for an unmeasured interval', 208, 'existing'),
+  followUp(29, 'Duplicate Task bars on wide viewports', 8, 'change'),
+]
 
 describe('review verdict', () => {
   it('renders READY, PENDING, and both BLOCKED shapes', () => {
@@ -64,7 +98,19 @@ describe('review verdict', () => {
       reviewedAt: at,
       ...overrides,
     })
-    expect(verdict({ findings: scopedFollowUps, baseRef: 'main', checked: 'Timeline reads against dense windows', notChecked: 'the dashboard in a browser', repairedFrom: { headSha: prior, fingerprints: ['a'.repeat(64), 'b'.repeat(64)] } })).toMatchInlineSnapshot(`
+    expect(verdict({
+      findings: scopedFollowUps,
+      baseRef: 'main',
+      checked: 'Timeline reads against dense windows',
+      notChecked: 'the dashboard in a browser',
+      repairedFrom: {
+        headSha: prior,
+        fingerprints: [
+          'a'.repeat(64),
+          'b'.repeat(64),
+        ],
+      },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"READY","gates":{"merge":"Passed","review":"Passed","ci":"Passed"}} -->
@@ -90,7 +136,12 @@ describe('review verdict', () => {
 
       <sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's; a person merges · [AI policy](https://harlanzw.com/blog/ai-in-open-source) · \`@harlan-agent rerun\` · \`@harlan-agent <change>\`</sub>"
     `)
-    expect(verdict({ gates: gates({ ci: { _tag: 'Pending', reason: 'test is still running.', evidence } }), mergeRisk: { _tag: 'Sensitive', reason: 'A migration changes the Journal schema.' } })).toMatchInlineSnapshot(`
+    expect(verdict({
+      gates: gates({
+        ci: { _tag: 'Pending', reason: 'test is still running.', evidence },
+      }),
+      mergeRisk: { _tag: 'Sensitive', reason: 'A migration changes the Journal schema.' },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"PENDING","gates":{"merge":"Passed","review":"Passed","ci":"Pending"}} -->
@@ -102,7 +153,23 @@ describe('review verdict', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's; a person merges · [AI policy](https://harlanzw.com/blog/ai-in-open-source) · \`@harlan-agent rerun\` · \`@harlan-agent <change>\`</sub>"
     `)
-    expect(verdict({ gates: gates({ review: { _tag: 'Failed', reason: issue.summary, evidence } }), findings: [issue, { ...issue, summary: 'Continued shell lines evade the guard', impact: 92, resolution: 'Dismissal' }, ...followUps], confidence: undefined, commands: ['Rerun'] })).toMatchInlineSnapshot(`
+    expect(verdict({
+      gates: gates({
+        review: { _tag: 'Failed', reason: issue.summary, evidence },
+      }),
+      findings: [
+        issue,
+        {
+          ...issue,
+          summary: 'Continued shell lines evade the guard',
+          impact: 92,
+          resolution: 'Dismissal',
+        },
+        ...followUps,
+      ],
+      confidence: undefined,
+      commands: ['Rerun'],
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"BLOCKED","gates":{"merge":"Passed","review":"Failed","ci":"Passed"}} -->
@@ -128,7 +195,14 @@ describe('review verdict', () => {
 
       <sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's; a person merges · [AI policy](https://harlanzw.com/blog/ai-in-open-source) · \`@harlan-agent rerun\`</sub>"
     `)
-    expect(verdict({ gates: gates({ merge: { _tag: 'Failed', reason: 'The pull request has merge conflicts.', evidence } }), confidence: undefined, checked: 'the catalog bumps and the codex-sdk changelog', notChecked: null })).toMatchInlineSnapshot(`
+    expect(verdict({
+      gates: gates({
+        merge: { _tag: 'Failed', reason: 'The pull request has merge conflicts.', evidence },
+      }),
+      confidence: undefined,
+      checked: 'the catalog bumps and the codex-sdk changelog',
+      notChecked: null,
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"BLOCKED","gates":{"merge":"Failed","review":"Passed","ci":"Passed"}} -->
@@ -151,7 +225,12 @@ describe('review lifecycle', () => {
     headSha: head,
     queue: { _tag: 'Waiting', position: 2, total: 3 },
     verdict: { _tag: 'Unanswered' },
-    history: { _tag: 'AfterPush', priorHeadSha: prior, priorOutcome: 'BLOCKED', findings: 2 },
+    history: {
+      _tag: 'AfterPush',
+      priorHeadSha: prior,
+      priorOutcome: 'BLOCKED',
+      findings: 2,
+    },
     attempt: { _tag: 'FirstAttempt' },
     commentId: 1,
     publishedBody: '',
@@ -168,7 +247,16 @@ describe('review lifecycle', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(queuePositionComment({ ...status, history: { _tag: 'FirstReview' }, attempt: { _tag: 'Retrying', reason: 'The opencode session failed: Unexpected server error.', retry: { spent: 1, limit: 3 }, nextAttemptAt: '2026-11-24T03:40:00.000Z' } })).toMatchInlineSnapshot(`
+    expect(queuePositionComment({
+      ...status,
+      history: { _tag: 'FirstReview' },
+      attempt: {
+        _tag: 'Retrying',
+        reason: 'The opencode session failed: Unexpected server error.',
+        retry: { spent: 1, limit: 3 },
+        nextAttemptAt: '2026-11-24T03:40:00.000Z',
+      },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Queued","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","taskKind":"adversarial_review"} -->
@@ -178,7 +266,12 @@ describe('review lifecycle', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(queuePositionComment({ ...status, taskKind: 'review_fix', history: { _tag: 'FirstReview' }, queue: { _tag: 'Paused' } })).toMatchInlineSnapshot(`
+    expect(queuePositionComment({
+      ...status,
+      taskKind: 'review_fix',
+      history: { _tag: 'FirstReview' },
+      queue: { _tag: 'Paused' },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Queued","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","taskKind":"review_fix"} -->
@@ -186,7 +279,12 @@ describe('review lifecycle', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated repair, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(progressComment(head, base, { _tag: 'AfterRepair', priorHeadSha: prior, priorOutcome: 'Blocked', findings: 2 }, repository)).toMatchInlineSnapshot(`
+    expect(progressComment(head, base, {
+      _tag: 'AfterRepair',
+      priorHeadSha: prior,
+      priorOutcome: 'Blocked',
+      findings: 2,
+    }, repository)).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Reviewing","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5"} -->
@@ -196,7 +294,11 @@ describe('review lifecycle', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(repairProgressComment({ repository, pullRequest: pullRequestItem({ headSha: head }), rounds: { number: 1, limit: 3, prior: [] } })).toMatchInlineSnapshot(`
+    expect(repairProgressComment({
+      repository,
+      pullRequest: pullRequestItem({ headSha: head }),
+      rounds: { number: 1, limit: 3, prior: [] },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Repair","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221"} -->
@@ -209,7 +311,10 @@ describe('review lifecycle', () => {
   })
 
   it('renders the states that need a person', async () => {
-    expect(queuePositionComment({ ...status, attempt: { _tag: 'Stuck', reason: 'The worktree could not be created.' } })).toMatchInlineSnapshot(`
+    expect(queuePositionComment({
+      ...status,
+      attempt: { _tag: 'Stuck', reason: 'The worktree could not be created.' },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Stuck","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","taskKind":"adversarial_review"} -->
@@ -310,7 +415,16 @@ describe('a stopped Task and a pull request that left', () => {
 
       <sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(stoppedReviewComment({ ...stopped, taskKind: 'review_fix', reason: 'Round 3 of 3 pushed a commit that still fails the version guard test.', findings: [{ _tag: 'Fixed', summary: 'Default robots.txt grants AI-input permission' }, issue, ...followUps] }, at)).toMatchInlineSnapshot(`
+    expect(stoppedReviewComment({
+      ...stopped,
+      taskKind: 'review_fix',
+      reason: 'Round 3 of 3 pushed a commit that still fails the version guard test.',
+      findings: [
+        { _tag: 'Fixed', summary: 'Default robots.txt grants AI-input permission' },
+        issue,
+        ...followUps,
+      ],
+    }, at)).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"RepairStopped","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221"} -->
@@ -351,7 +465,17 @@ describe('a stopped Task and a pull request that left', () => {
 
       <sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(stoppedReviewComment({ ...stopped, publishedBody: terminalComment({ headSha: head, baseSha: base, gates: gates(), findings: [], confidence: 90, reportedChecks: [] }) }, at, { _tag: 'Merged' })).toMatchInlineSnapshot(`
+    expect(stoppedReviewComment({
+      ...stopped,
+      publishedBody: terminalComment({
+        headSha: head,
+        baseSha: base,
+        gates: gates(),
+        findings: [],
+        confidence: 90,
+        reportedChecks: [],
+      }),
+    }, at, { _tag: 'Merged' })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"PullRequestMerged","workflowVersion":2,"headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5"} -->
@@ -371,8 +495,21 @@ describe('a stopped Task and a pull request that left', () => {
 
   it('renders the follow-up controls an open verdict and a Merged comment offer', () => {
     const findings = scopedFollowUps.slice(0, 2)
-    const open = terminalComment({ headSha: head, baseSha: base, gates: gates(), findings, confidence: 90, reportedChecks: [], repository, baseRef: 'main', reviewedAt: at })
-    expect(withLoggedFindingControls(open, findings, [], { controls: { _tag: 'Open', repairOnHead: true }, baseRef: 'main' })).toMatchInlineSnapshot(`
+    const open = terminalComment({
+      headSha: head,
+      baseSha: base,
+      gates: gates(),
+      findings,
+      confidence: 90,
+      reportedChecks: [],
+      repository,
+      baseRef: 'main',
+      reviewedAt: at,
+    })
+    expect(withLoggedFindingControls(open, findings, [], {
+      controls: { _tag: 'Open', repairOnHead: true },
+      baseRef: 'main',
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"READY","gates":{"merge":"Passed","review":"Passed","ci":"Passed"}} -->
@@ -403,7 +540,13 @@ describe('a stopped Task and a pull request that left', () => {
     `)
     // The thread beside the code shows the proof and fix, so its row keeps one line and the link.
     const thread = 'https://github.com/harlan-zw/example/pull/740#discussion_r4640421240'
-    expect(withLoggedFindingControls(open, findings, [], { controls: { _tag: 'Open', repairOnHead: true }, baseRef: 'main', inline: new Map([[findings[0]!.details.fingerprint, thread]]) })).toMatchInlineSnapshot(`
+    expect(withLoggedFindingControls(open, findings, [], {
+      controls: { _tag: 'Open', repairOnHead: true },
+      baseRef: 'main',
+      inline: new Map([
+        [findings[0]!.details.fingerprint, thread],
+      ]),
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"Review","headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5","outcome":"READY","gates":{"merge":"Passed","review":"Passed","ci":"Passed"}} -->
@@ -431,7 +574,9 @@ describe('a stopped Task and a pull request that left', () => {
       <sub><relative-time datetime="2026-11-23T15:03:00.000Z">2026-11-23 15:03 UTC</relative-time> · [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's; a person merges · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
     const merged = stoppedReviewComment({ ...stopped, findings }, at, { _tag: 'Merged' })
-    expect(withLoggedFindingControls(merged, findings, [], { controls: { _tag: 'Merged', headSha: head } })).toMatchInlineSnapshot(`
+    expect(withLoggedFindingControls(merged, findings, [], {
+      controls: { _tag: 'Merged', headSha: head },
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:pr-triage -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       <!-- workflow-state: {"_tag":"PullRequestMerged","workflowVersion":2,"headSha":"6aa6d8e1520848daef9646d402ea16ee3f9a4221","baseSha":"70edfe5f32699f7f6042c0bd66e8a68e3b282fc5"} -->
@@ -450,7 +595,12 @@ describe('a stopped Task and a pull request that left', () => {
 
   it('renders the issue one follow-up files and the issue the Merged control files', () => {
     const [change, existing] = scopedFollowUps
-    expect(followUpIssue({ repository, pullRequestNumber: 740, headSha: head, finding: existing! })).toMatchInlineSnapshot(`
+    expect(followUpIssue({
+      repository,
+      pullRequestNumber: 740,
+      headSha: head,
+      finding: existing!,
+    })).toMatchInlineSnapshot(`
       {
         "body": "The Review of #740 found this follow-up in [\`timeline-store.ts:208\`](https://github.com/harlan-zw/example/blob/6aa6d8e1520848daef9646d402ea16ee3f9a4221/src/timeline-store.ts#L208) at [\`6aa6d8e\`](https://github.com/harlan-zw/example/commit/6aa6d8e1520848daef9646d402ea16ee3f9a4221). Impact \`55/100\`.
 
@@ -465,7 +615,12 @@ describe('a stopped Task and a pull request that left', () => {
         "title": "Zero deliveries for an unmeasured interval",
       }
     `)
-    expect(mergedFollowUpsIssue({ repository, pullRequestNumber: 740, headSha: head, findings: [change!, existing!] })).toMatchInlineSnapshot(`
+    expect(mergedFollowUpsIssue({
+      repository,
+      pullRequestNumber: 740,
+      headSha: head,
+      findings: [change!, existing!],
+    })).toMatchInlineSnapshot(`
       {
         "body": "#740 merged with these follow-ups not fixed. None blocked merge.
 
@@ -527,7 +682,12 @@ describe('findings beside the code', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated review, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(nativeReviewBody({ headSha: head, outcome: 'BLOCKED', commentUrl: `https://github.com/${repository}/pull/740#issuecomment-1`, findings: [issue, ...followUps] })).toMatchInlineSnapshot(`
+    expect(nativeReviewBody({
+      headSha: head,
+      outcome: 'BLOCKED',
+      commentUrl: `https://github.com/${repository}/pull/740#issuecomment-1`,
+      findings: [issue, ...followUps],
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:native-review -->
       <!-- reviewed-sha: 6aa6d8e1520848daef9646d402ea16ee3f9a4221 -->
       🟠 **Blocked** · 1 issue to fix before merge · [read the review](https://github.com/harlan-zw/example/pull/740#issuecomment-1)
@@ -548,7 +708,9 @@ describe('issue triage', () => {
     nextAction: 'Refresh registry evidence, apply passing updates together, and report any excluded update.',
     relatedIssues: [12],
     duplicateIssue: null,
-    relatedPullRequests: [{ number: 608, reason: 'The previous update set several current versions.' }],
+    relatedPullRequests: [
+      { number: 608, reason: 'The previous update set several current versions.' },
+    ],
     ask: [],
   }
 
@@ -572,7 +734,13 @@ describe('issue triage', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated triage, not Harlan's commitment · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(issueTriageComment({ ...triage, _tag: 'NEEDS_INFO', summary: 'OG images render blank on Cloudflare Pages.', nextAction: 'Wait for a minimal reproduction.', ask: ['Your `nuxt-og-image` and Nuxt versions', 'The `ogImage` config block'] })).toMatchInlineSnapshot(`
+    expect(issueTriageComment({
+      ...triage,
+      _tag: 'NEEDS_INFO',
+      summary: 'OG images render blank on Cloudflare Pages.',
+      nextAction: 'Wait for a minimal reproduction.',
+      ask: ['Your `nuxt-og-image` and Nuxt versions', 'The `ogImage` config block'],
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:issue-triage -->
       🟠 **Needs info**
 
@@ -585,7 +753,12 @@ describe('issue triage', () => {
 
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated triage, not Harlan's commitment · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>"
     `)
-    expect(issueTriageComment({ ...triage, _tag: 'WAIT_TO_IMPLEMENT', duplicateIssue: { number: 463, reason: 'Same Vite 8 `advancedChunks` deprecation.' }, relatedPullRequests: [] })).toMatchInlineSnapshot(`
+    expect(issueTriageComment({
+      ...triage,
+      _tag: 'WAIT_TO_IMPLEMENT',
+      duplicateIssue: { number: 463, reason: 'Same Vite 8 `advancedChunks` deprecation.' },
+      relatedPullRequests: [],
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:issue-triage -->
       ⚪ **Duplicate of #463**
 
@@ -597,8 +770,26 @@ describe('issue triage', () => {
 })
 
 describe('package release', () => {
-  const plan: PackageReleasePlan = { _tag: 'Available', bump: 'minor', version: '6.1.0', previousVersion: '6.0.3', previousTag: 'v6.0.3', packageName: 'nuxt-seo', headSha: head, sourceSha: head, mergeSha: head }
-  const record = (state: PackageReleaseRecord['state'], releasePlan: PackageReleasePlan = plan) => ({ repository, pullRequestNumber: 719, commentId: 1, body: '', plan: releasePlan, state, policy: '' }) as unknown as PackageReleaseRecord
+  const plan: PackageReleasePlan = {
+    _tag: 'Available',
+    bump: 'minor',
+    version: '6.1.0',
+    previousVersion: '6.0.3',
+    previousTag: 'v6.0.3',
+    packageName: 'nuxt-seo',
+    headSha: head,
+    sourceSha: head,
+    mergeSha: head,
+  }
+  const record = (state: PackageReleaseRecord['state'], releasePlan: PackageReleasePlan = plan) => ({
+    repository,
+    pullRequestNumber: 719,
+    commentId: 1,
+    body: '',
+    plan: releasePlan,
+    state,
+    policy: '',
+  }) as unknown as PackageReleaseRecord
   const note = (state: ReleaseNote['state']) => ({ state }) as ReleaseNote
   const url = 'https://github.com/harlan-zw/nuxt-seo/releases/tag/v6.1.0'
   const text = '## AI Ready bundle\n\nNuxt SEO now ships `llms.txt` by default.'
@@ -749,7 +940,12 @@ describe('package release', () => {
       <sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) automated release, not Harlan's · [AI policy](https://harlanzw.com/blog/ai-in-open-source)</sub>
       "
     `)
-    expect(renderManualMajorRelease({ _tag: 'ManualMajor', reason: 'This release includes breaking changes. Run a manual major release.', previousTag: 'v6.0.3', headSha: head })).toMatchInlineSnapshot(`
+    expect(renderManualMajorRelease({
+      _tag: 'ManualMajor',
+      reason: 'This release includes breaking changes. Run a manual major release.',
+      previousTag: 'v6.0.3',
+      headSha: head,
+    })).toMatchInlineSnapshot(`
       "<!-- harlan-agent-kit:package-release -->
       🟠 **Release blocked** · needs Harlan
 

@@ -16,15 +16,50 @@ afterEach(async () => {
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), 'vitals-evidence-'))
   roots.push(directory)
-  const request = parseVitalsComparisonRequest({ id: '12345678-1234-4123-8123-123456789012', taskId: 'task-123', revisionId: 'b'.repeat(64), baseSha: 'a'.repeat(40), issuedAt: new Date(Date.now() - 60_000).toISOString(), targets: [{ path: '/tools/schema-validator', strategy: 'mobile', metric: 'lcp' }] })
+  const request = parseVitalsComparisonRequest({
+    id: '12345678-1234-4123-8123-123456789012',
+    taskId: 'task-123',
+    revisionId: 'b'.repeat(64),
+    baseSha: 'a'.repeat(40),
+    issuedAt: new Date(Date.now() - 60_000).toISOString(),
+    targets: [
+      { path: '/tools/schema-validator', strategy: 'mobile', metric: 'lcp' },
+    ],
+  })
   const url = 'http://localhost:4173/tools/schema-validator'
   const resource = 'http://localhost:4173/api/stats.json'
-  const manifest = { schemaVersion: 1, requestId: request.id, taskId: request.taskId, revisionId: request.revisionId, baseSha: request.baseSha, issuedAt: request.issuedAt, targets: [{ ...request.targets[0], before: { url, dataResources: [{ url: resource }] }, after: { url, dataResources: [{ url: resource }] } }] }
+  const manifest = {
+    schemaVersion: 1,
+    requestId: request.id,
+    taskId: request.taskId,
+    revisionId: request.revisionId,
+    baseSha: request.baseSha,
+    issuedAt: request.issuedAt,
+    targets: [
+      {
+        ...request.targets[0],
+        before: {
+          url,
+          dataResources: [
+            { url: resource },
+          ],
+        },
+        after: {
+          url,
+          dataResources: [
+            { url: resource },
+          ],
+        },
+      },
+    ],
+  }
   const reports: Record<string, any> = {}
   for (const [sideIndex, side] of ['before', 'after'].entries()) {
     const sideDirectory = join(directory, 'target-0', side)
     await mkdir(sideDirectory, { recursive: true, mode: 0o700 })
-    await writeFile(join(sideDirectory, 'document.html'), side === 'before' ? '<p>Before with larger inline CSS</p>' : '<p>After</p>', { mode: 0o600 })
+    await writeFile(join(sideDirectory, 'document.html'), side === 'before'
+      ? '<p>Before with larger inline CSS</p>'
+      : '<p>After</p>', { mode: 0o600 })
     await writeFile(join(sideDirectory, 'data-0.bin'), '{"count":10}', { mode: 0o600 })
     for (const sample of [1, 2, 3]) {
       const jitter = (sample - 2) * 50
@@ -34,16 +69,51 @@ async function fixture() {
         finalDisplayedUrl: url,
         fetchTime: new Date(Date.parse(request.issuedAt) + 1000 + sideIndex * 20_000 + sample * 3000).toISOString(),
         runWarnings: [],
-        configSettings: { formFactor: 'mobile', throttlingMethod: 'simulate', disableStorageReset: false, screenEmulation: { mobile: true, disabled: false }, throttling: { rttMs: 150, throughputKbps: 1638.4, cpuSlowdownMultiplier: 4 } },
+        configSettings: {
+          formFactor: 'mobile',
+          throttlingMethod: 'simulate',
+          disableStorageReset: false,
+          screenEmulation: { mobile: true, disabled: false },
+          throttling: { rttMs: 150, throughputKbps: 1638.4, cpuSlowdownMultiplier: 4 },
+        },
         environment: { hostUserAgent: 'Chrome/154.0.0', networkUserAgent: 'Chrome/154.0.0 Mobile' },
         timing: { total: 500 },
         audits: {
-          'largest-contentful-paint': { numericValue: (side === 'before' ? 5000 : 2800) + jitter },
-          'first-contentful-paint': { numericValue: (side === 'before' ? 3000 : 2000) + jitter },
+          'largest-contentful-paint': { numericValue: (side === 'before'
+            ? 5000
+            : 2800) + jitter },
+          'first-contentful-paint': { numericValue: (side === 'before'
+            ? 3000
+            : 2000) + jitter },
           'total-blocking-time': { numericValue: 100 },
           'cumulative-layout-shift': { numericValue: 0.05 },
-          'total-byte-weight': { numericValue: side === 'before' ? 900_000 : 800_000 },
-          'network-requests': { details: { items: [{ url: resource, resourceType: 'Fetch', mimeType: 'application/json', statusCode: 200, resourceSize: 12 }, { url, resourceType: 'Document', mimeType: 'text/html', statusCode: 200, resourceSize: Buffer.byteLength(side === 'before' ? '<p>Before with larger inline CSS</p>' : '<p>After</p>') }] } },
+          'total-byte-weight': {
+            numericValue: side === 'before'
+              ? 900_000
+              : 800_000,
+          },
+          'network-requests': {
+            details: {
+              items: [
+                {
+                  url: resource,
+                  resourceType: 'Fetch',
+                  mimeType: 'application/json',
+                  statusCode: 200,
+                  resourceSize: 12,
+                },
+                {
+                  url,
+                  resourceType: 'Document',
+                  mimeType: 'text/html',
+                  statusCode: 200,
+                  resourceSize: Buffer.byteLength(side === 'before'
+                    ? '<p>Before with larger inline CSS</p>'
+                    : '<p>After</p>'),
+                },
+              ],
+            },
+          },
         },
       }
       reports[`${side}-${sample}`] = report
@@ -56,7 +126,13 @@ async function fixture() {
     update(report)
     await writeFile(join(directory, 'target-0', side, `sample-${sample}.json`), JSON.stringify(report), { mode: 0o600 })
   }
-  return { directory, request, manifest, reports, change }
+  return {
+    directory,
+    request,
+    manifest,
+    reports,
+    change,
+  }
 }
 
 it('accepts six comparable cold reports with a measured target benefit and records changing HTML', async () => {
@@ -123,7 +199,16 @@ it('refuses an error document even when the paint numbers improve', async () => 
   expect((await readVitalsComparison(request, directory))._tag).toBe('Unavailable')
 })
 
-it.each(['settings', 'chrome', 'version', 'warm', 'error', 'warning', 'stale', 'overlap'])('refuses %s evidence instead of claiming a repair', async (kind) => {
+it.each([
+  'settings',
+  'chrome',
+  'version',
+  'warm',
+  'error',
+  'warning',
+  'stale',
+  'overlap',
+])('refuses %s evidence instead of claiming a repair', async (kind) => {
   const { directory, request, change } = await fixture()
   await change('after', 2, (report) => {
     if (kind === 'settings')
@@ -153,7 +238,14 @@ it('refuses a manifest that omits measured data resources', async () => {
   expect((await readVitalsComparison(request, directory))._tag).toBe('Unavailable')
 })
 
-it.each(['symlink-file', 'symlink-directory', 'public', 'oversized', 'replay', 'missing'])('refuses %s artifacts without following model paths', async (kind) => {
+it.each([
+  'symlink-file',
+  'symlink-directory',
+  'public',
+  'oversized',
+  'replay',
+  'missing',
+])('refuses %s artifacts without following model paths', async (kind) => {
   const { directory, request, manifest } = await fixture()
   const file = join(directory, 'target-0', 'after', 'sample-1.json')
   if (kind === 'symlink-file') {
@@ -187,7 +279,12 @@ it('parses returned evidence at a boundary and rejects malformed accepted claims
   const { directory, request } = await fixture()
   const result = await readVitalsComparison(request, directory)
   expect(parseVitalsComparisonResult(JSON.parse(JSON.stringify(result)))).toEqual(result)
-  expect(() => parseVitalsComparisonResult({ _tag: 'Accepted', requestId: request.id, reason: 'Trust me.', comparisons: [] })).toThrow()
+  expect(() => parseVitalsComparisonResult({
+    _tag: 'Accepted',
+    requestId: request.id,
+    reason: 'Trust me.',
+    comparisons: [],
+  })).toThrow()
   expect(() => vitalsEvidenceDirectory({ ...request, taskId: '../other' }, '/home/agent')).toThrow()
 })
 
@@ -216,7 +313,13 @@ it('verifies from a copied standalone TypeScript entry without repository import
   const { directory, request } = await fixture()
   const copied = join(directory, 'standalone comparison.ts')
   await copyFile(fileURLToPath(new URL('../src/vitals-comparison.ts', import.meta.url)), copied)
-  const result = await execute(process.execPath, ['--experimental-strip-types', copied, 'verify', JSON.stringify(request), directory])
+  const result = await execute(process.execPath, [
+    '--experimental-strip-types',
+    copied,
+    'verify',
+    JSON.stringify(request),
+    directory,
+  ])
   expect(parseVitalsComparisonResult(JSON.parse(result.stdout))._tag).toBe('Accepted')
 })
 
@@ -226,7 +329,14 @@ it('does not create evidence through a symlinked preparation parent', async () =
   roots.push(external)
   await symlink(external, join(directory, 'scratch'))
   const source = fileURLToPath(new URL('../src/vitals-comparison.ts', import.meta.url))
-  const outcome = await execute(process.execPath, ['--experimental-strip-types', source, 'prepare', JSON.stringify(request)], { env: { ...process.env, HOME: directory } })
+  const outcome = await execute(process.execPath, [
+    '--experimental-strip-types',
+    source,
+    'prepare',
+    JSON.stringify(request),
+  ], {
+    env: { ...process.env, HOME: directory },
+  })
     .then(() => ({ _tag: 'Created' as const }))
     .catch((error: { code: number }) => ({ _tag: 'Rejected' as const, code: error.code }))
   expect(outcome).toEqual({ _tag: 'Rejected', code: 1 })
@@ -236,20 +346,49 @@ it('does not create evidence through a symlinked preparation parent', async () =
 it('creates one fresh fixed evidence directory and refuses to reuse it', async () => {
   const { directory, request } = await fixture()
   const source = fileURLToPath(new URL('../src/vitals-comparison.ts', import.meta.url))
-  const args = ['--experimental-strip-types', source, 'prepare', JSON.stringify(request)]
-  const options = { env: { ...process.env, HOME: directory } }
+  const args = [
+    '--experimental-strip-types',
+    source,
+    'prepare',
+    JSON.stringify(request),
+  ]
+  const options = {
+    env: { ...process.env, HOME: directory },
+  }
   const outcome = await execute(process.execPath, args, options)
-  expect(JSON.parse(outcome.stdout)).toEqual({ directory: vitalsEvidenceDirectory(request, directory) })
+  expect(JSON.parse(outcome.stdout)).toEqual({
+    directory: vitalsEvidenceDirectory(request, directory),
+  })
   await expect(execute(process.execPath, args, options)).rejects.toMatchObject({ code: 1 })
 })
 
 it.each([
-  ['fcp', 'first-contentful-paint', 4000, 2000],
-  ['tbt', 'total-blocking-time', 1000, 200],
-  ['cls', 'cumulative-layout-shift', 0.4, 0.1],
+  [
+    'fcp',
+    'first-contentful-paint',
+    4000,
+    2000,
+  ],
+  [
+    'tbt',
+    'total-blocking-time',
+    1000,
+    200,
+  ],
+  [
+    'cls',
+    'cumulative-layout-shift',
+    0.4,
+    0.1,
+  ],
 ] as const)('applies the %s metric threshold without changing the target', async (metric, audit, before, after) => {
   const { directory, request, manifest, change } = await fixture()
-  const current = { ...request, targets: [{ ...request.targets[0]!, metric }] }
+  const current = {
+    ...request,
+    targets: [
+      { ...request.targets[0]!, metric },
+    ],
+  }
   manifest.targets[0]!.metric = metric
   await writeFile(join(directory, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 })
   for (const sample of [1, 2, 3]) {

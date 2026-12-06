@@ -22,7 +22,12 @@ function checksProveRunnerRecovery(snapshot: GitHubChecksSnapshot): boolean {
 }
 
 function identities(items: Array<Pick<GitHubPullRequestItem, 'number' | 'headSha' | 'baseSha' | 'baseRef'>>): string {
-  return JSON.stringify(items.map(item => [item.number, item.headSha, item.baseSha, item.baseRef])
+  return JSON.stringify(items.map(item => [
+    item.number,
+    item.headSha,
+    item.baseSha,
+    item.baseRef,
+  ])
     .sort((left, right) => Number(left[0]) - Number(right[0])))
 }
 
@@ -48,7 +53,9 @@ export async function resolveRecoveredRunnerIncidents(options: RunnerLostRecover
   const seen = new Set<string>([`base:${base.value.baseSha}`])
   for (const item of sources.value) {
     for (const role of ['head', 'base'] as const) {
-      const sha = role === 'head' ? item.headSha : item.baseSha
+      const sha = role === 'head'
+        ? item.headSha
+        : item.baseSha
       const key = `${role}:${sha}`
       if (seen.has(key))
         continue

@@ -104,7 +104,14 @@ async function loadControlClient(args: ControlConnectionArguments): Promise<Resu
   let baseUrl = args.url
   if (baseUrl === undefined) {
     const configuration = await loadConfig(configPath).catch((error: unknown) =>
-      err([{ path: '$', message: error instanceof Error ? error.message : 'The configuration file could not be read.' }]),
+      err([
+        {
+          path: '$',
+          message: error instanceof Error
+            ? error.message
+            : 'The configuration file could not be read.',
+        },
+      ]),
     )
     if (configuration._tag === 'Err') {
       return {
@@ -120,10 +127,16 @@ async function loadControlClient(args: ControlConnectionArguments): Promise<Resu
 
   const passwordPath = resolve(args['password-file'] ?? join(dirname(configPath), 'dashboard-password'))
   const password = await loadDashboardPassword(passwordPath).catch((error: unknown) =>
-    err(error instanceof Error ? error.message : 'The dashboard password file could not be read.'),
+    err(error instanceof Error
+      ? error.message
+      : 'The dashboard password file could not be read.'),
   )
-  if (password._tag === 'Err')
-    return { _tag: 'Err' as const, error: { _tag: 'ConfigurationFailure' as const, message: password.error } }
+  if (password._tag === 'Err') {
+    return {
+      _tag: 'Err' as const,
+      error: { _tag: 'ConfigurationFailure' as const, message: password.error },
+    }
+  }
 
   return createControlClient({
     authentication: { _tag: 'Basic', password: password.value },
@@ -158,7 +171,10 @@ async function runControl<ErrorValue>(
 function taskId(value: string): { _tag: 'Ok', value: string } | { _tag: 'Err', error: ControlCommandError } {
   return /^(?:logged-finding:)?[a-f\d]{64}$/.test(value)
     ? { _tag: 'Ok', value }
-    : { _tag: 'Err', error: { _tag: 'InvalidTaskId', message: 'Set a 64-character Task ID or logged-finding Task ID.' } }
+    : {
+        _tag: 'Err',
+        error: { _tag: 'InvalidTaskId', message: 'Set a 64-character Task ID or logged-finding Task ID.' },
+      }
 }
 
 function controlTaskCommand(input: { name: 'activity' | 'cancel', description: string }) {
@@ -180,7 +196,12 @@ function controlTaskCommand(input: { name: 'activity' | 'cancel', description: s
         return
       }
       await runControl(args, client => input.name === 'activity'
-        ? client.activity(parsedTaskId.value).then(result => result._tag === 'Err' ? result : { _tag: 'Ok', value: { taskId: parsedTaskId.value, activity: result.value } })
+        ? client.activity(parsedTaskId.value).then(result => result._tag === 'Err'
+            ? result
+            : {
+                _tag: 'Ok',
+                value: { taskId: parsedTaskId.value, activity: result.value },
+              })
         : client.cancelTask(parsedTaskId.value))
     },
   })
@@ -196,7 +217,10 @@ function approvalCommand(name: 'approve-issue' | 'review-and-repair', descriptio
       revision: { type: 'string', description: 'Exact Revision ID from the Service.', required: true },
     },
     async run({ args }) {
-      const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+      const target = parsePullRequestWatchTarget({
+        repository: args.repository,
+        number: Number(args.number),
+      })
       if (target._tag === 'Err' || !/^[a-f\d]{64}$/.test(args.revision)) {
         writeJson({ _tag: 'InvalidApprovalTarget', message: 'Set a repository, item number, and exact Revision ID.' } satisfies ControlCommandError, process.stderr)
         process.exitCode = 1
@@ -253,9 +277,15 @@ const controlCommand = defineCommand({
     }),
     'trust-contributor': defineCommand({
       meta: { name: 'trust-contributor', description: 'Trust one GitHub account for analysis in the pilot repository.' },
-      args: { ...controlConnectionArguments, login: { type: 'string', description: 'GitHub login.', required: true } },
+      args: {
+        ...controlConnectionArguments,
+        login: { type: 'string', description: 'GitHub login.', required: true },
+      },
       async run({ args }) {
-        const change = parseContributorTrustChange({ action: 'grant', login: args.login.replace(/^@/, '') })
+        const change = parseContributorTrustChange({
+          action: 'grant',
+          login: args.login.replace(/^@/, ''),
+        })
         if (change === undefined) {
           writeJson({ _tag: 'InvalidContributorTrust', message: 'Set a valid GitHub login.' } satisfies ControlCommandError, process.stderr)
           process.exitCode = 1
@@ -266,9 +296,15 @@ const controlCommand = defineCommand({
     }),
     'revoke-contributor': defineCommand({
       meta: { name: 'revoke-contributor', description: 'Revoke analysis trust for one GitHub account.' },
-      args: { ...controlConnectionArguments, 'account-id': { type: 'string', description: 'GitHub account ID from contributor-analysis.', required: true } },
+      args: {
+        ...controlConnectionArguments,
+        'account-id': { type: 'string', description: 'GitHub account ID from contributor-analysis.', required: true },
+      },
       async run({ args }) {
-        const change = parseContributorTrustChange({ action: 'revoke', accountId: Number(args['account-id']) })
+        const change = parseContributorTrustChange({
+          action: 'revoke',
+          accountId: Number(args['account-id']),
+        })
         if (change === undefined || !/^[1-9]\d*$/.test(args['account-id'])) {
           writeJson({ _tag: 'InvalidContributorTrust', message: 'Set the numeric GitHub account ID.' } satisfies ControlCommandError, process.stderr)
           process.exitCode = 1
@@ -288,13 +324,26 @@ const controlCommand = defineCommand({
         head: { type: 'string', description: 'Optional full head SHA.' },
       },
       async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        const target = parsePullRequestWatchTarget({
+          repository: args.repository,
+          number: Number(args.number),
+        })
         if (target._tag === 'Err' || (args.head !== undefined && !/^[a-f\d]{40}$/.test(args.head))) {
-          writeJson({ _tag: 'InvalidReviewTarget', message: target._tag === 'Err' ? target.error : 'Set head to one full head SHA.' } satisfies ControlCommandError, process.stderr)
+          writeJson({
+            _tag: 'InvalidReviewTarget',
+            message: target._tag === 'Err'
+              ? target.error
+              : 'Set head to one full head SHA.',
+          } satisfies ControlCommandError, process.stderr)
           process.exitCode = 1
           return
         }
-        await runControl(args, client => client.reviews({ ...target.value, ...(args.head === undefined ? {} : { head: args.head }) }))
+        await runControl(args, client => client.reviews({
+          ...target.value,
+          ...(args.head === undefined
+            ? {}
+            : { head: args.head }),
+        }))
       },
     }),
     'register-completion': defineCommand({
@@ -305,7 +354,10 @@ const controlCommand = defineCommand({
         number: { type: 'string', description: 'Pull request number.', required: true },
       },
       async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        const target = parsePullRequestWatchTarget({
+          repository: args.repository,
+          number: Number(args.number),
+        })
         if (target._tag === 'Err') {
           writeJson({ _tag: 'InvalidCompletionTarget', message: target.error } satisfies ControlCommandError, process.stderr)
           process.exitCode = 1
@@ -324,11 +376,21 @@ const controlCommand = defineCommand({
         'timeout-seconds': { type: 'string', description: 'Optional watch duration from 1 to 86400 seconds.' },
       },
       async run({ args }) {
-        const target = parsePullRequestWatchTarget({ repository: args.repository, number: Number(args.number) })
+        const target = parsePullRequestWatchTarget({
+          repository: args.repository,
+          number: Number(args.number),
+        })
         const until = args.until
-        const timeoutSeconds = args['timeout-seconds'] === undefined ? undefined : Number(args['timeout-seconds'])
+        const timeoutSeconds = args['timeout-seconds'] === undefined
+          ? undefined
+          : Number(args['timeout-seconds'])
         if (target._tag === 'Err' || (until !== 'attention' && until !== 'review' && until !== 'merged')) {
-          writeJson({ _tag: 'InvalidWatchTarget', message: target._tag === 'Err' ? target.error : 'Set until to attention, review, or merged.' } satisfies ControlCommandError, process.stderr)
+          writeJson({
+            _tag: 'InvalidWatchTarget',
+            message: target._tag === 'Err'
+              ? target.error
+              : 'Set until to attention, review, or merged.',
+          } satisfies ControlCommandError, process.stderr)
           process.exitCode = 1
           return
         }
@@ -343,12 +405,32 @@ const controlCommand = defineCommand({
         process.once('SIGTERM', stop)
         try {
           await runControl(args, client => client.watchPullRequest(target.value, {
-            signal: timeoutSeconds === undefined ? controller.signal : AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutSeconds * 1_000)]),
+            signal: timeoutSeconds === undefined
+              ? controller.signal
+              : AbortSignal.any([
+                  controller.signal,
+                  AbortSignal.timeout(timeoutSeconds * 1_000),
+                ]),
             until,
-            onUpdate: state => writeJson({ event: 'pull-request', status: state._tag, ...(state._tag === 'NotObserved'
-              ? {}
-              : { headSha: state.pullRequest.headSha, tasks: state.tasks.map(task => ({ id: task.id, kind: task.kind, state: task.state._tag })), ...(state.agentStart === undefined ? {} : { agentStart: state.agentStart }) }) }, process.stderr),
-            onReconnect: reconnect => writeJson({ event: 'reconnect', attempt: reconnect.attempt, delaySeconds: reconnect.delayMilliseconds / 1_000, error: reconnect.error }, process.stderr),
+            onUpdate: state => writeJson({
+              event: 'pull-request',
+              status: state._tag,
+              ...(state._tag === 'NotObserved'
+                ? {}
+                : {
+                    headSha: state.pullRequest.headSha,
+                    tasks: state.tasks.map(task => ({ id: task.id, kind: task.kind, state: task.state._tag })),
+                    ...(state.agentStart === undefined
+                      ? {}
+                      : { agentStart: state.agentStart }),
+                  }),
+            }, process.stderr),
+            onReconnect: reconnect => writeJson({
+              event: 'reconnect',
+              attempt: reconnect.attempt,
+              delaySeconds: reconnect.delayMilliseconds / 1_000,
+              error: reconnect.error,
+            }, process.stderr),
           }))
         }
         finally {
@@ -405,8 +487,16 @@ const controlCommand = defineCommand({
       },
       async run({ args }) {
         const item = args.issue !== undefined
-          ? { _tag: 'Issue', number: Number(args.issue) }
-          : args['pull-request'] !== undefined ? { _tag: 'PullRequest', number: Number(args['pull-request']) } : undefined
+          ? {
+              _tag: 'Issue',
+              number: Number(args.issue),
+            }
+          : args['pull-request'] !== undefined
+            ? {
+                _tag: 'PullRequest',
+                number: Number(args['pull-request']),
+              }
+            : undefined
         const parsed = args.issue !== undefined && args['pull-request'] !== undefined
           ? err('Link a Handoff to one Issue or pull request.')
           : parsePostHandoff({
@@ -414,7 +504,9 @@ const controlCommand = defineCommand({
               agent: args.agent,
               message: args.message,
               item,
-              replyTo: args['reply-to'] === undefined ? undefined : Number(args['reply-to']),
+              replyTo: args['reply-to'] === undefined
+                ? undefined
+                : Number(args['reply-to']),
               requestId: args['request-id'],
             })
         if (parsed._tag === 'Err') {
@@ -428,7 +520,12 @@ const controlCommand = defineCommand({
     'incidents': defineCommand({
       meta: { name: 'incidents', description: 'List unresolved Incidents.' },
       args: controlConnectionArguments,
-      run: ({ args }) => runControl(args, client => client.incidents().then(result => result._tag === 'Err' ? result : { _tag: 'Ok', value: { incidents: result.value } })),
+      run: ({ args }) => runControl(args, client => client.incidents().then(result => result._tag === 'Err'
+        ? result
+        : {
+            _tag: 'Ok',
+            value: { incidents: result.value },
+          })),
     }),
     'activity': controlTaskCommand({ name: 'activity', description: 'Show recent activity for one active Task.' }),
     'events': defineCommand({
@@ -460,8 +557,15 @@ const controlCommand = defineCommand({
         }
         await runControl(args as unknown as ControlConnectionArguments, client => client.workflowEvents({
           limit,
-          ...(stream === undefined ? {} : { stream }),
-        }).then(result => result._tag === 'Err' ? result : { _tag: 'Ok', value: { events: result.value } }))
+          ...(stream === undefined
+            ? {}
+            : { stream }),
+        }).then(result => result._tag === 'Err'
+          ? result
+          : {
+              _tag: 'Ok',
+              value: { events: result.value },
+            }))
       },
     }),
     'pause': defineCommand({
@@ -496,7 +600,10 @@ const controlCommand = defineCommand({
     }),
     'update': defineCommand({
       meta: { name: 'update', description: 'Request Update after current work.' },
-      args: { ...controlConnectionArguments, commit: { type: 'string', description: 'Full commit SHA for this Update.' } },
+      args: {
+        ...controlConnectionArguments,
+        commit: { type: 'string', description: 'Full commit SHA for this Update.' },
+      },
       run: ({ args }) => runControl(args, client => client.update(args.commit)),
     }),
     'cancel': controlTaskCommand({ name: 'cancel', description: 'Cancel one active or queued Task.' }),
@@ -510,7 +617,12 @@ const controlCommand = defineCommand({
         'expected-base': { type: 'string', description: 'Base SHA from the recovery preview.' },
       },
       run: ({ args }) => runControl(args, client => client.recoverRepair(args.apply
-        ? { _tag: 'Apply', taskId: args.task, commitSha: args.commit, expectedBase: args['expected-base'] ?? '' }
+        ? {
+            _tag: 'Apply',
+            taskId: args.task,
+            commitSha: args.commit,
+            expectedBase: args['expected-base'] ?? '',
+          }
         : { _tag: 'Plan', taskId: args.task, commitSha: args.commit })),
     }),
     'resolve-incident': defineCommand({
@@ -568,7 +680,9 @@ const controlCommand = defineCommand({
           if (args.revision !== undefined)
             return client.rerunIssueTriage(args.repository, number, args.revision)
           const current = await client.issueStatus(args.repository, number)
-          return current._tag === 'Err' ? current : client.rerunIssueTriage(args.repository, number, current.value.revisionId)
+          return current._tag === 'Err'
+            ? current
+            : client.rerunIssueTriage(args.repository, number, current.value.revisionId)
         })
       },
     }),
@@ -724,7 +838,9 @@ const evaluateTriage = defineCommand({
         client: jev({
           accountId: classification.accountId,
           apiToken: token.value,
-          ...(classification.gatewayId === undefined ? {} : { gatewayId: classification.gatewayId }),
+          ...(classification.gatewayId === undefined
+            ? {}
+            : { gatewayId: classification.gatewayId }),
           model: classification.model,
         }),
       }),
@@ -766,7 +882,9 @@ const evaluateIssueTriage = defineCommand({
       client: jev({
         accountId: classification.accountId,
         apiToken: token.value,
-        ...(classification.gatewayId === undefined ? {} : { gatewayId: classification.gatewayId }),
+        ...(classification.gatewayId === undefined
+          ? {}
+          : { gatewayId: classification.gatewayId }),
         model: classification.model,
       }),
     })
@@ -836,7 +954,15 @@ const pair = defineCommand({
   },
 })
 
-const rootSubCommandNames = ['check-config', 'combine-service-state', 'sweep-worktrees', 'control', 'evaluate-triage', 'evaluate-issue-triage', 'pair']
+const rootSubCommandNames = [
+  'check-config',
+  'combine-service-state',
+  'sweep-worktrees',
+  'control',
+  'evaluate-triage',
+  'evaluate-issue-triage',
+  'pair',
+]
 
 const command = defineCommand({
   meta: {
@@ -873,9 +999,15 @@ const command = defineCommand({
       home: homedir(),
       storagePath: config.storage.path,
       // Both spellings: the resolved roots, and the configured ones under the home directory.
-      checkoutRoots: [...config.trustedCheckoutRoots, ...configuredCheckoutRoots(homedir())],
+      checkoutRoots: [
+        ...config.trustedCheckoutRoots,
+        ...configuredCheckoutRoots(homedir()),
+      ],
       workerHomes: await agentWorkerHomes(process.env),
-      serviceOrigins: [config.server.allowedOrigin, ...(config.server.browserOrigins ?? [])],
+      serviceOrigins: [
+        config.server.allowedOrigin,
+        ...(config.server.browserOrigins ?? []),
+      ],
     })
 
     const serviceUpdate = createGitServiceUpdateSource({
@@ -887,16 +1019,29 @@ const command = defineCommand({
     if (capacityCommand !== undefined && (!isAbsolute(capacityCommand) || capacityCommand.includes('\0') || capacityCommand.length > 4096))
       throw new Error('The host capacity command requires an absolute path.')
     const service = await startAgentService({
-      ...(capacityCommand === undefined ? {} : { capacityCommand }),
+      ...(capacityCommand === undefined
+        ? {}
+        : { capacityCommand }),
       ...(classification._tag === 'Enabled' && classificationToken !== null
-        ? { classification: { accountId: classification.accountId, apiToken: classificationToken, ...(classification.gatewayId === undefined ? {} : { gatewayId: classification.gatewayId }), model: classification.model } }
+        ? {
+            classification: {
+              accountId: classification.accountId,
+              apiToken: classificationToken,
+              ...(classification.gatewayId === undefined
+                ? {}
+                : { gatewayId: classification.gatewayId }),
+              model: classification.model,
+            },
+          }
         : {}),
       config,
       configPath,
       dashboardPassword,
       gitIdentity,
       githubPrivateKey,
-      ...(webhookSecret === null ? {} : { webhookSecret }),
+      ...(webhookSecret === null
+        ? {}
+        : { webhookSecret }),
       logger: consola,
       privateDetails,
       serviceUpdate,
@@ -904,7 +1049,10 @@ const command = defineCommand({
     consola.success(`Dashboard: ${config.server.allowedOrigin}`)
     if (webhook._tag === 'Enabled')
       consola.success(`Webhooks: http://${webhook.host}:${webhook.port}/webhook`)
-    await Promise.race([waitForShutdown(), service.waitForRestart()])
+    await Promise.race([
+      waitForShutdown(),
+      service.waitForRestart(),
+    ])
     const stopped = await stopWithin(service.stop, { timeoutMilliseconds: 10_000 })
     if (stopped._tag === 'Overran') {
       consola.warn(describeStopOutcome(stopped))
@@ -918,7 +1066,12 @@ type ControlCliInvocation
   = | { _tag: 'Run', rawArgs: string[] }
     | { _tag: 'Fail', error: ControlCommandError }
 
-const controlValueOptionFlags = ['--config', '-c', '--url', '--password-file']
+const controlValueOptionFlags = [
+  '--config',
+  '-c',
+  '--url',
+  '--password-file',
+]
 
 function hasTaskArgument(rawArgs: readonly string[]): boolean {
   return rawArgs.some((argument, index) => {
@@ -929,12 +1082,20 @@ function hasTaskArgument(rawArgs: readonly string[]): boolean {
 }
 
 function parseControlCliInvocation(rawArgs: readonly string[]): ControlCliInvocation {
-  if (rawArgs[0] !== 'control' || rawArgs.some(argument => argument === '--help' || argument === '-h'))
-    return { _tag: 'Run', rawArgs: [...rawArgs] }
+  if (rawArgs[0] !== 'control' || rawArgs.some(argument => argument === '--help' || argument === '-h')) {
+    return {
+      _tag: 'Run',
+      rawArgs: [...rawArgs],
+    }
+  }
 
   const subCommands = controlCommand.subCommands
-  if (typeof subCommands !== 'object' || subCommands === null)
-    return { _tag: 'Run', rawArgs: [...rawArgs] }
+  if (typeof subCommands !== 'object' || subCommands === null) {
+    return {
+      _tag: 'Run',
+      rawArgs: [...rawArgs],
+    }
+  }
 
   // citty dispatches on the first positional argument, so connection options
   // between `control` and the nested command name must not hide the name.
@@ -947,7 +1108,9 @@ function parseControlCliInvocation(rawArgs: readonly string[]): ControlCliInvoca
     const nextArgument = rawArgs[index + 1]
     const takesValue = !argument.includes('=') && controlValueOptionFlags.includes(argument)
       && nextArgument !== undefined && !nextArgument.startsWith('-')
-    leading.push(...takesValue ? [argument, nextArgument] : [argument])
+    leading.push(...takesValue
+      ? [argument, nextArgument]
+      : [argument])
     index += takesValue ? 2 : 1
     argument = rawArgs[index]
   }
@@ -961,7 +1124,11 @@ function parseControlCliInvocation(rawArgs: readonly string[]): ControlCliInvoca
 
   const nestedRawArgs = leading.length === 0
     ? [...rawArgs]
-    : ['control', ...rawArgs.slice(index), ...leading]
+    : [
+        'control',
+        ...rawArgs.slice(index),
+        ...leading,
+      ]
   if ((commandName === 'activity' || commandName === 'cancel') && !hasTaskArgument(nestedRawArgs.slice(2))) {
     return {
       _tag: 'Fail',

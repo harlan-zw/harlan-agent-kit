@@ -18,7 +18,13 @@ export async function prepareOpencodeTaskDirectory(controllerHome: string, taskK
   opencodeTaskDirectory(controllerHome, taskKey)
   let parent = await open(controllerHome, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
   try {
-    for (const component of ['.local', 'share', 'harlan-github-agent', 'opencode-tasks', taskKey]) {
+    for (const component of [
+      '.local',
+      'share',
+      'harlan-github-agent',
+      'opencode-tasks',
+      taskKey,
+    ]) {
       const path = `/proc/self/fd/${parent.fd}/${component}`
       await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST')

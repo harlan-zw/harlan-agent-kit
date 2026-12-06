@@ -20,7 +20,15 @@ export type PaybackWork
     | { _tag: 'UnnamedRoutine' }
 
 // A Record, so a new Agent role is a type error here until it has a place.
-const ROLE_RANK: Record<PaybackRole, number> = { issue_work: 0, review_fix: 1, baseline_repair: 2, conflict_resolution: 3, adversarial_review: 4, issue_triage: 5, batch_plan: 6 }
+const ROLE_RANK: Record<PaybackRole, number> = {
+  issue_work: 0,
+  review_fix: 1,
+  baseline_repair: 2,
+  conflict_resolution: 3,
+  adversarial_review: 4,
+  issue_triage: 5,
+  batch_plan: 6,
+}
 const ROUTINE_RANK = Object.keys(ROLE_RANK).length
 
 function isRoutineRole(role: AgentRole): role is RoutineRole {
@@ -38,7 +46,11 @@ function workKey(work: PaybackWork): string {
 
 /** Roles in a fixed order, then Routines by name, then turns no Routine claims. */
 function compareWork(left: PaybackWork, right: PaybackWork): number {
-  const rank = (work: PaybackWork) => work._tag === 'Role' ? ROLE_RANK[work.role] : work._tag === 'Routine' ? ROUTINE_RANK : ROUTINE_RANK + 1
+  const rank = (work: PaybackWork) => work._tag === 'Role'
+    ? ROLE_RANK[work.role]
+    : work._tag === 'Routine'
+      ? ROUTINE_RANK
+      : ROUTINE_RANK + 1
   const byRank = rank(left) - rank(right)
   if (byRank !== 0 || left._tag !== 'Routine' || right._tag !== 'Routine')
     return byRank
@@ -181,7 +193,13 @@ const SIGNAL_FIELD: Record<ImplicitSignalKind, keyof PaybackSignals> = {
  * A signal counts for the work that opened its pull request, and for Review when it names a Review run.
  */
 function signalsFor(work: PaybackWork, facts: readonly PaybackSignalFact[]): PaybackSignals {
-  const counts: PaybackSignals = { humanCommit: 0, closedUnmerged: 0, mergedUntouched: 0, loggedFindingPickedUp: 0, reverted: 0 }
+  const counts: PaybackSignals = {
+    humanCommit: 0,
+    closedUnmerged: 0,
+    mergedUntouched: 0,
+    loggedFindingPickedUp: 0,
+    reverted: 0,
+  }
   if (work._tag !== 'Role')
     return counts
   for (const fact of facts) {
@@ -250,7 +268,15 @@ const CUT_MINIMUM_MINUTES = 15
 /** Above this share of Agent turns with no recorded outcome, no verdict is honest. */
 const MEASURE_FIRST_UNRECORDED_SHARE = 0.5
 
-const emptyTokens = (): PaybackTokens => ({ input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 })
+function emptyTokens(): PaybackTokens {
+  return {
+    input: 0,
+    cachedInput: 0,
+    cacheWrite: 0,
+    output: 0,
+    reasoning: 0,
+  }
+}
 
 /**
  * Dollars one turn cost at its model's rate. Codex counts reasoning inside
@@ -286,8 +312,11 @@ function verdict(work: PaybackWork, outcomes: PaybackKind['outcomes'], unrecorde
 /** A Routine pays for its Quiet runs, but only closed proposals, failed scans, and blockers count as wasted. */
 function routineVerdict(outcomes: PaybackKind['outcomes'], wastedShare: number | null, cuttable: boolean): PaybackVerdict {
   const runs = outcomes.quiet + outcomes.wasted
-  if (outcomes.useful === 0 && runs > 0 && cuttable)
-    return { _tag: 'Cut', reason: `${runs} ${runs === 1 ? 'run' : 'runs'}, no merged proposal.` }
+  if (outcomes.useful === 0 && runs > 0 && cuttable) {
+    return { _tag: 'Cut', reason: `${runs} ${runs === 1
+      ? 'run'
+      : 'runs'}, no merged proposal.` }
+  }
   if (wastedShare !== null && wastedShare > TUNE_WASTED_SHARE)
     return { _tag: 'Tune', reason: `${Math.round(wastedShare * 100)}% of settled Agent turns went to closed proposals, failed scans, or Action required.` }
   return { _tag: 'Keep' }
@@ -300,8 +329,17 @@ function routineVerdict(outcomes: PaybackKind['outcomes'], wastedShare: number |
  * break-even minutes, which also need Harlan's hourly value.
  */
 export function buildPayback(input: { turns: readonly AgentTurnRecord[], tasks: readonly PaybackTaskFact[], routineRuns: readonly PaybackRoutineRunFact[], signals: readonly PaybackSignalFact[], pricing: PaybackPricing }): PaybackReport {
-  const outcomeByTask = new Map(input.tasks.map(fact => [fact.taskId, paybackOutcome(fact)]))
-  const routineRunById = new Map(input.routineRuns.map(fact => [fact.runId, { work: fact.work, outcome: paybackRoutineRunOutcome(fact) }]))
+  const outcomeByTask = new Map(input.tasks.map(fact => [
+    fact.taskId,
+    paybackOutcome(fact),
+  ]))
+  const routineRunById = new Map(input.routineRuns.map(fact => [
+    fact.runId,
+    {
+      work: fact.work,
+      outcome: paybackRoutineRunOutcome(fact),
+    },
+  ]))
   // The Task facts also list Routine run ids, with no state, so a Routine turn reads only its run.
   const workOf = (turn: AgentTurnRecord): PaybackWork => isRoutineRole(turn.role)
     ? routineRunById.get(turn.taskId)?.work ?? { _tag: 'UnnamedRoutine' }
@@ -314,12 +352,19 @@ export function buildPayback(input: { turns: readonly AgentTurnRecord[], tasks: 
   for (const turn of input.turns) {
     const work = workOf(turn)
     const group = groups.get(workKey(work))
-    if (group === undefined)
-      groups.set(workKey(work), { work, turns: [turn] })
-    else
+    if (group === undefined) {
+      groups.set(workKey(work), {
+        work,
+        turns: [turn],
+      })
+    }
+    else {
       group.turns.push(turn)
+    }
   }
-  const kinds = [...groups.values()].sort((left, right) => compareWork(left.work, right.work)).map(({ work, turns }): PaybackKind => {
+  const kinds = [
+    ...groups.values(),
+  ].sort((left, right) => compareWork(left.work, right.work)).map(({ work, turns }): PaybackKind => {
     const tokens = emptyTokens()
     let usd = 0
     let pricedTurns = 0
@@ -345,10 +390,20 @@ export function buildPayback(input: { turns: readonly AgentTurnRecord[], tasks: 
     }
     const cost: PaybackCost = pricedTurns > 0
       ? { _tag: 'Priced', usd, unpricedTurns }
-      : { _tag: 'Unpriced', models: [...unpricedModels].sort() }
+      : {
+          _tag: 'Unpriced',
+          models: [...unpricedModels].sort(),
+        }
 
     const turnByTask = new Map(turns.map(turn => [turn.taskId, turn]))
-    const outcomes = { useful: 0, wasted: 0, actionRequired: 0, open: 0, quiet: 0, unrecorded: 0 }
+    const outcomes = {
+      useful: 0,
+      wasted: 0,
+      actionRequired: 0,
+      open: 0,
+      quiet: 0,
+      unrecorded: 0,
+    }
     for (const turn of turnByTask.values()) {
       const outcome = outcomeOf(turn)
       if (outcome === 'Useful')
@@ -366,9 +421,13 @@ export function buildPayback(input: { turns: readonly AgentTurnRecord[], tasks: 
     }
     const settledTurns = turns.filter(turn => ['Useful', 'Wasted', 'ActionRequired'].includes(outcomeOf(turn)))
     const wastedTurns = settledTurns.filter(turn => outcomeOf(turn) !== 'Useful')
-    const wastedShare = settledTurns.length === 0 ? null : wastedTurns.length / settledTurns.length
+    const wastedShare = settledTurns.length === 0
+      ? null
+      : wastedTurns.length / settledTurns.length
     const unrecordedShare = turns.filter(turn => outcomeOf(turn) === 'Unrecorded').length / turns.length
-    const costPerUseful = cost._tag === 'Priced' && outcomes.useful > 0 ? cost.usd / outcomes.useful : null
+    const costPerUseful = cost._tag === 'Priced' && outcomes.useful > 0
+      ? cost.usd / outcomes.useful
+      : null
     const breakEvenMinutes = costPerUseful !== null && input.pricing.hourlyValue !== null && input.pricing.hourlyValue > 0
       ? costPerUseful / input.pricing.hourlyValue * 60
       : null

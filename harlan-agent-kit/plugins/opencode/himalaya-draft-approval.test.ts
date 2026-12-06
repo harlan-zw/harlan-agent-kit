@@ -26,18 +26,26 @@ async function runBefore(provider: string, command: string): Promise<void> {
     let before: ((event: any) => Promise<void>) | undefined
     await (harlanHooks as any).setup({
       location: { directory: fixture },
-      tool: { hook: async (name: string, callback: (event: any) => Promise<void>) => {
-        if (name === 'execute.before')
-          before = callback
-      } },
+      tool: {
+        hook: async (name: string, callback: (event: any) => Promise<void>) => {
+          if (name === 'execute.before')
+            before = callback
+        },
+      },
     })
     if (!before)
       throw new Error('Provider did not register its shell hook')
-    await before({ tool: 'shell', input: { command }, sessionID: 'draft-fixture' })
+    await before({
+      tool: 'shell',
+      input: { command },
+      sessionID: 'draft-fixture',
+    })
     return
   }
 
-  const path = provider === 'codex' ? 'hooks/codex.json' : '.claude-plugin/plugin.json'
+  const path = provider === 'codex'
+    ? 'hooks/codex.json'
+    : '.claude-plugin/plugin.json'
   const manifest = JSON.parse(readFileSync(join(root, path), 'utf8')) as {
     hooks: { PreToolUse: { matcher: string, hooks: { command: string }[] }[] }
   }
@@ -45,9 +53,15 @@ async function runBefore(provider: string, command: string): Promise<void> {
     if (!new RegExp(group.matcher).test('Bash'))
       continue
     for (const hook of group.hooks) {
-      const result = spawnSync('bash', [hook.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, root)], {
+      const result = spawnSync('bash', [
+        hook.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, root),
+      ], {
         cwd: fixture,
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } }),
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { command },
+        }),
         encoding: 'utf8',
       })
       if (result.status !== 0)

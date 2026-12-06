@@ -24,7 +24,9 @@ export function normalizeTerminalExit(value: { exitCode?: unknown, signal?: unkn
     exit.code = Number(value.exitCode)
   if (Number.isSafeInteger(value.signal) && Number(value.signal) > 0 && Number(value.signal) <= 255)
     exit.signal = Number(value.signal)
-  return Object.keys(exit).length ? exit : undefined
+  return Object.keys(exit).length
+    ? exit
+    : undefined
 }
 export interface TerminalSession {
   id: string
@@ -218,7 +220,10 @@ function integer(value: unknown, min: number, max: number): value is number {
 }
 export function parseTerminalJson(input: string): TerminalResult<unknown> {
   try {
-    return { _tag: 'Ok', value: JSON.parse(input) }
+    return {
+      _tag: 'Ok',
+      value: JSON.parse(input),
+    }
   }
   catch (cause) {
     if (cause instanceof SyntaxError)
@@ -248,7 +253,9 @@ export function parseTerminalLaunch(
       requestId: value.requestId,
       projectId: value.projectId,
       provider: value.provider as TerminalProvider,
-      ...(value.initialPrompt === undefined ? {} : { initialPrompt: value.initialPrompt as string }),
+      ...(value.initialPrompt === undefined
+        ? {}
+        : { initialPrompt: value.initialPrompt as string }),
     },
   }
 }
@@ -258,12 +265,23 @@ export function parseTerminalStart(value: unknown): TerminalResult<{ _tag: 'Regu
     return launch
   if (!record(value))
     return { _tag: 'Err', reason: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { _tag: value.mode === 'Force' ? 'ManualOverride' : 'Regular', launch: launch.value } }
+  return {
+    _tag: 'Ok',
+    value: {
+      _tag: value.mode === 'Force'
+        ? 'ManualOverride'
+        : 'Regular',
+      launch: launch.value,
+    },
+  }
 }
 export function parseTerminalForce(value: unknown): TerminalResult<{ requestId: string }> {
   if (!record(value) || !text(value.requestId, 128) || /[\r\n]/.test(value.requestId))
     return { _tag: 'Err', reason: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { requestId: value.requestId } }
+  return {
+    _tag: 'Ok',
+    value: { requestId: value.requestId },
+  }
 }
 export function parseTerminalClientMessage(
   value: unknown,
@@ -285,14 +303,31 @@ export function parseTerminalClientMessage(
       },
     }
   }
-  if (value.type === 'AcquireWriter' || value.type === 'ReleaseWriter')
-    return { _tag: 'Ok', value: { type: value.type } }
-  if (value.type === 'RenewWriter' && text(value.lease, 128))
-    return { _tag: 'Ok', value: { type: 'RenewWriter', lease: value.lease } }
+  if (value.type === 'AcquireWriter' || value.type === 'ReleaseWriter') {
+    return {
+      _tag: 'Ok',
+      value: { type: value.type },
+    }
+  }
+  if (value.type === 'RenewWriter' && text(value.lease, 128)) {
+    return {
+      _tag: 'Ok',
+      value: { type: 'RenewWriter', lease: value.lease },
+    }
+  }
   if (value.type === 'History' && text(value.requestId, 128)
     && (value.snapshot === null || text(value.snapshot, 128))
     && (value.offset === null || integer(value.offset, 0, 1000)) && integer(value.limit, 1, 200)) {
-    return { _tag: 'Ok', value: { type: 'History', requestId: value.requestId, snapshot: value.snapshot, offset: value.offset, limit: value.limit } }
+    return {
+      _tag: 'Ok',
+      value: {
+        type: 'History',
+        requestId: value.requestId,
+        snapshot: value.snapshot,
+        offset: value.offset,
+        limit: value.limit,
+      },
+    }
   }
   if (
     value.type === 'Scrollback'
@@ -379,7 +414,10 @@ export function parseTerminalClientMessage(
       parsed.unshiftedCodepoint = event.unshiftedCodepoint as number
     if (event.utf8 !== undefined)
       parsed.utf8 = event.utf8 as string
-    return { _tag: 'Ok', value: { type: 'Key', ...authority, event: parsed } }
+    return {
+      _tag: 'Ok',
+      value: { type: 'Key', ...authority, event: parsed },
+    }
   }
   if (
     value.type === 'Mouse'

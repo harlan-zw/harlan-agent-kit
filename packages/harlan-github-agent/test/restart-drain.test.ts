@@ -52,7 +52,12 @@ function publishedReview(store: ReturnType<typeof openJournalStore>) {
   const pullRequest = pullRequestItem({ mergeState: 'clean' })
   store.syncRepositories([repository], '2026-11-24T01:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordObservation({ externalId: 'initial', observedAt: '2026-11-24T01:00:00.000Z', source: 'poll', subject: pullRequest })
+  store.recordObservation({
+    externalId: 'initial',
+    observedAt: '2026-11-24T01:00:00.000Z',
+    source: 'poll',
+    subject: pullRequest,
+  })
   const task = store.claimNextAdversarialReviewTask('reviewer', '2026-11-24T01:01:00.000Z', 60_000)!
   const run = {
     id: 'review-1',
@@ -88,7 +93,13 @@ function publishedReview(store: ReturnType<typeof openJournalStore>) {
   })
   if (staged._tag === 'Rejected')
     throw new Error(staged.reason)
-  expect(store.completeWorkerTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: '2026-11-24T01:01:20.000Z', evidence: run.id })).toBe(true)
+  expect(store.completeWorkerTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at: '2026-11-24T01:01:20.000Z',
+    evidence: run.id,
+  })).toBe(true)
   publishNext(store, '2026-11-24T01:01:30.000Z')
   const refresh = store.listReviewGateRefreshes().find(candidate => candidate.reviewRunId === run.id)
   if (refresh === undefined)
@@ -104,7 +115,9 @@ function publishedReview(store: ReturnType<typeof openJournalStore>) {
       expectedHeadSha: pullRequest.headSha,
       gates: gates(ci),
       body,
-      desiredOutcome: ci === 'Passed' ? 'READY' : 'PENDING',
+      desiredOutcome: ci === 'Passed'
+        ? 'READY'
+        : 'PENDING',
       ...reconciliation,
       at,
     })
@@ -131,7 +144,12 @@ function publishNext(store: ReturnType<typeof openJournalStore>, at: string) {
 }
 
 function requestRestart(store: ReturnType<typeof openJournalStore>, at: string) {
-  store.requestRestart({ id: 'restart', source: 'helper', operation: { _tag: 'Restart' }, at })
+  store.requestRestart({
+    id: 'restart',
+    source: 'helper',
+    operation: { _tag: 'Restart' },
+    at,
+  })
 }
 
 describe('restart drain', () => {
@@ -170,7 +188,12 @@ describe('restart drain', () => {
     expect(publishNext(store, '2026-11-24T01:40:01.000Z')).toBe(published)
     requestRestart(store, '2026-11-24T01:41:15.000Z')
 
-    expect(refreshGates({ ci: 'Passed', body: '### READY', reconciliationId: 'Missing:42', at: '2026-11-24T01:58:00.000Z' })).toBe(published)
+    expect(refreshGates({
+      ci: 'Passed',
+      body: '### READY',
+      reconciliationId: 'Missing:42',
+      at: '2026-11-24T01:58:00.000Z',
+    })).toBe(published)
     expect(store.prepareForRestart('2026-11-24T01:58:01.000Z')).toBe(true)
   })
 
@@ -197,7 +220,16 @@ describe('restart drain', () => {
     vi.useFakeTimers()
     const store = openStore(':memory:')
     const { refreshGates } = publishedReview(store)
-    store.requestRestart({ id: 'update', source: 'helper', operation: { _tag: 'Update', targetCommit: 'b'.repeat(40), preparation: 'Ready' }, at: '2026-11-24T01:41:15.000Z' })
+    store.requestRestart({
+      id: 'update',
+      source: 'helper',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'b'.repeat(40),
+        preparation: 'Ready',
+      },
+      at: '2026-11-24T01:41:15.000Z',
+    })
     const queued = refreshGates({ ci: 'Passed', body: '### READY', at: '2026-11-24T01:58:00.000Z' })
     let clock = new Date('2026-11-24T01:58:01.000Z')
     const claims: Array<ReturnType<typeof store.claimNextTerminalReviewStatus>> = []
@@ -205,7 +237,14 @@ describe('restart drain', () => {
       claims.push(store.claimNextTerminalReviewStatus('publisher', '2026-11-24T01:58:01.500Z', 60_000))
       return Promise.resolve(ok(undefined))
     })
-    const controller = createRestartController({ store, processId: 'old', now: () => clock, onActionRequired: vi.fn(), prepareUpdate, intervalMilliseconds: 1_000 })
+    const controller = createRestartController({
+      store,
+      processId: 'old',
+      now: () => clock,
+      onActionRequired: vi.fn(),
+      prepareUpdate,
+      intervalMilliseconds: 1_000,
+    })
 
     controller.start()
     await vi.advanceTimersByTimeAsync(1_000)

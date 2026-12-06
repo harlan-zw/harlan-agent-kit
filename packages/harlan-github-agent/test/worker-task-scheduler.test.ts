@@ -45,7 +45,9 @@ describe('agent task scheduler', () => {
 
   it('does not claim new work while agents are paused', async () => {
     const claim = vi.fn(() => null)
-    const worker = { run: vi.fn() }
+    const worker = {
+      run: vi.fn(),
+    }
     const scheduler = createWorkerTaskScheduler({
       canClaim: () => false,
       claim,
@@ -76,7 +78,12 @@ describe('agent task scheduler', () => {
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'review-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'review-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repositoryMapping(),
       pullRequest: pullRequestItem(),
@@ -126,7 +133,12 @@ describe('agent task scheduler', () => {
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'review-1', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'review-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repositoryMapping(),
       pullRequest: pullRequestItem(),
@@ -147,14 +159,18 @@ describe('agent task scheduler', () => {
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       onError: error => errors.push(error),
       permits: createAgentPermitPool(1),
-      worker: { run: () => Promise.reject(new Error('Codex process exited.')) },
+      worker: {
+        run: () => Promise.reject(new Error('Codex process exited.')),
+      },
       workerId: 'review-1',
     })
 
     await scheduler.runNow()
 
     expect(failures).toEqual(['Codex process exited.'])
-    expect(errors).toEqual([expect.objectContaining({ message: 'Codex process exited.' })])
+    expect(errors).toEqual([
+      expect.objectContaining({ message: 'Codex process exited.' }),
+    ])
     await scheduler.stop()
   })
 })

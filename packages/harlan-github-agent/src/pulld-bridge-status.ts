@@ -53,7 +53,11 @@ function parseProviders(raw: unknown): PulldBridgeProvider[] {
       kind: entry.kind.trim(),
       id: entry.id.trim(),
       ready: entry.ready,
-      ...(typeof entry.detail === 'string' && entry.detail.trim() ? { detail: entry.detail.trim().slice(0, 256) } : {}),
+      ...(typeof entry.detail === 'string' && entry.detail.trim()
+        ? {
+            detail: entry.detail.trim().slice(0, 256),
+          }
+        : {}),
     })
   }
   return items
@@ -175,7 +179,9 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
   }
   if (!response.body) {
     const text = await response.text()
-    return Buffer.byteLength(text, 'utf8') <= maxBytes ? text : null
+    return Buffer.byteLength(text, 'utf8') <= maxBytes
+      ? text
+      : null
   }
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
@@ -269,7 +275,12 @@ export function createPulldBridgeProbe(options: PulldBridgeProbeOptions): PulldB
           : error instanceof Error && error.message
             ? `Relay unreachable: ${error.message}`
             : 'Relay unreachable.'
-        return { _tag: 'Unavailable', relayUrl, reason, checkedAt }
+        return {
+          _tag: 'Unavailable',
+          relayUrl,
+          reason,
+          checkedAt,
+        }
       }
       finally {
         clearTimeout(timeout)
@@ -277,7 +288,9 @@ export function createPulldBridgeProbe(options: PulldBridgeProbeOptions): PulldB
     })().then((status) => {
       if (!stopped) {
         // Preserve previous checkedAt when telemetry is unchanged so dashboard SSE avoids redundant full-state broadcasts.
-        latest = latest !== undefined && sameBridgeState(latest, status) ? latest : status
+        latest = latest !== undefined && sameBridgeState(latest, status)
+          ? latest
+          : status
       }
       return latest ?? status
     }).finally(() => {

@@ -15,7 +15,10 @@ describe('dashboard password', () => {
     const path = join(directory, 'dashboard-password')
     await writeFile(path, `${'a'.repeat(48)}\n`, { mode: 0o600 })
 
-    expect(await loadDashboardPassword(path)).toEqual({ _tag: 'Ok', value: 'a'.repeat(48) })
+    expect(await loadDashboardPassword(path)).toEqual({
+      _tag: 'Ok',
+      value: 'a'.repeat(48),
+    })
   })
 
   it('rejects a short saved password', async () => {

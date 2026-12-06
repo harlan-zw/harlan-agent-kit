@@ -23,17 +23,26 @@ export function parseRunnerJobs(value: unknown, now: number): RunnerJobs {
     if (!record(runner))
       return { _tag: 'Unavailable' }
     // The private Hogwild feed wraps activity. Desktop status uses the raw publisher format.
-    const activity = record(runner.activity) ? runner.activity._tag : runner.activity
+    const activity = record(runner.activity)
+      ? runner.activity._tag
+      : runner.activity
     if (activity === 'Starting')
       continue
-    const job = record(runner.activity) ? runner.activity.job : runner.job
+    const job = record(runner.activity)
+      ? runner.activity.job
+      : runner.job
     if (activity !== 'Running' || !record(job) || typeof runner.name !== 'string'
       || typeof runner.repository !== 'string' || !/^[a-z0-9][a-z0-9-]*\/[\w.-]+$/i.test(runner.repository)
       || typeof job.name !== 'string' || job.name.length === 0 || !Number.isSafeInteger(job.startedAt)
       || Number(job.startedAt) < 0) {
       return { _tag: 'Unavailable' }
     }
-    jobs.push({ runner: runner.name, repository: runner.repository, name: job.name, startedAt: Number(job.startedAt) })
+    jobs.push({
+      runner: runner.name,
+      repository: runner.repository,
+      name: job.name,
+      startedAt: Number(job.startedAt),
+    })
   }
   return { _tag: 'Available', jobs }
 }

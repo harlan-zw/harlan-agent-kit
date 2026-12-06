@@ -62,7 +62,10 @@ function issueReference(value: unknown): IssueTriageReference | null {
   const record = value as Record<string, unknown>
   if (!Number.isInteger(record.number) || (record.number as number) < 1 || typeof record.reason !== 'string' || record.reason.trim() === '')
     return null
-  return { number: record.number as number, reason: record.reason.trim().replace(/\s+/gu, ' ') }
+  return {
+    number: record.number as number,
+    reason: record.reason.trim().replace(/\s+/gu, ' '),
+  }
 }
 
 /**
@@ -106,7 +109,9 @@ export function parseStoredIssueTriage(evidence: string | null | undefined): Iss
     return null
   if (duplicateIssue !== null && record._tag !== 'WAIT_TO_IMPLEMENT')
     return null
-  const rawPullRequests = record.relatedPullRequests === undefined ? [] : record.relatedPullRequests
+  const rawPullRequests = record.relatedPullRequests === undefined
+    ? []
+    : record.relatedPullRequests
   if (!Array.isArray(rawPullRequests) || rawPullRequests.length > 3)
     return null
   const relatedPullRequests: IssueTriageReference[] = []
@@ -117,7 +122,9 @@ export function parseStoredIssueTriage(evidence: string | null | undefined): Iss
     relatedPullRequests.push(reference)
   }
   // Evidence stored before the list existed carries none.
-  const rawAsk = record.ask === undefined ? [] : record.ask
+  const rawAsk = record.ask === undefined
+    ? []
+    : record.ask
   if (!Array.isArray(rawAsk) || rawAsk.some(item => typeof item !== 'string'))
     return null
   const ask = (rawAsk as string[]).map(item => cleanLine(item)).filter(item => item !== '').slice(0, MAXIMUM_ASKED_ITEMS)

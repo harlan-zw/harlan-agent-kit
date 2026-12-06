@@ -68,10 +68,18 @@ watch(() => row?.key, () => {
   chosen.value = undefined
 })
 
-const review = computed(() => row?._tag === 'Review' ? row.agent : undefined)
-const badge = computed(() => row === undefined ? undefined : historyRowBadge(row))
-const work = computed(() => row === undefined ? undefined : historyRowWork(row))
-const url = computed(() => row === undefined ? undefined : historyRowUrl(row, snapshot.value))
+const review = computed(() => row?._tag === 'Review'
+  ? row.agent
+  : undefined)
+const badge = computed(() => row === undefined
+  ? undefined
+  : historyRowBadge(row))
+const work = computed(() => row === undefined
+  ? undefined
+  : historyRowWork(row))
+const url = computed(() => row === undefined
+  ? undefined
+  : historyRowUrl(row, snapshot.value))
 const scoring = computed(() => {
   if (row === undefined)
     return undefined
@@ -142,16 +150,22 @@ const outcome = computed(() => {
   return routineRunPresentation(row.run).detail
 })
 
-const gates = computed(() => review.value === undefined ? [] : gateRows(review.value))
+const gates = computed(() => review.value === undefined
+  ? []
+  : gateRows(review.value))
 const findings = computed(() => review.value?.findings ?? [])
-const candidates = computed(() => row?._tag === 'Routine' ? row.run.candidates : [])
+const candidates = computed(() => row?._tag === 'Routine'
+  ? row.run.candidates
+  : [])
 
 const rerunKey = computed(() => review.value === undefined
   ? undefined
   : itemKey(review.value.repository, review.value.pullRequestNumber, review.value.revisionId))
 const rerunAllowed = computed(() => review.value !== undefined && canRerunReview(review.value, snapshot.value))
 const rerunning = computed(() => rerunKey.value !== undefined && rerunPending.value === rerunKey.value)
-const rerunError = computed(() => rerunKey.value === undefined ? undefined : rerunErrors.value[rerunKey.value])
+const rerunError = computed(() => rerunKey.value === undefined
+  ? undefined
+  : rerunErrors.value[rerunKey.value])
 
 const feedback = computed(() => review.value === undefined
   ? undefined
@@ -165,42 +179,95 @@ const details = computed<DetailItem[]>(() => {
     const comment = reviewCommentUrl(agent)
     return [
       { term: 'Agent', value: `${agent.provider} · ${agent.model} · ${agent.agentVersion}` },
-      ...(agent.reasoningEffort ? [{ term: 'Reasoning effort', value: agent.reasoningEffort }] : []),
-      { term: 'Review usage', value: agent.usage._tag === 'Unavailable' ? 'Unavailable' : reviewUsageLabel(agent.usage) },
+      ...(agent.reasoningEffort
+        ? [
+            { term: 'Reasoning effort', value: agent.reasoningEffort },
+          ]
+        : []),
+      {
+        term: 'Review usage',
+        value: agent.usage._tag === 'Unavailable'
+          ? 'Unavailable'
+          : reviewUsageLabel(agent.usage),
+      },
       { term: 'Session', value: agent.sessionId, mono: true },
-      { term: 'Head commit', value: agent.headSha.slice(0, 7), mono: true, href: agent.commitUrl },
+      {
+        term: 'Head commit',
+        value: agent.headSha.slice(0, 7),
+        mono: true,
+        href: agent.commitUrl,
+      },
       comment === undefined
         ? { term: 'Review comment', value: 'Not posted' }
         : { term: 'Review comment', value: 'Open the comment', href: comment },
-      { term: 'Finished', value: relativeTime(agent.completedAt) },
-      { term: 'Took', value: duration(agent.startedAt, agent.completedAt), mono: true },
+      {
+        term: 'Finished',
+        value: relativeTime(agent.completedAt),
+      },
+      {
+        term: 'Took',
+        value: duration(agent.startedAt, agent.completedAt),
+        mono: true,
+      },
     ]
   }
   if (row._tag === 'Task') {
     const { task } = row
     const items: DetailItem[] = [
-      { term: 'Repository', value: `${task.repository}#${taskNumber(task)}`, mono: true, href: taskSubjectUrl(task) },
+      {
+        term: 'Repository',
+        value: `${task.repository}#${taskNumber(task)}`,
+        mono: true,
+        href: taskSubjectUrl(task),
+      },
       { term: 'State', value: task.state._tag },
     ]
     if (taskProgressDetail(task) !== undefined)
       items.push({ term: 'Last phase', value: task.progress.label })
-    items.push({ term: 'Finished', value: relativeTime(task.updatedAt) })
+    items.push({
+      term: 'Finished',
+      value: relativeTime(task.updatedAt),
+    })
     items.push({ term: 'Task', value: task.id, mono: true })
     return items
   }
   if (row._tag === 'TriageSkip') {
     const { skip } = row
     return [
-      { term: 'Repository', value: `${skip.repository}#${skip.pullRequestNumber}`, mono: true, href: skip.url },
-      { term: 'Decided by', value: skip.decidedBy === 'rule' ? 'Path rule' : 'Classification' },
-      ...(skip.confidence === null ? [] : [{ term: 'Confidence', value: String(skip.confidence), mono: true }]),
-      { term: 'Finished', value: relativeTime(skip.decidedAt) },
+      {
+        term: 'Repository',
+        value: `${skip.repository}#${skip.pullRequestNumber}`,
+        mono: true,
+        href: skip.url,
+      },
+      {
+        term: 'Decided by',
+        value: skip.decidedBy === 'rule'
+          ? 'Path rule'
+          : 'Classification',
+      },
+      ...(skip.confidence === null
+        ? []
+        : [
+            {
+              term: 'Confidence',
+              value: String(skip.confidence),
+              mono: true,
+            },
+          ]),
+      {
+        term: 'Finished',
+        value: relativeTime(skip.decidedAt),
+      },
     ]
   }
   const { run } = row
   return [
     { term: 'Repository', value: run.repository, href: `https://github.com/${run.repository}` },
-    { term: 'Scheduled', value: relativeTime(run.scheduledFor) },
+    {
+      term: 'Scheduled',
+      value: relativeTime(run.scheduledFor),
+    },
     { term: 'Mode', value: run.mode },
     ...(run.agentSelection === undefined
       ? []
@@ -210,8 +277,17 @@ const details = computed<DetailItem[]>(() => {
           { term: 'Reasoning effort', value: run.agentSelection.reasoningEffort ?? 'Provider default' },
         ]),
     { term: 'Report', value: run.reportState ?? 'None' },
-    { term: ['Queued', 'Running'].includes(run.state._tag) ? 'Updated' : 'Finished', value: relativeTime(run.updatedAt) },
-    { term: 'Took', value: duration(run.createdAt, run.updatedAt), mono: true },
+    {
+      term: ['Queued', 'Running'].includes(run.state._tag)
+        ? 'Updated'
+        : 'Finished',
+      value: relativeTime(run.updatedAt),
+    },
+    {
+      term: 'Took',
+      value: duration(run.createdAt, run.updatedAt),
+      mono: true,
+    },
   ]
 })
 
@@ -220,7 +296,12 @@ function save(verdict: FeedbackVerdict): void {
     return
   const text = feedback.value.reason
   const input: AgentFeedbackInput = verdict === 'Useful'
-    ? { _tag: 'Useful', reason: text.length > 0 ? text : null }
+    ? {
+        _tag: 'Useful',
+        reason: text.length > 0
+          ? text
+          : null,
+      }
     : { _tag: verdict, reason: text }
   chosen.value = verdict
   void recordAgentFeedback(review.value.id, input)
@@ -233,7 +314,11 @@ function rerun(): void {
 
 function activityLine(item: AgentActivityItem): string {
   switch (item._tag) {
-    case 'Command': return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0 ? ` (exit ${item.exitCode})` : ''}${item.output.length > 0 ? `\n${item.output}` : ''}`
+    case 'Command': return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0
+      ? ` (exit ${item.exitCode})`
+      : ''}${item.output.length > 0
+      ? `\n${item.output}`
+      : ''}`
     case 'FileChange': return `edited ${item.changes.map(change => change.path).join(', ')}`
     case 'Progress': return item.text
     case 'Reasoning': return item.text

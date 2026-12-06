@@ -5,7 +5,14 @@ import { err, ok } from './result.ts'
 
 export function workflowRunSource(title: string): Extract<CompletionWorkflow['source'], { _tag: 'WorkflowRun' }> | null {
   const match = / \[take_ownership:([^:\s\]]+):push:([^:\s\]]+):([a-f0-9]{40})\]$/.exec(title)
-  return match === null ? null : { _tag: 'WorkflowRun', repository: match[1]!, branch: match[2]!, sha: match[3]! }
+  return match === null
+    ? null
+    : {
+        _tag: 'WorkflowRun',
+        repository: match[1]!,
+        branch: match[2]!,
+        sha: match[3]!,
+      }
 }
 
 /** Uses the mapped read credential. Smoke requests carry no GitHub credential. */
@@ -19,16 +26,42 @@ export function createCompletionSource(options: {
       const token = await options.tokens.getToken(repository.github, 'read', signal)
       if (token._tag === 'Err')
         return err(token.error.message)
-      const client = createAuthenticatedClient({ tokens: options.tokens, repository: repository.github, access: 'read', token: token.value.token, signal, userAgent: 'harlan-github-agent', ...(options.createClient === undefined ? {} : { createClient: options.createClient }) })
+      const client = createAuthenticatedClient({
+        tokens: options.tokens,
+        repository: repository.github,
+        access: 'read',
+        token: token.value.token,
+        signal,
+        userAgent: 'harlan-github-agent',
+        ...(options.createClient === undefined
+          ? {}
+          : { createClient: options.createClient }),
+      })
       const [owner = '', repo = ''] = repository.github.split('/')
-      const comparison = await client.rest.repos.compareCommits({ owner, repo, base, head, request: { signal, timeout: 30_000 } })
+      const comparison = await client.rest.repos.compareCommits({
+        owner,
+        repo,
+        base,
+        head,
+        request: { signal, timeout: 30_000 },
+      })
       return ok(comparison.data.status === 'ahead' || comparison.data.status === 'identical')
     },
     async workflows(repository, target, signal) {
       const token = await options.tokens.getToken(repository.github, 'checks_read', signal)
       if (token._tag === 'Err')
         return err(token.error.message)
-      const client = createAuthenticatedClient({ tokens: options.tokens, repository: repository.github, access: 'checks_read', token: token.value.token, signal, userAgent: 'harlan-github-agent', ...(options.createClient === undefined ? {} : { createClient: options.createClient }) })
+      const client = createAuthenticatedClient({
+        tokens: options.tokens,
+        repository: repository.github,
+        access: 'checks_read',
+        token: token.value.token,
+        signal,
+        userAgent: 'harlan-github-agent',
+        ...(options.createClient === undefined
+          ? {}
+          : { createClient: options.createClient }),
+      })
       const [owner = '', repo = ''] = repository.github.split('/')
       const request = {
         owner,
@@ -47,7 +80,11 @@ export function createCompletionSource(options: {
       const replacements = pushes.some(run => run.conclusion === 'cancelled')
         ? await client.paginate(client.rest.actions.listWorkflowRunsForRepo, { ...request, event: 'push', created: `>=${target.mergedAt}` })
         : []
-      for (const run of [...pushes, ...downstream, ...replacements]) {
+      for (const run of [
+        ...pushes,
+        ...downstream,
+        ...replacements,
+      ]) {
         let source: CompletionWorkflow['source']
         if (run.event === 'push') {
           source = { _tag: 'Push', sha: run.head_sha, branch: run.head_branch }
@@ -62,13 +99,25 @@ export function createCompletionSource(options: {
         else {
           continue
         }
-        workflows.push({ id: run.id, name: run.name ?? null, path: run.path, source, status: run.status, conclusion: run.conclusion, url: run.html_url })
+        workflows.push({
+          id: run.id,
+          name: run.name ?? null,
+          path: run.path,
+          source,
+          status: run.status,
+          conclusion: run.conclusion,
+          url: run.html_url,
+        })
       }
       return ok(workflows)
     },
     async smoke(url, signal) {
       // A redirect cannot prove this configured URL serves the deployed site.
-      const response = await options.fetch(url, { signal, redirect: 'manual', headers: { 'user-agent': 'harlan-github-agent' } })
+      const response = await options.fetch(url, {
+        signal,
+        redirect: 'manual',
+        headers: { 'user-agent': 'harlan-github-agent' },
+      })
       return ok(response)
     },
   }

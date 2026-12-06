@@ -26,15 +26,26 @@ export interface AgentEgress {
 
 /** Resolve once, reject every private answer, then connect to the approved numeric address. */
 export async function agentEgressAddress(hostname: string, resolve: (hostname: string) => Promise<LookupAddress[]> = hostname => lookup(hostname, { all: true, family: 4 })): Promise<string> {
-  const addresses = isIP(hostname) === 0 ? await resolve(hostname) : [{ address: hostname, family: isIP(hostname) }]
+  const addresses = isIP(hostname) === 0
+    ? await resolve(hostname)
+    : [
+        {
+          address: hostname,
+          family: isIP(hostname),
+        },
+      ]
   if (addresses.length === 0 || addresses.some(entry => !publicIPv4(entry.address)))
     throw new Error('The Agent egress destination must have only public IPv4 addresses.')
   return addresses[0]!.address
 }
 
 function destination(value: string, connectRequest: boolean): URL {
-  const url = new URL(connectRequest ? `http://${value}` : value)
-  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
+  const url = new URL(connectRequest
+    ? `http://${value}`
+    : value)
+  const port = Number(url.port || (url.protocol === 'https:'
+    ? 443
+    : 80))
   if (!['http:', 'https:'].includes(url.protocol) || url.username !== '' || url.password !== '' || ![80, 443].includes(port))
     throw new Error('The Agent egress destination must use public HTTP or HTTPS.')
   return url
@@ -51,7 +62,13 @@ export async function createAgentEgress(socketPath: string): Promise<AgentEgress
       const headers: IncomingHttpHeaders = { ...incoming.headers, host: target.host }
       delete headers['proxy-authorization']
       delete headers['proxy-connection']
-      const forwarded = request({ host: address, port: Number(target.port || 80), path: `${target.pathname}${target.search}`, method: incoming.method, headers }, (response) => {
+      const forwarded = request({
+        host: address,
+        port: Number(target.port || 80),
+        path: `${target.pathname}${target.search}`,
+        method: incoming.method,
+        headers,
+      }, (response) => {
         outgoing.writeHead(response.statusCode ?? 502, response.headers)
         response.pipe(outgoing)
       })
@@ -77,7 +94,10 @@ export async function createAgentEgress(socketPath: string): Promise<AgentEgress
     void (async () => {
       const target = destination(incoming.url ?? '', true)
       const address = await agentEgressAddress(target.hostname)
-      const upstream = connect({ host: address, port: Number(target.port || 80) })
+      const upstream = connect({
+        host: address,
+        port: Number(target.port || 80),
+      })
       upstream.once('connect', () => {
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
         if (head.length > 0)
@@ -98,7 +118,9 @@ export async function createAgentEgress(socketPath: string): Promise<AgentEgress
     close: () => new Promise((resolve, reject) => {
       for (const socket of sockets)
         socket.destroy()
-      server.close(error => error ? reject(error) : resolve())
+      server.close(error => error
+        ? reject(error)
+        : resolve())
     }),
   }
 }

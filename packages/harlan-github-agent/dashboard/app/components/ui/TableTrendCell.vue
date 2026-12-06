@@ -24,7 +24,11 @@ const percent = computed(() => {
   return calcTrendPercent(current, previous, inverted)
 })
 
-const alignClass = computed(() => align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : 'justify-start')
+const alignClass = computed(() => align === 'right'
+  ? 'justify-end'
+  : align === 'center'
+    ? 'justify-center'
+    : 'justify-start')
 </script>
 
 <template>

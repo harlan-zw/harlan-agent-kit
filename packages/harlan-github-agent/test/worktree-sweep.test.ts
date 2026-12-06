@@ -16,9 +16,22 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+    },
   }).trim()
 }
 
@@ -42,7 +55,10 @@ function createCheckout(): { checkout: string, baseSha: string } {
   writeFileSync(join(checkout, '.gitignore'), 'node_modules\n')
   git(checkout, 'add', '--all')
   git(checkout, 'commit', '-m', 'initial')
-  return { checkout, baseSha: git(checkout, 'rev-parse', 'HEAD') }
+  return {
+    checkout,
+    baseSha: git(checkout, 'rev-parse', 'HEAD'),
+  }
 }
 
 function branches(checkout: string): string[] {
@@ -59,35 +75,64 @@ function branches(checkout: string): string[] {
 describe('agent worktree branch', () => {
   it('gives one lease its own branch, so a fenced out lease never shares a worktree', () => {
     const label = 'review-24-abcdef012345'
-    const first = agentWorktreeBranch(label, { taskId: 'a'.repeat(64), fence: 1 })
-    const second = agentWorktreeBranch(label, { taskId: 'a'.repeat(64), fence: 2 })
+    const first = agentWorktreeBranch(label, {
+      taskId: 'a'.repeat(64),
+      fence: 1,
+    })
+    const second = agentWorktreeBranch(label, {
+      taskId: 'a'.repeat(64),
+      fence: 2,
+    })
 
     expect(first).not.toBe(second)
     expect(first.startsWith('harlan-agent/')).toBe(true)
-    expect(first.endsWith(agentWorktreeLeaseKey({ taskId: 'a'.repeat(64), fence: 1 }))).toBe(true)
+    expect(first.endsWith(agentWorktreeLeaseKey({
+      taskId: 'a'.repeat(64),
+      fence: 1,
+    }))).toBe(true)
   })
 })
 
 describe('agent worktree sweep', () => {
   it('removes a worktree no live lease uses and keeps the live one', async () => {
     const { checkout, baseSha } = createCheckout()
-    const live = agentWorktreeBranch('review-24-abcdef012345', { taskId: 'a'.repeat(64), fence: 2 })
-    const abandoned = agentWorktreeBranch('review-24-abcdef012345', { taskId: 'a'.repeat(64), fence: 1 })
+    const live = agentWorktreeBranch('review-24-abcdef012345', {
+      taskId: 'a'.repeat(64),
+      fence: 2,
+    })
+    const abandoned = agentWorktreeBranch('review-24-abcdef012345', {
+      taskId: 'a'.repeat(64),
+      fence: 1,
+    })
     wt(checkout, 'switch', '--create', abandoned, '--base', baseSha, '--yes')
     wt(checkout, 'switch', '--create', live, '--base', baseSha, '--yes')
 
     const swept = await sweepAgentWorktrees({
       checkout,
-      readLiveLeaseKeys: () => new Set([agentWorktreeLeaseKey({ taskId: 'a'.repeat(64), fence: 2 })]),
+      readLiveLeaseKeys: () => new Set([
+        agentWorktreeLeaseKey({
+          taskId: 'a'.repeat(64),
+          fence: 2,
+        }),
+      ]),
     }, new AbortController().signal)
 
-    expect(swept).toEqual({ _tag: 'Ok', value: { removed: [abandoned], failures: [] } })
+    expect(swept).toEqual({
+      _tag: 'Ok',
+      value: {
+        removed: [abandoned],
+        failures: [],
+      },
+    })
     expect(branches(checkout)).toEqual(['main', live].sort())
   })
 
   it('removes a worktree holding agent edits and ignored build output', async () => {
     const { checkout, baseSha } = createCheckout()
-    const abandoned = agentWorktreeBranch('issue-12-abcdef012345', { taskId: 'b'.repeat(64), fence: 1 })
+    const abandoned = agentWorktreeBranch('issue-12-abcdef012345', {
+      taskId: 'b'.repeat(64),
+      fence: 1,
+    })
     wt(checkout, 'switch', '--create', abandoned, '--base', baseSha, '--yes')
     const worktreePath = `${checkout}.${abandoned.replaceAll('/', '-').replaceAll('.', '-')}`
     writeFileSync(join(worktreePath, 'file.ts'), 'export const value = 2\n')
@@ -100,7 +145,13 @@ describe('agent worktree sweep', () => {
       readLiveLeaseKeys: () => new Set<string>(),
     }, new AbortController().signal)
 
-    expect(swept).toEqual({ _tag: 'Ok', value: { removed: [abandoned], failures: [] } })
+    expect(swept).toEqual({
+      _tag: 'Ok',
+      value: {
+        removed: [abandoned],
+        failures: [],
+      },
+    })
     expect(branches(checkout)).toEqual(['main'])
   })
 
@@ -114,7 +165,13 @@ describe('agent worktree sweep', () => {
       readLiveLeaseKeys: () => new Set<string>(),
     }, new AbortController().signal)
 
-    expect(swept).toEqual({ _tag: 'Ok', value: { removed: [legacy], failures: [] } })
+    expect(swept).toEqual({
+      _tag: 'Ok',
+      value: {
+        removed: [legacy],
+        failures: [],
+      },
+    })
     expect(branches(checkout)).toEqual(['main'])
   })
 
@@ -127,7 +184,10 @@ describe('agent worktree sweep', () => {
       readLiveLeaseKeys: () => new Set<string>(),
     }, new AbortController().signal)
 
-    expect(swept).toEqual({ _tag: 'Ok', value: { removed: [], failures: [] } })
+    expect(swept).toEqual({
+      _tag: 'Ok',
+      value: { removed: [], failures: [] },
+    })
     expect(branches(checkout)).toEqual(['feat/harlan-work', 'main'])
   })
 
@@ -154,16 +214,31 @@ describe('active task leases', () => {
   it('keeps a Running Routine worktree live', () => {
     const store = openJournalStore(':memory:')
     stores.push(store)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 9 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 9 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T00:01:00.000Z',
     })
     if (routine === undefined)
       throw new Error('Expected a stored Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-13T09:00:00.000Z', specSha: routine.specSha, at: '2026-08-13T09:00:01.000Z' })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-13T09:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-13T09:00:01.000Z',
+    })
     const claimed = store.claimNextRoutineRun('routine-1', '2026-08-13T09:00:02.000Z', 60_000)
     if (claimed === null)
       throw new Error('Expected a claimed Routine run.')
@@ -174,7 +249,9 @@ describe('active task leases', () => {
   it('keeps a queued task live, so a sweep never takes the worktree it will claim', () => {
     const store = openJournalStore(':memory:')
     stores.push(store)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'sweep-queued',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -188,7 +265,9 @@ describe('active task leases', () => {
   it('keeps a claimed task live and drops it once the task completes', () => {
     const store = openJournalStore(':memory:')
     stores.push(store)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'sweep-1',
       observedAt: '2026-08-13T01:00:00.000Z',

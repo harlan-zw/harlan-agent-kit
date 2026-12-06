@@ -104,7 +104,10 @@ function triageTask(evidence: Record<string, unknown>, overrides: Partial<Dashbo
     repository: 'unjs/unhead',
     issueNumber: 1112,
     revisionId: 'rev-i',
-    state: { _tag: 'Completed', evidence: JSON.stringify(evidence) },
+    state: {
+      _tag: 'Completed',
+      evidence: JSON.stringify(evidence),
+    },
     updatedAt: '2026-08-14T11:30:00.000Z',
     progress: { percent: 100, label: 'Triage complete' },
     ...overrides,
@@ -291,7 +294,14 @@ describe('graceful snapshot derivation', () => {
     const dismissalReview = reviewAgent({
       pullRequestNumber: 12,
       outcome: { _tag: 'Blocked' },
-      findings: [{ _tag: 'Open', summary: 'Wrong premise.', nextAction: 'Dismiss.', resolution: 'Dismissal' }],
+      findings: [
+        {
+          _tag: 'Open',
+          summary: 'Wrong premise.',
+          nextAction: 'Dismiss.',
+          resolution: 'Dismissal',
+        },
+      ],
     })
     const pendingReview = reviewAgent({
       pullRequestNumber: 13,
@@ -313,8 +323,16 @@ describe('graceful snapshot derivation', () => {
     })
 
     const snapshot = dashboardSnapshot({
-      repositories: [repo()],
-      agents: [containedReview, delicateReview, dismissalReview, pendingReview, failingCiReview],
+      repositories: [
+        repo(),
+      ],
+      agents: [
+        containedReview,
+        delicateReview,
+        dismissalReview,
+        pendingReview,
+        failingCiReview,
+      ],
     })
 
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)?.face).toBe('Fast · V80')
@@ -327,7 +345,9 @@ describe('graceful snapshot derivation', () => {
 
   it('derives issue faces from completed issue_triage tasks and inverts difficulty to Ease', () => {
     const snapshot = dashboardSnapshot({
-      repositories: [repo({ github: 'unjs/unhead', preset: 'strict' }) as RepositoryStatus],
+      repositories: [
+        repo({ github: 'unjs/unhead', preset: 'strict' }) as RepositoryStatus,
+      ],
       tasks: [
         triageTask({
           _tag: 'READY_TO_IMPLEMENT',
@@ -379,11 +399,18 @@ describe('graceful snapshot derivation', () => {
     const review = reviewAgent({
       direction: { _tag: 'Aligned', score: 92, reason: 'High value.' },
     })
-    const snapshot = dashboardSnapshot({ agents: [review] })
+    const snapshot = dashboardSnapshot({
+      agents: [review],
+    })
     const doneCard = {
       _tag: 'Done' as const,
       key: review.id,
-      record: { _tag: 'Review' as const, key: review.id, at: review.completedAt, agent: review },
+      record: {
+        _tag: 'Review' as const,
+        key: review.id,
+        at: review.completedAt,
+        agent: review,
+      },
     }
 
     expect(deriveBoardCardScoringFace(doneCard, snapshot)).toBeUndefined()
@@ -402,14 +429,24 @@ describe('graceful snapshot derivation', () => {
       },
     })
     const openPr = {
-      ...pullRequestItem({ repository: 'harlan-zw/nuxt-seo', number: 412, headSha: review.headSha, mergeState: 'clean' }),
+      ...pullRequestItem({
+        repository: 'harlan-zw/nuxt-seo',
+        number: 412,
+        headSha: review.headSha,
+        mergeState: 'clean',
+      }),
       revisionId: review.revisionId,
       observedAt: '2026-08-14T11:00:00.000Z',
       dismissed: false,
       approval: { _tag: 'NotRequired' as const },
     }
     const conflictingPr = {
-      ...pullRequestItem({ repository: 'harlan-zw/nuxt-seo', number: 413, headSha: review.headSha, mergeState: 'conflicting' }),
+      ...pullRequestItem({
+        repository: 'harlan-zw/nuxt-seo',
+        number: 413,
+        headSha: review.headSha,
+        mergeState: 'conflicting',
+      }),
       revisionId: 'rev-conflict',
       observedAt: '2026-08-14T11:00:00.000Z',
       dismissed: false,
@@ -430,15 +467,17 @@ describe('graceful snapshot derivation', () => {
     const snapshot = dashboardSnapshot({
       agents: [review, conflictingReview],
       items: [openPr, conflictingPr, openIssue],
-      tasks: [triageTask({
-        _tag: 'NEEDS_INFO',
-        impact: 3,
-        difficulty: 3,
-        hasReproduction: false,
-        needsCodebaseReview: false,
-        summary: 'Missing repro.',
-        nextAction: 'Ask for repro.',
-      })],
+      tasks: [
+        triageTask({
+          _tag: 'NEEDS_INFO',
+          impact: 3,
+          difficulty: 3,
+          hasReproduction: false,
+          needsCodebaseReview: false,
+          summary: 'Missing repro.',
+          nextAction: 'Ask for repro.',
+        }),
+      ],
     })
 
     expect(deriveItemScoringFace(openPr, snapshot)?.face).toBe('Fast · V80')
@@ -451,11 +490,26 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
   it('breaks ties strictly by Value, then FleetPriority, then Ease, keeping unscored items after scored ones', () => {
     const entries = [
       { id: 'unscored-a', key: undefined },
-      { id: 'rapid-v80-e5', key: { value: 80 as const, fleetPriority: 1, ease: 5 as const } },
-      { id: 'strict-v80-e4', key: { value: 80 as const, fleetPriority: 3, ease: 4 as const } },
-      { id: 'balanced-v80-e2', key: { value: 80 as const, fleetPriority: 4, ease: 2 as const } },
-      { id: 'balanced-v80-e4', key: { value: 80 as const, fleetPriority: 4, ease: 4 as const } },
-      { id: 'rapid-v100-e1', key: { value: 100 as const, fleetPriority: 1, ease: 1 as const } },
+      {
+        id: 'rapid-v80-e5',
+        key: { value: 80 as const, fleetPriority: 1, ease: 5 as const },
+      },
+      {
+        id: 'strict-v80-e4',
+        key: { value: 80 as const, fleetPriority: 3, ease: 4 as const },
+      },
+      {
+        id: 'balanced-v80-e2',
+        key: { value: 80 as const, fleetPriority: 4, ease: 2 as const },
+      },
+      {
+        id: 'balanced-v80-e4',
+        key: { value: 80 as const, fleetPriority: 4, ease: 4 as const },
+      },
+      {
+        id: 'rapid-v100-e1',
+        key: { value: 100 as const, fleetPriority: 1, ease: 1 as const },
+      },
       { id: 'unscored-b', key: undefined },
     ]
 
@@ -505,14 +559,34 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
         }),
       ],
       queue: [
-        queueEntry({ position: 1, repository: 'harlan-zw/harlanzw.com', number: 1, revisionId: 'r1', headSha: 'sha1' }),
-        queueEntry({ position: 2, repository: 'harlan-zw/pulld', number: 2, revisionId: 'r2', headSha: 'sha2' }),
-        queueEntry({ position: 3, repository: 'harlan-zw/gscdump.com', number: 3, revisionId: 'r3', headSha: 'sha3' }),
+        queueEntry({
+          position: 1,
+          repository: 'harlan-zw/harlanzw.com',
+          number: 1,
+          revisionId: 'r1',
+          headSha: 'sha1',
+        }),
+        queueEntry({
+          position: 2,
+          repository: 'harlan-zw/pulld',
+          number: 2,
+          revisionId: 'r2',
+          headSha: 'sha2',
+        }),
+        queueEntry({
+          position: 3,
+          repository: 'harlan-zw/gscdump.com',
+          number: 3,
+          revisionId: 'r3',
+          headSha: 'sha3',
+        }),
       ],
     })
 
     const columns = boardColumns(snapshot)
-    expect(columns.needsYou.map(card => card._tag === 'NeedsYou' ? card.entry.repository : '')).toEqual([
+    expect(columns.needsYou.map(card => card._tag === 'NeedsYou'
+      ? card.entry.repository
+      : '')).toEqual([
       'harlan-zw/gscdump.com',
       'harlan-zw/pulld',
       'harlan-zw/harlanzw.com',

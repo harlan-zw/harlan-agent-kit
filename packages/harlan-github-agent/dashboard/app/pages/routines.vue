@@ -14,8 +14,19 @@ const route = useRoute()
 const router = useRouter()
 function queryFilter(key: string) {
   return computed({
-    get: () => typeof route.query[key] === 'string' ? route.query[key] as string : 'all',
-    set: (value: string) => { void router.replace({ query: { ...route.query, [key]: value === 'all' ? undefined : value } }) },
+    get: () => typeof route.query[key] === 'string'
+      ? route.query[key] as string
+      : 'all',
+    set: (value: string) => {
+      void router.replace({
+        query: {
+          ...route.query,
+          [key]: value === 'all'
+            ? undefined
+            : value,
+        },
+      })
+    },
   })
 }
 const repositoryFilter = queryFilter('repository')
@@ -23,10 +34,41 @@ const routineFilter = queryFilter('routine')
 const resultFilter = queryFilter('result')
 const filters = computed(() => ({ repository: repositoryFilter.value, routine: routineFilter.value, result: resultFilter.value }))
 const filtered = computed(() => Object.values(filters.value).some(value => value !== 'all'))
-const repositories = computed(() => [{ label: 'All repositories', value: 'all' }, ...[...new Set(snapshot.value.routines.map(routine => routine.repository))].sort().map(value => ({ label: value, value }))])
-const routineNames = computed(() => [{ label: 'All Routines', value: 'all' }, ...[...new Set(snapshot.value.routines.map(routine => routine.name))].sort().map(value => ({ label: value, value }))])
-const results = ['Clear', 'Action required', 'Blocked', 'Failed', 'Completed', 'Queued', 'Running', 'Skipped', 'Superseded']
-const historyLink = computed(() => ({ path: '/history', query: { work: 'routine_scan', repository: filters.value.repository === 'all' ? undefined : filters.value.repository, routine: filters.value.routine === 'all' ? undefined : filters.value.routine } }))
+const repositories = computed(() => [
+  { label: 'All repositories', value: 'all' },
+  ...[
+    ...new Set(snapshot.value.routines.map(routine => routine.repository)),
+  ].sort().map(value => ({ label: value, value })),
+])
+const routineNames = computed(() => [
+  { label: 'All Routines', value: 'all' },
+  ...[
+    ...new Set(snapshot.value.routines.map(routine => routine.name)),
+  ].sort().map(value => ({ label: value, value })),
+])
+const results = [
+  'Clear',
+  'Action required',
+  'Blocked',
+  'Failed',
+  'Completed',
+  'Queued',
+  'Running',
+  'Skipped',
+  'Superseded',
+]
+const historyLink = computed(() => ({
+  path: '/history',
+  query: {
+    work: 'routine_scan',
+    repository: filters.value.repository === 'all'
+      ? undefined
+      : filters.value.repository,
+    routine: filters.value.routine === 'all'
+      ? undefined
+      : filters.value.routine,
+  },
+}))
 function clearFilters(): void {
   void router.replace({ query: {} })
 }
@@ -35,18 +77,29 @@ const minute = computed(() => Math.floor(now.value.getTime() / 60_000))
 const rows = computed(() => filterRoutineRows(routineRows(snapshot.value.routines, snapshot.value.routineRuns, new Date(minute.value * 60_000)), filters.value))
 const matchingRuns = computed(() => filterRoutineRuns(snapshot.value.routineRuns, filters.value))
 const runs = computed(() => recentRoutineRuns(matchingRuns.value))
-const blocks = computed(() => controlsUnavailable.value ? [] : routineQueueBlocks(snapshot.value, matchingRuns.value, now.value))
+const blocks = computed(() => controlsUnavailable.value
+  ? []
+  : routineQueueBlocks(snapshot.value, matchingRuns.value, now.value))
 const attention = computed(() => rows.value.filter(row => row.resultRun && (row.resultTone === 'warning' || row.resultTone === 'error'))
   .sort((left, right) => Number(right.resultLabel === 'Blocked' || right.resultTone === 'error') - Number(left.resultLabel === 'Blocked' || left.resultTone === 'error')))
 const allAttention = ref(false)
-const visibleAttention = computed(() => allAttention.value ? attention.value : attention.value.slice(0, 6))
+const visibleAttention = computed(() => allAttention.value
+  ? attention.value
+  : attention.value.slice(0, 6))
 const selectedRunId = ref<string>()
 const evidenceOpen = ref(false)
 const runOpen = ref(false)
 const chosenRoutine = ref<(typeof rows.value)[number]['routine']>()
 const selectedRun = computed<HistoryRow | undefined>(() => {
   const run = snapshot.value.routineRuns.find(run => run.id === selectedRunId.value)
-  return run === undefined ? undefined : { _tag: 'Routine', key: run.id, at: run.updatedAt, run }
+  return run === undefined
+    ? undefined
+    : {
+        _tag: 'Routine',
+        key: run.id,
+        at: run.updatedAt,
+        run,
+      }
 })
 
 function showRun(id: string): void {
@@ -59,14 +112,21 @@ function chooseRun(routine: (typeof rows.value)[number]['routine']): void {
   runOpen.value = true
 }
 
-const absolute = new Intl.DateTimeFormat('en', { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const absolute = new Intl.DateTimeFormat('en', {
+  weekday: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
 function at(iso: string): string {
   return absolute.format(new Date(iso))
 }
 
 usePageTitle('Routines')
 useHead({
-  meta: [{ name: 'description', content: 'Scheduled checks, soonest first, and what the last runs found.' }],
+  meta: [
+    { name: 'description', content: 'Scheduled checks, soonest first, and what the last runs found.' },
+  ],
 })
 </script>
 

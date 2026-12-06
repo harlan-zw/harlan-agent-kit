@@ -43,5 +43,10 @@ export function encodeKey(terminal: GhosttyTerminal, encoder: KeyEncoder, event:
 export function encodeTextCommit(terminal: GhosttyTerminal, encoder: KeyEncoder, text: string): Uint8Array {
   if (text.length === 0)
     return new Uint8Array()
-  return encodeKey(terminal, encoder, { action: KeyAction.PRESS, key: Key.ENTER, mods: Mods.NONE, utf8: text })
+  return encodeKey(terminal, encoder, {
+    action: KeyAction.PRESS,
+    key: Key.ENTER,
+    mods: Mods.NONE,
+    utf8: text,
+  })
 }

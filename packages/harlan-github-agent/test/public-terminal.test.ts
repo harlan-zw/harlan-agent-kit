@@ -10,7 +10,12 @@ import { createBrowserAuthorities } from '../src/browser-auth-authorities.ts'
 import { openBrowserAuthStore } from '../src/browser-auth-store.ts'
 import { createTerminalServer } from '../src/terminal.ts'
 
-vi.mock('../src/terminal-helper-client.ts', () => ({ connectTerminalHelper: () => ({ close() {}, send: () => true }) }))
+vi.mock('../src/terminal-helper-client.ts', () => ({
+  connectTerminalHelper: () => ({
+    close() {},
+    send: () => true,
+  }),
+}))
 
 it('authenticates public terminal HTTP and upgrades only with the public browser session', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'public-terminal-'))
@@ -19,11 +24,42 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
   const path = join(directory, createHash('sha256').update(publicOrigin).digest('hex'))
   await mkdir(path, { mode: 0o700 })
   const store = openBrowserAuthStore(join(path, 'auth.sqlite'))
-  store.addCredential({ id: 'key', label: 'Passkey', created: 1, credential: { id: 'key', publicKey: new Uint8Array([1]), counter: 0 } })
+  store.addCredential({
+    id: 'key',
+    label: 'Passkey',
+    created: 1,
+    credential: {
+      id: 'key',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
+  })
   store.close()
-  const auth = createBrowserAuthorities({ directory, origin, publicOrigin, publicTerminalHost: true, privateTerminalHost: true, now: Date.now })
+  const auth = createBrowserAuthorities({
+    directory,
+    origin,
+    publicOrigin,
+    publicTerminalHost: true,
+    privateTerminalHost: true,
+    now: Date.now,
+  })
   let running = false
-  const api = createTerminalServer({ manager: { capabilities: () => ({ hostLabel: 'Hogwild' }), intent: () => running ? { session: { state: 'Running' } } : undefined } as never, origin, authorize: () => true, browserAuth: auth.private, publicBrowserAuth: auth.public!, now: Date.now, log: () => {} })
+  const api = createTerminalServer({
+    manager: {
+      capabilities: () => ({ hostLabel: 'Hogwild' }),
+      intent: () => running
+        ? {
+            session: { state: 'Running' },
+          }
+        : undefined,
+    } as never,
+    origin,
+    authorize: () => true,
+    browserAuth: auth.private,
+    publicBrowserAuth: auth.public!,
+    now: Date.now,
+    log: () => {},
+  })
   await new Promise<void>(resolve => api.server.listen(0, '127.0.0.1', resolve))
   const address = api.server.address()
   if (!address || typeof address === 'string')
@@ -52,29 +88,54 @@ it('authenticates public terminal HTTP and upgrades only with the public browser
     socket.once('connect', () => socket.write(`GET /api/terminal/sessions/${'a'.repeat(24)}/stream HTTP/1.1\r\nHost: private.example.com\r\nOrigin: ${requestOrigin}\r\nX-Harlan-Agent-Ingress: public\r\nCookie: ${cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`))
   })
   try {
-    const session = await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/session`, { headers: { host: 'agent.example.com' } }))
-    expect(await session!.json()).toMatchObject({ surface: { _tag: 'TerminalHost' } })
-    expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie } })).status).toBe(200)
-    for (const credential of ['', privateCookie, legacyCookie])
-      expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie: credential } })).status).toBe(401)
-    const legacySession = await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/session`, { headers: { host: 'agent.example.com', cookie: legacyCookie } }))
+    const session = await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/session`, {
+      headers: { host: 'agent.example.com' },
+    }))
+    expect(await session!.json()).toMatchObject({
+      surface: { _tag: 'TerminalHost' },
+    })
+    expect((await fetch(`${url}/api/terminal/capabilities`, {
+      headers: { ...headers, cookie },
+    })).status).toBe(200)
+    for (const credential of ['', privateCookie, legacyCookie]) {
+      expect((await fetch(`${url}/api/terminal/capabilities`, {
+        headers: { ...headers, cookie: credential },
+      })).status).toBe(401)
+    }
+    const legacySession = await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/session`, {
+      headers: { host: 'agent.example.com', cookie: legacyCookie },
+    }))
     expect(await legacySession!.json()).toMatchObject({ authenticated: false })
-    expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie, origin: 'https://evil.example.com' } })).status).toBe(403)
-    expect((await fetch(`${url}/api/terminal/sessions`, { method: 'POST', headers: { ...headers, cookie }, body: '{}' })).status).toBe(403)
+    expect((await fetch(`${url}/api/terminal/capabilities`, {
+      headers: { ...headers, cookie, origin: 'https://evil.example.com' },
+    })).status).toBe(403)
+    expect((await fetch(`${url}/api/terminal/sessions`, {
+      method: 'POST',
+      headers: { ...headers, cookie },
+      body: '{}',
+    })).status).toBe(403)
     expect(await upgrade(cookie)).toContain('409 Conflict')
     expect(await upgrade(privateCookie)).toContain('403 Forbidden')
     expect(await upgrade(legacyCookie)).toContain('403 Forbidden')
     expect(await upgrade(cookie, 'https://evil.example.com')).toContain('403 Forbidden')
     running = true
-    const websocket = new WebSocket(`ws://127.0.0.1:${address.port}/api/terminal/sessions/${'a'.repeat(24)}/stream`, { headers: { ...headers, origin, cookie } })
+    const websocket = new WebSocket(`ws://127.0.0.1:${address.port}/api/terminal/sessions/${'a'.repeat(24)}/stream`, {
+      headers: { ...headers, origin, cookie },
+    })
     await new Promise<void>((resolve, reject) => {
       websocket.once('open', resolve)
       websocket.once('error', reject)
     })
     const revoked = new Promise<number>(resolve => websocket.once('close', code => resolve(code)))
-    await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/logout`, { method: 'POST', headers: { host: 'agent.example.com', origin: publicOrigin, cookie }, body: '{}' }))
+    await auth.public!.handle(new Request(`${publicOrigin}/api/browser-auth/logout`, {
+      method: 'POST',
+      headers: { host: 'agent.example.com', origin: publicOrigin, cookie },
+      body: '{}',
+    }))
     expect(await revoked).toBe(1008)
-    expect((await fetch(`${url}/api/terminal/capabilities`, { headers: { ...headers, cookie } })).status).toBe(401)
+    expect((await fetch(`${url}/api/terminal/capabilities`, {
+      headers: { ...headers, cookie },
+    })).status).toBe(401)
     expect(await upgrade(cookie)).toContain('403 Forbidden')
   }
   finally {

@@ -29,58 +29,68 @@ function parse(extra = ''): ReturnType<typeof parseConfigText> {
 
 describe('which triggers one machine answers', () => {
   const routineSnapshot = dashboardSnapshot({
-    routines: [{
-      id: 'harlan-zw/example:sentry-checkin',
-      repository: 'harlan-zw/example',
-      name: 'sentry-checkin',
-      crons: ['0 7 * * *'],
-      timeZone: 'Australia/Melbourne',
-      mode: 'report',
-      enabled: true,
-      specSha: 'abc123',
-      lastRunAt: '2026-08-28T21:00:00.000Z',
-      trackingIssueNumber: 42,
-      updatedAt: '2026-08-28T21:01:00.000Z',
-    }],
-    routineRuns: [{
-      id: 'routine-run-1',
-      routineId: 'harlan-zw/example:sentry-checkin',
-      repository: 'harlan-zw/example',
-      name: 'sentry-checkin',
-      scheduledFor: '2026-08-28T21:00:00.000Z',
-      specSha: 'abc123',
-      mode: 'report',
-      state: { _tag: 'Completed', evidence: 'No open Sentry issues.' },
-      fence: 1,
-      attempts: 1,
-      progress: { percent: 85, label: 'Preparing the Routine result' },
-      usage: { _tag: 'Unavailable' },
-      candidates: [],
-      activity: [],
-      reportState: null,
-      report: null,
-      createdAt: '2026-08-28T21:00:00.000Z',
-      updatedAt: '2026-08-28T21:01:00.000Z',
-    }],
+    routines: [
+      {
+        id: 'harlan-zw/example:sentry-checkin',
+        repository: 'harlan-zw/example',
+        name: 'sentry-checkin',
+        crons: ['0 7 * * *'],
+        timeZone: 'Australia/Melbourne',
+        mode: 'report',
+        enabled: true,
+        specSha: 'abc123',
+        lastRunAt: '2026-08-28T21:00:00.000Z',
+        trackingIssueNumber: 42,
+        updatedAt: '2026-08-28T21:01:00.000Z',
+      },
+    ],
+    routineRuns: [
+      {
+        id: 'routine-run-1',
+        routineId: 'harlan-zw/example:sentry-checkin',
+        repository: 'harlan-zw/example',
+        name: 'sentry-checkin',
+        scheduledFor: '2026-08-28T21:00:00.000Z',
+        specSha: 'abc123',
+        mode: 'report',
+        state: { _tag: 'Completed', evidence: 'No open Sentry issues.' },
+        fence: 1,
+        attempts: 1,
+        progress: { percent: 85, label: 'Preparing the Routine result' },
+        usage: { _tag: 'Unavailable' },
+        candidates: [],
+        activity: [],
+        reportState: null,
+        report: null,
+        createdAt: '2026-08-28T21:00:00.000Z',
+        updatedAt: '2026-08-28T21:01:00.000Z',
+      },
+    ],
   })
 
   it('answers every trigger when the file says nothing', () => {
     const parsed = parse()
 
     expect(parsed._tag).toBe('Ok')
-    expect(parsed._tag === 'Ok' ? parsed.value.triggers : []).toEqual(['github', 'routine'])
+    expect(parsed._tag === 'Ok'
+      ? parsed.value.triggers
+      : []).toEqual(['github', 'routine'])
   })
 
   it('answers routines only, which is what the second machine runs', () => {
     const parsed = parse('triggers: [routine]\n')
 
-    expect(parsed._tag === 'Ok' ? parsed.value.triggers : []).toEqual(['routine'])
+    expect(parsed._tag === 'Ok'
+      ? parsed.value.triggers
+      : []).toEqual(['routine'])
   })
 
   it('answers GitHub only, which is what the desktop keeps', () => {
     const parsed = parse('triggers: [github]\n')
 
-    expect(parsed._tag === 'Ok' ? parsed.value.triggers : []).toEqual(['github'])
+    expect(parsed._tag === 'Ok'
+      ? parsed.value.triggers
+      : []).toEqual(['github'])
   })
 
   it('hides stale Routine history from a GitHub-only dashboard', () => {
@@ -100,19 +110,34 @@ describe('which triggers one machine answers', () => {
   it('refuses an empty list, because a machine that answers nothing is a mistake', () => {
     const parsed = parse('triggers: []\n')
 
-    expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.triggers', message: 'Expected at least one trigger.' }] })
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: [
+        { path: '$.triggers', message: 'Expected at least one trigger.' },
+      ],
+    })
   })
 
   it('refuses a trigger the service does not have', () => {
     const parsed = parse('triggers: [webhook]\n')
 
-    expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.triggers', message: 'Expected github or routine.' }] })
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: [
+        { path: '$.triggers', message: 'Expected github or routine.' },
+      ],
+    })
   })
 
   it('refuses a repeated trigger', () => {
     const parsed = parse('triggers: [routine, routine]\n')
 
-    expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.triggers', message: 'List every trigger once.' }] })
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: [
+        { path: '$.triggers', message: 'List every trigger once.' },
+      ],
+    })
   })
 
   it('becomes ready after a Routine-only repository sync', () => {

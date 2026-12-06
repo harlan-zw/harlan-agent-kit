@@ -30,7 +30,12 @@ export interface DependencyUpdateLabelInput {
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 const CATALOG_FIELDS = ['catalog', 'catalogs']
 /** pnpm derives these from the manifests. Every other lockfile key must stay equal. */
-const LOCKFILE_SECTIONS = ['importers', 'packages', 'snapshots', 'catalogs']
+const LOCKFILE_SECTIONS = [
+  'importers',
+  'packages',
+  'snapshots',
+  'catalogs',
+]
 const PLAIN_RANGE = /^([~^]?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -49,8 +54,12 @@ export function isDependencyFile(path: string): boolean {
 
 /** Why one version change needs a person, or null when it stays inside its major. */
 function versionChange(name: string, before: unknown, after: unknown): string | null {
-  const from = typeof before === 'string' ? PLAIN_RANGE.exec(before) : null
-  const to = typeof after === 'string' ? PLAIN_RANGE.exec(after) : null
+  const from = typeof before === 'string'
+    ? PLAIN_RANGE.exec(before)
+    : null
+  const to = typeof after === 'string'
+    ? PLAIN_RANGE.exec(after)
+    : null
   if (from === null || to === null)
     return `${name} changes from ${JSON.stringify(before)} to ${JSON.stringify(after)}. Only a plain x.y.z version can be compared.`
   if (from[1] !== to[1])
@@ -64,7 +73,9 @@ function versionChange(name: string, before: unknown, after: unknown): string | 
     return `${name} moves back from ${before} to ${after}.`
   // A caret range holds its first nonzero part, so 0.x minor and 0.0.x patch count as major.
   const nonzero = old.findIndex(part => part !== 0)
-  return changed <= (nonzero === -1 ? 2 : nonzero)
+  return changed <= (nonzero === -1
+    ? 2
+    : nonzero)
     ? `${name} moves from ${before} to ${after}, a new major version.`
     : null
 }
@@ -79,10 +90,17 @@ function dependencyMapChange(path: string, field: string, before: unknown, after
     return null
   if (!isRecord(before) || !isRecord(after))
     return `${path} adds, removes, or reshapes ${field}.`
-  for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+  for (const name of [
+    ...new Set([
+      ...Object.keys(before),
+      ...Object.keys(after),
+    ]),
+  ].sort()) {
     if (!Object.hasOwn(before, name) || !Object.hasOwn(after, name))
       return `${path} adds or removes ${name} in ${field}.`
-    const reason = before[name] === after[name] ? null : versionChange(name, before[name], after[name])
+    const reason = before[name] === after[name]
+      ? null
+      : versionChange(name, before[name], after[name])
     if (reason !== null)
       return `${path}: ${reason}`
   }
@@ -94,7 +112,12 @@ function catalogsChange(path: string, before: unknown, after: unknown): string |
     return null
   if (!isRecord(before) || !isRecord(after))
     return `${path} adds, removes, or reshapes catalogs.`
-  for (const name of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+  for (const name of [
+    ...new Set([
+      ...Object.keys(before),
+      ...Object.keys(after),
+    ]),
+  ].sort()) {
     if (!Object.hasOwn(before, name) || !Object.hasOwn(after, name))
       return `${path} adds or removes the ${name} catalog.`
     const reason = dependencyMapChange(path, `catalogs.${name}`, before[name], after[name])
@@ -105,16 +128,27 @@ function catalogsChange(path: string, before: unknown, after: unknown): string |
 }
 
 function otherFieldChange(path: string, before: Record<string, unknown>, after: Record<string, unknown>, versionFields: readonly string[]): string | null {
-  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+  const changed = [
+    ...new Set([
+      ...Object.keys(before),
+      ...Object.keys(after),
+    ]),
+  ]
     .filter(key => !versionFields.includes(key))
     .find(key => !isDeepStrictEqual(before[key], after[key]))
-  return changed === undefined ? null : `${path} changes ${changed}. Only versions in ${versionFields.join(', ')} may change.`
+  return changed === undefined
+    ? null
+    : `${path} changes ${changed}. Only versions in ${versionFields.join(', ')} may change.`
 }
 
 function parseManifest(path: string, text: string): Record<string, unknown> | null {
   try {
-    const value: unknown = path.endsWith('.json') ? JSON.parse(text) : parseYaml(text)
-    return isRecord(value) ? value : null
+    const value: unknown = path.endsWith('.json')
+      ? JSON.parse(text)
+      : parseYaml(text)
+    return isRecord(value)
+      ? value
+      : null
   }
   catch {
     // The caller names the unreadable file as the reason for no label.
@@ -127,21 +161,35 @@ function resolvedVersions(dependencies: unknown): unknown {
   if (!isRecord(dependencies))
     return dependencies
   return Object.fromEntries(Object.entries(dependencies).map(([name, entry]) =>
-    [name, isRecord(entry) && typeof entry.version === 'string' ? entry.version.replace(/\(.*$/, '') : entry]))
+    [
+      name,
+      isRecord(entry) && typeof entry.version === 'string'
+        ? entry.version.replace(/\(.*$/, '')
+        : entry,
+    ]))
 }
 
 /** A new or changed package must come from the registry by name and version, with only an integrity hash. */
 function packageSourceChange(path: string, before: unknown, after: unknown): string | null {
-  if (!isRecord(after))
-    return after === undefined ? null : `${path} reshapes packages.`
-  const old = isRecord(before) ? before : {}
+  if (!isRecord(after)) {
+    return after === undefined
+      ? null
+      : `${path} reshapes packages.`
+  }
+  const old = isRecord(before)
+    ? before
+    : {}
   const redirected = Object.entries(after).find(([key, entry]) => {
     if (isDeepStrictEqual(entry, old[key]))
       return false
-    const resolution = isRecord(entry) ? entry.resolution : undefined
+    const resolution = isRecord(entry)
+      ? entry.resolution
+      : undefined
     return !isRecord(resolution) || Object.keys(resolution).join() !== 'integrity' || typeof resolution.integrity !== 'string'
   })
-  return redirected === undefined ? null : `${path} resolves ${redirected[0]} from somewhere other than the registry.`
+  return redirected === undefined
+    ? null
+    : `${path} resolves ${redirected[0]} from somewhere other than the registry.`
 }
 
 /** A refresh can move a direct dependency without a manifest change, so each importer's resolved versions count. */
@@ -153,7 +201,12 @@ function lockfileChange(path: string, before: Record<string, unknown>, after: Re
     return settings
   const old = before.importers
   const next = after.importers
-  for (const importer of [...new Set([...Object.keys(old), ...Object.keys(next)])].sort()) {
+  for (const importer of [
+    ...new Set([
+      ...Object.keys(old),
+      ...Object.keys(next),
+    ]),
+  ].sort()) {
     const from = old[importer]
     const to = next[importer]
     if (!isRecord(from) || !isRecord(to))
@@ -173,8 +226,12 @@ function lockfileChange(path: string, before: Record<string, unknown>, after: Re
 /** pnpm 11 and later write their own toolchain as a first document, so a lockfile is a list of documents. */
 function parseLockfile(text: string): Record<string, unknown>[] | null {
   try {
-    const values = parseAllDocuments(text).map(document => document.errors.length === 0 ? document.toJS() as unknown : undefined)
-    return values.length > 0 && values.every(isRecord) ? values : null
+    const values = parseAllDocuments(text).map(document => document.errors.length === 0
+      ? document.toJS() as unknown
+      : undefined)
+    return values.length > 0 && values.every(isRecord)
+      ? values
+      : null
   }
   catch {
     // The caller names the unreadable lockfile as the reason for no label.
@@ -236,7 +293,9 @@ export function dependencyUpdateLabel(input: DependencyUpdateLabelInput): Depend
     if (status !== 'M')
       return { _tag: 'NoLabel', reason: `${path} is added, deleted, or changes type.` }
     const content = input.contents.get(path)
-    const reason = content === undefined ? `${path} could not be read.` : dependencyFileChange(path, content.before, content.after)
+    const reason = content === undefined
+      ? `${path} could not be read.`
+      : dependencyFileChange(path, content.before, content.after)
     if (reason !== null)
       return { _tag: 'NoLabel', reason }
   }

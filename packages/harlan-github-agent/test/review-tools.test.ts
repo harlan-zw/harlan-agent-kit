@@ -9,12 +9,33 @@ it('pages late workspace code and immutable deleted base evidence without spendi
   try {
     await writeFile(join(root, 'large.ts'), `${'x'.repeat(64_000)}late code`)
     const artifact = join(root, 'evidence.json')
-    await writeFile(artifact, JSON.stringify({ _tag: 'Available', baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), mergeBaseSha: 'a'.repeat(40), diff: 'deleted old.ts', files: { 'old.ts': { base: { _tag: 'Text', oid: 'c'.repeat(40), bytes: 20, text: 'deleted exported API' }, head: { _tag: 'Missing' } } } }))
+    await writeFile(artifact, JSON.stringify({
+      _tag: 'Available',
+      baseSha: 'a'.repeat(40),
+      headSha: 'b'.repeat(40),
+      mergeBaseSha: 'a'.repeat(40),
+      diff: 'deleted old.ts',
+      files: {
+        'old.ts': {
+          base: {
+            _tag: 'Text',
+            oid: 'c'.repeat(40),
+            bytes: 20,
+            text: 'deleted exported API',
+          },
+          head: { _tag: 'Missing' },
+        },
+      },
+    }))
     let attempts = 0
-    const tools = createReviewTools({ workspace: root, evidencePath: artifact, proof: async () => {
-      attempts++
-      return null
-    } })
+    const tools = createReviewTools({
+      workspace: root,
+      evidencePath: artifact,
+      proof: async () => {
+        attempts++
+        return null
+      },
+    })
     expect(await tools.call('review_read', { path: 'large.ts', offset: 64_000 })).toMatchObject({ _tag: 'Read', text: 'late code', truncated: false })
     expect(await tools.call('review_read', { revision: 'diff', path: '' })).toMatchObject({ _tag: 'Read', text: 'deleted old.ts' })
     expect(await tools.call('review_read', { revision: 'base', path: 'old.ts' })).toMatchObject({ _tag: 'Read', text: 'deleted exported API' })
@@ -35,14 +56,25 @@ it('serves static reads and one fixed proof plan without arbitrary execution too
   try {
     await writeFile(join(root, 'source.ts'), 'export const answer = 42')
     const inputs: unknown[] = []
-    const tools = createReviewTools({ workspace: root, proof: async (input) => {
-      inputs.push(input)
-      return { _tag: 'Refused', reason: 'already reserved' }
-    } })
+    const tools = createReviewTools({
+      workspace: root,
+      proof: async (input) => {
+        inputs.push(input)
+        return { _tag: 'Refused', reason: 'already reserved' }
+      },
+    })
     expect(await tools.call('review_read', { path: 'source.ts' })).toEqual({ _tag: 'Read', text: 'export const answer = 42', truncated: false })
     expect(await tools.call('review_proof', { planId: 'node-typescript', source: 'console.log(42)' })).toEqual({ _tag: 'Refused', reason: 'already reserved' })
-    expect(inputs).toEqual([{ planId: 'node-typescript', source: 'console.log(42)' }])
-    for (const name of ['bash', 'exec', 'write', 'apply_patch', 'delegate'])
+    expect(inputs).toEqual([
+      { planId: 'node-typescript', source: 'console.log(42)' },
+    ])
+    for (const name of [
+      'bash',
+      'exec',
+      'write',
+      'apply_patch',
+      'delegate',
+    ])
       expect(await tools.call(name, {})).toEqual({ _tag: 'Refused', reason: 'This Review tool is unavailable.' })
   }
   finally {

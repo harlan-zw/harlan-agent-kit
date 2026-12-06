@@ -42,8 +42,18 @@ describe('pulld bridge status probe', () => {
       connectedWorkers: 2,
       activeJobs: 1,
       providers: [
-        { kind: 'claude', id: 'local:claude', ready: true, detail: 'Authenticated.' },
-        { kind: 'codex', id: 'local:codex', ready: false, detail: 'Run codex login.' },
+        {
+          kind: 'claude',
+          id: 'local:claude',
+          ready: true,
+          detail: 'Authenticated.',
+        },
+        {
+          kind: 'codex',
+          id: 'local:codex',
+          ready: false,
+          detail: 'Run codex login.',
+        },
       ],
     }, at)).toEqual({
       _tag: 'Connected',
@@ -51,8 +61,18 @@ describe('pulld bridge status probe', () => {
       connectedWorkers: 2,
       activeJobs: 1,
       providers: [
-        { kind: 'claude', id: 'local:claude', ready: true, detail: 'Authenticated.' },
-        { kind: 'codex', id: 'local:codex', ready: false, detail: 'Run codex login.' },
+        {
+          kind: 'claude',
+          id: 'local:claude',
+          ready: true,
+          detail: 'Authenticated.',
+        },
+        {
+          kind: 'codex',
+          id: 'local:codex',
+          ready: false,
+          detail: 'Run codex login.',
+        },
       ],
       checkedAt: at,
     })
@@ -91,7 +111,9 @@ describe('pulld bridge status probe', () => {
             ok: true,
             connectedWorkers: 1,
             activeJobs: 0,
-            providers: [{ kind: 'claude', id: 'local:claude', ready: true }],
+            providers: [
+              { kind: 'claude', id: 'local:claude', ready: true },
+            ],
           }), { status: 200 })
         }
         if (mode === 'oversize')
@@ -107,7 +129,9 @@ describe('pulld bridge status probe', () => {
       relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
       connectedWorkers: 1,
       activeJobs: 0,
-      providers: [{ kind: 'claude', id: 'local:claude', ready: true }],
+      providers: [
+        { kind: 'claude', id: 'local:claude', ready: true },
+      ],
       checkedAt: timestamps[0]!.toISOString(),
     })
 
