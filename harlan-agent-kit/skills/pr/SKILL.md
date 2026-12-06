@@ -216,6 +216,12 @@ Record the pull request URL. Continue to Step 6 after creation or update.
 After each push, run the [review threads](references/review-threads.md) sweep without waiting for the Service. Other reviewers can comment before Review ends, and an untracked repository has no Service Review.
 Log the URL to `${CLAUDE_PLUGIN_DATA}/pr-history.log`.
 
+First check whether Pulld manages the repository.
+A repository uses Pulld when `.github/workflows/pulld*.yml` exists.
+A `<!-- pulld:overview:pr-<N> -->` comment or `pulld / review` check run also confirms Pulld.
+When Pulld manages the repository, do not add `harlan-agent-review`.
+GitHub Actions `pull_request` events trigger Pulld automatically.
+
 For an Agent-submitted pull request in a repository tracked by `harlan-github-agent`, decide whether it needs `harlan-agent-review`.
 Read the Selection mode from `harlan-github-agent control status` (`.state.selectionMode`).
 In `auto` mode the Service reviews every pull request that changes a non-prose path, so add no label.
@@ -284,6 +290,7 @@ Images in the description follow [artifacts](references/artifacts.md). Evidence 
 
 ## Step 6: Wait for CI and Review
 
+When Pulld manages the repository, follow [Pulld review](#pulld-review) instead of the Service comment flow.
 For a tracked pull request, use [pull request watching](references/pull-request-watch.md) for repeated waiting.
 The Control CLI subscribes to Service events. Do not create a GitHub polling loop.
 
@@ -347,6 +354,25 @@ At that limit, do not start another fallback subagent Review.
 If an active Service Review Task owns the current head, hand off to that Task.
 If its Review is stopped, report the stopped Review and outstanding human decision. Never wait for a cancelled Task.
 
+### Pulld review
+
+When Pulld manages the repository, do not use the Service watch CLI or Service comment markers.
+Detect Pulld from `.github/workflows/pulld*.yml`, a `<!-- pulld:overview:pr-<N> -->` comment, or a `pulld / review` check run.
+
+1. Read the current head SHA as in step 1 above.
+2. Watch the `Pulld` workflow run and `pulld / review` check run with `agent-gh run watch`.
+   For private repositories, scope `gh run watch` with `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO`.
+3. Read issue comments for `<!-- pulld:overview:pr-<N> -->` with `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`.
+   Trust only comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
+4. Read the verdict line:
+   - Treat `🟢 Ready` or `⚪ Delicate` with 0 blocking findings as Review passed.
+   - Treat `🟠 Blocked` as findings requiring repair.
+   - Leave collapsed `<details>` follow-ups untouched unless the user requests them.
+5. Run the [review threads](references/review-threads.md) sweep for the current head.
+6. After a repair push, restart from step 1 for the new head SHA.
+
+Report success only when current-head CI passes or is absent, Pulld Review passes, and no review thread is silent.
+
 ### Review queue capacity
 
 If Review is queued or its current-head Task is missing, read and follow [Review queue capacity](references/review-queue.md).
@@ -377,7 +403,11 @@ If automatic merge cannot progress, report the exact blocker. Preserve the targe
 
 After current-head CI and Review pass, check whether only Harlan's merge decision remains.
 If so, hand the pull request back.
-Register [Completion after manual merge](references/pull-request-watch.md#register-completion-after-manual-merge) before ending the turn.
+Register [Completion after manual merge](references/pull-request-watch.md#register-completion-after-manual-merge) before ending the turn when `harlan-github-agent` tracks the repository.
+Skip `harlan-github-agent control register-completion` when `harlan-github-agent` does not track the repository.
+Also skip it when `pr_review: false` or `take_ownership.enabled: false`.
+If `harlan-github-agent` returns a transient HTTP 502, retry once.
+If the retry still returns HTTP 502 on a Pulld repository, note the error and hand back without blocking.
 Record the repository, number, URL, head SHA, branch, and absolute worktree path in the session scratchpad.
 Retain current-head CI and Review evidence, remaining findings, and required delivery stages with that target.
 List each review thread that stays open, with its link. These are Service findings above 80/100 that wait for verification, human threads that wait for their reviewer, and drafts that wait for Harlan.
