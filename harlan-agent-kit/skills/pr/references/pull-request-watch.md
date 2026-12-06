@@ -74,6 +74,10 @@ Use this handoff message.
 
 The Service follows later pushes to the pull request and checks the exact merge commit.
 `NotEnabled` means the repository has no applicable Take Ownership policy.
+Skip this command when `harlan-github-agent` does not track the repository.
+Also skip it when `pr_review: false` or `take_ownership.enabled: false`.
+If the Service returns a transient HTTP 502, retry once.
+If the retry still returns HTTP 502 on a Pulld repository, note the error without blocking handoff.
 If registration fails, report the reason and retain the existing handoff details.
 
 ## Wait for merge

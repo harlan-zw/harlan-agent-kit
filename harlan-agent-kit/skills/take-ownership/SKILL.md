@@ -59,6 +59,9 @@ Interactive submitting Agents may subscribe with [pull request watching](../pr/r
 That CLI reads the existing observer. It does not create another scheduler or GitHub polling loop.
 When the CLI returns `Merged`, continue Completion for that exact target without waiting for Harlan to repeat the merge.
 
+When a repository uses Pulld without `harlan-github-agent` `take_ownership`, do not require `harlan-github-agent` registration.
+Verify CI, the Pulld review, and any deploy workflow directly through GitHub Actions and pull request state.
+
 ## Start ownership
 
 Inspect local Git state and remote state. Select one exact target:
