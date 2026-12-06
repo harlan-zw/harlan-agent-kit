@@ -1,8 +1,8 @@
-import type { GitHubClient, RepositoryRef, Result, RunRecord } from '@harlan-zw/octorun'
+import type { GitHubClient, RepositoryRef, Result, RunRecord } from 'pulld'
 import type { KitServiceSettings } from './config.ts'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { err, ok } from '@harlan-zw/octorun'
+import { err, ok } from 'pulld'
 import { parseKitServiceConfig } from './config.ts'
 
 /** Check and read the same file descriptor. Never follow a final path symlink. */
@@ -45,7 +45,7 @@ export function createKitRunAuthorizer(options: { configurationPath: string, set
     const settings = current.value
     if (settings.github.appId !== options.settings.github.appId || settings.github.privateKeyPath !== options.settings.github.privateKeyPath
       || settings.repository.checkout !== options.settings.repository.checkout || settings.storagePath !== options.settings.storagePath) {
-      return err({ _tag: 'Authorization', message: 'The Service authority changed. Restart Octorun after checking its configuration.' })
+      return err({ _tag: 'Authorization', message: 'The Service authority changed. Restart Pulld after checking its configuration.' })
     }
     const { event } = run
     if (event.repository.fullName.toLowerCase() !== options.repository.fullName.toLowerCase()
@@ -53,10 +53,10 @@ export function createKitRunAuthorizer(options: { configurationPath: string, set
       return err({ _tag: 'Authorization', message: 'The workflow does not match the configured repository installation.' })
     }
     // The private operator socket and Core's current write-permission check provide explicit spending authority.
-    if (event.source === 'manual' || event.action === 'command' || event.name === 'octorun.conversation' || event.name === 'octorun.command')
+    if (event.source === 'manual' || event.action === 'command' || event.name === 'pulld.conversation' || event.name === 'pulld.command')
       return ok(undefined)
     if (event.target._tag !== 'PullRequest')
-      return err({ _tag: 'Authorization', message: 'Automatic Octorun work requires a configured pull request.' })
+      return err({ _tag: 'Authorization', message: 'Automatic Pulld work requires a configured pull request.' })
     const snapshot = await options.client.snapshot(event.repository.fullName, event.target.number)
     if (snapshot._tag === 'Err')
       return snapshot
@@ -67,6 +67,6 @@ export function createKitRunAuthorizer(options: { configurationPath: string, set
     }
     return settings.repository.trustedAuthors.some(author => author.toLowerCase() === snapshot.value.author.login.toLowerCase())
       ? ok(undefined)
-      : err({ _tag: 'Authorization', message: 'Automatic Octorun work requires a trusted Service author. A repository writer can request an explicit Octorun workflow.' })
+      : err({ _tag: 'Authorization', message: 'Automatic Pulld work requires a trusted Service author. A repository writer can request an explicit Pulld workflow.' })
   }
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadTrustedOctorunGateContextFromGit } from '../src/octorun-review-bridge.ts'
+import { loadTrustedPulldGateContextFromGit } from '../src/pulld-review-bridge.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { agentWorktreeBranch, createAgentWorkspaceManager } from '../src/worktree.ts'
@@ -31,13 +31,13 @@ describe('worker workspace', () => {
     execFileSync('git', ['clone', remote, checkout])
     git(checkout, 'config', 'user.email', 'agent@example.com')
     git(checkout, 'config', 'user.name', 'Agent Test')
-    git(checkout, 'commit', '--allow-empty', '-m', 'base without Octorun')
+    git(checkout, 'commit', '--allow-empty', '-m', 'base without Pulld')
     git(checkout, 'branch', '-M', 'main')
     const baseSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main')
     git(remote, 'update-ref', 'refs/pull/24/head', baseSha)
     if (configured)
-      writeFileSync(join(checkout, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: true\n')
+      writeFileSync(join(checkout, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: true\n')
     else
       writeFileSync(join(checkout, 'source.ts'), 'export const value = 1\n')
     git(checkout, 'add', '.')
@@ -59,7 +59,7 @@ describe('worker workspace', () => {
       if (prepared._tag === 'Err')
         throw new Error(prepared.error)
       // Exercise policy loading at the same boundary as the Review worker.
-      const policy = await loadTrustedOctorunGateContextFromGit(prepared.value.path, prepared.value.trustedPolicySha ?? 'refs/remotes/origin/main')
+      const policy = await loadTrustedPulldGateContextFromGit(prepared.value.path, prepared.value.trustedPolicySha ?? 'refs/remotes/origin/main')
       if (configured)
         expect(policy).toMatchObject({ _tag: 'Ok', value: { repoContext: { config: { gate: { enabled: true } } } } })
       else

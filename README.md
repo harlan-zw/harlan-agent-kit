@@ -187,9 +187,9 @@ pnpm service:status    # Show the service state
 pnpm service:update    # Rebuild and restart
 ```
 
-[`packages/octorun`](./packages/octorun/README.md) consumes the standalone [Octorun](https://github.com/harlan-zw/octorun) runtime for this repository.
-It runs explicit `@octorun review` and `@octorun run change-summary` requests with the existing App and Claude subscription.
-Run `pnpm octorun doctor`, then `pnpm octorun serve` for continuous processing.
+[`packages/pulld`](./packages/pulld/README.md) consumes the standalone [Pulld](https://github.com/harlan-zw/pulld) runtime for this repository.
+It runs explicit `@pulld review` and `@pulld run change-summary` requests with the existing App and Claude subscription.
+Run `pnpm pulld doctor`, then `pnpm pulld serve` for continuous processing.
 
 ## Reference
 

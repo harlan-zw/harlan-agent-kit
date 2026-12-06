@@ -98,7 +98,7 @@ describe('agent feedback', () => {
     store.close()
   })
 
-  it('records WrongDirection feedback and persists Octorun direction + plan on review_runs', () => {
+  it('records WrongDirection feedback and persists Pulld direction + plan on review_runs', () => {
     expect(parseAgentFeedback({ reviewRunId: 'review-dir', feedback: { _tag: 'WrongDirection', reason: '' } })).toEqual({
       _tag: 'Err',
       error: 'WrongDirection Agent feedback needs a reason.',

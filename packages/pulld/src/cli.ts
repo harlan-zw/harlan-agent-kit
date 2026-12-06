@@ -1,31 +1,31 @@
-import type { JsonValue, Result } from '@harlan-zw/octorun'
+import type { JsonValue, Result } from 'pulld'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { err, requestControl, startControlServer } from '@harlan-zw/octorun'
+import { err, requestControl, startControlServer } from 'pulld'
 import { kitExitCode, kitOperation, parseKitCommand } from './commands.ts'
 import { createKitHost } from './host.ts'
 
-const help = `Octorun workflows for Harlan Agent Kit
+const help = `Pulld workflows for Harlan Agent Kit
 
-pnpm octorun serve
-pnpm octorun doctor
-pnpm octorun plan --pr NUMBER
-pnpm octorun run --pr NUMBER [--workflow adversarial-review]
-pnpm octorun poll [--backfill existing]
-pnpm octorun status
-pnpm octorun inspect RUN_ID
-pnpm octorun logs [RUN_ID]
-pnpm octorun pause|resume|drain
-pnpm octorun cancel RUN_ID
-pnpm octorun backup FILE
+pnpm pulld serve
+pnpm pulld doctor
+pnpm pulld plan --pr NUMBER
+pnpm pulld run --pr NUMBER [--workflow adversarial-review]
+pnpm pulld poll [--backfill existing]
+pnpm pulld status
+pnpm pulld inspect RUN_ID
+pnpm pulld logs [RUN_ID]
+pnpm pulld pause|resume|drain
+pnpm pulld cancel RUN_ID
+pnpm pulld backup FILE
 
 The default workflow writes change summaries.
-Use @octorun review on GitHub for an explicit adversarial review.
+Use @pulld review on GitHub for an explicit adversarial review.
 The existing Service keeps automatic Review, Repair, and releases.
 
 --config PATH selects the existing Service configuration.
-OCTORUN_KIT_STATE_DIR selects separate Octorun state.
-OCTORUN_KIT_MODEL selects the Claude model. Default: claude-opus-5-5.
+PULLD_KIT_STATE_DIR selects separate Pulld state.
+PULLD_KIT_MODEL selects the Claude model. Default: claude-opus-5-5.
 `
 
 function print(result: Result<JsonValue>): void {
@@ -43,7 +43,7 @@ async function main(argv: string[]): Promise<void> {
     process.stdout.write(help)
     return
   }
-  const stateDir = resolve(process.env.OCTORUN_KIT_STATE_DIR ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'octorun-kit'))
+  const stateDir = resolve(process.env.PULLD_KIT_STATE_DIR ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'pulld-kit'))
   const socketPath = join(stateDir, 'control.sock')
   const operation = parsed.value._tag === 'Serve' ? null : kitOperation(parsed.value)
   if (operation?._tag === 'Err') {
@@ -60,7 +60,7 @@ async function main(argv: string[]): Promise<void> {
   const host = await createKitHost({
     configurationPath: parsed.value.configPath ?? join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'harlan-github-agent/config.yml'),
     stateDir,
-    model: process.env.OCTORUN_KIT_MODEL ?? 'claude-opus-5-5',
+    model: process.env.PULLD_KIT_MODEL ?? 'claude-opus-5-5',
     env: process.env,
   })
   if (host._tag === 'Err') {
@@ -100,5 +100,5 @@ async function main(argv: string[]): Promise<void> {
 }
 
 main(process.argv.slice(2)).catch(() => {
-  print(err({ _tag: 'Transient', message: 'Octorun could not complete this operation. Check controller ownership, file permissions, and network access.' }))
+  print(err({ _tag: 'Transient', message: 'Pulld could not complete this operation. Check controller ownership, file permissions, and network access.' }))
 })

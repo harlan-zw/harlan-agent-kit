@@ -2,19 +2,19 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export interface OctorunBridgeProvider {
+export interface PulldBridgeProvider {
   kind: string
   id: string
   ready: boolean
   detail?: string
 }
 
-export type OctorunBridgeStatus
-  = | { _tag: 'Connected', relayUrl: string, connectedWorkers: number, activeJobs: number, providers: OctorunBridgeProvider[], checkedAt: string }
-    | { _tag: 'NoWorkers', relayUrl: string, activeJobs: number, providers: OctorunBridgeProvider[], checkedAt: string }
+export type PulldBridgeStatus
+  = | { _tag: 'Connected', relayUrl: string, connectedWorkers: number, activeJobs: number, providers: PulldBridgeProvider[], checkedAt: string }
+    | { _tag: 'NoWorkers', relayUrl: string, activeJobs: number, providers: PulldBridgeProvider[], checkedAt: string }
     | { _tag: 'Unavailable', relayUrl: string, reason: string, checkedAt: string }
 
-export interface OctorunBridgeProbeOptions {
+export interface PulldBridgeProbeOptions {
   relayUrl: string
   fetch?: typeof globalThis.fetch
   now?: () => Date
@@ -23,10 +23,10 @@ export interface OctorunBridgeProbeOptions {
   maxBodyBytes?: number
 }
 
-export interface OctorunBridgeProbe {
+export interface PulldBridgeProbe {
   start: () => void
-  read: () => OctorunBridgeStatus | undefined
-  refresh: () => Promise<OctorunBridgeStatus>
+  read: () => PulldBridgeStatus | undefined
+  refresh: () => Promise<PulldBridgeStatus>
   stop: () => void
 }
 
@@ -42,10 +42,10 @@ function isNonNegativeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function parseProviders(raw: unknown): OctorunBridgeProvider[] {
+function parseProviders(raw: unknown): PulldBridgeProvider[] {
   if (!Array.isArray(raw))
     return []
-  const items: OctorunBridgeProvider[] = []
+  const items: PulldBridgeProvider[] = []
   for (const entry of raw.slice(0, 16)) {
     if (!isRecord(entry) || typeof entry.kind !== 'string' || !entry.kind.trim() || typeof entry.id !== 'string' || !entry.id.trim() || typeof entry.ready !== 'boolean')
       continue
@@ -59,7 +59,7 @@ function parseProviders(raw: unknown): OctorunBridgeProvider[] {
   return items
 }
 
-function sameBridgeState(left: OctorunBridgeStatus, right: OctorunBridgeStatus): boolean {
+function sameBridgeState(left: PulldBridgeStatus, right: PulldBridgeStatus): boolean {
   if (left._tag !== right._tag || left.relayUrl !== right.relayUrl)
     return false
   if (left._tag === 'Unavailable' && right._tag === 'Unavailable')
@@ -76,7 +76,7 @@ function sameBridgeState(left: OctorunBridgeStatus, right: OctorunBridgeStatus):
   return false
 }
 
-export function normalizeOctorunRelayUrl(raw: string): string | null {
+export function normalizePulldRelayUrl(raw: string): string | null {
   const trimmed = raw.trim()
   if (!trimmed)
     return null
@@ -97,21 +97,21 @@ export function normalizeOctorunRelayUrl(raw: string): string | null {
 }
 
 /**
- * Resolves the public Octorun relay URL from environment or `~/.config/octorun/bridge.env`.
+ * Resolves the public Pulld relay URL from environment or `~/.config/pulld/bridge.env`.
  *
  * Uses the final assignment in `bridge.env` to match systemd `EnvironmentFile` precedence.
  * Never reads or exposes secret tokens.
  */
-export function resolveOctorunRelayUrl(
+export function resolvePulldRelayUrl(
   env: NodeJS.ProcessEnv = process.env,
   envFilePath?: string,
 ): string | null {
-  const direct = env.OCTORUN_RELAY_URL
+  const direct = env.PULLD_RELAY_URL
   if (typeof direct === 'string' && direct.trim())
-    return normalizeOctorunRelayUrl(direct)
+    return normalizePulldRelayUrl(direct)
 
   const configRoot = env.XDG_CONFIG_HOME?.trim() || join(homedir(), '.config')
-  const candidate = envFilePath ?? join(configRoot, 'octorun', 'bridge.env')
+  const candidate = envFilePath ?? join(configRoot, 'pulld', 'bridge.env')
   if (!existsSync(candidate))
     return null
   try {
@@ -122,10 +122,10 @@ export function resolveOctorunRelayUrl(
       if (!line || line.startsWith('#'))
         continue
       const eq = line.indexOf('=')
-      if (eq <= 0 || line.slice(0, eq).trim() !== 'OCTORUN_RELAY_URL')
+      if (eq <= 0 || line.slice(0, eq).trim() !== 'PULLD_RELAY_URL')
         continue
       const unquoted = line.slice(eq + 1).trim().replace(/^["']|["']$/g, '')
-      resolved = normalizeOctorunRelayUrl(unquoted)
+      resolved = normalizePulldRelayUrl(unquoted)
     }
     return resolved
   }
@@ -135,8 +135,8 @@ export function resolveOctorunRelayUrl(
   }
 }
 
-/** Pure parser for `GET /health` responses from an Octorun Bridge Relay. */
-export function parseOctorunRelayHealth(relayUrl: string, body: unknown, checkedAt: string): OctorunBridgeStatus {
+/** Pure parser for `GET /health` responses from a Pulld Bridge Relay. */
+export function parsePulldRelayHealth(relayUrl: string, body: unknown, checkedAt: string): PulldBridgeStatus {
   if (!isRecord(body) || body.ok !== true || !isNonNegativeInt(body.connectedWorkers) || !isNonNegativeInt(body.activeJobs)) {
     return {
       _tag: 'Unavailable',
@@ -202,27 +202,27 @@ async function readBoundedText(response: Response, maxBytes: number): Promise<st
 }
 
 /**
- * Background health poller for the Octorun Bridge Relay.
+ * Background health poller for the Pulld Bridge Relay.
  *
  * `read()` stays synchronous so dashboard snapshots never block on network I/O.
  */
-export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): OctorunBridgeProbe {
-  const relayUrl = normalizeOctorunRelayUrl(options.relayUrl) ?? options.relayUrl.replace(/\/+$/, '')
+export function createPulldBridgeProbe(options: PulldBridgeProbeOptions): PulldBridgeProbe {
+  const relayUrl = normalizePulldRelayUrl(options.relayUrl) ?? options.relayUrl.replace(/\/+$/, '')
   const transport = options.fetch ?? globalThis.fetch
   const now = options.now ?? (() => new Date())
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES
 
-  let latest: OctorunBridgeStatus | undefined
+  let latest: PulldBridgeStatus | undefined
   let timer: ReturnType<typeof setInterval> | null = null
-  let inFlight: Promise<OctorunBridgeStatus> | null = null
+  let inFlight: Promise<PulldBridgeStatus> | null = null
   let stopped = false
 
-  const refresh = (): Promise<OctorunBridgeStatus> => {
+  const refresh = (): Promise<PulldBridgeStatus> => {
     if (inFlight)
       return inFlight
-    inFlight = (async (): Promise<OctorunBridgeStatus> => {
+    inFlight = (async (): Promise<PulldBridgeStatus> => {
       const checkedAt = now().toISOString()
       const controller = new AbortController()
       const timeout = setTimeout(() => controller.abort(new Error('Relay health request timed out.')), timeoutMs)
@@ -261,7 +261,7 @@ export function createOctorunBridgeProbe(options: OctorunBridgeProbeOptions): Oc
         catch {
           parsed = null
         }
-        return parseOctorunRelayHealth(relayUrl, parsed, checkedAt)
+        return parsePulldRelayHealth(relayUrl, parsed, checkedAt)
       }
       catch (error: unknown) {
         const reason = controller.signal.aborted

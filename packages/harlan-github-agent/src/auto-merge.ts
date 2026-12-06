@@ -2,7 +2,7 @@ import type { ChangedLines } from './finding-scope.ts'
 import type { Result } from './result.ts'
 import type { GitHubPullRequestItem, RepositoryMapping, ReviewRun } from './types.ts'
 import type { ConflictMergeWithFailingChecks } from './worktree.ts'
-import { directionHoldsAutomation } from '@harlan-zw/octorun'
+import { directionHoldsAutomation } from 'pulld'
 import { isProtectedPath } from './pull-request-triage.ts'
 
 /**

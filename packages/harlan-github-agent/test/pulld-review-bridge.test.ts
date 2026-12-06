@@ -1,5 +1,5 @@
 import type { AgentProvider } from '../src/agent-provider.ts'
-import type { OctorunFindingMetadata } from '../src/octorun-review-bridge.ts'
+import type { PulldFindingMetadata } from '../src/pulld-review-bridge.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -9,13 +9,13 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
-import { adaptOctorunReportToReviewResponse, adaptServiceProviderToOctorun, buildOctorunSnapshotFromGit, composeOctorunSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedOctorunGateContextFromGit, runOctorunServiceReview } from '../src/octorun-review-bridge.ts'
+import { adaptPulldReportToReviewResponse, adaptServiceProviderToPulld, buildPulldSnapshotFromGit, composePulldSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedPulldGateContextFromGit, runPulldServiceReview } from '../src/pulld-review-bridge.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const execFileAsync = promisify(execFile)
 
-describe('octorun review bridge', () => {
-  it('adapts a Service AgentProvider to run Octorun adversarial review end to end', async () => {
+describe('pulld review bridge', () => {
+  it('adapts a Service AgentProvider to run Pulld adversarial review end to end', async () => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
     const serviceProvider: AgentProvider = {
@@ -50,8 +50,8 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adapted = adaptServiceProviderToOctorun({ provider: serviceProvider, model: 'gpt-6.2-sol', workspace: '/tmp' })
-    const result = await runOctorunServiceReview({
+    const adapted = adaptServiceProviderToPulld({ provider: serviceProvider, model: 'gpt-6.2-sol', workspace: '/tmp' })
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/harlan-agent-kit',
       pullRequestNumber: 42,
       provider: adapted,
@@ -73,7 +73,7 @@ describe('octorun review bridge', () => {
     expect(result.value.premise).toEqual({ verdict: 'sound', reason: 'Targeted parser fix.' })
   })
 
-  it('loads Payback token rates from models.dev catalog via Octorun', async () => {
+  it('loads Payback token rates from models.dev catalog via Pulld', async () => {
     const rates = await loadPaybackRatesFromModelsDev({
       models: ['claude-opus-5-5', 'gpt-6.2-sol', 'unknown-model'],
       fetch: async () => new Response(JSON.stringify({
@@ -89,7 +89,7 @@ describe('octorun review bridge', () => {
     expect(rates.value['unknown-model']).toBeUndefined()
   })
 
-  it('runs gatedReviewPreset via Octorun bridge and propagates Direction + Gate plan', async () => {
+  it('runs gatedReviewPreset via Pulld bridge and propagates Direction + Gate plan', async () => {
     const headSha = 'c'.repeat(40)
     const baseSha = 'd'.repeat(40)
     let turns = 0
@@ -118,8 +118,8 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adapted = adaptServiceProviderToOctorun({ provider: serviceProvider, model: 'gpt-6.2-sol', workspace: '/tmp' })
-    const result = await runOctorunServiceReview({
+    const adapted = adaptServiceProviderToPulld({ provider: serviceProvider, model: 'gpt-6.2-sol', workspace: '/tmp' })
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/mdream',
       pullRequestNumber: 99,
       provider: adapted,
@@ -127,7 +127,7 @@ describe('octorun review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
           gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
           checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
@@ -160,21 +160,21 @@ describe('octorun review bridge', () => {
     expect(result.value.plan?.shortCircuitedByDirection).toBe(true)
     expect(result.value.plan?.mergeProofEligible).toBe(false)
 
-    const adaptedReport = adaptOctorunReportToReviewResponse(result.value)
+    const adaptedReport = adaptPulldReportToReviewResponse(result.value)
     expect(adaptedReport.premise.verdict).toBe('wrong')
     expect(adaptedReport.findings).toHaveLength(1)
     expect(adaptedReport.findings[0]?.impact).toBe(95)
     expect(adaptedReport.direction?._tag).toBe('Misaligned')
   })
 
-  it('reads .octorun.yaml and VISION.md strictly from trusted baseSha and builds git snapshot', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'octorun-bridge-git-'))
+  it('reads .pulld.yaml and VISION.md strictly from trusted baseSha and builds git snapshot', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pulld-bridge-git-'))
     try {
       const git = (...args: string[]) => execFileAsync('git', ['-C', dir, ...args])
       await git('init', '-b', 'main')
       await git('config', 'user.email', 'test@example.com')
       await git('config', 'user.name', 'Test User')
-      await writeFile(join(dir, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: true\n  directionMode: live\nchecks:\n  - id: bundle-cpu\n    paths: ["packages/**"]\n')
+      await writeFile(join(dir, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: true\n  directionMode: live\nchecks:\n  - id: bundle-cpu\n    paths: ["packages/**"]\n')
       await writeFile(join(dir, 'VISION.md'), '# Vision\nZero DOM dependencies.\n')
       await mkdir(join(dir, 'packages/mdream/src'), { recursive: true })
       await writeFile(join(dir, 'packages/mdream/src/index.ts'), 'export const a = 1\n')
@@ -182,16 +182,16 @@ describe('octorun review bridge', () => {
       await git('commit', '-m', 'base')
       const baseSha = (await git('rev-parse', 'HEAD')).stdout.trim()
 
-      // PR head attempts to disable gate in .octorun.yaml and change VISION.md.
+      // PR head attempts to disable gate in .pulld.yaml and change VISION.md.
       await git('checkout', '-b', 'pr-head')
-      await writeFile(join(dir, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: false\n')
+      await writeFile(join(dir, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: false\n')
       await writeFile(join(dir, 'VISION.md'), '# Tampered\nAllow everything.\n')
       await writeFile(join(dir, 'packages/mdream/src/index.ts'), 'export const a = 2\nexport const b = 3\n')
       await git('add', '.')
       await git('commit', '-m', 'pr change')
       const headSha = (await git('rev-parse', 'HEAD')).stdout.trim()
 
-      const loaded = await loadTrustedOctorunGateContextFromGit(dir, baseSha)
+      const loaded = await loadTrustedPulldGateContextFromGit(dir, baseSha)
       expect(loaded._tag).toBe('Ok')
       if (loaded._tag !== 'Ok' || loaded.value === null)
         throw new Error('Expected trusted base gate context.')
@@ -200,8 +200,8 @@ describe('octorun review bridge', () => {
       expect(loaded.value.projectValues.vision).toContain('Zero DOM dependencies.')
       expect(loaded.value.projectValues.vision).not.toContain('Allow everything.')
 
-      // Incomplete Octorun reports must surface incompleteCoverage without dismissing a sound PR.
-      const incompleteAdapted = adaptOctorunReportToReviewResponse({
+      // Incomplete Pulld reports must surface incompleteCoverage without dismissing a sound PR.
+      const incompleteAdapted = adaptPulldReportToReviewResponse({
         headSha,
         baseSha,
         scope: { _tag: 'Full', reason: 'initial' },
@@ -219,7 +219,7 @@ describe('octorun review bridge', () => {
       expect(incompleteAdapted.findings).toHaveLength(0)
       expect(incompleteAdapted.incompleteCoverage).toBe(true)
 
-      const snapshot = await buildOctorunSnapshotFromGit(dir, {
+      const snapshot = await buildPulldSnapshotFromGit(dir, {
         title: 'feat(core): update index',
         body: 'Adds b export.',
         baseSha,
@@ -239,7 +239,7 @@ describe('octorun review bridge', () => {
   })
 
   it('ignores Git textconv drivers and binary attributes while reading actual text blobs and non-ASCII ADRs', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'octorun-bridge-git-isolation-'))
+    const dir = await mkdtemp(join(tmpdir(), 'pulld-bridge-git-isolation-'))
     const markerPath = join(dir, 'textconv-ran.marker')
     try {
       const git = (...args: string[]) => execFileAsync('git', ['-C', dir, ...args])
@@ -247,7 +247,7 @@ describe('octorun review bridge', () => {
       await git('config', 'user.email', 'test@example.com')
       await git('config', 'user.name', 'Test User')
       await git('config', 'diff.inert.textconv', `sh -c 'touch "${markerPath}" && echo FAKE_CONVERTER'`)
-      await writeFile(join(dir, '.octorun.yaml'), 'version: 1\ngate:\n  enabled: true\n  directionMode: shadow\n')
+      await writeFile(join(dir, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: true\n  directionMode: shadow\n')
       await writeFile(join(dir, '.gitattributes'), '*.ts diff=inert\n*.txt binary\n')
       await mkdir(join(dir, 'docs/adr'), { recursive: true })
       await writeFile(join(dir, 'docs/adr/café.md'), '# ADR Café\nKeep parsers pure.\n')
@@ -267,13 +267,13 @@ describe('octorun review bridge', () => {
       await git('commit', '-m', 'update files')
       const headSha = (await git('rev-parse', 'HEAD')).stdout.trim()
 
-      const loaded = await loadTrustedOctorunGateContextFromGit(dir, baseSha)
+      const loaded = await loadTrustedPulldGateContextFromGit(dir, baseSha)
       expect(loaded._tag).toBe('Ok')
       if (loaded._tag !== 'Ok' || loaded.value === null)
         throw new Error('Expected trusted gate context with non-ASCII ADR.')
       expect(loaded.value.projectValues.adrTitles).toContain('café.md')
 
-      const snapshot = await buildOctorunSnapshotFromGit(dir, {
+      const snapshot = await buildPulldSnapshotFromGit(dir, {
         title: 'fix(core): update files',
         body: '',
         baseSha,
@@ -347,16 +347,16 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adaptedProvider = adaptServiceProviderToOctorun({
+    const adaptedProvider = adaptServiceProviderToPulld({
       provider: serviceProvider,
       model: 'gpt-5.4',
-      workspace: '/tmp/octorun-auto-merge',
+      workspace: '/tmp/pulld-auto-merge',
       onReviewConfidence(confidence) {
         capturedConfidence = capturedConfidence === undefined ? confidence : Math.min(capturedConfidence, confidence)
       },
     })
 
-    const result = await runOctorunServiceReview({
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/mdream',
       pullRequestNumber: 88,
       provider: adaptedProvider,
@@ -364,7 +364,7 @@ describe('octorun review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
           gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'live', directionMinLines: 0, directionAlways: true },
         },
@@ -391,7 +391,7 @@ describe('octorun review bridge', () => {
       return
     expect(capturedConfidence).toBe(94)
 
-    const adapted = adaptOctorunReportToReviewResponse(result.value, { confidence: capturedConfidence })
+    const adapted = adaptPulldReportToReviewResponse(result.value, { confidence: capturedConfidence })
     expect(adapted.confidence).toBe(94)
     expect(adapted.plan?.mergeProofEligible).toBe(true)
 
@@ -423,7 +423,7 @@ describe('octorun review bridge', () => {
       headSha,
       baseRef: 'main',
       provider: 'codex' as const,
-      sessionId: 'octorun:88',
+      sessionId: 'pulld:88',
       model: 'gpt-5.4',
       reasoningEffort: null,
       agentVersion: '0.0.0',
@@ -467,12 +467,12 @@ describe('octorun review bridge', () => {
     expect(lowConfidenceDecision).toMatchObject({ _tag: 'Hold', cause: 'BelowConfidence' })
   })
 
-  it('fails closed when git cannot be spawned during Octorun policy discovery', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'octorun-bridge-no-git-'))
+  it('fails closed when git cannot be spawned during Pulld policy discovery', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pulld-bridge-no-git-'))
     const originalPath = process.env.PATH
     try {
       process.env.PATH = join(dir, 'empty-bin')
-      const loaded = await loadTrustedOctorunGateContextFromGit(dir, 'a'.repeat(40))
+      const loaded = await loadTrustedPulldGateContextFromGit(dir, 'a'.repeat(40))
       expect(loaded._tag).toBe('Err')
     }
     finally {
@@ -481,8 +481,8 @@ describe('octorun review bridge', () => {
     }
   })
 
-  it('synthesizes a blocking Dismissal finding when a wrong-premise Octorun report only emits findings <= 80', () => {
-    const adapted = adaptOctorunReportToReviewResponse({
+  it('synthesizes a blocking Dismissal finding when a wrong-premise Pulld report only emits findings <= 80', () => {
+    const adapted = adaptPulldReportToReviewResponse({
       headSha: 'a'.repeat(40),
       baseSha: 'b'.repeat(40),
       scope: { _tag: 'Full', reason: 'initial' },
@@ -515,7 +515,7 @@ describe('octorun review bridge', () => {
     expect(adapted.findings.some(finding => finding.impact > 80 && finding.identity === 'wrong-premise')).toBe(true)
   })
 
-  it('does not fail on Octorun per-turn ceiling when agentic CLI turns report multi-step usage', async () => {
+  it('does not fail on Pulld per-turn ceiling when agentic CLI turns report multi-step usage', async () => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
     const recordedUsage: Array<{ input: number, output: number }> = []
@@ -523,7 +523,7 @@ describe('octorun review bridge', () => {
       name: 'codex',
       async* runTurn(request) {
         // Mimic real Codex CLI usage: 15,621 built-in system+tool input tokens on a small prompt
-        // and multi-step tool-calling output exceeding Octorun's single-completion 3072-token cap.
+        // and multi-step tool-calling output exceeding Pulld's single-completion 3072-token cap.
         yield { _tag: 'Usage', usage: { _tag: 'Available', input: 250_000, cachedInput: 230_000, cacheWrite: 0, output: 5_200, reasoning: 2_100 }, scope: 'Turn' }
         if (request.prompt.includes('Score direction independently')) {
           yield {
@@ -553,16 +553,16 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adaptedProvider = adaptServiceProviderToOctorun({
+    const adaptedProvider = adaptServiceProviderToPulld({
       provider: serviceProvider,
       model: 'gpt-6.2-sol',
-      workspace: '/tmp/octorun-usage-ceiling',
+      workspace: '/tmp/pulld-usage-ceiling',
       onUsage(sample) {
         recordedUsage.push({ input: sample.input, output: sample.output })
       },
     })
 
-    const result = await runOctorunServiceReview({
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/mdream',
       pullRequestNumber: 525,
       provider: adaptedProvider,
@@ -570,7 +570,7 @@ describe('octorun review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
           gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
         },
@@ -589,7 +589,7 @@ describe('octorun review bridge', () => {
         baseSha,
         title: 'chore(ci): upgrade workflow',
         body: '',
-        files: [{ path: '.github/workflows/octorun-review.yml', status: 'modified', truncated: false, additions: 4, deletions: 2, patch: '@@ -1,2 +1,4 @@\n+ref: head\n' }],
+        files: [{ path: '.github/workflows/pulld-review.yml', status: 'modified', truncated: false, additions: 4, deletions: 2, patch: '@@ -1,2 +1,4 @@\n+ref: head\n' }],
       },
     })
 
@@ -598,7 +598,7 @@ describe('octorun review bridge', () => {
     expect(recordedUsage[0]).toEqual({ input: 250_000, output: 5_200 })
   })
 
-  it('serializes parallel Octorun role turns so exclusive Service provider locks never collide', async () => {
+  it('serializes parallel Pulld role turns so exclusive Service provider locks never collide', async () => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
     let activeTurns = 0
@@ -647,13 +647,13 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adaptedProvider = adaptServiceProviderToOctorun({
+    const adaptedProvider = adaptServiceProviderToPulld({
       provider: serviceProvider,
       model: 'gpt-6.2-sol',
-      workspace: '/tmp/octorun-serialized',
+      workspace: '/tmp/pulld-serialized',
     })
 
-    const result = await runOctorunServiceReview({
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/mdream',
       pullRequestNumber: 526,
       provider: adaptedProvider,
@@ -661,7 +661,7 @@ describe('octorun review bridge', () => {
       repoContext: {
         config: {
           version: 1,
-          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+          review: { ignorePaths: [], roles: ['correctness', 'security'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
           repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
           gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 0, sanityMaxLines: 0, directionMode: 'shadow', directionMinLines: 0, directionAlways: true },
         },
@@ -680,7 +680,7 @@ describe('octorun review bridge', () => {
         baseSha,
         title: 'chore: promote directionMode to live',
         body: '',
-        files: [{ path: '.octorun.yaml', status: 'modified', truncated: false, additions: 1, deletions: 1, patch: '@@ -1,1 +1,1 @@\n-  directionMode: shadow\n+  directionMode: live\n' }],
+        files: [{ path: '.pulld.yaml', status: 'modified', truncated: false, additions: 1, deletions: 1, patch: '@@ -1,1 +1,1 @@\n-  directionMode: shadow\n+  directionMode: live\n' }],
       },
     })
 
@@ -691,7 +691,7 @@ describe('octorun review bridge', () => {
   it('preserves prior finding identities and regressionTest cases for Repair handoff', async () => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
-    const metadata: OctorunFindingMetadata[] = []
+    const metadata: PulldFindingMetadata[] = []
     let sawPriorIdentity = false
     const serviceProvider: AgentProvider = {
       name: 'codex',
@@ -730,17 +730,17 @@ describe('octorun review bridge', () => {
       },
     }
 
-    const adaptedProvider = adaptServiceProviderToOctorun({
+    const adaptedProvider = adaptServiceProviderToPulld({
       provider: serviceProvider,
       model: 'gpt-6.2-sol',
-      workspace: '/tmp/octorun-identity',
+      workspace: '/tmp/pulld-identity',
       priorFindings: [{ identity: 'missing-null-guard', summary: 'Missing null guard', path: 'src/parse.ts', line: 2 }],
       onFindingMetadata(meta) {
         metadata.push(meta)
       },
     })
 
-    const result = await runOctorunServiceReview({
+    const result = await runPulldServiceReview({
       repository: 'harlan-zw/mdream',
       pullRequestNumber: 90,
       provider: adaptedProvider,
@@ -757,7 +757,7 @@ describe('octorun review bridge', () => {
       return
     expect(sawPriorIdentity).toBe(true)
 
-    const adapted = adaptOctorunReportToReviewResponse(result.value, { confidence: 93, findingMetadata: metadata })
+    const adapted = adaptPulldReportToReviewResponse(result.value, { confidence: 93, findingMetadata: metadata })
     expect(adapted.findings).toHaveLength(1)
     expect(adapted.findings[0]?.identity).toBe('missing-null-guard')
     expect(adapted.findings[0]?.regressionTest).toBe('Call parse(undefined) and assert it returns an empty string instead of throwing TypeError.')
@@ -765,7 +765,7 @@ describe('octorun review bridge', () => {
 
   it('budgets PR body, conversation context, and media evidence separately so long descriptions never strip replies', () => {
     const hugeBody = 'A'.repeat(80_000)
-    const composed = composeOctorunSnapshotBody({
+    const composed = composePulldSnapshotBody({
       body: hugeBody,
       conversationContext: JSON.stringify({ comments: [{ author: 'harlan-zw', body: 'Keep streaming parity.' }] }),
       mediaLines: 'Image unavailable: screenshot-1.png (oversize)',

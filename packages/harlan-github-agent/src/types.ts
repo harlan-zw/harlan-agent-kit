@@ -1,4 +1,4 @@
-import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from '@harlan-zw/octorun'
+import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from 'pulld'
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
@@ -8,9 +8,9 @@ import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
-import type { OctorunBridgeStatus } from './octorun-bridge-status.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
+import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
 import type { RepairRecoveryCandidate } from './repair-recovery.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
 import type { RoutineName } from './routines/index.ts'
@@ -580,11 +580,11 @@ export interface ReviewRun {
   checked?: string | null
   /** The largest part this Review did not exercise. Null when it skipped nothing. */
   notChecked?: string | null
-  /** Practical direction verdict from Octorun Stage 1, separate from bug findings and Merge risk. */
+  /** Practical direction verdict from Pulld Stage 1, separate from bug findings and Merge risk. */
   direction?: DirectionAssessment | null
   /** Whether Direction ran in shadow or live mode for this run. */
   directionMode?: DirectionMode | null
-  /** Stage 0 pull request gate summary recorded by Octorun. */
+  /** Stage 0 pull request gate summary recorded by Pulld. */
   plan?: ReviewPlanSummary | null
 }
 
@@ -1864,8 +1864,8 @@ export interface DashboardSnapshot {
   maxOpenPullRequests: number
   /** Classification service facts, present when the configuration enables it. */
   classification?: { model: string, gatewayId: string }
-  /** Live Octorun Bridge Relay health, present when a relay URL is configured on this host. */
-  octorunBridge?: OctorunBridgeStatus
+  /** Live Pulld Bridge Relay health, present when a relay URL is configured on this host. */
+  pulldBridge?: PulldBridgeStatus
   /** Pull request triage decisions over the last 24 hours. */
   triageDecisions: { reviewRequired: number, reviewSkipped: number, couldNotDecide: number }
   /** Pull requests the Agent decided needed no Review, newest first. */

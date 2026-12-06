@@ -35,7 +35,7 @@ describe('hw plan', () => {
       { host: 'agent', command: 'journalctl --user -u harlan-github-agent -n 200 --no-pager' },
     ])
     expect(steps(['logs', 'bridge', '-n', '40'])).toEqual([
-      { host: 'agent', command: 'journalctl --user -u octorun-bridge -n 40 --no-pager' },
+      { host: 'agent', command: 'journalctl --user -u pulld-bridge -n 40 --no-pager' },
     ])
     expect(steps(['logs', 'runner', '-n', '50'])).toEqual([
       { host: 'admin', command: 'sudo journalctl -u hogwild-github-runner -n 50 --no-pager' },
