@@ -19,6 +19,7 @@ import {
   taskSubjectUrl,
 } from '../utils/dashboard.ts'
 import { queueRecommendation } from '../utils/recommendation.ts'
+import { deriveBoardCardScoringFace } from '../utils/scoring-face.ts'
 import BoardCardSlideover from './_BoardCardSlideover.vue'
 
 /**
@@ -71,6 +72,7 @@ const agent = computed(() => card._tag === 'Running' ? card.agent : undefined)
 const work = computed(() => boardCardWork(card))
 const identity = computed(() => boardCardIdentity(card, snapshot.value))
 const badge = computed(() => boardCardBadge(card))
+const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value))
 const stateLine = computed(() => entry.value === undefined ? undefined : cardStateLine(entry.value, snapshot.value, now.value))
 const recommendation = computed(() => entry.value === undefined ? undefined : queueRecommendation(entry.value, snapshot.value))
 const primaryLabel = computed(() => recommendation.value?.label)
@@ -279,9 +281,12 @@ defineExpose({
         <a :href="identity.url" target="_blank" rel="noreferrer" class="entity-link"><RepositoryIdentity :repository="identity.repository"><span class="text-dimmed"> #{{ identity.number }}</span></RepositoryIdentity></a>
       </p>
       <div class="min-w-0 text-sm [grid-area:meta]">
-        <p v-if="recommendation" class="whitespace-nowrap text-sm font-medium lg:text-xs" :class="recommendation.owner === 'You' ? 'text-warning' : 'text-muted'">
-          {{ recommendation.blocker }}
-        </p>
+        <div v-if="scoring || recommendation" class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <ScoringFacePill v-if="scoring" :face="scoring" />
+          <p v-if="recommendation" class="whitespace-nowrap text-sm font-medium lg:text-xs" :class="recommendation.owner === 'You' ? 'text-warning' : 'text-muted'">
+            {{ recommendation.blocker }}
+          </p>
+        </div>
         <p class="text-muted lg:truncate" :title="meta">
           {{ meta }}
         </p>
@@ -436,8 +441,10 @@ defineExpose({
       </p>
 
       <p class="flex h-5 items-center gap-2 text-xs">
-        <LiveDot :tone="stateDot.tone" :live="stateDot.live" :label="card._tag === 'Running' ? 'Agent running' : undefined" />
+        <ScoringFacePill v-if="scoring && card._tag !== 'Running'" :face="scoring" />
+        <LiveDot v-else :tone="stateDot.tone" :live="stateDot.live" :label="card._tag === 'Running' ? 'Agent running' : undefined" />
         <span class="min-w-0 flex-1 truncate" :class="stateDot.tone === 'neutral' || stateDot.tone === 'success' ? 'text-muted' : 'text-default'" :title="meta">{{ meta }}</span>
+        <ScoringFacePill v-if="scoring && card._tag === 'Running'" :face="scoring" />
         <span v-if="agent" class="shrink-0 font-mono text-dimmed">{{ duration(agent.startedAt) }}</span>
       </p>
     </div>
