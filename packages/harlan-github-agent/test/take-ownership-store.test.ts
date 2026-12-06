@@ -13,6 +13,7 @@ import { startAgentServer } from '../src/server.ts'
 import { createRepositoryPoller } from '../src/service.ts'
 import { openJournalStore } from '../src/store.ts'
 import { runCompletionTask } from '../src/take-ownership-completion.ts'
+import { COMPLETION_QUEUE_RECENCY_MS } from '../src/take-ownership-store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const at = (second: number) => new Date(Date.parse('2026-10-05T00:00:00Z') + second * 1000).toISOString()
@@ -23,36 +24,39 @@ const repository = repositoryMapping({ checkout: '/home/harlan/sites/example', t
   smokePaths: ['/health'],
 } })
 
-function published(store: ReturnType<typeof openJournalStore>) {
-  store.syncRepositories([repository], at(0))
-  store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordPollObservation({ observedAt: at(1), subject: issueItem({ author: 'harlan-zw' }) })
+function published(store: ReturnType<typeof openJournalStore>, options: { repository?: typeof repository, issueNumber?: number, pullRequestNumber?: number } = {}) {
+  const mapping = options.repository ?? repository
+  const issueNumber = options.issueNumber ?? 12
+  const pullRequestNumber = options.pullRequestNumber ?? 24
+  store.syncRepositories([mapping], at(0))
+  store.setRepositoryWritesEnabled(mapping.github, true)
+  store.recordPollObservation({ observedAt: at(1), subject: issueItem({ number: issueNumber, author: 'harlan-zw' }) })
   const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
   store.completeWorkerTask({ taskId: triage.id, workerId: 'triage', fence: triage.state.fence, at: at(3), evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }) })
   const task = store.claimNextIssueWorkTask('implementer', at(4), 600_000)!
   const staged = store.stagePublication({ taskId: task.id, workerId: 'implementer', fence: task.state.fence, at: at(5), publication: {
     _tag: 'OpenPullRequest',
     taskKind: 'issue_work',
-    issueNumber: 12,
+    issueNumber,
     pullRequestTitle: 'fix: repair the issue',
-    pullRequestBody: 'Closes #12.',
+    pullRequestBody: `Closes #${issueNumber}.`,
     diagram: null,
     commitSha: 'h'.repeat(40),
     baseSha: 'b'.repeat(40),
     baseRef: 'main',
     expectedHeadSha: 'b'.repeat(40),
-    headRef: 'fix/issue-12',
+    headRef: `fix/issue-${issueNumber}`,
     artifactRef: 'refs/artifact',
     patchDigest: 'digest',
     changedFiles: 1,
   } })
   expect(staged._tag).toBe('Staged')
   const command = store.claimNextPublication('publisher', at(6), 600_000)!
-  expect(store.completePublication({ commandId: command.id, workerId: 'publisher', fence: command.fence, at: at(7), evidence: 'Opened pull request #24.', pullRequestNumber: 24 })).toBe(true)
+  expect(store.completePublication({ commandId: command.id, workerId: 'publisher', fence: command.fence, at: at(7), evidence: `Opened pull request #${pullRequestNumber}.`, pullRequestNumber })).toBe(true)
 }
 
-function merged(store: ReturnType<typeof openJournalStore>, number = 24) {
-  const subject = pullRequestItem({ number, state: 'closed', mergedAt: at(8), updatedAt: at(8), headSha: 'h'.repeat(40), mergeCommitSha: 'm'.repeat(40) })
+function merged(store: ReturnType<typeof openJournalStore>, number = 24, mergedAt = at(8)) {
+  const subject = pullRequestItem({ number, state: 'closed', mergedAt, updatedAt: at(8), headSha: 'h'.repeat(40), mergeCommitSha: 'm'.repeat(40) })
   const write = store.recordPollObservation({ observedAt: at(9), subject })
   if (write._tag !== 'Inserted' && write._tag !== 'Duplicate')
     throw new Error('The merge observation did not land.')
@@ -424,6 +428,73 @@ it('retires queued work when Take Ownership is disabled', () => {
     expect(store.queueCompletionTasks(disabled, at(13))).toBe(0)
     expect(store.listCompletionTasks()[0]?.state).toEqual({ _tag: 'ActionRequired', reason: 'Take Ownership policy changed. Check delivery for this pull request.' })
     expect(store.claimCompletionTask(repository.github, 'completion', at(14))).toBeNull()
+  }
+  finally { store.close() }
+})
+
+it('queues a pull request merged 2 hours before now and preserves existing tasks past the cutoff', () => {
+  const store = openJournalStore(':memory:')
+  try {
+    const nowMs = Date.parse('2026-10-05T12:00:00.000Z')
+    const mergedAt = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString()
+    published(store)
+    expect(merged(store, 24, mergedAt)()).toBe(true)
+
+    expect(store.queueCompletionTasks(repository, new Date(nowMs).toISOString())).toBe(1)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      { target: { pullRequestNumber: 24, mergedAt }, state: { _tag: 'Queued' } },
+    ])
+
+    const later = new Date(nowMs + COMPLETION_QUEUE_RECENCY_MS + 24 * 60 * 60 * 1000).toISOString()
+    expect(store.queueCompletionTasks(repository, later)).toBe(0)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      { target: { pullRequestNumber: 24, mergedAt }, state: { _tag: 'Queued' } },
+    ])
+  }
+  finally { store.close() }
+})
+
+it('skips stale merged pull requests when Take Ownership is enabled on a repository', () => {
+  const store = openJournalStore(':memory:')
+  const disabled = { ...repository, takeOwnership: { _tag: 'Disabled' as const } }
+  try {
+    const nowMs = Date.parse('2026-10-05T12:00:00.000Z')
+    const seventyTwoHoursAgo = new Date(nowMs - 72 * 60 * 60 * 1000).toISOString()
+    const twoMonthsAgo = new Date(nowMs - 60 * 24 * 60 * 60 * 1000).toISOString()
+    const exactCutoff = new Date(nowMs - COMPLETION_QUEUE_RECENCY_MS).toISOString()
+    const justPastCutoff = new Date(nowMs - COMPLETION_QUEUE_RECENCY_MS - 1000).toISOString()
+
+    published(store, { repository: disabled, issueNumber: 12, pullRequestNumber: 24 })
+    expect(merged(store, 24, seventyTwoHoursAgo)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 13, pullRequestNumber: 25 })
+    expect(merged(store, 25, twoMonthsAgo)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 14, pullRequestNumber: 26 })
+    expect(merged(store, 26, justPastCutoff)()).toBe(true)
+    published(store, { repository: disabled, issueNumber: 15, pullRequestNumber: 27 })
+    expect(merged(store, 27, exactCutoff)()).toBe(true)
+
+    store.syncRepositories([repository], new Date(nowMs).toISOString())
+    expect(store.queueCompletionTasks(repository, new Date(nowMs).toISOString())).toBe(1)
+    expect(store.listCompletionTasks(repository.github)).toMatchObject([
+      { target: { pullRequestNumber: 27, mergedAt: exactCutoff }, state: { _tag: 'Queued' } },
+    ])
+  }
+  finally { store.close() }
+})
+
+it.each([
+  'not-a-date',
+  '',
+  '2026-99-99T00:00:00Z',
+  'hello 2099',
+])('skips malformed mergedAt (%s) safely without queuing or throwing', (badMergedAt) => {
+  const store = openJournalStore(':memory:')
+  try {
+    published(store)
+    expect(merged(store, 24, badMergedAt)()).toBe(true)
+
+    expect(store.queueCompletionTasks(repository, at(11))).toBe(0)
+    expect(store.listCompletionTasks(repository.github)).toEqual([])
   }
   finally { store.close() }
 })

@@ -3,6 +3,17 @@ import type { PullRequestWatchTarget } from './pull-request-watch.ts'
 import type { CompletionResult, CompletionTarget } from './take-ownership-completion.ts'
 import type { RepositoryMapping } from './types.ts'
 
+export const COMPLETION_QUEUE_RECENCY_MS = 48 * 60 * 60 * 1000
+
+const ISO_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+
+function parseIsoTimestampMs(value: unknown): number | null {
+  if (typeof value !== 'string' || !ISO_TIMESTAMP_PATTERN.test(value))
+    return null
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 export type CompletionState
   = | { _tag: 'Queued', reason: string | null }
     | { _tag: 'Running', workerId: string, fence: number, leaseExpiresAt: string }
@@ -37,6 +48,14 @@ interface CompletionRow {
   lease_until: string | null
   deadline: string
   updated_at: string
+}
+
+interface CompletionCandidateRow {
+  repository: string
+  pull_request_number: number
+  head_sha: string
+  merge_sha: string
+  merged_at: unknown
 }
 
 function completionState(row: CompletionRow): CompletionState {
@@ -146,16 +165,18 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
         .run(at, repository.github, JSON.stringify(repository.takeOwnership))
       if (!repository.enabled || repository.ownership !== 'owned' || repository.takeOwnership._tag === 'Disabled')
         return 0
+      const atMs = parseIsoTimestampMs(at)
+      if (atMs === null)
+        return 0
+      const cutoffMs = atMs - COMPLETION_QUEUE_RECENCY_MS
+      const deadline = new Date(atMs + 24 * 60 * 60_000).toISOString()
       const policy = JSON.stringify(repository.takeOwnership)
-      return Number(database.prepare(`
-        INSERT OR IGNORE INTO take_ownership_tasks
-          (id,repository,pull_request_number,target,policy,state,next_attempt,deadline,updated_at)
-        SELECT 'take-ownership:' || repositories.github || ':' || subjects.github_number,
-          repositories.github, subjects.github_number,
-          json_object('pullRequestNumber',subjects.github_number,
-            'headSha',verification.head_sha,'mergeSha',json_extract(revisions.payload,'$.mergeCommitSha'),
-            'mergedAt',json_extract(revisions.payload,'$.mergedAt')),
-          ?, 'Queued', ?, ?, ?
+      const candidates = database.prepare(`
+        SELECT repositories.github AS repository,
+          subjects.github_number AS pull_request_number,
+          verification.head_sha AS head_sha,
+          json_extract(revisions.payload,'$.mergeCommitSha') AS merge_sha,
+          json_extract(revisions.payload,'$.mergedAt') AS merged_at
         FROM subjects JOIN repositories ON repositories.id=subjects.repository_id
         JOIN revisions ON revisions.id=subjects.current_revision_id
         JOIN pull_request_closure_verifications AS verification
@@ -170,6 +191,11 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
           AND json_extract(revisions.payload,'$.state')='closed'
           AND json_extract(revisions.payload,'$.mergedAt') IS NOT NULL
           AND length(json_extract(revisions.payload,'$.mergeCommitSha'))=40
+          AND NOT EXISTS (
+            SELECT 1 FROM take_ownership_tasks
+            WHERE take_ownership_tasks.repository=repositories.github
+              AND take_ownership_tasks.pull_request_number=subjects.github_number
+          )
           AND (EXISTS (SELECT 1 FROM take_ownership_registrations WHERE subject_id=subjects.id)
             OR EXISTS (SELECT 1 FROM publication_commands
             JOIN tasks ON tasks.id=publication_commands.task_id
@@ -178,7 +204,36 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
               AND publication_commands.pull_request_number=subjects.github_number
               AND publication_commands.pull_request_title IS NOT NULL
               AND tasks.kind IN ('issue_work','baseline_repair','review_fix')))
-      `).run(policy, at, new Date(Date.parse(at) + 24 * 60 * 60_000).toISOString(), at, repository.github, policy, repository.defaultBranch).changes)
+      `).all(repository.github, policy, repository.defaultBranch) as unknown as CompletionCandidateRow[]
+      const insert = database.prepare(`
+        INSERT OR IGNORE INTO take_ownership_tasks
+          (id,repository,pull_request_number,target,policy,state,next_attempt,deadline,updated_at)
+        VALUES (?,?,?,?,?,'Queued',?,?,?)
+      `)
+      let queued = 0
+      for (const candidate of candidates) {
+        if (typeof candidate.merged_at !== 'string')
+          continue
+        const mergedAtMs = parseIsoTimestampMs(candidate.merged_at)
+        if (mergedAtMs === null || mergedAtMs < cutoffMs)
+          continue
+        queued += Number(insert.run(
+          `take-ownership:${candidate.repository}:${candidate.pull_request_number}`,
+          candidate.repository,
+          candidate.pull_request_number,
+          JSON.stringify({
+            pullRequestNumber: candidate.pull_request_number,
+            headSha: candidate.head_sha,
+            mergeSha: candidate.merge_sha,
+            mergedAt: candidate.merged_at,
+          } satisfies CompletionTarget),
+          policy,
+          at,
+          deadline,
+          at,
+        ).changes)
+      }
+      return queued
     },
     listCompletionTasks(repository?: string): CompletionTask[] {
       const rows = database.prepare(`SELECT * FROM take_ownership_tasks WHERE (? IS NULL OR repository=?) ORDER BY updated_at DESC, id LIMIT 100`)
