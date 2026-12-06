@@ -15,16 +15,46 @@ const containedScope: RepositoryAutoMergeScope = {
   _tag: 'Contained',
   labelOverridesRisk: true,
   minimumConfidence: 90,
-  policy: { containedPaths: [], maximumChangedFiles: 12, maximumChangedLines: 300, requireTestChange: false, sensitivePaths: [] },
+  policy: {
+    containedPaths: [],
+    maximumChangedFiles: 12,
+    maximumChangedLines: 300,
+    requireTestChange: false,
+    sensitivePaths: [],
+  },
 }
 
 const policy: AutoMergePolicy = { _tag: 'Enabled', method: 'squash', minimumConfidence: 100 }
 
 function readyGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
@@ -38,7 +68,9 @@ describe('a settlement carries the parent Review run Merge risk', () => {
   it('merges an unlabelled Contained pull request once controller gates settle', () => {
     const store = openJournalStore(':memory:')
     stores.push(store)
-    store.syncRepositories([repositoryMapping({ autoMerge: containedScope })], '2026-09-16T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ autoMerge: containedScope }),
+    ], '2026-09-16T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'settlement-merge-risk',
       observedAt: '2026-09-16T00:01:00.000Z',
@@ -128,6 +160,11 @@ describe('a settlement carries the parent Review run Merge risk', () => {
       pullRequest: pullRequestItem({ autoMerge: false, mergeState: 'clean' }),
       repository: repositoryMapping({ autoMerge: containedScope }),
     })
-    expect(decision).toEqual({ _tag: 'Merge', headSha: 'abc123', method: 'squash', reviewRunId: 'settlement-1' })
+    expect(decision).toEqual({
+      _tag: 'Merge',
+      headSha: 'abc123',
+      method: 'squash',
+      reviewRunId: 'settlement-1',
+    })
   })
 })

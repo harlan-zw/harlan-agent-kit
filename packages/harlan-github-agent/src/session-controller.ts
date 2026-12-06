@@ -11,10 +11,20 @@ interface State { version: 2, sessions: StoredSession[], requests: Record<string
 interface HostReport { instanceId: string, protocol: number, reportedAt: number, projects: SessionProject[] }
 export interface SessionSnapshot { hosts: Record<SessionHost, { connected: boolean, current: boolean }>, projects: Record<SessionHost, SessionProject[]>, sessions: DesktopSession[] }
 function startFingerprint(input: StartSessionRequest): string {
-  return JSON.stringify({ host: input.host, projectId: input.projectId, provider: input.provider, model: input.model, reasoningEffort: input.reasoningEffort, prompt: input.prompt, requestId: input.requestId })
+  return JSON.stringify({
+    host: input.host,
+    projectId: input.projectId,
+    provider: input.provider,
+    model: input.model,
+    reasoningEffort: input.reasoningEffort,
+    prompt: input.prompt,
+    requestId: input.requestId,
+  })
 }
 export function createSessionController(options: { path: string, now: () => Date, availableSlots?: (host: SessionHost) => number }) {
-  const loaded = existsSync(options.path) ? JSON.parse(readFileSync(options.path, 'utf8')) : { version: 2, sessions: [], requests: {} }
+  const loaded = existsSync(options.path)
+    ? JSON.parse(readFileSync(options.path, 'utf8'))
+    : { version: 2, sessions: [], requests: {} }
   if ((loaded.version !== 1 && loaded.version !== 2) || !Array.isArray(loaded.sessions) || typeof loaded.requests !== 'object' || loaded.requests === null)
     throw new Error('Stored Agent sessions are invalid.')
   if (loaded.version === 1) {
@@ -98,10 +108,14 @@ export function createSessionController(options: { path: string, now: () => Date
       return null
     recover()
     const turn = stored?.turn
-    return stored !== undefined && stored.session.host === input.host && stored.session.status !== 'interrupted' && (turn?.expiresAt ?? 0) > options.now().getTime() && turn !== null && turn !== undefined && turn.turnId === input.turnId && turn.leaseToken === input.leaseToken && turn.instanceId === input.instanceId ? stored : null
+    return stored !== undefined && stored.session.host === input.host && stored.session.status !== 'interrupted' && (turn?.expiresAt ?? 0) > options.now().getTime() && turn !== null && turn !== undefined && turn.turnId === input.turnId && turn.leaseToken === input.leaseToken && turn.instanceId === input.instanceId
+      ? stored
+      : null
   }
   function duplicate(requestId: string, fingerprint: string): DesktopSession | null {
-    const previous = Object.hasOwn(state.requests, requestId) ? state.requests[requestId] : undefined
+    const previous = Object.hasOwn(state.requests, requestId)
+      ? state.requests[requestId]
+      : undefined
     if (previous === undefined)
       return null
     if (previous.fingerprint !== fingerprint)
@@ -114,18 +128,45 @@ export function createSessionController(options: { path: string, now: () => Date
     if (!connected(stored.session.host) || hosts[stored.session.host]?.protocol !== SESSION_PROTOCOL)
       throw new Error('Connect the selected Agent host before sending a message.')
     const at = timestamp()
-    stored.session.messages.push({ id: requestId, role: 'user', text: prompt, createdAt: at })
+    stored.session.messages.push({
+      id: requestId,
+      role: 'user',
+      text: prompt,
+      createdAt: at,
+    })
     stored.session.status = 'queued'
     stored.session.updatedAt = at
-    stored.turn = { turnId: randomUUID(), leaseToken: randomUUID(), instanceId: null, expiresAt: 0, batchSeq: 0 }
-    state.requests = { ...state.requests, [requestId]: { sessionId: stored.session.id, fingerprint } }
+    stored.turn = {
+      turnId: randomUUID(),
+      leaseToken: randomUUID(),
+      instanceId: null,
+      expiresAt: 0,
+      batchSeq: 0,
+    }
+    state.requests = {
+      ...state.requests,
+      [requestId]: { sessionId: stored.session.id, fingerprint },
+    }
     save()
     return structuredClone(stored.session)
   }
   return {
     snapshot(): SessionSnapshot {
       recover()
-      return structuredClone({ hosts: { desktop: { connected: connected('desktop'), current: hosts.desktop?.protocol === SESSION_PROTOCOL }, hogwild: { connected: connected('hogwild'), current: hosts.hogwild?.protocol === SESSION_PROTOCOL } }, projects: { desktop: hosts.desktop?.projects ?? [], hogwild: hosts.hogwild?.projects ?? [] }, sessions: state.sessions.map(stored => stored.session) })
+      return structuredClone({
+        hosts: {
+          desktop: {
+            connected: connected('desktop'),
+            current: hosts.desktop?.protocol === SESSION_PROTOCOL,
+          },
+          hogwild: {
+            connected: connected('hogwild'),
+            current: hosts.hogwild?.protocol === SESSION_PROTOCOL,
+          },
+        },
+        projects: { desktop: hosts.desktop?.projects ?? [], hogwild: hosts.hogwild?.projects ?? [] },
+        sessions: state.sessions.map(stored => stored.session),
+      })
     },
     get(id: string): DesktopSession {
       recover()
@@ -140,8 +181,20 @@ export function createSessionController(options: { path: string, now: () => Date
         }
         save()
       }
-      hosts[input.host] = { ...input, reportedAt: options.now().getTime() }
-      return { accepted: input.protocol === SESSION_PROTOCOL, stops: state.sessions.filter(stored => stored.session.host === input.host && stored.session.status === 'stopping' && stored.turn?.instanceId != null).map(stored => ({ host: input.host, sessionId: stored.session.id, turnId: stored.turn!.turnId, leaseToken: stored.turn!.leaseToken, instanceId: stored.turn!.instanceId! })) }
+      hosts[input.host] = {
+        ...input,
+        reportedAt: options.now().getTime(),
+      }
+      return {
+        accepted: input.protocol === SESSION_PROTOCOL,
+        stops: state.sessions.filter(stored => stored.session.host === input.host && stored.session.status === 'stopping' && stored.turn?.instanceId != null).map(stored => ({
+          host: input.host,
+          sessionId: stored.session.id,
+          turnId: stored.turn!.turnId,
+          leaseToken: stored.turn!.leaseToken,
+          instanceId: stored.turn!.instanceId!,
+        })),
+      }
     },
     start(input: StartSessionRequest): DesktopSession {
       const fingerprint = startFingerprint(input)
@@ -152,7 +205,25 @@ export function createSessionController(options: { path: string, now: () => Date
       if (project === undefined)
         throw new Error('Select a project reported by the selected Agent host.')
       const at = timestamp()
-      const stored: StoredSession = { turn: null, session: { id: randomUUID(), host: input.host, project, provider: input.provider, model: input.model, reasoningEffort: input.reasoningEffort, title: input.prompt.slice(0, 80), createdAt: at, updatedAt: at, status: 'idle', workspacePath: null, providerSessionId: null, messages: [], events: [] } }
+      const stored: StoredSession = {
+        turn: null,
+        session: {
+          id: randomUUID(),
+          host: input.host,
+          project,
+          provider: input.provider,
+          model: input.model,
+          reasoningEffort: input.reasoningEffort,
+          title: input.prompt.slice(0, 80),
+          createdAt: at,
+          updatedAt: at,
+          status: 'idle',
+          workspacePath: null,
+          providerSessionId: null,
+          messages: [],
+          events: [],
+        },
+      }
       // Validate availability before adding the session to persistent state.
       if (!connected(input.host) || hosts[input.host]?.protocol !== SESSION_PROTOCOL)
         throw new Error('Connect the selected Agent host before starting an Agent session.')
@@ -195,7 +266,19 @@ export function createSessionController(options: { path: string, now: () => Date
       stored.session.status = 'running'
       stored.session.updatedAt = timestamp()
       save()
-      return structuredClone({ host: stored.session.host, sessionId: stored.session.id, turnId: stored.turn.turnId, leaseToken: stored.turn.leaseToken, project: stored.session.project, provider: stored.session.provider, model: stored.session.model, reasoningEffort: stored.session.reasoningEffort, prompt: stored.session.messages.at(-1)!.text, workspacePath: stored.session.workspacePath, providerSessionId: stored.session.providerSessionId })
+      return structuredClone({
+        host: stored.session.host,
+        sessionId: stored.session.id,
+        turnId: stored.turn.turnId,
+        leaseToken: stored.turn.leaseToken,
+        project: stored.session.project,
+        provider: stored.session.provider,
+        model: stored.session.model,
+        reasoningEffort: stored.session.reasoningEffort,
+        prompt: stored.session.messages.at(-1)!.text,
+        workspacePath: stored.session.workspacePath,
+        providerSessionId: stored.session.providerSessionId,
+      })
     },
     heartbeat(input: SessionFence): { active: boolean, cancelled: boolean } {
       const stored = fenced(input)
@@ -214,7 +297,12 @@ export function createSessionController(options: { path: string, now: () => Date
       if (input.seq !== stored.turn.batchSeq + 1)
         throw new Error('Send Agent event batches in order.')
       for (const event of input.events) {
-        stored.session.events.push({ seq: stored.session.events.length + 1, turnId: input.turnId, event, createdAt: timestamp() })
+        stored.session.events.push({
+          seq: stored.session.events.length + 1,
+          turnId: input.turnId,
+          event,
+          createdAt: timestamp(),
+        })
         if (event._tag === 'SessionStarted')
           stored.session.providerSessionId = event.sessionId
       }
@@ -232,7 +320,12 @@ export function createSessionController(options: { path: string, now: () => Date
         stored.session.status = 'stopped'
       }
       else {
-        stored.turn = { ...stored.turn, leaseToken: randomUUID(), instanceId: null, expiresAt: 0 }
+        stored.turn = {
+          ...stored.turn,
+          leaseToken: randomUUID(),
+          instanceId: null,
+          expiresAt: 0,
+        }
         stored.session.status = 'queued'
       }
       save()
@@ -242,16 +335,30 @@ export function createSessionController(options: { path: string, now: () => Date
       const held = state.sessions.find(candidate => candidate.session.id === input.sessionId)
       const retired = held?.turn
       const stopped = input.outcome === 'stopped' && held?.session.host === input.host && retired?.turnId === input.turnId && retired?.leaseToken === input.leaseToken && retired?.instanceId === input.instanceId
-      const stored = stopped ? held! : fenced(input)
+      const stored = stopped
+        ? held!
+        : fenced(input)
       if (stored === null)
         return { accepted: false }
-      stored.session.status = stored.session.status === 'stopping' ? 'stopped' : input.outcome === 'completed' ? 'idle' : input.outcome === 'stopped' ? 'stopped' : 'failed'
+      stored.session.status = stored.session.status === 'stopping'
+        ? 'stopped'
+        : input.outcome === 'completed'
+          ? 'idle'
+          : input.outcome === 'stopped'
+            ? 'stopped'
+            : 'failed'
       if (input.workspacePath !== undefined)
         stored.session.workspacePath = input.workspacePath
       if (input.providerSessionId !== undefined)
         stored.session.providerSessionId = input.providerSessionId
-      if (input.reason !== undefined)
-        stored.session.events.push({ seq: stored.session.events.length + 1, turnId: input.turnId, event: { _tag: 'Failed', reason: input.reason }, createdAt: timestamp() })
+      if (input.reason !== undefined) {
+        stored.session.events.push({
+          seq: stored.session.events.length + 1,
+          turnId: input.turnId,
+          event: { _tag: 'Failed', reason: input.reason },
+          createdAt: timestamp(),
+        })
+      }
       stored.session.updatedAt = timestamp()
       stored.turn = null
       save()

@@ -18,12 +18,14 @@ describe('automated review comments', () => {
   })
 
   it('recognizes the current format from a trusted maintainer', () => {
-    expect(priorAutomatedReviewForHead([{
-      authorAssociation: 'OWNER',
-      authorLogin: 'harlan-zw',
-      body: `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${headSha} -->\n### 🤖 READY · 100/100`,
-      url: 'https://github.com/harlan-zw/request-indexing/pull/35#issuecomment-1',
-    }], headSha, 'harlan-github-agent[bot]')).toEqual({
+    expect(priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'OWNER',
+        authorLogin: 'harlan-zw',
+        body: `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${headSha} -->\n### 🤖 READY · 100/100`,
+        url: 'https://github.com/harlan-zw/request-indexing/pull/35#issuecomment-1',
+      },
+    ], headSha, 'harlan-github-agent[bot]')).toEqual({
       _tag: 'Found',
       authorLogin: 'harlan-zw',
       state: 'complete',
@@ -32,12 +34,14 @@ describe('automated review comments', () => {
   })
 
   it('recognizes the legacy review on request-indexing pull request 35', () => {
-    expect(priorAutomatedReviewForHead([{
-      authorAssociation: 'OWNER',
-      authorLogin: 'harlan-zw',
-      body: `<!-- harlan-agent-kit:pr-triage -->\n**PASS · 100/100 confidence**\n- Reviewed \`${headSha}\` against \`main@base\``,
-      url: 'https://github.com/harlan-zw/request-indexing/pull/35#issuecomment-5282079076',
-    }], headSha, 'harlan-github-agent[bot]')).toEqual({
+    expect(priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'OWNER',
+        authorLogin: 'harlan-zw',
+        body: `<!-- harlan-agent-kit:pr-triage -->\n**PASS · 100/100 confidence**\n- Reviewed \`${headSha}\` against \`main@base\``,
+        url: 'https://github.com/harlan-zw/request-indexing/pull/35#issuecomment-5282079076',
+      },
+    ], headSha, 'harlan-github-agent[bot]')).toEqual({
       _tag: 'Found',
       authorLogin: 'harlan-zw',
       state: 'complete',
@@ -69,12 +73,14 @@ describe('automated review comments', () => {
   })
 
   it('recovers a completed Review from the current Agent comment', () => {
-    expect(priorAutomatedReviewForHead([{
-      authorAssociation: 'NONE',
-      authorLogin: 'harlan-github-agent[bot]',
-      body: `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${headSha} -->\n<!-- workflow-state: {"_tag":"Review","headSha":"${headSha}","baseSha":"${baseSha}","outcome":"READY","gates":{"merge":"Passed","review":"Passed","ci":"Passed"}} -->\n### 🤖 READY · 100/100`,
-      url: 'https://example.com/current-agent-ready',
-    }], headSha, 'harlan-github-agent[bot]', baseSha)).toEqual({
+    expect(priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'NONE',
+        authorLogin: 'harlan-github-agent[bot]',
+        body: `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${headSha} -->\n<!-- workflow-state: {"_tag":"Review","headSha":"${headSha}","baseSha":"${baseSha}","outcome":"READY","gates":{"merge":"Passed","review":"Passed","ci":"Passed"}} -->\n### 🤖 READY · 100/100`,
+        url: 'https://example.com/current-agent-ready',
+      },
+    ], headSha, 'harlan-github-agent[bot]', baseSha)).toEqual({
       _tag: 'Found',
       authorLogin: 'harlan-github-agent[bot]',
       state: 'complete',
@@ -90,9 +96,13 @@ describe('automated review comments', () => {
       url: `https://example.com/current-agent-${outcome.toLowerCase()}`,
     })
 
-    expect(priorAutomatedReviewForHead([comment('PENDING', baseSha)], headSha, 'harlan-github-agent[bot]', baseSha))
+    expect(priorAutomatedReviewForHead([
+      comment('PENDING', baseSha),
+    ], headSha, 'harlan-github-agent[bot]', baseSha))
       .toEqual({ _tag: 'None' })
-    expect(priorAutomatedReviewForHead([comment('READY', 'other-base')], headSha, 'harlan-github-agent[bot]', baseSha))
+    expect(priorAutomatedReviewForHead([
+      comment('READY', 'other-base'),
+    ], headSha, 'harlan-github-agent[bot]', baseSha))
       .toEqual({
         _tag: 'Found',
         authorLogin: 'harlan-github-agent[bot]',
@@ -106,7 +116,12 @@ describe('running Review comment', () => {
   const priorHeadSha = 'a83128aac51194195b55e94b7a628e3aee018216'
 
   it('keeps the verdict of the earlier head in view while the new head is reviewed', () => {
-    const body = progressComment(headSha, baseSha, { _tag: 'AfterPush', priorHeadSha, priorOutcome: 'READY', findings: 0 }, 'harlan-zw/example')
+    const body = progressComment(headSha, baseSha, {
+      _tag: 'AfterPush',
+      priorHeadSha,
+      priorOutcome: 'READY',
+      findings: 0,
+    }, 'harlan-zw/example')
 
     expect(body).toBe([
       '<!-- harlan-agent-kit:pr-triage -->',
@@ -127,24 +142,33 @@ describe('running Review comment', () => {
   })
 
   it('reads as a running Review, never as the earlier verdict it quotes', () => {
-    const body = progressComment(headSha, baseSha, { _tag: 'AfterPush', priorHeadSha, priorOutcome: 'Ready', findings: 0 })
+    const body = progressComment(headSha, baseSha, {
+      _tag: 'AfterPush',
+      priorHeadSha,
+      priorOutcome: 'Ready',
+      findings: 0,
+    })
 
-    expect(priorAutomatedReviewForHead([{
-      authorAssociation: 'OWNER',
-      authorLogin: 'harlan-zw',
-      body,
-      url: 'https://example.com/running',
-    }], headSha, 'harlan-github-agent[bot]')).toEqual({
+    expect(priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'OWNER',
+        authorLogin: 'harlan-zw',
+        body,
+        url: 'https://example.com/running',
+      },
+    ], headSha, 'harlan-github-agent[bot]')).toEqual({
       _tag: 'Found',
       authorLogin: 'harlan-zw',
       state: 'active',
       url: 'https://example.com/running',
     })
-    expect(priorAutomatedReviewForHead([{
-      authorAssociation: 'NONE',
-      authorLogin: 'harlan-github-agent[bot]',
-      body,
-      url: 'https://example.com/running',
-    }], headSha, 'harlan-github-agent[bot]')).toEqual({ _tag: 'None' })
+    expect(priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'NONE',
+        authorLogin: 'harlan-github-agent[bot]',
+        body,
+        url: 'https://example.com/running',
+      },
+    ], headSha, 'harlan-github-agent[bot]')).toEqual({ _tag: 'None' })
   })
 })

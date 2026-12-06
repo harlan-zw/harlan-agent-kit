@@ -43,11 +43,21 @@ Nothing.
 function checkinStore(mode: RoutineMode = 'propose'): Store {
   const store = openJournalStore(':memory:')
   stores.push(store)
-  store.syncRepositories([repositoryMapping({ github: site })], '2026-09-01T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping({ github: site }),
+  ], '2026-09-01T00:00:00.000Z')
   store.syncRoutines({
     repository: site,
     specSha: 'abc123',
-    entries: [{ name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'Australia/Melbourne', mode, enabled: true }],
+    entries: [
+      {
+        name: 'daily-checkin',
+        crons: ['0 7 * * *'],
+        timeZone: 'Australia/Melbourne',
+        mode,
+        enabled: true,
+      },
+    ],
     at: '2026-09-01T00:00:00.000Z',
   })
   return store
@@ -55,7 +65,12 @@ function checkinStore(mode: RoutineMode = 'propose'): Store {
 
 /** Settles one check-in as the Routine worker does: Candidates and report staged, then the run completed. */
 function checkin(store: Store, scheduledFor: string, outcome: { verdict?: CheckinVerdict, report: string, candidates?: number }): void {
-  store.openRoutineRun({ routineId, scheduledFor, specSha: 'abc123', at: scheduledFor })
+  store.openRoutineRun({
+    routineId,
+    scheduledFor,
+    specSha: 'abc123',
+    at: scheduledFor,
+  })
   const run = store.claimNextRoutineRun('worker-1', scheduledFor, 3_600_000)
   if (run === null)
     throw new Error(`Expected the run at ${scheduledFor}.`)
@@ -67,8 +82,16 @@ function checkin(store: Store, scheduledFor: string, outcome: { verdict?: Checki
     verification: 'pnpm test',
     estimatedChangedFiles: 1,
   }))
-  const fresh = store.recordCandidates({ routineId, runId: run.id, candidates: found, at: scheduledFor })
-  const requested = store.stageCandidateIssues({ commands: candidateIssueCommands(fresh, run), at: scheduledFor })
+  const fresh = store.recordCandidates({
+    routineId,
+    runId: run.id,
+    candidates: found,
+    at: scheduledFor,
+  })
+  const requested = store.stageCandidateIssues({
+    commands: candidateIssueCommands(fresh, run),
+    at: scheduledFor,
+  })
   const evidence = `daily-checkin on ${site} | ${found.length} found | ${fresh.length} new | 0 already known | 0 outside allowed scope | 0 over 5 files | ${requested} issues requested`
   store.stageRoutineReport({
     command: routineReportCommand({
@@ -76,11 +99,32 @@ function checkin(store: Store, scheduledFor: string, outcome: { verdict?: Checki
       routineId,
       routineName: 'daily-checkin',
       run,
-      report: { _tag: 'Scanned', evidence, tally: { found: found.length, fresh: fresh.length, known: 0, outsideScope: 0, oversized: { limit: 5, count: 0 }, fingerprints: found.map(candidate => candidate.fingerprint) }, detail: outcome.report, ...(outcome.verdict === undefined ? {} : { verdict: outcome.verdict }) },
+      report: {
+        _tag: 'Scanned',
+        evidence,
+        tally: {
+          found: found.length,
+          fresh: fresh.length,
+          known: 0,
+          outsideScope: 0,
+          oversized: { limit: 5, count: 0 },
+          fingerprints: found.map(candidate => candidate.fingerprint),
+        },
+        detail: outcome.report,
+        ...(outcome.verdict === undefined
+          ? {}
+          : { verdict: outcome.verdict }),
+      },
     }),
     at: scheduledFor,
   })
-  store.completeRoutineRun({ taskId: run.id, workerId: run.state.workerId, fence: run.state.fence, at: scheduledFor, evidence })
+  store.completeRoutineRun({
+    taskId: run.id,
+    workerId: run.state.workerId,
+    fence: run.state.fence,
+    at: scheduledFor,
+    evidence,
+  })
 }
 
 /** Reads yield rows back into objects through the evidence's own legend. */
@@ -96,23 +140,25 @@ describe('agent retro Routine yield', () => {
     for (const days of week)
       checkin(store, daysAgo(days), { verdict: amber, report: blocked })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toEqual([{
-      routine: 'daily-checkin',
-      mode: 'propose',
-      repositories: 1,
-      runs: 7,
-      completed: 7,
-      green: 0,
-      amber: 7,
-      red: 0,
-      noVerdict: 0,
-      coverageIncomplete: 7,
-      candidates: 0,
-      issuesRequested: 0,
-      controllerRequests: 7,
-      stalled: true,
-      requests: [request],
-    }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toEqual([
+      {
+        routine: 'daily-checkin',
+        mode: 'propose',
+        repositories: 1,
+        runs: 7,
+        completed: 7,
+        green: 0,
+        amber: 7,
+        red: 0,
+        noVerdict: 0,
+        coverageIncomplete: 7,
+        candidates: 0,
+        issuesRequested: 0,
+        controllerRequests: 7,
+        stalled: true,
+        requests: [request],
+      },
+    ])
   })
 
   it('reads a GREEN week without Candidates as quiet, not stalled', () => {
@@ -120,15 +166,37 @@ describe('agent retro Routine yield', () => {
     for (const days of week)
       checkin(store, daysAgo(days), { verdict: green, report: quiet })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ green: 7, candidates: 0, controllerRequests: 0, stalled: false, requests: [] }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      {
+        green: 7,
+        candidates: 0,
+        controllerRequests: 0,
+        stalled: false,
+        requests: [],
+      },
+    ])
   })
 
   it('stops calling a Routine stalled once one run files a Candidate', () => {
     const store = checkinStore()
-    for (const days of week)
-      checkin(store, daysAgo(days), { verdict: amber, report: blocked, candidates: days === 3.5 ? 1 : 0 })
+    for (const days of week) {
+      checkin(store, daysAgo(days), {
+        verdict: amber,
+        report: blocked,
+        candidates: days === 3.5
+          ? 1
+          : 0,
+      })
+    }
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ amber: 7, candidates: 1, issuesRequested: 1, stalled: false }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      {
+        amber: 7,
+        candidates: 1,
+        issuesRequested: 1,
+        stalled: false,
+      },
+    ])
   })
 
   it.each([
@@ -139,7 +207,9 @@ describe('agent retro Routine yield', () => {
     for (const days of week.slice(0, runs))
       checkin(store, daysAgo(days), { verdict: amber, report: blocked })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ amber: runs, stalled }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      { amber: runs, stalled },
+    ])
   })
 
   it('never calls a report-mode Routine stalled', () => {
@@ -147,7 +217,9 @@ describe('agent retro Routine yield', () => {
     for (const days of week)
       checkin(store, daysAgo(days), { verdict: amber, report: blocked })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ mode: 'report', amber: 7, stalled: false }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      { mode: 'report', amber: 7, stalled: false },
+    ])
   })
 
   it('counts runs without a verdict apart from non-GREEN runs', () => {
@@ -155,7 +227,14 @@ describe('agent retro Routine yield', () => {
     for (const days of week)
       checkin(store, daysAgo(days), { report: blocked })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ noVerdict: 7, amber: 0, red: 0, stalled: false }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      {
+        noVerdict: 7,
+        amber: 0,
+        red: 0,
+        stalled: false,
+      },
+    ])
   })
 
   // Worker reports from November 2026 asked the Controller in each of these forms.
@@ -169,7 +248,12 @@ describe('agent retro Routine yield', () => {
     const store = checkinStore()
     checkin(store, daysAgo(1), { verdict: amber, report: `## AMBER nuxtseo.com\n\n**Needs you**\n\n${line}\n` })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ controllerRequests: 1, requests: [expected] }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      {
+        controllerRequests: 1,
+        requests: [expected],
+      },
+    ])
   })
 
   it.each([
@@ -180,6 +264,8 @@ describe('agent retro Routine yield', () => {
     const store = checkinStore()
     checkin(store, daysAgo(1), { verdict: amber, report: `## AMBER nuxtseo.com\n\n${line}\n` })
 
-    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([{ controllerRequests: 0, requests: [] }])
+    expect(decodeYield(collectAgentRetroEvidence(store, now))).toMatchObject([
+      { controllerRequests: 0, requests: [] },
+    ])
   })
 })

@@ -12,14 +12,30 @@ async function fixture() {
   })
   const terminal = ghostty.createTerminal(80, 24)
   const encoder = ghostty.createKeyEncoder()
-  return { terminal, encoder, dispose: () => {
-    terminal.free()
-    encoder.dispose()
-  } }
+  return {
+    terminal,
+    encoder,
+    dispose: () => {
+      terminal.free()
+      encoder.dispose()
+    },
+  }
 }
 
 function event(changes: Partial<BrowserKeyboardEvent> = {}): BrowserKeyboardEvent {
-  return { code: 'KeyA', key: 'a', type: 'keydown', repeat: false, isComposing: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, getModifierState: () => false, ...changes }
+  return {
+    code: 'KeyA',
+    key: 'a',
+    type: 'keydown',
+    repeat: false,
+    isComposing: false,
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    getModifierState: () => false,
+    ...changes,
+  }
 }
 
 describe('native keyboard negotiation', () => {
@@ -96,7 +112,9 @@ describe('native keyboard negotiation', () => {
     const owner = await fixture()
     try {
       owner.terminal.write('\x1B[>9u')
-      const input = browserKeyEvent(event({ code: 'Digit1', key: '!', shiftKey: true }), new Map([['Digit1', '1']]))!
+      const input = browserKeyEvent(event({ code: 'Digit1', key: '!', shiftKey: true }), new Map([
+        ['Digit1', '1'],
+      ]))!
       expect(decode(encodeKey(owner.terminal, owner.encoder, input))).toBe('\x1B[49;2u')
     }
     finally { owner.dispose() }
@@ -120,7 +138,14 @@ describe('native keyboard negotiation', () => {
     const owner = await fixture()
     try {
       owner.terminal.write('\x1B[>31u')
-      expect(encodeKey(owner.terminal, owner.encoder, { action: KeyAction.PRESS, key: Key.A, mods: Mods.NONE, composing: true, utf8: 'a', unshiftedCodepoint: 97 })).toEqual(new Uint8Array())
+      expect(encodeKey(owner.terminal, owner.encoder, {
+        action: KeyAction.PRESS,
+        key: Key.A,
+        mods: Mods.NONE,
+        composing: true,
+        utf8: 'a',
+        unshiftedCodepoint: 97,
+      })).toEqual(new Uint8Array())
       expect(decode(encodeTextCommit(owner.terminal, owner.encoder, '中文👩‍💻'))).toBe('中文👩‍💻')
       const longCommit = '中文👩‍💻'.repeat(100)
       expect(decode(encodeTextCommit(owner.terminal, owner.encoder, longCommit))).toBe(longCommit)

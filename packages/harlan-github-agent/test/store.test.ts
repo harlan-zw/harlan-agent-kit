@@ -47,14 +47,44 @@ function finishReviewTask(store: ReturnType<typeof openJournalStore>, at: string
   const task = store.claimNextAdversarialReviewTask('reviewer-1', at, 60_000)
   if (task === null)
     throw new Error('Expected the queued Review Task.')
-  store.completeWorkerTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at, evidence: 'review-run' })
+  store.completeWorkerTask({
+    taskId: task.id,
+    workerId: task.state.workerId,
+    fence: task.state.fence,
+    at,
+    evidence: 'review-run',
+  })
 }
 
 function passedReviewGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
@@ -133,7 +163,10 @@ describe('journal store', () => {
       reason: repositoryQuarantineReason(repository.github),
     })).toBe('Retrying')
     expect(store.getDashboardSnapshot('2026-09-02T00:02:02.000Z').tasks)
-      .toContainEqual(expect.objectContaining({ id: task.id, state: { _tag: 'Queued' } }))
+      .toContainEqual(expect.objectContaining({
+        id: task.id,
+        state: { _tag: 'Queued' },
+      }))
     expect(store.listIncidents()).toEqual([])
   })
 
@@ -198,17 +231,21 @@ describe('journal store', () => {
 
   it('includes Routines and their recent runs in the dashboard snapshot', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-28T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-28T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{
-        name: 'sentry-checkin',
-        crons: ['0 7 * * *'],
-        timeZone: 'Australia/Melbourne',
-        mode: 'report',
-        enabled: true,
-      }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-28T00:01:00.000Z',
     })
     if (routine === undefined)
@@ -224,25 +261,52 @@ describe('journal store', () => {
 
     const snapshot = store.getDashboardSnapshot('2026-08-28T21:00:01.000Z')
 
-    expect(snapshot.routines).toEqual([expect.objectContaining({ id: routine.id, name: 'sentry-checkin' })])
-    expect(snapshot.routineRuns).toEqual([expect.objectContaining({ id: run.id, state: { _tag: 'Queued' } })])
+    expect(snapshot.routines).toEqual([
+      expect.objectContaining({ id: routine.id, name: 'sentry-checkin' }),
+    ])
+    expect(snapshot.routineRuns).toEqual([
+      expect.objectContaining({
+        id: run.id,
+        state: { _tag: 'Queued' },
+      }),
+    ])
   })
 
   it('keeps retired Routine Runs visible in the dashboard history', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-28T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-28T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'sentry-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-28T00:01:00.000Z',
     })
     if (routine === undefined)
       throw new Error('Expected a stored Routine.')
-    const run = store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-28T07:00:00.000Z', specSha: routine.specSha, at: '2026-08-28T07:00:01.000Z' })
+    const run = store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-28T07:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-28T07:00:01.000Z',
+    })
     if (run === null)
       throw new Error('Expected a stored Routine run.')
-    store.syncRoutines({ repository: routine.repository, specSha: 'def456', entries: [], at: '2026-08-28T08:00:00.000Z' })
+    store.syncRoutines({
+      repository: routine.repository,
+      specSha: 'def456',
+      entries: [],
+      at: '2026-08-28T08:00:00.000Z',
+    })
 
     expect(store.getDashboardSnapshot('2026-08-28T08:00:01.000Z').routineRuns)
       .toContainEqual(expect.objectContaining({ id: run.id, mode: 'report' }))
@@ -250,17 +314,21 @@ describe('journal store', () => {
 
   it('exposes each Routine run report state in the dashboard snapshot', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-28T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-28T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{
-        name: 'sentry-checkin',
-        crons: ['0 7 * * *'],
-        timeZone: 'Australia/Melbourne',
-        mode: 'report',
-        enabled: true,
-      }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-28T00:01:00.000Z',
     })
     if (routine === undefined)
@@ -294,7 +362,18 @@ describe('journal store', () => {
         routineId: routine.id,
         routineName: routine.name,
         run: { id: run.id, scheduledFor: run.scheduledFor },
-        report: { _tag: 'Scanned', evidence: 'No open Sentry issues.', tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] } },
+        report: {
+          _tag: 'Scanned',
+          evidence: 'No open Sentry issues.',
+          tally: {
+            found: 0,
+            fresh: 0,
+            known: 0,
+            outsideScope: 0,
+            oversized: null,
+            fingerprints: [],
+          },
+        },
       }),
       at: '2026-08-28T21:00:02.000Z',
     })
@@ -350,13 +429,15 @@ describe('journal store', () => {
     const [routine] = store.syncRoutines({
       repository: repository.github,
       specSha: 'abc123',
-      entries: [{
-        name: 'sentry-checkin',
-        crons: ['0 7 * * *'],
-        timeZone: 'Australia/Melbourne',
-        mode: 'report',
-        enabled: true,
-      }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'Australia/Melbourne',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-28T00:02:00.000Z',
     })
     if (routine === undefined)
@@ -387,7 +468,18 @@ describe('journal store', () => {
         routineId: routine.id,
         routineName: routine.name,
         run: { id: run.id, scheduledFor: run.scheduledFor },
-        report: { _tag: 'Scanned', evidence: 'No open Sentry issues.', tally: { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] } },
+        report: {
+          _tag: 'Scanned',
+          evidence: 'No open Sentry issues.',
+          tally: {
+            found: 0,
+            fresh: 0,
+            known: 0,
+            outsideScope: 0,
+            oversized: null,
+            fingerprints: [],
+          },
+        },
       }),
       at: '2026-08-28T07:00:01.000Z',
     })
@@ -443,7 +535,9 @@ describe('journal store', () => {
 
   it('reports restart unsafe until active work and publication finish', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'pause-active-work',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -463,7 +557,9 @@ describe('journal store', () => {
 
   it('ignores unowned pending progress updates when deciding restart safety', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'pause-stale-status',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -498,7 +594,9 @@ describe('journal store', () => {
 
   it('supersedes an expired progress Publication before restart', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'restart-expired-progress-status',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -545,7 +643,9 @@ describe('journal store', () => {
 
   it('allows restart after a dead Task lease expires', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'restart-expired-task',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -563,7 +663,9 @@ describe('journal store', () => {
 
   it('keeps restart unsafe until a pending terminal Review Publication finishes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'pause-terminal-status',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -648,7 +750,9 @@ describe('journal store', () => {
     })
     expect(store.isSafeToRestart()).toBe(false)
 
-    store.syncRepositories([{ ...repository, pullRequestReview: false }], '2026-08-13T01:02:00.000Z')
+    store.syncRepositories([
+      { ...repository, pullRequestReview: false },
+    ], '2026-08-13T01:02:00.000Z')
 
     expect(store.isSafeToRestart()).toBe(true)
     expect(store.claimNextTerminalReviewStatus('publisher-1', '2026-08-13T01:03:00.000Z', 60_000)).toBeNull()
@@ -701,7 +805,9 @@ describe('journal store', () => {
     if (command === null)
       throw new Error('Expected a terminal Review Publication.')
 
-    store.syncRepositories([{ ...repository, pullRequestReview: false }], '2026-08-13T01:01:04.000Z')
+    store.syncRepositories([
+      { ...repository, pullRequestReview: false },
+    ], '2026-08-13T01:01:04.000Z')
     expect(store.deferReviewStatus({
       commandId: command.id,
       workerId: command.workerId,
@@ -723,7 +829,9 @@ describe('journal store', () => {
 
   it('deduplicates one immutable observation', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const input = {
       externalId: 'delivery-1',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -738,7 +846,9 @@ describe('journal store', () => {
 
   it('keeps the same issue Revision when its Approval label changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const first = store.recordObservation({
       externalId: 'issue-without-label',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -749,20 +859,27 @@ describe('journal store', () => {
       externalId: 'issue-with-label',
       observedAt: '2026-08-13T01:01:00.000Z',
       source: 'poll',
-      subject: issueItem({ approvalLabels: ['review'] }),
+      subject: issueItem({
+        approvalLabels: ['review'],
+      }),
     })
 
     if (first._tag !== 'Inserted')
       throw new Error('Expected the first issue Revision.')
     expect(labelled).toEqual({ _tag: 'Duplicate', revisionId: first.revisionId })
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').tasks).toEqual([
-      expect.objectContaining({ kind: 'issue_triage', state: { _tag: 'Queued' } }),
+      expect.objectContaining({
+        kind: 'issue_triage',
+        state: { _tag: 'Queued' },
+      }),
     ])
   })
 
   it('rejects one observation identity with different content', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
 
     store.recordObservation({
       externalId: 'delivery-1',
@@ -782,7 +899,9 @@ describe('journal store', () => {
 
   it.each(['owned', 'maintained'] as const)('queues conflict resolution for a writable branch when ownership is %s', (ownership) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership }),
+    ], '2026-08-13T00:00:00.000Z')
 
     store.recordObservation({
       externalId: 'poll-pr-24',
@@ -802,7 +921,9 @@ describe('journal store', () => {
 
   it('keeps an older current failed Task in the Queue after newer history passes the snapshot limit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'failed-current-task',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -855,7 +976,9 @@ describe('journal store', () => {
 
   it('names the policy that leaves maintained merge conflicts for Harlan', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership: 'maintained', conflictResolution: false })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership: 'maintained', conflictResolution: false }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'maintained-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -872,8 +995,17 @@ describe('journal store', () => {
 
   it('names the branch rule a conflict waits on instead of a switch that is on', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ writablePullRequestHeadPrefixes: ['feat/'] })], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({ externalId: 'slashless', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ headRef: 'feat-funnel-steps' }) })
+    store.syncRepositories([
+      repositoryMapping({
+        writablePullRequestHeadPrefixes: ['feat/'],
+      }),
+    ], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'slashless',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem({ headRef: 'feat-funnel-steps' }),
+    })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:00:01.000Z').queue[0]?.state).toEqual({
       _tag: 'ActionRequired',
@@ -884,13 +1016,25 @@ describe('journal store', () => {
 
   it('names a step when a cancelled conflict leaves no live Task', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem() })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
     const task = store.getDashboardSnapshot('2026-08-13T01:00:01.000Z').tasks.find(value => value.kind === 'resolve_conflict')
     if (task === undefined)
       throw new Error('Expected a conflict Task.')
     store.cancelTask({ taskId: task.id, at: '2026-08-13T01:00:02.000Z' })
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:00:03.000Z', source: 'poll', subject: pullRequestItem() })
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:03.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:00:04.000Z').queue[0]?.state).toEqual({
       _tag: 'ActionRequired',
@@ -901,8 +1045,15 @@ describe('journal store', () => {
 
   it('marks an Agent conflict stop as conflict resolution work', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem() })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('worker', '2026-08-13T01:00:01.000Z', 60_000)
     if (task === null)
       throw new Error('Expected a running conflict Task.')
@@ -924,7 +1075,9 @@ describe('journal store', () => {
 
   it('counts open review issues before showing the first next action', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'review-findings',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -973,11 +1126,28 @@ describe('journal store', () => {
 
   it('requeues conflict resolution when GitHub reports conflicts again', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const conflicting = pullRequestItem({ mergeState: 'conflicting' })
-    store.recordObservation({ externalId: 'conflicting-1', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: conflicting })
-    store.recordObservation({ externalId: 'clean', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
-    store.recordObservation({ externalId: 'conflicting-1', observedAt: '2026-08-13T01:02:00.000Z', source: 'poll', subject: conflicting })
+    store.recordObservation({
+      externalId: 'conflicting-1',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: conflicting,
+    })
+    store.recordObservation({
+      externalId: 'clean',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'clean' }),
+    })
+    store.recordObservation({
+      externalId: 'conflicting-1',
+      observedAt: '2026-08-13T01:02:00.000Z',
+      source: 'poll',
+      subject: conflicting,
+    })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:02:00.000Z').queue[0]?.state).toEqual({
       _tag: 'Queued',
@@ -987,16 +1157,33 @@ describe('journal store', () => {
 
   it('requeues a re-conflict free of recovery budget', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const conflicting = pullRequestItem({ mergeState: 'conflicting' })
     let elapsed = 0
     const at = (): string => new Date(Date.parse('2026-08-13T01:00:00.000Z') + (elapsed += 1000)).toISOString()
-    store.recordObservation({ externalId: 'flapping', observedAt: at(), source: 'poll', subject: conflicting })
+    store.recordObservation({
+      externalId: 'flapping',
+      observedAt: at(),
+      source: 'poll',
+      subject: conflicting,
+    })
     // More rounds than the recovery budget. GitHub changing its mind is not
     // the controller's failure, so none of these spend budget.
     for (let round = 0; round < MAXIMUM_RECOVERY_ATTEMPTS + 2; round += 1) {
-      store.recordObservation({ externalId: 'clean', observedAt: at(), source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
-      store.recordObservation({ externalId: 'flapping', observedAt: at(), source: 'poll', subject: conflicting })
+      store.recordObservation({
+        externalId: 'clean',
+        observedAt: at(),
+        source: 'poll',
+        subject: pullRequestItem({ mergeState: 'clean' }),
+      })
+      store.recordObservation({
+        externalId: 'flapping',
+        observedAt: at(),
+        source: 'poll',
+        subject: conflicting,
+      })
     }
 
     expect(store.getDashboardSnapshot(at()).queue[0]?.state).toEqual({
@@ -1010,10 +1197,30 @@ describe('journal store', () => {
     const mapping = repositoryMapping()
     store.syncRepositories([mapping], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem()
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
-    store.recordObservation({ externalId: 'clean', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject: { ...subject, mergeState: 'clean' } })
-    store.syncRepositories([{ ...mapping, writablePullRequestHeadPrefixes: ['feat/'] }], '2026-08-13T01:02:00.000Z')
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:03:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
+    store.recordObservation({
+      externalId: 'clean',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject: { ...subject, mergeState: 'clean' },
+    })
+    store.syncRepositories([
+      {
+        ...mapping,
+        writablePullRequestHeadPrefixes: ['feat/'],
+      },
+    ], '2026-08-13T01:02:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:03:00.000Z',
+      source: 'poll',
+      subject,
+    })
 
     expect(store.claimNextConflictTask('worker', '2026-08-13T01:03:01.000Z', 60_000)).toBeNull()
   })
@@ -1022,8 +1229,18 @@ describe('journal store', () => {
     const store = createStore()
     const mapping = repositoryMapping()
     store.syncRepositories([mapping], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem() })
-    store.syncRepositories([{ ...mapping, writablePullRequestHeadPrefixes: ['feat/'] }], '2026-08-13T01:01:00.000Z')
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
+    store.syncRepositories([
+      {
+        ...mapping,
+        writablePullRequestHeadPrefixes: ['feat/'],
+      },
+    ], '2026-08-13T01:01:00.000Z')
 
     expect(store.claimNextConflictTask('worker', '2026-08-13T01:01:01.000Z', 60_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:02.000Z').tasks[0]?.state).toEqual({
@@ -1037,9 +1254,16 @@ describe('journal store', () => {
     'The controller cannot write this pull request branch.',
   ])('preserves an Agent conflict blocker across unchanged polls: %s', (reason) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-10-29T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-10-29T00:00:00.000Z')
     const subject = pullRequestItem()
-    store.recordObservation({ externalId: 'first-conflict', observedAt: '2026-10-29T00:01:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'first-conflict',
+      observedAt: '2026-10-29T00:01:00.000Z',
+      source: 'poll',
+      subject,
+    })
     const task = store.claimNextConflictTask('worker', '2026-10-29T00:01:01.000Z', 60_000)
     if (task === null)
       throw new Error('Expected a running conflict Task.')
@@ -1054,7 +1278,12 @@ describe('journal store', () => {
 
     for (const second of ['03', '04', '05']) {
       const at = `2026-10-29T00:01:${second}.000Z`
-      store.recordObservation({ externalId: 'unchanged-conflict', observedAt: at, source: 'poll', subject })
+      store.recordObservation({
+        externalId: 'unchanged-conflict',
+        observedAt: at,
+        source: 'poll',
+        subject,
+      })
       expect(store.getDashboardSnapshot(at).tasks.find(value => value.id === task.id)?.state).toEqual({
         _tag: 'ActionRequired',
         reason,
@@ -1066,10 +1295,20 @@ describe('journal store', () => {
   it.each([false, true])('resumes conflict work after branch authority returns, blocked at claim: %s', (blockedAtClaim) => {
     const store = createStore()
     const mapping = repositoryMapping()
-    const restricted = { ...mapping, writablePullRequestHeadPrefixes: ['feat/'] }
-    store.syncRepositories([blockedAtClaim ? mapping : restricted], '2026-10-29T00:00:00.000Z')
+    const restricted = {
+      ...mapping,
+      writablePullRequestHeadPrefixes: ['feat/'],
+    }
+    store.syncRepositories([
+      blockedAtClaim ? mapping : restricted,
+    ], '2026-10-29T00:00:00.000Z')
     const subject = pullRequestItem()
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-10-29T00:01:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-10-29T00:01:00.000Z',
+      source: 'poll',
+      subject,
+    })
     if (blockedAtClaim)
       store.syncRepositories([restricted], '2026-10-29T00:01:01.000Z')
     expect(store.claimNextConflictTask('worker', '2026-10-29T00:01:02.000Z', 60_000)).toBeNull()
@@ -1079,17 +1318,29 @@ describe('journal store', () => {
     })
 
     store.syncRepositories([mapping], '2026-10-29T00:01:04.000Z')
-    store.recordObservation({ externalId: 'conflict', observedAt: '2026-10-29T00:01:05.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'conflict',
+      observedAt: '2026-10-29T00:01:05.000Z',
+      source: 'poll',
+      subject,
+    })
     expect(store.claimNextConflictTask('worker', '2026-10-29T00:01:06.000Z', 60_000)).not.toBeNull()
   })
 
   it('stops requeueing a conflict whose publication keeps losing the base branch race', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
     let elapsed = 0
     const at = (): string => new Date(Date.parse('2026-08-13T01:00:00.000Z') + (elapsed += 1000)).toISOString()
-    store.recordObservation({ externalId: 'base-race', observedAt: at(), source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'base-race',
+      observedAt: at(),
+      source: 'poll',
+      subject,
+    })
     const supersededPublication = (): boolean => {
       const task = store.claimNextConflictTask('worker-1', at(), 600_000)
       if (task === null)
@@ -1126,7 +1377,12 @@ describe('journal store', () => {
         reason: 'The base branch changed before publication.',
       })
       // The next poll still sees the same head commit conflicting.
-      store.recordObservation({ externalId: 'base-race', observedAt: at(), source: 'poll', subject })
+      store.recordObservation({
+        externalId: 'base-race',
+        observedAt: at(),
+        source: 'poll',
+        subject,
+      })
       return true
     }
 
@@ -1142,13 +1398,20 @@ describe('journal store', () => {
       work: 'conflict_resolution',
     })
     // A later poll of the same head commit must not wake it again.
-    store.recordObservation({ externalId: 'base-race', observedAt: at(), source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'base-race',
+      observedAt: at(),
+      source: 'poll',
+      subject,
+    })
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
   })
 
   it('stops requeueing a pull request that conflicts again after every resolution', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     let elapsed = 0
     const at = (): string => new Date(Date.parse('2026-08-13T01:00:00.000Z') + (elapsed += 1000)).toISOString()
     // Every resolution publishes a merge commit, so the next poll sees a new
@@ -1156,13 +1419,24 @@ describe('journal store', () => {
     // Revision with a fresh recovery budget, which is how one pull request
     // took 148 turns in two days.
     const observeConflict = (round: number): void => {
-      store.recordObservation({ externalId: `stale-${round}`, observedAt: at(), source: 'poll', subject: pullRequestItem({ mergeState: 'conflicting', headSha: `head-${round}` }) })
+      store.recordObservation({
+        externalId: `stale-${round}`,
+        observedAt: at(),
+        source: 'poll',
+        subject: pullRequestItem({ mergeState: 'conflicting', headSha: `head-${round}` }),
+      })
     }
     const resolveOnce = (): void => {
       const task = store.claimNextConflictTask('worker-1', at(), 600_000)
       if (task === null)
         throw new Error('Expected a running conflict task.')
-      expect(store.completeTask({ taskId: task.id, workerId: 'worker-1', fence: task.state.fence, at: at(), evidence: 'merged' })).toBe(true)
+      expect(store.completeTask({
+        taskId: task.id,
+        workerId: 'worker-1',
+        fence: task.state.fence,
+        at: at(),
+        evidence: 'merged',
+      })).toBe(true)
     }
     for (let round = 0; round < MAXIMUM_RECOVERY_ATTEMPTS; round += 1) {
       observeConflict(round)
@@ -1178,39 +1452,84 @@ describe('journal store', () => {
       work: 'conflict_resolution',
     })
     // The same head polled again must not wake it.
-    store.recordObservation({ externalId: `stale-${MAXIMUM_RECOVERY_ATTEMPTS}`, observedAt: at(), source: 'poll', subject: pullRequestItem({ mergeState: 'conflicting', headSha: `head-${MAXIMUM_RECOVERY_ATTEMPTS}` }) })
+    store.recordObservation({
+      externalId: `stale-${MAXIMUM_RECOVERY_ATTEMPTS}`,
+      observedAt: at(),
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'conflicting', headSha: `head-${MAXIMUM_RECOVERY_ATTEMPTS}` }),
+    })
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
   })
 
   it('keeps completed clean merges settled until changed base inputs become stable', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting', headSha: 'head-1', baseSha: 'base-1' })
     let elapsed = 0
     const at = (): string => new Date(Date.parse('2026-08-13T01:00:00.000Z') + (elapsed += 1000)).toISOString()
-    store.recordObservation({ externalId: 'clean-merge', observedAt: at(), source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'clean-merge',
+      observedAt: at(),
+      source: 'poll',
+      subject,
+    })
     const task = store.claimNextConflictTask('worker-1', at(), 600_000)
     if (task === null)
       throw new Error('Expected a running conflict task.')
-    const cleanMerge = JSON.stringify({ _tag: 'CleanMerge', headSha: 'head-1', baseSha: 'base-1', baseRef: 'main' })
+    const cleanMerge = JSON.stringify({
+      _tag: 'CleanMerge',
+      headSha: 'head-1',
+      baseSha: 'base-1',
+      baseRef: 'main',
+    })
 
-    expect(store.completeTask({ taskId: task.id, workerId: 'worker-1', fence: task.state.fence, at: at(), evidence: cleanMerge })).toBe(true)
+    expect(store.completeTask({
+      taskId: task.id,
+      workerId: 'worker-1',
+      fence: task.state.fence,
+      at: at(),
+      evidence: cleanMerge,
+    })).toBe(true)
 
     // GitHub keeps reporting the same stale state for the same head and base.
-    store.recordObservation({ externalId: 'clean-merge', observedAt: at(), source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'clean-merge',
+      observedAt: at(),
+      source: 'poll',
+      subject,
+    })
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
     // A new Revision with the same head and base, such as a title edit, must not spend a turn either.
-    store.recordObservation({ externalId: 'clean-merge-renamed', observedAt: at(), source: 'poll', subject: { ...subject, title: 'Renamed' } })
+    store.recordObservation({
+      externalId: 'clean-merge-renamed',
+      observedAt: at(),
+      source: 'poll',
+      subject: { ...subject, title: 'Renamed' },
+    })
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
-    expect(store.listIncidents()).toEqual([expect.objectContaining({
-      scope: { _tag: 'Task', taskId: task.id, repository: 'harlan-zw/example', itemNumber: subject.number },
-      severity: 'warning',
-      operation: 'resolve_conflict',
-      occurrences: 1,
-    })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        scope: {
+          _tag: 'Task',
+          taskId: task.id,
+          repository: 'harlan-zw/example',
+          itemNumber: subject.number,
+        },
+        severity: 'warning',
+        operation: 'resolve_conflict',
+        occurrences: 1,
+      }),
+    ])
 
     // The base moved, so the merge must be redone and the stale warning closes.
-    store.recordObservation({ externalId: 'clean-merge-moved', observedAt: at(), source: 'poll', subject: { ...subject, baseSha: 'base-2' } })
+    store.recordObservation({
+      externalId: 'clean-merge-moved',
+      observedAt: at(),
+      source: 'poll',
+      subject: { ...subject, baseSha: 'base-2' },
+    })
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
     elapsed += 120_000
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)?.pullRequest.baseSha).toBe('base-2')
@@ -1219,9 +1538,16 @@ describe('journal store', () => {
 
   it('keeps a manually cancelled task cancelled across later polls', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
-    store.recordObservation({ externalId: 'cancelled-conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'cancelled-conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     if (task === null)
       throw new Error('Expected a running conflict task.')
@@ -1235,7 +1561,12 @@ describe('journal store', () => {
       leaseMilliseconds: 10_000,
     })).toBe(false)
 
-    store.recordObservation({ externalId: 'cancelled-conflict', observedAt: '2026-08-13T01:03:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'cancelled-conflict',
+      observedAt: '2026-08-13T01:03:00.000Z',
+      source: 'poll',
+      subject,
+    })
     expect(store.claimNextConflictTask('worker-2', '2026-08-13T01:04:00.000Z', 10_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:04:00.000Z').tasks.find(candidate => candidate.id === task.id)?.state).toEqual({
       _tag: 'Superseded',
@@ -1245,9 +1576,16 @@ describe('journal store', () => {
 
   it('cancels current work when its pull request closes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
-    store.recordObservation({ externalId: 'open-pull-request', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'open-pull-request',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     if (task === null)
       throw new Error('Expected a running conflict task.')
@@ -1268,9 +1606,16 @@ describe('journal store', () => {
 
   it('cancels review work and its pending GitHub status update', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
-    const observed = store.recordObservation({ externalId: 'cancelled-review', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    const observed = store.recordObservation({
+      externalId: 'cancelled-review',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new pull request.')
     const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)
@@ -1299,7 +1644,12 @@ describe('journal store', () => {
       leaseMilliseconds: 10_000,
     })).toBe(false)
     expect(store.claimReviewStatus(status.commandId, 'publisher-1', '2026-08-13T01:02:01.000Z', 10_000)).toBeNull()
-    store.recordObservation({ externalId: 'cancelled-review', observedAt: '2026-08-13T01:03:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'cancelled-review',
+      observedAt: '2026-08-13T01:03:00.000Z',
+      source: 'poll',
+      subject,
+    })
     expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T01:04:00.000Z', 10_000)).toBeNull()
   })
 
@@ -1308,9 +1658,16 @@ describe('journal store', () => {
     ['a permanent failure', 'The worker changed a file the merge did not touch: src/index.ts.', false],
   ])('requeues a failed conflict task on the next poll only after %s', (_name, reason, requeued) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem()
-    store.recordObservation({ externalId: 'conflict-recovery', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'conflict-recovery',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     if (task === null)
       throw new Error('Expected the conflict Task.')
@@ -1323,21 +1680,39 @@ describe('journal store', () => {
     while (claimed !== null && step < 90) {
       // Fail inside the lease, otherwise the claim simply expires and the
       // attempt is never counted.
-      store.failTask({ taskId: claimed.id, workerId: claimed.state.workerId, fence: claimed.state.fence, at: at(step, 5_000), reason })
+      store.failTask({
+        taskId: claimed.id,
+        workerId: claimed.state.workerId,
+        fence: claimed.state.fence,
+        at: at(step, 5_000),
+        reason,
+      })
       step++
       claimed = store.claimNextConflictTask('worker-1', at(step), 10_000)
     }
     expect(claimed).toBeNull()
 
-    store.recordObservation({ externalId: 'conflict-recovery', observedAt: '2026-08-14T00:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'conflict-recovery',
+      observedAt: '2026-08-14T00:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
 
     expect(store.claimNextConflictTask('worker-1', '2026-08-14T00:01:00.000Z', 10_000) !== null).toBe(requeued)
   })
 
   it('cancels a conflict task before its commit is pushed', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({ externalId: 'cancelled-publication', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem() })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
+    store.recordObservation({
+      externalId: 'cancelled-publication',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     if (task === null)
       throw new Error('Expected a running conflict task.')
@@ -1367,9 +1742,16 @@ describe('journal store', () => {
 
   it('retries base movement without asking for attention', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
-    store.recordObservation({ externalId: 'moving-base', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'moving-base',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextConflictTask(`worker-${attempt}`, `2026-08-13T01:00:0${attempt}.000Z`, 10_000)
       if (task === null)
@@ -1383,7 +1765,12 @@ describe('journal store', () => {
       })
     }
 
-    store.recordObservation({ externalId: 'moving-base', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'moving-base',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject,
+    })
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue[0]?.state).toEqual({
       _tag: 'Queued',
       work: 'conflict_resolution',
@@ -1392,9 +1779,16 @@ describe('journal store', () => {
 
   it('retries conflict verification after the patch buffer limit is repaired', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
-    store.recordObservation({ externalId: 'large-conflict', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'large-conflict',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextConflictTask(`worker-${attempt}`, `2026-08-13T01:00:0${attempt}.000Z`, 10_000)
       if (task === null)
@@ -1408,7 +1802,12 @@ describe('journal store', () => {
       })
     }
 
-    store.recordObservation({ externalId: 'large-conflict', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'large-conflict',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject,
+    })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue[0]?.state).toEqual({
       _tag: 'Queued',
@@ -1418,11 +1817,18 @@ describe('journal store', () => {
 
   it('stops requeueing a conflict that keeps failing for the same transient reason', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'conflicting' })
     let elapsed = 0
     const at = (): string => new Date(Date.parse('2026-08-13T01:00:00.000Z') + (elapsed += 1000)).toISOString()
-    store.recordObservation({ externalId: 'spinning-conflict', observedAt: at(), source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'spinning-conflict',
+      observedAt: at(),
+      source: 'poll',
+      subject,
+    })
     // One round more than the recovery budget. Without a budget the planner
     // requeued this free of charge and the same failure ran forever.
     for (let round = 0; round < 6; round += 1) {
@@ -1438,7 +1844,12 @@ describe('journal store', () => {
           reason: 'Could not list wt worktrees: spawn wt ENOENT',
         })
       }
-      store.recordObservation({ externalId: 'spinning-conflict', observedAt: at(), source: 'poll', subject })
+      store.recordObservation({
+        externalId: 'spinning-conflict',
+        observedAt: at(),
+        source: 'poll',
+        subject,
+      })
     }
 
     expect(store.claimNextConflictTask('worker-1', at(), 600_000)).toBeNull()
@@ -1446,9 +1857,16 @@ describe('journal store', () => {
 
   it('retries an invalid agent review result without asking for attention', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({ externalId: 'invalid-review', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'invalid-review',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, `2026-08-13T01:00:0${attempt}.000Z`, 10_000)
       if (task === null)
@@ -1462,7 +1880,12 @@ describe('journal store', () => {
       })
     }
 
-    store.recordObservation({ externalId: 'invalid-review', observedAt: '2026-08-13T01:01:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'invalid-review',
+      observedAt: '2026-08-13T01:01:00.000Z',
+      source: 'poll',
+      subject,
+    })
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue[0]?.state).toEqual({
       _tag: 'Queued',
       work: 'adversarial_review',
@@ -1471,7 +1894,9 @@ describe('journal store', () => {
 
   it('surfaces a running conflict Worker as live agent activity', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'running-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1515,7 +1940,9 @@ describe('journal store', () => {
 
   it('keeps active agents in stable positions when progress changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'active-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1548,7 +1975,9 @@ describe('journal store', () => {
 
   it('does not report a heartbeat as agent progress', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'review-heartbeat',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1573,7 +2002,9 @@ describe('journal store', () => {
 
   it('orders active work, approvals, reviews, and issue triage in the Queue', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'issue',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1605,16 +2036,34 @@ describe('journal store', () => {
       position: entry.position,
       state: entry.state,
     }))).toEqual([
-      { number: 26, position: 1, state: expect.objectContaining({ _tag: 'Active' }) },
-      { number: 25, position: 2, state: { _tag: 'AwaitingApproval', kind: 'review' } },
-      { number: 23, position: 3, state: { _tag: 'Queued', work: 'adversarial_review' } },
-      { number: 12, position: 4, state: { _tag: 'Queued', work: 'issue_triage' } },
+      {
+        number: 26,
+        position: 1,
+        state: expect.objectContaining({ _tag: 'Active' }),
+      },
+      {
+        number: 25,
+        position: 2,
+        state: { _tag: 'AwaitingApproval', kind: 'review' },
+      },
+      {
+        number: 23,
+        position: 3,
+        state: { _tag: 'Queued', work: 'adversarial_review' },
+      },
+      {
+        number: 12,
+        position: 4,
+        state: { _tag: 'Queued', work: 'issue_triage' },
+      },
     ])
   })
 
   it('reads the completed issue triage evidence back by Revision', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'issue-triage',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1641,7 +2090,9 @@ describe('journal store', () => {
 
   it('holds outside contributor issue triage until Approval, then continues into work on its own', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'issue-triage',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1653,7 +2104,10 @@ describe('journal store', () => {
 
     expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue).toEqual([
-      expect.objectContaining({ number: 12, state: { _tag: 'AwaitingApproval', kind: 'issue_triage' } }),
+      expect.objectContaining({
+        number: 12,
+        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+      }),
     ])
     expect(store.isIssueApprovalPending('harlan-zw/example', 12, observed.revisionId)).toBe(true)
     expect(store.approveIssue({
@@ -1661,7 +2115,11 @@ describe('journal store', () => {
       issueNumber: 12,
       revisionId: observed.revisionId,
       at: '2026-08-13T01:01:01.000Z',
-    })).toEqual({ _tag: 'Approved', work: 'issue_triage', taskId: expect.any(String) })
+    })).toEqual({
+      _tag: 'Approved',
+      work: 'issue_triage',
+      taskId: expect.any(String),
+    })
     expect(store.isIssueApprovalPending('harlan-zw/example', 12, observed.revisionId)).toBe(false)
 
     const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:02.000Z', 600_000)
@@ -1678,7 +2136,10 @@ describe('journal store', () => {
 
     // One Approval covers the whole path. Nothing waits on a person again.
     expect(store.getDashboardSnapshot('2026-08-13T01:02:01.000Z').queue).toEqual([
-      expect.objectContaining({ number: 12, state: { _tag: 'Queued', work: 'issue_work' } }),
+      expect.objectContaining({
+        number: 12,
+        state: { _tag: 'Queued', work: 'issue_work' },
+      }),
     ])
     const work = store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:02.000Z', 600_000)
     expect(work).toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 12, revisionId: task.revisionId }))
@@ -1693,7 +2154,9 @@ describe('journal store', () => {
 
   it.each(['owned', 'maintained'] as const)('keeps every open %s issue visible for Approval', (ownership) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership }),
+    ], '2026-08-13T00:00:00.000Z')
     for (let number = 1; number <= 101; number += 1) {
       const observedAt = new Date(Date.parse('2026-08-13T01:00:00.000Z') + number * 1_000).toISOString()
       store.recordObservation({
@@ -1720,7 +2183,11 @@ describe('journal store', () => {
       issueNumber: oldest.number,
       revisionId: oldest.revisionId,
       at: '2026-08-13T02:01:01.000Z',
-    })).toEqual({ _tag: 'Approved', work: 'issue_triage', taskId: expect.any(String) })
+    })).toEqual({
+      _tag: 'Approved',
+      work: 'issue_triage',
+      taskId: expect.any(String),
+    })
     expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T02:01:02.000Z', 60_000))
       .toEqual(expect.objectContaining({ kind: 'issue_triage', issueNumber: 1, revisionId: oldest.revisionId }))
     expect(store.claimNextIssueTriageTask('another-worker', '2026-08-13T02:01:03.000Z', 60_000)).toBeNull()
@@ -1728,7 +2195,9 @@ describe('journal store', () => {
 
   it('records a triage comment GitHub accepted after the lease ran out', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'slow-issue-triage-comment',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1767,7 +2236,9 @@ describe('journal store', () => {
 
   it('quarantines a newly discovered repository until a person enables writes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
 
     // Discovery admitted it. Nothing has trusted it to write yet.
     expect(store.mayWriteRepository('harlan-zw/example')).toBe(false)
@@ -1785,7 +2256,9 @@ describe('journal store', () => {
 
   it('stores one durable issue triage comment', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'issue-triage-comment',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1806,7 +2279,10 @@ describe('journal store', () => {
       revisionId: observed.revisionId,
       body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
     })
-    expect(staged).toEqual({ _tag: 'Staged', commandId: expect.any(String) })
+    expect(staged).toEqual({
+      _tag: 'Staged',
+      commandId: expect.any(String),
+    })
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
     const command = store.claimIssueTriageComment(staged.commandId, 'comment-controller', '2026-08-13T01:02:01.000Z', 600_000)
@@ -1862,7 +2338,9 @@ describe('journal store', () => {
 
   it('stages a triage comment after the Running label moved updatedAt', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'label-bumped-issue',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1892,12 +2370,17 @@ describe('journal store', () => {
       revisionId: observed.revisionId,
       body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
     })
-    expect(staged).toEqual({ _tag: 'Staged', commandId: expect.any(String) })
+    expect(staged).toEqual({
+      _tag: 'Staged',
+      commandId: expect.any(String),
+    })
   })
 
   it('queues trusted author Issue work only after Ready to implement triage', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'trusted-issue',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -1930,12 +2413,17 @@ describe('journal store', () => {
       issueNumber: 12,
       revisionId: triage.revisionId,
       at: '2026-08-13T01:02:03.000Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ApprovalNotRequired' },
+    })
   })
 
   it('holds issue work when its repository reaches the pull request limit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ maxOpenPullRequests: 1 })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ maxOpenPullRequests: 1 }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'limited-issue',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2018,7 +2506,11 @@ describe('journal store', () => {
       issueNumber: 12,
       revisionId: observed.revisionId,
       at: '2026-08-13T01:00:02.000Z',
-    })).toEqual({ _tag: 'Approved', work: 'issue_triage', taskId: expect.any(String) })
+    })).toEqual({
+      _tag: 'Approved',
+      work: 'issue_triage',
+      taskId: expect.any(String),
+    })
     const triage = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
     if (triage === null)
       throw new Error('Expected issue triage.')
@@ -2036,12 +2528,14 @@ describe('journal store', () => {
 
   it('plans explicitly enabled Issue work through personal authentication', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({
-      github: 'nuxt/scripts',
-      authentication: 'user',
-      ownership: 'maintained',
-      conflictResolution: false,
-    })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({
+        github: 'nuxt/scripts',
+        authentication: 'user',
+        ownership: 'maintained',
+        conflictResolution: false,
+      }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'user-authenticated-issue',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2056,7 +2550,9 @@ describe('journal store', () => {
 
   it.each(['READY_TO_SPEC', 'NEEDS_INFO', 'WAIT_TO_IMPLEMENT'] as const)('does not queue issue work for the %s route', (route) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: `issue-${route}`,
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2070,7 +2566,11 @@ describe('journal store', () => {
       issueNumber: 12,
       revisionId: observed.revisionId,
       at: '2026-08-13T01:00:01.000Z',
-    })).toEqual({ _tag: 'Approved', work: 'issue_triage', taskId: expect.any(String) })
+    })).toEqual({
+      _tag: 'Approved',
+      work: 'issue_triage',
+      taskId: expect.any(String),
+    })
     const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
     if (task === null)
       throw new Error('Expected issue triage.')
@@ -2090,12 +2590,17 @@ describe('journal store', () => {
       issueNumber: 12,
       revisionId: observed.revisionId,
       at: '2026-08-13T01:02:02.000Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'NothingToStart' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'NothingToStart' },
+    })
   })
 
   it('requires attention when the pull request branch is outside authority', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
 
     store.recordObservation({
       externalId: 'poll-pr-24',
@@ -2109,7 +2614,9 @@ describe('journal store', () => {
 
   it('queues conflict resolution for an approved outside contributor fork', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'approved-fork-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2124,7 +2631,10 @@ describe('journal store', () => {
       revisionId: observed.revisionId,
       kind: 'review',
       at: '2026-08-13T01:01:00.000Z',
-    })).toEqual({ _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:01:00.000Z' } })
+    })).toEqual({
+      _tag: 'Approved',
+      approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:01:00.000Z' },
+    })
     expect(store.recordObservation({
       externalId: 'approved-fork-conflict',
       observedAt: '2026-08-13T01:02:00.000Z',
@@ -2141,7 +2651,9 @@ describe('journal store', () => {
 
   it('requires Revision-bound Review and repair approval for an outside contributor', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'outside-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2169,7 +2681,10 @@ describe('journal store', () => {
       gates: passedReviewGates(),
       confidence: 95,
       findings: [],
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ReviewApprovalRequired' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ReviewApprovalRequired' },
+    })
     expect(store.approvePullRequest({
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
@@ -2191,7 +2706,9 @@ describe('journal store', () => {
 
   it('uses one outside contributor approval for review and repairs', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'outside-pr-findings',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -2227,7 +2744,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:03:00.000Z',
       completedAt: '2026-08-13T01:04:00.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Unsafe command input.', nextAction: 'Apply the guarded fix.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Unsafe command input.', nextAction: 'Apply the guarded fix.' },
+      ],
     })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:05:00.000Z').items[0]).toEqual(expect.objectContaining({
@@ -2291,7 +2810,9 @@ describe('journal store', () => {
 
   it('lists a review that stopped while its progress comment still claims it runs', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'stopped-review-pr',
@@ -2342,19 +2863,33 @@ describe('journal store', () => {
     const retry = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:04:00.000Z', 600_000)
     if (retry === null)
       throw new Error('Expected the retry.')
-    store.failWorkerTask({ taskId: retry.id, workerId: retry.state.workerId, fence: retry.state.fence, at: '2026-08-13T01:05:00.000Z', reason: 'Malformed again.' })
+    store.failWorkerTask({
+      taskId: retry.id,
+      workerId: retry.state.workerId,
+      fence: retry.state.fence,
+      at: '2026-08-13T01:05:00.000Z',
+      reason: 'Malformed again.',
+    })
     const last = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:06:00.000Z', 600_000)
     if (last === null)
       throw new Error('Expected the last attempt.')
-    store.failWorkerTask({ taskId: last.id, workerId: last.state.workerId, fence: last.state.fence, at: '2026-08-13T01:07:00.000Z', reason: 'Malformed again.' })
+    store.failWorkerTask({
+      taskId: last.id,
+      workerId: last.state.workerId,
+      fence: last.state.fence,
+      at: '2026-08-13T01:07:00.000Z',
+      reason: 'Malformed again.',
+    })
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      taskId: review.id,
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      headSha: pullRequest.headSha,
-      commentId: 42,
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        taskId: review.id,
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 24,
+        headSha: pullRequest.headSha,
+        commentId: 42,
+      }),
+    ])
 
     expect(store.recordStoppedReviewStatus({
       taskId: review.id,
@@ -2371,7 +2906,9 @@ describe('journal store', () => {
 
   it('drops a stopped Review for good once its comment is gone', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'deleted-comment-pr',
@@ -2429,7 +2966,9 @@ describe('journal store', () => {
 
   it('retires the inherited sibling comment of a stopped Repair', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordObservation({
       externalId: 'inherited-comment-pr',
@@ -2482,7 +3021,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:02:03.000Z',
       completedAt: '2026-08-13T01:02:30.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' },
+      ],
     })
     expect(store.queueReviewFixTaskForReview({
       taskId: review.id,
@@ -2510,11 +3051,13 @@ describe('journal store', () => {
       reason: 'Repository policy does not authorize an automated repair.',
     })).toBe('Failed')
     const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([expect.objectContaining({
-      taskKind: 'review_fix',
-      taskId: repair.id,
-      commentId: 42,
-    })])
+    expect(stopped).toEqual([
+      expect.objectContaining({
+        taskKind: 'review_fix',
+        taskId: repair.id,
+        commentId: 42,
+      }),
+    ])
 
     expect(store.recordDeletedReviewComment({
       taskKind: stopped[0]!.taskKind,
@@ -2528,7 +3071,9 @@ describe('journal store', () => {
 
   it.each(['### 🤖 PENDING\n\n- **CI gate:** PENDING. Base branch CI is still running.', '### 🤖 MERGED'])('finalizes a completed Review with prior body %s', (priorBody) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordObservation({
       externalId: 'review-before-merge',
@@ -2599,11 +3144,13 @@ describe('journal store', () => {
     })).toBe(true)
 
     const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([expect.objectContaining({
-      taskId: review.id,
-      revisionId: observed.revisionId,
-      headSha: pullRequest.headSha,
-    })])
+    expect(stopped).toEqual([
+      expect.objectContaining({
+        taskId: review.id,
+        revisionId: observed.revisionId,
+        headSha: pullRequest.headSha,
+      }),
+    ])
     expect(store.recordStoppedReviewStatus({
       taskId: review.id,
       taskKind: 'adversarial_review',
@@ -2634,7 +3181,9 @@ describe('journal store', () => {
 
   it('banners its own comment when GitHub closes a pull request with another trusted comment', async () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'closure-with-restored-label',
@@ -2727,10 +3276,12 @@ describe('journal store', () => {
     })).toBe(true)
 
     const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([expect.objectContaining({
-      commentId: 42,
-      publishedBody: agentBody,
-    })])
+    expect(stopped).toEqual([
+      expect.objectContaining({
+        commentId: 42,
+        publishedBody: agentBody,
+      }),
+    ])
 
     const edits: Array<{ commentId: number, body: string }> = []
     let closure: Parameters<ReturnType<typeof openJournalStore>['recordReviewClosure']>[0] | undefined
@@ -2749,7 +3300,9 @@ describe('journal store', () => {
       },
       now: () => new Date('2026-08-13T01:08:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordReviewClosure: (input) => {
           closure = input
@@ -2761,8 +3314,15 @@ describe('journal store', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
-    expect(edits).toEqual([{ commentId: 42, body: expect.stringContaining('🟣 **Merged**') }])
+    expect(results).toEqual([
+      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
+    expect(edits).toEqual([
+      {
+        commentId: 42,
+        body: expect.stringContaining('🟣 **Merged**'),
+      },
+    ])
     expect(closure).toEqual(expect.objectContaining({
       disposition: { _tag: 'Merged' },
       result: expect.objectContaining({ _tag: 'Published', commentId: 42 }),
@@ -2771,7 +3331,9 @@ describe('journal store', () => {
 
   it('never reads a completed Review run id as the reason a merged comment prints', async () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'merged-review-run-id',
@@ -2819,7 +3381,12 @@ describe('journal store', () => {
       externalId: 'merged-review-run-id-closed',
       observedAt: '2026-08-13T01:07:00.000Z',
       source: 'poll',
-      subject: { ...pullRequest, state: 'closed', mergedAt: '2026-08-13T01:07:00.000Z', updatedAt: '2026-08-13T01:07:00.000Z' },
+      subject: {
+        ...pullRequest,
+        state: 'closed',
+        mergedAt: '2026-08-13T01:07:00.000Z',
+        updatedAt: '2026-08-13T01:07:00.000Z',
+      },
     })
     if (merged._tag !== 'Inserted')
       throw new Error('Expected the merged pull request Revision.')
@@ -2833,7 +3400,12 @@ describe('journal store', () => {
       at: '2026-08-13T01:07:00.000Z',
     })).toBe(true)
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({ reason: null, disposition: { _tag: 'Merged' } })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        reason: null,
+        disposition: { _tag: 'Merged' },
+      }),
+    ])
 
     const edits: string[] = []
     await publishStoppedReviews({
@@ -2848,7 +3420,9 @@ describe('journal store', () => {
       },
       now: () => new Date('2026-08-13T01:08:00.000Z'),
       reportCheckRun: () => undefined,
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordReviewClosure: () => true,
         recordDeletedReviewComment: () => true,
@@ -2857,13 +3431,17 @@ describe('journal store', () => {
       },
     }, new AbortController().signal)
 
-    expect(edits).toEqual([expect.stringContaining('🟣 **Merged**')])
+    expect(edits).toEqual([
+      expect.stringContaining('🟣 **Merged**'),
+    ])
     expect(edits[0]).not.toContain(reviewRunId)
   })
 
   it('closes the READY status that replaced a PENDING Review', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordObservation({
       externalId: 'pending-review-before-gate-refresh',
@@ -2969,15 +3547,19 @@ describe('journal store', () => {
       at: '2026-08-13T01:04:00.000Z',
     })).toBe(true)
 
-    expect(store.listStoppedReviews()).toEqual([expect.objectContaining({
-      disposition: { _tag: 'Merged' },
-      publishedBody: '### 🤖 READY',
-    })])
+    expect(store.listStoppedReviews()).toEqual([
+      expect.objectContaining({
+        disposition: { _tag: 'Merged' },
+        publishedBody: '### 🤖 READY',
+      }),
+    ])
   })
 
   it('keeps a stopped Review eligible when the merge carried a head its Review never saw', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordObservation({
       externalId: 'repaired-before-merge',
@@ -3055,11 +3637,13 @@ describe('journal store', () => {
     })).toBe(true)
 
     const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([expect.objectContaining({
-      headSha: 'repaired24',
-      currentHeadSha: 'repaired24',
-      commentId: 42,
-    })])
+    expect(stopped).toEqual([
+      expect.objectContaining({
+        headSha: 'repaired24',
+        currentHeadSha: 'repaired24',
+        commentId: 42,
+      }),
+    ])
     expect(store.recordStoppedReviewStatus({
       taskId: stopped[0]!.taskId,
       taskKind: stopped[0]!.taskKind,
@@ -3090,7 +3674,9 @@ describe('journal store', () => {
 
   it('lists the open pull requests this service opened, so a new one can stack on them', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'stack-source-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3161,13 +3747,15 @@ describe('journal store', () => {
       }),
     })
 
-    expect(store.listOpenAgentPullRequests('harlan-zw/example')).toEqual([{
-      pullRequestNumber: 99,
-      headRef: 'fix/baseline-ci-abcdef012345',
-      headSha: 'baseline-commit',
-      baseRef: 'main',
-      taskKind: 'baseline_repair',
-    }])
+    expect(store.listOpenAgentPullRequests('harlan-zw/example')).toEqual([
+      {
+        pullRequestNumber: 99,
+        headRef: 'fix/baseline-ci-abcdef012345',
+        headSha: 'baseline-commit',
+        baseRef: 'main',
+        taskKind: 'baseline_repair',
+      },
+    ])
 
     store.recordObservation({
       externalId: 'stack-repair-pr-closed',
@@ -3189,7 +3777,9 @@ describe('journal store', () => {
 
   it('never offers a pull request someone else opened as a stack base', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'human-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3202,7 +3792,9 @@ describe('journal store', () => {
 
   it('queues Baseline repair for a repository Harlan maintains but does not own', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership: 'maintained' })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership: 'maintained' }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-maintained-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3226,7 +3818,9 @@ describe('journal store', () => {
 
   it('queues a Baseline repair from a gate refresh of the current pull request Revision', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'baseline-gate-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3253,14 +3847,21 @@ describe('journal store', () => {
     const repair = store.claimNextBaselineRepairTask('baseline-agent', '2026-08-13T01:04:00.000Z', 600_000)
 
     expect(queued._tag).toBe('Queued')
-    expect(again).toEqual({ _tag: 'Existing', taskId: queued._tag === 'Queued' ? queued.taskId : '' })
+    expect(again).toEqual({
+      _tag: 'Existing',
+      taskId: queued._tag === 'Queued'
+        ? queued.taskId
+        : '',
+    })
     expect(repair).toEqual(expect.objectContaining({ kind: 'baseline_repair', pullRequestNumber: 24 }))
     expect(repair?.pullRequest.baseSha).toBe('base123')
   })
 
   it('refuses a gate refresh Baseline repair for a superseded pull request Revision', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'baseline-gate-stale-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3290,7 +3891,9 @@ describe('journal store', () => {
 
   it('reports an external repository as unauthorized rather than rejected', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership: 'external' })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership: 'external' }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-external-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3314,7 +3917,9 @@ describe('journal store', () => {
 
   it('retires a failed Baseline repair once a review sees a healthy base', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-retire-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3339,7 +3944,13 @@ describe('journal store', () => {
       const claimed = store.claimNextBaselineRepairTask('baseline-agent', `2026-08-13T01:1${attempt}:00.000Z`, 600_000)
       if (claimed === null)
         throw new Error('Expected the Baseline repair Task to retry.')
-      store.failTask({ taskId: claimed.id, workerId: claimed.state.workerId, fence: claimed.state.fence, at: `2026-08-13T01:1${attempt}:30.000Z`, reason: 'The worker cannot build this commit.' })
+      store.failTask({
+        taskId: claimed.id,
+        workerId: claimed.state.workerId,
+        fence: claimed.state.fence,
+        at: `2026-08-13T01:1${attempt}:30.000Z`,
+        reason: 'The worker cannot build this commit.',
+      })
     }
 
     const retired = store.retireBaselineRepairForReview({
@@ -3359,7 +3970,9 @@ describe('journal store', () => {
 
   it('leaves a live Baseline repair alone when a review sees a healthy base', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-keep-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3391,7 +4004,12 @@ describe('journal store', () => {
     const mapping = repositoryMapping({ ownership: 'maintained' })
     store.syncRepositories([mapping], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({ externalId: 'baseline-publish', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject })
+    store.recordObservation({
+      externalId: 'baseline-publish',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject,
+    })
     const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
     if (review === null)
       throw new Error('Expected the review Task.')
@@ -3442,7 +4060,9 @@ describe('journal store', () => {
     ['based on the default branch', 'main', 'Queued'],
   ])('refuses Baseline repair for a pull request %s', (_name, baseRef, expected) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ defaultBranch: 'main' })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ defaultBranch: 'main' }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: `baseline-stack-${baseRef}`,
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3464,7 +4084,9 @@ describe('journal store', () => {
 
   it('queues a new Baseline repair after the previous one failed', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-retry-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3502,7 +4124,10 @@ describe('journal store', () => {
       })
     }
     expect(store.getDashboardSnapshot('2026-08-13T01:06:00.000Z').tasks)
-      .toContainEqual(expect.objectContaining({ id: queued.taskId, state: { _tag: 'Failed', reason: 'The remote branch changed before publication.' } }))
+      .toContainEqual(expect.objectContaining({
+        id: queued.taskId,
+        state: { _tag: 'Failed', reason: 'The remote branch changed before publication.' },
+      }))
 
     expect(store.queueBaselineRepairForReview({ ...input, at: '2026-08-13T01:07:00.000Z' }))
       .toEqual({ _tag: 'Queued', taskId: queued.taskId })
@@ -3512,7 +4137,9 @@ describe('journal store', () => {
 
   it('queues one Baseline repair for one failing base commit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-repair-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3531,7 +4158,10 @@ describe('journal store', () => {
     }
 
     const queued = store.queueBaselineRepairForReview(input)
-    expect(queued).toEqual({ _tag: 'Queued', taskId: expect.any(String) })
+    expect(queued).toEqual({
+      _tag: 'Queued',
+      taskId: expect.any(String),
+    })
     if (queued._tag === 'Rejected' || queued._tag === 'NotAuthorized')
       throw new Error(queued.reason)
     expect(store.queueBaselineRepairForReview(input)).toEqual({ _tag: 'Existing', taskId: queued.taskId })
@@ -3574,7 +4204,9 @@ describe('journal store', () => {
 
   it('recovers an open Baseline repair from GitHub without local Task history', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const baseSha = 'a'.repeat(40)
     store.recordObservation({
       externalId: 'cold-recovery-subject',
@@ -3592,7 +4224,10 @@ describe('journal store', () => {
         headRef: `fix/baseline-ci-${baseSha.slice(0, 12)}`,
         headSha: 'repair-head',
         mergeState: 'clean',
-        purpose: { _tag: 'BaselineRepair', baseShaPrefix: baseSha.slice(0, 12) },
+        purpose: {
+          _tag: 'BaselineRepair',
+          baseShaPrefix: baseSha.slice(0, 12),
+        },
         url: 'https://github.com/harlan-zw/example/pull/99',
       }),
     })
@@ -3608,18 +4243,28 @@ describe('journal store', () => {
       at: '2026-08-13T01:01:01.000Z',
     })
 
-    expect(recovered).toEqual({ _tag: 'Existing', taskId: expect.any(String) })
+    expect(recovered).toEqual({
+      _tag: 'Existing',
+      taskId: expect.any(String),
+    })
     expect(store.claimNextBaselineRepairTask('baseline-agent', '2026-08-13T01:01:02.000Z', 60_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:03.000Z').tasks)
       .toContainEqual(expect.objectContaining({
-        id: recovered._tag === 'Existing' ? recovered.taskId : '',
-        state: { _tag: 'Completed', evidence: expect.stringContaining('pull/99') },
+        id: recovered._tag === 'Existing'
+          ? recovered.taskId
+          : '',
+        state: {
+          _tag: 'Completed',
+          evidence: expect.stringContaining('pull/99'),
+        },
       }))
   })
 
   it('shows separately claimed Review and Repair agents', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership: 'maintained' })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership: 'maintained' }),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'owned-pr-findings',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3647,7 +4292,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:01:00.000Z',
       completedAt: '2026-08-13T01:02:00.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' },
+      ],
     })
 
     expect(store.getDashboardSnapshot('2026-08-13T01:03:00.000Z').items[0]).toEqual(expect.objectContaining({
@@ -3754,7 +4401,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:00:02.000Z',
       completedAt: '2026-08-13T01:00:03.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' },
+      ],
     })
     expect(store.queueReviewFixTaskForReview({
       taskId: firstReview.id,
@@ -3763,7 +4412,9 @@ describe('journal store', () => {
       at: '2026-08-13T01:00:04.000Z',
     })._tag).toBe('Queued')
 
-    store.syncRepositories([{ ...mapping, pullRequestReview: false }], '2026-08-13T01:01:00.000Z')
+    store.syncRepositories([
+      { ...mapping, pullRequestReview: false },
+    ], '2026-08-13T01:01:00.000Z')
     store.syncRepositories([mapping], '2026-08-13T01:02:00.000Z')
     expect(store.requestReviewRerun({
       repository: mapping.github,
@@ -3778,7 +4429,11 @@ describe('journal store', () => {
     if (rerun === null)
       throw new Error('Expected the returned head review Task.')
     expect(store.getDashboardSnapshot('2026-08-13T01:02:02.000Z').tasks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'review_fix', revisionId: first.revisionId, state: { _tag: 'Superseded', reason: 'Repository policy no longer permits this change.' } }),
+      expect.objectContaining({
+        kind: 'review_fix',
+        revisionId: first.revisionId,
+        state: { _tag: 'Superseded', reason: 'Repository policy no longer permits this change.' },
+      }),
     ]))
 
     expect(store.queueReviewFixTaskForReview({
@@ -3786,12 +4441,18 @@ describe('journal store', () => {
       workerId: rerun.state.workerId,
       fence: rerun.state.fence,
       at: '2026-08-13T01:02:03.000Z',
-    })).toEqual({ _tag: 'Queued', taskId: expect.any(String), rounds: { number: 1, limit: 3 } })
+    })).toEqual({
+      _tag: 'Queued',
+      taskId: expect.any(String),
+      rounds: { number: 1, limit: 3 },
+    })
   })
 
   it('does not carry Approval to a new Revision', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'outside-pr-old',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3811,7 +4472,12 @@ describe('journal store', () => {
       externalId: 'outside-pr-new',
       observedAt: '2026-08-13T02:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ author: 'contributor', mergeState: 'clean', headSha: 'new-head', updatedAt: '2026-08-13T02:00:00.000Z' }),
+      subject: pullRequestItem({
+        author: 'contributor',
+        mergeState: 'clean',
+        headSha: 'new-head',
+        updatedAt: '2026-08-13T02:00:00.000Z',
+      }),
     })
 
     expect(store.getDashboardSnapshot('2026-08-13T02:00:00.000Z').items[0]).toEqual(expect.objectContaining({
@@ -3821,7 +4487,9 @@ describe('journal store', () => {
 
   it('keeps Approval when only GitHub activity time changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'outside-pr-before-agent-comment',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -3858,7 +4526,9 @@ describe('journal store', () => {
 
   it('keeps a newer revision current when an older observation arrives', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'newer',
       observedAt: '2026-08-13T02:00:00.000Z',
@@ -3879,7 +4549,9 @@ describe('journal store', () => {
 
   it('restores an exact open pull request over its inferred closure', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ updatedAt: '2026-08-13T01:00:00.000Z' })
     const open = store.recordObservation({
       externalId: 'open-before-inferred-closure',
@@ -3914,7 +4586,9 @@ describe('journal store', () => {
     },
   ])('keeps $name ahead of a delayed exact read', ({ source, subject }) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ updatedAt: '2026-08-13T01:00:00.000Z' })
     store.recordObservation({
       externalId: 'open-before-delayed-exact-read',
@@ -3945,7 +4619,9 @@ describe('journal store', () => {
 
   it('keeps a verified closure ahead of an older exact read', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ updatedAt: '2026-08-13T01:00:00.000Z' })
     store.recordObservation({
       externalId: 'open-before-verified-closure',
@@ -3986,7 +4662,9 @@ describe('journal store', () => {
 
   it('supersedes conflict work when the pull request becomes clean', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4005,7 +4683,9 @@ describe('journal store', () => {
 
   it('rejects completion from an expired worker fence', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4035,7 +4715,9 @@ describe('journal store', () => {
 
   it('rejects publication staging after the task lease expires', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting-expired',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4069,7 +4751,9 @@ describe('journal store', () => {
 
   it('stages a content-equivalent merge commit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'content-equivalent-conflict',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4103,7 +4787,9 @@ describe('journal store', () => {
 
   it('closes subjects missing from a complete repository snapshot', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'issue-open',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4117,7 +4803,9 @@ describe('journal store', () => {
 
   it('disables removed repository mappings and supersedes their tasks', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4134,7 +4822,9 @@ describe('journal store', () => {
 
   it('supersedes review work when its repository topic policy is removed', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'clean-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4142,7 +4832,9 @@ describe('journal store', () => {
       subject: pullRequestItem({ mergeState: 'clean' }),
     })
 
-    store.syncRepositories([repositoryMapping({ pullRequestReview: false })], '2026-08-13T01:01:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ pullRequestReview: false }),
+    ], '2026-08-13T01:01:00.000Z')
 
     expect(store.claimNextAdversarialReviewTask('worker-1', '2026-08-13T01:02:00.000Z', 10_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:02:00.000Z').queue).toEqual([])
@@ -4150,7 +4842,9 @@ describe('journal store', () => {
 
   it('keeps a running Review when a trusted comment has no target evidence', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'review-unclaimed',
@@ -4189,7 +4883,9 @@ describe('journal store', () => {
 
   it('keeps Review work when the prior automated comment is still active', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'active-prior-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4210,7 +4906,9 @@ describe('journal store', () => {
 
   it('reruns a completed review for the exact current head commit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'review-rerun',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4247,7 +4945,9 @@ describe('journal store', () => {
 
   it('replaces a stored skip once the same head has a completed Review', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
     const observed = store.recordExactPullRequestObservation({
       externalId: 'skip-then-reviewed',
@@ -4290,12 +4990,16 @@ describe('journal store', () => {
       settledAt: null,
     })
     const dashboardItem = store.getDashboardSnapshot('2026-08-13T01:05:01.000Z').items.find(item => item.number === subject.number)
-    expect(dashboardItem !== undefined && dashboardItem.kind === 'pull_request' ? dashboardItem.triage?.outcome : undefined).toBe('ReviewRequired')
+    expect(dashboardItem !== undefined && dashboardItem.kind === 'pull_request'
+      ? dashboardItem.triage?.outcome
+      : undefined).toBe('ReviewRequired')
   })
 
   it('lets the manual Review label override a skipped triage result', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'review-triage-skip',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4337,7 +5041,9 @@ describe('journal store', () => {
 
   it('reuses the Review when only the base commit changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const firstObservation = store.recordObservation({
       externalId: 'review-old-base',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4362,7 +5068,14 @@ describe('journal store', () => {
       skillDigest: 'f'.repeat(64),
       startedAt: '2026-08-13T01:01:00.000Z',
       completedAt: '2026-08-13T01:02:00.000Z',
-      usage: { _tag: 'Available' as const, input: 12_000, cachedInput: 90_000, cacheWrite: 0, output: 4_000, reasoning: 1_500 },
+      usage: {
+        _tag: 'Available' as const,
+        input: 12_000,
+        cachedInput: 90_000,
+        cacheWrite: 0,
+        output: 4_000,
+        reasoning: 1_500,
+      },
       gates: passedReviewGates(),
       confidence: 95,
       findings: [],
@@ -4401,10 +5114,12 @@ describe('journal store', () => {
 
     expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000)).toBeNull()
     // The run answers the head commit, so it follows the head to the new base.
-    expect(store.listReviewRuns('harlan-zw/example', 24)).toEqual([expect.objectContaining({
-      id: 'old-base-attempt',
-      revisionId: secondObservation.revisionId,
-    })])
+    expect(store.listReviewRuns('harlan-zw/example', 24)).toEqual([
+      expect.objectContaining({
+        id: 'old-base-attempt',
+        revisionId: secondObservation.revisionId,
+      }),
+    ])
     expect(store.listWorkflowEvents({ stream: 'review_resolution', limit: 10 })).not.toContainEqual(expect.objectContaining({
       to: 'ExistingReview',
     }))
@@ -4449,20 +5164,25 @@ describe('journal store', () => {
       evidence: 'old-policy-review',
     })
 
-    store.syncRepositories([{
-      ...initialPolicy,
-      writablePullRequestHeadPrefixes: [...initialPolicy.writablePullRequestHeadPrefixes, 'refactor/'],
-    }], '2026-08-13T02:00:00.000Z')
+    store.syncRepositories([
+      {
+        ...initialPolicy,
+        writablePullRequestHeadPrefixes: [...initialPolicy.writablePullRequestHeadPrefixes, 'refactor/'],
+      },
+    ], '2026-08-13T02:00:00.000Z')
     store.recordObservation({
       externalId: 'review-after-policy-change',
       observedAt: '2026-08-13T02:00:01.000Z',
       source: 'poll',
-      subject: { ...pullRequest, priorAutomatedReview: {
-        _tag: 'Found',
-        authorLogin: 'harlan-github-agent[bot]',
-        state: 'complete',
-        url: `${pullRequest.url}#issuecomment-42`,
-      } },
+      subject: {
+        ...pullRequest,
+        priorAutomatedReview: {
+          _tag: 'Found',
+          authorLogin: 'harlan-github-agent[bot]',
+          state: 'complete',
+          url: `${pullRequest.url}#issuecomment-42`,
+        },
+      },
     })
 
     expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000))
@@ -4509,7 +5229,12 @@ describe('journal store', () => {
 
     // Auto merge reads a verdict; it does not change one. A wider scope must
     // not send every open pull request back through Review.
-    store.syncRepositories([{ ...initialPolicy, autoMerge: { _tag: 'Every', minimumConfidence: 90 } }], '2026-08-13T02:00:00.000Z')
+    store.syncRepositories([
+      {
+        ...initialPolicy,
+        autoMerge: { _tag: 'Every', minimumConfidence: 90 },
+      },
+    ], '2026-08-13T02:00:00.000Z')
     store.recordObservation({
       externalId: 'review-after-auto-merge-change',
       observedAt: '2026-08-13T02:00:01.000Z',
@@ -4519,7 +5244,10 @@ describe('journal store', () => {
 
     expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000)).toBeNull()
     expect(store.storedReviewForHead(first.repository, first.pullRequestNumber, first.pullRequest.headSha))
-      .toEqual({ _tag: 'Current', run: expect.objectContaining({ id: 'auto-merge-scope-review' }) })
+      .toEqual({
+        _tag: 'Current',
+        run: expect.objectContaining({ id: 'auto-merge-scope-review' }),
+      })
   })
 
   it('stops counting a stored Review run once trusted repository policy changes', () => {
@@ -4560,12 +5288,17 @@ describe('journal store', () => {
       evidence: 'policy-scope-review',
     })
     expect(store.storedReviewForHead(first.repository, first.pullRequestNumber, first.pullRequest.headSha))
-      .toEqual({ _tag: 'Current', run: expect.objectContaining({ id: 'policy-scope-review' }) })
+      .toEqual({
+        _tag: 'Current',
+        run: expect.objectContaining({ id: 'policy-scope-review' }),
+      })
 
-    store.syncRepositories([{
-      ...initialPolicy,
-      writablePullRequestHeadPrefixes: [...initialPolicy.writablePullRequestHeadPrefixes, 'refactor/'],
-    }], '2026-08-13T02:00:00.000Z')
+    store.syncRepositories([
+      {
+        ...initialPolicy,
+        writablePullRequestHeadPrefixes: [...initialPolicy.writablePullRequestHeadPrefixes, 'refactor/'],
+      },
+    ], '2026-08-13T02:00:00.000Z')
 
     // The planner requeues this head for a fresh Review. A worker that still
     // resumed the stored run would complete without new evidence, and the
@@ -4576,7 +5309,9 @@ describe('journal store', () => {
 
   it('keeps a Running Review whose own run just landed through the next poll', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'running-review-first',
@@ -4627,7 +5362,12 @@ describe('journal store', () => {
     const store = createStore()
     const mapping = repositoryMapping()
     store.syncRepositories([mapping], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({ externalId: 'old-policy', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
+    const observed = store.recordObservation({
+      externalId: 'old-policy',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'clean' }),
+    })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a Review revision.')
     finishReviewTask(store, '2026-08-13T01:00:30.000Z')
@@ -4648,8 +5388,19 @@ describe('journal store', () => {
       confidence: 95,
       findings: [],
     })
-    store.recordReviewPublication({ id: 'old-policy-publication', reviewRunId: 'old-policy-run', body: '### READY', at: '2026-08-13T01:03:00.000Z', result: { _tag: 'Published', githubCommentId: 42, url: 'url' } })
-    store.syncRepositories([{ ...mapping, writablePullRequestHeadPrefixes: [...mapping.writablePullRequestHeadPrefixes, 'refactor/'] }], '2026-08-13T02:00:00.000Z')
+    store.recordReviewPublication({
+      id: 'old-policy-publication',
+      reviewRunId: 'old-policy-run',
+      body: '### READY',
+      at: '2026-08-13T01:03:00.000Z',
+      result: { _tag: 'Published', githubCommentId: 42, url: 'url' },
+    })
+    store.syncRepositories([
+      {
+        ...mapping,
+        writablePullRequestHeadPrefixes: [...mapping.writablePullRequestHeadPrefixes, 'refactor/'],
+      },
+    ], '2026-08-13T02:00:00.000Z')
 
     expect(store.listReviewGateRefreshes()).toEqual([])
     expect(store.stageReviewGateStatus({
@@ -4667,7 +5418,9 @@ describe('journal store', () => {
 
   it('releases a review after its completed Baseline repair becomes stale', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'stale-baseline-old-base',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4729,7 +5482,9 @@ describe('journal store', () => {
 
   it('requeues a completed review when GitHub has no open Baseline repair', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean', baseSha: 'red-base' })
     store.recordObservation({
       externalId: 'missing-baseline-first-poll',
@@ -4785,7 +5540,9 @@ describe('journal store', () => {
 
   it('deduplicates one GitHub review rerun command', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'review-command',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4810,7 +5567,9 @@ describe('journal store', () => {
 
   it('rejects a GitHub review rerun command from an untrusted author', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'untrusted-review-command',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4828,12 +5587,17 @@ describe('journal store', () => {
       source: 'github_comment',
       requestedBy: 'outside-contributor',
       at: '2026-08-13T01:01:00.000Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'AuthorNotAllowed' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'AuthorNotAllowed' },
+    })
   })
 
   it('rejects a review status after its review task fence changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'status-fence',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4893,7 +5657,9 @@ describe('journal store', () => {
 
   it('retries a failed review after GitHub App permissions change', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'permission-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4914,7 +5680,9 @@ describe('journal store', () => {
         fence: task.state.fence,
         at,
         reason: permissionError,
-      })).toBe(attempt < 3 ? 'Retrying' : 'Failed')
+      })).toBe(attempt < 3
+        ? 'Retrying'
+        : 'Failed')
     }
     const gates = passedReviewGates()
     gates.review = { _tag: 'Failed', reason: 'The previous review failed.', evidence: [] }
@@ -4932,7 +5700,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:00:01.000Z',
       completedAt: '2026-08-13T01:00:03.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Old finding.', nextAction: 'Run the review again.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Old finding.', nextAction: 'Run the review again.' },
+      ],
     })
 
     expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:04.000Z')).toBe(1)
@@ -4948,7 +5718,9 @@ describe('journal store', () => {
     ['stale duplicate CI is classified correctly', 'Repository policy does not authorize Baseline repair for this base commit.'],
   ])('retries a review after %s', (_scenario, reason) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'inline-repair-claim-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -4975,7 +5747,9 @@ describe('journal store', () => {
 
   it('retries a review after corrected publication staging becomes available', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'review-publication-staging-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5007,7 +5781,9 @@ describe('journal store', () => {
     ['GitHub App permissions are granted', 'The permissions requested are not granted to this installation.'],
   ])('retries mutation work after %s', (_scenario, reason) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'mutation-publication-staging-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5034,7 +5810,9 @@ describe('journal store', () => {
 
   it('requeues Repair without restarting its completed Review', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'combined-review-recovery',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5062,7 +5840,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:00:01.000Z',
       completedAt: '2026-08-13T01:00:02.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Workflow defect.', nextAction: 'Repair the workflow.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Workflow defect.', nextAction: 'Repair the workflow.' },
+      ],
     })
     const firstRepair = queuedRepair(store, {
       taskId: review.id,
@@ -5109,7 +5889,9 @@ describe('journal store', () => {
 
   it('leaves a completed Review stopped while queued Repair work continues', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'orphaned-review-repair',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5137,7 +5919,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:00:01.000Z',
       completedAt: '2026-08-13T01:00:02.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Repair required.', nextAction: 'Apply the repair.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Repair required.', nextAction: 'Apply the repair.' },
+      ],
     })
     const repair = queuedRepair(store, {
       taskId: review.id,
@@ -5171,7 +5955,9 @@ describe('journal store', () => {
 
   it('retries a Baseline repair after its pull request token gains ref access', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'baseline-ref-access-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5211,7 +5997,9 @@ describe('journal store', () => {
 
   it('stages a corrected publication after an earlier command failed', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'corrected-publication',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5279,7 +6067,10 @@ describe('journal store', () => {
         changedFiles: 1,
       },
     })
-    expect(second).toEqual({ _tag: 'Staged', commandId: expect.not.stringMatching(first.commandId) })
+    expect(second).toEqual({
+      _tag: 'Staged',
+      commandId: expect.not.stringMatching(first.commandId),
+    })
     expect(store.claimNextPublication('publisher-4', '2026-08-13T01:00:09.000Z', 10_000)).toEqual(expect.objectContaining({
       commitSha: 'corrected-commit',
     }))
@@ -5292,7 +6083,9 @@ describe('journal store', () => {
     { ownership: 'maintained', route: 'WAIT_TO_IMPLEMENT' },
   ] as const)('keeps Approval after fresh triage on $ownership with route $route', ({ ownership, route }) => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership }),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'issue-scope-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5346,7 +6139,9 @@ describe('journal store', () => {
       evidence: JSON.stringify({ _tag: route }),
     })
     const work = store.claimNextIssueWorkTask('issue-worker-4', '2026-08-13T01:00:12.000Z', 10_000)
-    expect(work?.issueNumber ?? null).toBe(route === 'READY_TO_IMPLEMENT' ? 12 : null)
+    expect(work?.issueNumber ?? null).toBe(route === 'READY_TO_IMPLEMENT'
+      ? 12
+      : null)
     if (work !== null) {
       expect(work.revisionId).toBe(triage.revisionId)
       store.cancelTask({ taskId: work.id, at: '2026-08-13T01:00:13.000Z' })
@@ -5362,7 +6157,9 @@ describe('journal store', () => {
 
   it('retries changed-scope issue work on a maintained repository', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping({ ownership: 'maintained' })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ ownership: 'maintained' }),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'issue-scope-retry-maintained',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5410,12 +6207,16 @@ describe('journal store', () => {
 
   it('invalidates triage and Approval when human Issue content changes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const first = store.recordObservation({
       externalId: 'issue-content-first',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
-      subject: issueItem({ contentDigest: 'a'.repeat(64) }),
+      subject: issueItem({
+        contentDigest: 'a'.repeat(64),
+      }),
     })
     if (first._tag !== 'Inserted')
       throw new Error('Expected the first Issue Revision.')
@@ -5443,7 +6244,9 @@ describe('journal store', () => {
       externalId: 'issue-content-changed',
       observedAt: '2026-08-13T01:00:04.000Z',
       source: 'poll',
-      subject: issueItem({ contentDigest: 'b'.repeat(64) }),
+      subject: issueItem({
+        contentDigest: 'b'.repeat(64),
+      }),
     })
     if (changed._tag !== 'Inserted')
       throw new Error('Expected changed Issue content to create a Revision.')
@@ -5452,27 +6255,40 @@ describe('journal store', () => {
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:00:05.000Z', 60_000)).toBeNull()
     expect(store.claimNextIssueTriageTask('triage-2', '2026-08-13T01:00:05.000Z', 60_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:00:05.000Z').queue).toContainEqual(
-      expect.objectContaining({ number: 12, revisionId: changed.revisionId, state: { _tag: 'AwaitingApproval', kind: 'issue_triage' } }),
+      expect.objectContaining({
+        number: 12,
+        revisionId: changed.revisionId,
+        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+      }),
     )
     expect(store.approveIssue({
       repository: 'harlan-zw/example',
       issueNumber: 12,
       revisionId: first.revisionId,
       at: '2026-08-13T01:00:06.000Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'RevisionMismatch' },
+    })
     expect(store.approveIssue({
       repository: 'harlan-zw/example',
       issueNumber: 12,
       revisionId: changed.revisionId,
       at: '2026-08-13T01:00:06.000Z',
-    })).toEqual({ _tag: 'Approved', work: 'issue_triage', taskId: expect.any(String) })
+    })).toEqual({
+      _tag: 'Approved',
+      work: 'issue_triage',
+      taskId: expect.any(String),
+    })
     const fresh = store.claimNextIssueTriageTask('triage-2', '2026-08-13T01:00:07.000Z', 60_000)
     expect(fresh?.revisionId).toBe(changed.revisionId)
   })
 
   it('shows repeated pull request description failures instead of the Agent fallback', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'issue-description-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5538,7 +6354,9 @@ describe('journal store', () => {
 
   it('retries a failed review repair after Worktrunk becomes available', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'worktrunk-retry',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5566,7 +6384,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:00:01.000Z',
       completedAt: '2026-08-13T01:00:02.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Unsafe boundary.', nextAction: 'Repair the boundary.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Unsafe boundary.', nextAction: 'Repair the boundary.' },
+      ],
     })
     const firstRepair = queuedRepair(store, {
       taskId: review.id,
@@ -5593,7 +6413,9 @@ describe('journal store', () => {
         fence: task.state.fence,
         at,
         reason,
-      })).toBe(attempt < 3 ? 'Retrying' : 'Failed')
+      })).toBe(attempt < 3
+        ? 'Retrying'
+        : 'Failed')
     }
 
     expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:06.000Z')).toBe(1)
@@ -5602,7 +6424,9 @@ describe('journal store', () => {
 
   it('requeues an agent task interrupted by a service restart', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'restart-recovery',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5617,16 +6441,31 @@ describe('journal store', () => {
 
   it('requeues a Routine run interrupted by a service restart', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 9 * * *'], timeZone: 'UTC', mode: 'report', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 9 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T00:01:00.000Z',
     })
     if (routine === undefined)
       throw new Error('Expected a stored Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-13T09:00:00.000Z', specSha: routine.specSha, at: '2026-08-13T09:00:01.000Z' })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-13T09:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-13T09:00:01.000Z',
+    })
     expect(store.claimNextRoutineRun('routine-1', '2026-08-13T09:00:02.000Z', 60_000)).not.toBeNull()
 
     expect(store.recoverInterruptedAgentTasks('2026-08-13T09:00:03.000Z')).toBe(1)
@@ -5641,16 +6480,31 @@ describe('journal store', () => {
 
   it('requeues a Routine run that failed while the Agent provider was unreachable', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'sentry-checkin', crons: ['0 9 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 9 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T00:01:00.000Z',
     })
     if (routine === undefined)
       throw new Error('Expected a stored Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-13T09:00:00.000Z', specSha: routine.specSha, at: '2026-08-13T09:00:01.000Z' })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-13T09:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-13T09:00:01.000Z',
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextRoutineRun('routine-1', `2026-08-13T09:0${attempt}:00.000Z`, 60_000)
       if (task === null)
@@ -5661,7 +6515,9 @@ describe('journal store', () => {
         fence: task.state.fence,
         at: `2026-08-13T09:0${attempt}:30.000Z`,
         reason: 'The opencode session failed: Internal network failure, please try again later.',
-      })).toBe(attempt < 3 ? 'Retrying' : 'Failed')
+      })).toBe(attempt < 3
+        ? 'Retrying'
+        : 'Failed')
     }
     expect(store.claimNextRoutineRun('routine-2', '2026-08-13T09:04:00.000Z', 60_000)).toBeNull()
 
@@ -5674,16 +6530,31 @@ describe('journal store', () => {
 
   it('leaves a failed Routine run alone once a newer instant has its own run', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const [routine] = store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'sentry-checkin', crons: ['0 9 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'sentry-checkin',
+          crons: ['0 9 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-13T00:01:00.000Z',
     })
     if (routine === undefined)
       throw new Error('Expected a stored Routine.')
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-13T09:00:00.000Z', specSha: routine.specSha, at: '2026-08-13T09:00:01.000Z' })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-13T09:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-13T09:00:01.000Z',
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextRoutineRun('routine-1', `2026-08-13T09:0${attempt}:00.000Z`, 60_000)
       if (task === null)
@@ -5696,7 +6567,12 @@ describe('journal store', () => {
         reason: 'The opencode session failed: Internal network failure, please try again later.',
       })
     }
-    store.openRoutineRun({ routineId: routine.id, scheduledFor: '2026-08-14T09:00:00.000Z', specSha: routine.specSha, at: '2026-08-14T09:00:01.000Z' })
+    store.openRoutineRun({
+      routineId: routine.id,
+      scheduledFor: '2026-08-14T09:00:00.000Z',
+      specSha: routine.specSha,
+      at: '2026-08-14T09:00:01.000Z',
+    })
 
     expect(store.retryRecoverableWorkerFailures('2026-08-14T09:00:02.000Z')).toBe(0)
     expect(store.claimNextRoutineRun('routine-2', '2026-08-14T09:00:03.000Z', 60_000)?.scheduledFor).toBe('2026-08-14T09:00:00.000Z')
@@ -5704,7 +6580,9 @@ describe('journal store', () => {
 
   it('requeues a task that an earlier shutdown recorded as aborted', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'aborted-restart-recovery',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5730,7 +6608,9 @@ describe('journal store', () => {
 
   it('records one immutable review attempt and its exact published comment', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'clean-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5753,10 +6633,19 @@ describe('journal store', () => {
       skillDigest: 'f'.repeat(64),
       startedAt: '2026-08-13T01:01:00.000Z',
       completedAt: '2026-08-13T01:02:00.000Z',
-      usage: { _tag: 'Available' as const, input: 12_000, cachedInput: 90_000, cacheWrite: 0, output: 4_000, reasoning: 1_500 },
+      usage: {
+        _tag: 'Available' as const,
+        input: 12_000,
+        cachedInput: 90_000,
+        cacheWrite: 0,
+        output: 4_000,
+        reasoning: 1_500,
+      },
       gates: passedReviewGates(),
       confidence: 96,
-      findings: [{ _tag: 'Fixed', summary: 'Rejected an unsafe path.' }],
+      findings: [
+        { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
+      ],
     })).toEqual({ _tag: 'Inserted', reviewRunId: 'attempt-1' })
 
     const body = '### 🤖 READY · 96/100\n\n- **Fixed:** Rejected an unsafe path.'
@@ -5776,16 +6665,20 @@ describe('journal store', () => {
       expect.objectContaining({
         id: 'attempt-1',
         outcome: { _tag: 'Ready', confidence: 96 },
-        findings: [{ _tag: 'Fixed', summary: 'Rejected an unsafe path.' }],
-        publications: [expect.objectContaining({
-          id: 'publication-1',
-          body,
-          result: {
-            _tag: 'Published',
-            githubCommentId: 42,
-            url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-          },
-        })],
+        findings: [
+          { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
+        ],
+        publications: [
+          expect.objectContaining({
+            id: 'publication-1',
+            body,
+            result: {
+              _tag: 'Published',
+              githubCommentId: 42,
+              url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
+            },
+          }),
+        ],
       }),
     ])
     const dashboard = store.getDashboardSnapshot('2026-08-13T01:04:00.000Z')
@@ -5798,14 +6691,18 @@ describe('journal store', () => {
         subjectUrl: 'https://github.com/harlan-zw/example/pull/24',
         commitUrl: 'https://github.com/harlan-zw/example/commit/abc123',
         outcome: { _tag: 'Ready', confidence: 96 },
-        findings: [{ _tag: 'Fixed', summary: 'Rejected an unsafe path.' }],
-        publications: [expect.objectContaining({
-          result: {
-            _tag: 'Published',
-            githubCommentId: 42,
-            url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-          },
-        })],
+        findings: [
+          { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
+        ],
+        publications: [
+          expect.objectContaining({
+            result: {
+              _tag: 'Published',
+              githubCommentId: 42,
+              url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
+            },
+          }),
+        ],
       }),
     ])
     expect(dashboard.queue).toEqual([])
@@ -5813,7 +6710,9 @@ describe('journal store', () => {
 
   it('keeps every current open pull request Review outside the recent History limit', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
 
     for (let index = 0; index < 31; index += 1) {
       const number = index + 1
@@ -5853,7 +6752,9 @@ describe('journal store', () => {
 
   it('shows a stored Review outcome while its terminal Publication finishes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'publishing-final-review',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5896,7 +6797,9 @@ describe('journal store', () => {
 
   it('publishes a staged terminal Review after its Agent Task completes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'detached-terminal-publication',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5935,7 +6838,9 @@ describe('journal store', () => {
 
   it('keeps a passing review that named no confidence', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ready-without-confidence',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -5966,7 +6871,9 @@ describe('journal store', () => {
 
   it('keeps the Agent score while controller gates settle', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'waiting-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6002,7 +6909,9 @@ describe('journal store', () => {
 
   it('lists a clean Review with a moving controller gate', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ci-pending-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6017,7 +6926,12 @@ describe('journal store', () => {
     gates.ci = {
       _tag: 'Pending',
       reason: 'Base branch CI: deploy is still running.',
-      evidence: [{ label: 'base-ci', sha256: 'e'.repeat(64) }],
+      evidence: [
+        {
+          label: 'base-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
     }
     expect(store.recordReviewRun({
       id: 'attempt-ci-pending',
@@ -6052,20 +6966,24 @@ describe('journal store', () => {
       },
     })).toEqual({ _tag: 'Inserted', publicationId: 'publication-ci-pending' })
 
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({
-      reviewRunId: 'attempt-ci-pending',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      headSha: 'abc123',
-      confidence: 91,
-      commentId: 42,
-      publishedBody: '### 🤖 PENDING',
-    })])
+    expect(store.listReviewGateRefreshes()).toEqual([
+      expect.objectContaining({
+        reviewRunId: 'attempt-ci-pending',
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 24,
+        headSha: 'abc123',
+        confidence: 91,
+        commentId: 42,
+        publishedBody: '### 🤖 PENDING',
+      }),
+    ])
   })
 
   it('lists a clean review again when failed CI can pass on a rerun', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ci-failed-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6080,7 +6998,12 @@ describe('journal store', () => {
     gates.ci = {
       _tag: 'Failed',
       reason: 'Head CI: test failed.',
-      evidence: [{ label: 'head-ci', sha256: 'e'.repeat(64) }],
+      evidence: [
+        {
+          label: 'head-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
     }
     expect(store.recordReviewRun({
       id: 'attempt-ci-failed',
@@ -6111,14 +7034,18 @@ describe('journal store', () => {
       },
     })
 
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({
-      reviewRunId: 'attempt-ci-failed',
-    })])
+    expect(store.listReviewGateRefreshes()).toEqual([
+      expect.objectContaining({
+        reviewRunId: 'attempt-ci-failed',
+      }),
+    ])
   })
 
   it('tracks the latest published review after a later run settles it', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ci-settled-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6133,7 +7060,12 @@ describe('journal store', () => {
     waiting.ci = {
       _tag: 'Pending',
       reason: 'Base branch CI: deploy is still running.',
-      evidence: [{ label: 'base-ci', sha256: 'e'.repeat(64) }],
+      evidence: [
+        {
+          label: 'base-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
     }
     const run = (id: string, gates: ReviewGates, completedAt: string) => {
       store.recordReviewRun({
@@ -6174,7 +7106,9 @@ describe('journal store', () => {
 
   it('lists the current-head review even when a superseded-revision run finished later', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const oldHead = store.recordObservation({
       externalId: 'ranked-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6189,7 +7123,12 @@ describe('journal store', () => {
     waiting.ci = {
       _tag: 'Pending',
       reason: 'Base branch CI: deploy is still running.',
-      evidence: [{ label: 'base-ci', sha256: 'e'.repeat(64) }],
+      evidence: [
+        {
+          label: 'base-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
     }
     // The run for the old head was slow and only finished after the push below.
     expect(store.recordReviewRun({
@@ -6253,7 +7192,9 @@ describe('journal store', () => {
 
   it('names the item an agent is running on, and drops it once the task settles', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'running-label-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6267,7 +7208,9 @@ describe('journal store', () => {
     if (task === null)
       throw new Error('Expected the queued Review Task.')
 
-    expect(store.listRunningTaskItems()).toEqual([{ repository: 'harlan-zw/example', itemNumber: 24 }])
+    expect(store.listRunningTaskItems()).toEqual([
+      { repository: 'harlan-zw/example', itemNumber: 24 },
+    ])
 
     store.completeWorkerTask({
       taskId: task.id,
@@ -6282,7 +7225,9 @@ describe('journal store', () => {
 
   it('never overwrites an immutable review attempt', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'immutable-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6304,7 +7249,14 @@ describe('journal store', () => {
       skillDigest: 'f'.repeat(64),
       startedAt: '2026-08-13T01:01:00.000Z',
       completedAt: '2026-08-13T01:02:00.000Z',
-      usage: { _tag: 'Available' as const, input: 12_000, cachedInput: 90_000, cacheWrite: 0, output: 4_000, reasoning: 1_500 },
+      usage: {
+        _tag: 'Available' as const,
+        input: 12_000,
+        cachedInput: 90_000,
+        cacheWrite: 0,
+        output: 4_000,
+        reasoning: 1_500,
+      },
       gates: passedReviewGates(),
       confidence: 96,
       findings: [],
@@ -6322,7 +7274,9 @@ describe('journal store', () => {
 
   it('refreshes each current Review run once while controller gates keep moving', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'ci-settle-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6333,7 +7287,16 @@ describe('journal store', () => {
       throw new Error('Expected a new pull request revision.')
     finishReviewTask(store, '2026-08-13T01:00:30.000Z')
     const waiting = passedReviewGates()
-    waiting.ci = { _tag: 'Pending', reason: 'Base branch CI is still running.', evidence: [{ label: 'base-ci', sha256: 'e'.repeat(64) }] }
+    waiting.ci = {
+      _tag: 'Pending',
+      reason: 'Base branch CI is still running.',
+      evidence: [
+        {
+          label: 'base-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    }
     const seed = {
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
@@ -6346,7 +7309,14 @@ describe('journal store', () => {
       skillDigest: 'f'.repeat(64),
       startedAt: '2026-08-13T01:01:00.000Z',
     }
-    store.recordReviewRun({ ...seed, id: 'attempt-waiting', completedAt: '2026-08-13T01:02:00.000Z', gates: waiting, confidence: 79, findings: [] })
+    store.recordReviewRun({
+      ...seed,
+      id: 'attempt-waiting',
+      completedAt: '2026-08-13T01:02:00.000Z',
+      gates: waiting,
+      confidence: 79,
+      findings: [],
+    })
 
     expect(store.supersedeReviewRun({
       ...seed,
@@ -6357,7 +7327,10 @@ describe('journal store', () => {
       confidence: 79,
       findings: [],
       publication: settlementPublication('lost'),
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'RunNotFound' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'RunNotFound' },
+    })
 
     expect(store.supersedeReviewRun({
       ...seed,
@@ -6380,7 +7353,10 @@ describe('journal store', () => {
       confidence: 79,
       findings: [],
       publication: settlementPublication('2'),
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'AlreadySuperseded' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'AlreadySuperseded' },
+    })
     // The identical settlement answers as a duplicate instead of failing.
     expect(store.supersedeReviewRun({
       ...seed,
@@ -6394,7 +7370,16 @@ describe('journal store', () => {
     })).toEqual({ _tag: 'Duplicate', reviewRunId: 'settlement-1' })
 
     const failed = passedReviewGates()
-    failed.ci = { _tag: 'Failed', reason: 'CI failed.', evidence: [{ label: 'ci', sha256: 'a'.repeat(64) }] }
+    failed.ci = {
+      _tag: 'Failed',
+      reason: 'CI failed.',
+      evidence: [
+        {
+          label: 'ci',
+          sha256: 'a'.repeat(64),
+        },
+      ],
+    }
     expect(store.supersedeReviewRun({
       ...seed,
       id: 'settlement-3',
@@ -6413,7 +7398,9 @@ describe('journal store', () => {
 
   it('deduplicates a reconciled gate status with the same published body', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'gate-status-deduplication',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6465,7 +7452,9 @@ describe('journal store', () => {
 
   it('requeues a Published gate status when its GitHub comment drifted', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'gate-status-drift-repair',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6547,15 +7536,19 @@ describe('journal store', () => {
     // The repair published a replacement comment. The next sweep pass must
     // target the replacement, or every pass requeues the command and creates
     // another duplicate gate comment forever.
-    expect(store.listReviewGateRefreshes()).toEqual([expect.objectContaining({
-      reviewRunId: 'gate-status-drift-review',
-      commentId: 43,
-    })])
+    expect(store.listReviewGateRefreshes()).toEqual([
+      expect.objectContaining({
+        reviewRunId: 'gate-status-drift-review',
+        commentId: 43,
+      }),
+    ])
   })
 
   it('records comment publication failures for later analysis', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'blocked-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6581,7 +7574,9 @@ describe('journal store', () => {
       startedAt: '2026-08-13T01:01:00.000Z',
       completedAt: '2026-08-13T01:02:00.000Z',
       gates,
-      findings: [{ _tag: 'Open', summary: 'Merge conflicts prevent review.', nextAction: 'Resolve conflicts.' }],
+      findings: [
+        { _tag: 'Open', summary: 'Merge conflicts prevent review.', nextAction: 'Resolve conflicts.' },
+      ],
     })
 
     expect(store.recordReviewPublication({
@@ -6602,7 +7597,9 @@ describe('journal store', () => {
     temporaryDirectories.push(directory)
     const path = join(directory, 'journal.sqlite')
     const store = openJournalStore(path)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
       externalId: 'persisted-pr',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6641,7 +7638,9 @@ describe('journal store', () => {
     temporaryDirectories.push(directory)
     const path = join(directory, 'journal.sqlite')
     const store = openJournalStore(path)
-    store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'persisted-publication',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -6693,7 +7692,12 @@ describe('agent selection', () => {
   it('applies a switch to the dashboard profile and keeps agent capacity', () => {
     const store = createStore()
 
-    store.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/deepseek-v4-pro', reasoningEffort: 'low' }, '2026-08-18T01:00:00.000Z')
+    store.selectAgent({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: 'opencode-go/deepseek-v4-pro',
+      reasoningEffort: 'low',
+    }, '2026-08-18T01:00:00.000Z')
     const profile = store.getDashboardSnapshot('2026-08-18T01:00:01.000Z').agentProfile
 
     expect(profile.provider).toBe('opencode')
@@ -6707,18 +7711,33 @@ describe('agent selection', () => {
     const path = join(directory, 'state.sqlite')
     const store = openJournalStore(path)
 
-    store.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: 'max' }, '2026-08-18T01:00:00.000Z')
+    store.selectAgent({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: null,
+      reasoningEffort: 'max',
+    }, '2026-08-18T01:00:00.000Z')
     store.close()
 
     const reopened = openJournalStore(path)
     stores.push(reopened)
-    expect(reopened.getAgentSelection()).toEqual({ _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: 'max' })
+    expect(reopened.getAgentSelection()).toEqual({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: null,
+      reasoningEffort: 'max',
+    })
   })
 
   it('gives the choice back to the configuration when the selection is cleared', () => {
     const store = createStore()
 
-    store.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/deepseek-v4-pro', reasoningEffort: 'low' }, '2026-08-18T01:00:00.000Z')
+    store.selectAgent({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: 'opencode-go/deepseek-v4-pro',
+      reasoningEffort: 'low',
+    }, '2026-08-18T01:00:00.000Z')
     const cleared = store.selectAgent({ _tag: 'FollowsConfiguration' }, '2026-08-18T01:01:00.000Z')
     const profile = store.getDashboardSnapshot('2026-08-18T01:01:01.000Z').agentProfile
 
@@ -6732,7 +7751,12 @@ describe('agent selection', () => {
     temporaryDirectories.push(directory)
     const path = join(directory, 'state.sqlite')
     const pinned = openJournalStore(path, false, agentProfile('codex'))
-    pinned.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: 'max' }, '2026-08-18T01:00:00.000Z')
+    pinned.selectAgent({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: null,
+      reasoningEffort: 'max',
+    }, '2026-08-18T01:00:00.000Z')
     pinned.selectAgent({ _tag: 'FollowsConfiguration' }, '2026-08-18T01:01:00.000Z')
     pinned.close()
 
@@ -6746,7 +7770,9 @@ describe('agent selection', () => {
 
   it('reads a saved session for the selected Agent provider only', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T01:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T01:00:00.000Z')
     store.recordObservation({
       externalId: 'pr-1',
       observedAt: '2026-08-18T01:00:00.000Z',
@@ -6756,7 +7782,12 @@ describe('agent selection', () => {
 
     store.saveWorkerSession('harlan-zw/example', 24, 'conflict_resolution', 'session-codex', '2026-08-18T01:00:00.000Z')
     const beforeSwitch = store.getWorkerSession('harlan-zw/example', 24, 'conflict_resolution')
-    store.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: null }, '2026-08-18T01:01:00.000Z')
+    store.selectAgent({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: null,
+      reasoningEffort: null,
+    }, '2026-08-18T01:01:00.000Z')
     const afterSwitch = store.getWorkerSession('harlan-zw/example', 24, 'conflict_resolution')
 
     expect(beforeSwitch).toBe('session-codex')

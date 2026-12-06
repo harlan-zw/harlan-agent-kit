@@ -39,7 +39,9 @@ const isHeaderEmpty = computed(() => label === '' || label == null)
 const sortIcon = computed(() => sortDirection ? 'collapse' : 'sort')
 
 // Chevron rotates 180° between asc/desc — a single icon animates rather than swapping.
-const sortIconRotate = computed(() => sortDirection === 'desc' ? 'rotate-180' : '')
+const sortIconRotate = computed(() => sortDirection === 'desc'
+  ? 'rotate-180'
+  : '')
 
 const buttonClass = 'field-label flex min-h-11 w-full cursor-pointer items-center gap-1 rounded-sm transition-colors select-none sm:min-h-0'
 </script>

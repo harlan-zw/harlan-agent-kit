@@ -32,7 +32,10 @@ export function revertTarget(input: { repository: string, title: string, body: s
   if (button !== null) {
     const repository = button[1]
     return repository === undefined || repository.toLowerCase() === input.repository.toLowerCase()
-      ? { _tag: 'PullRequest', number: Number(button[2]) }
+      ? {
+          _tag: 'PullRequest',
+          number: Number(button[2]),
+        }
       : null
   }
   const commit = REVERTS_COMMIT.exec(input.body)
@@ -40,6 +43,10 @@ export function revertTarget(input: { repository: string, title: string, body: s
     return { _tag: 'Commit', sha: commit[1]! }
   if (!REVERT_TITLE.test(input.title))
     return null
-  const numbers = new Set([...input.title.matchAll(/#(\d+)\b/g)].map(match => Number(match[1])))
-  return numbers.size === 1 ? { _tag: 'PullRequest', number: [...numbers][0]! } : null
+  const numbers = new Set([
+    ...input.title.matchAll(/#(\d+)\b/g),
+  ].map(match => Number(match[1])))
+  return numbers.size === 1
+    ? { _tag: 'PullRequest', number: [...numbers][0]! }
+    : null
 }

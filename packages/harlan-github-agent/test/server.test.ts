@@ -79,10 +79,15 @@ it('returns a refused terminal request without breaking Controller requests', as
 
 function rawResponse(url: string, acceptEncoding: string): Promise<{ headers: import('node:http').IncomingHttpHeaders, body: Buffer }> {
   return new Promise((resolve, reject) => {
-    const request = httpRequest(url, { headers: { 'accept-encoding': acceptEncoding } }, (response) => {
+    const request = httpRequest(url, {
+      headers: { 'accept-encoding': acceptEncoding },
+    }, (response) => {
       const chunks: Buffer[] = []
       response.on('data', chunk => chunks.push(chunk))
-      response.on('end', () => resolve({ headers: response.headers, body: Buffer.concat(chunks) }))
+      response.on('end', () => resolve({
+        headers: response.headers,
+        body: Buffer.concat(chunks),
+      }))
       response.on('error', reject)
     })
     request.on('error', reject)
@@ -91,7 +96,12 @@ function rawResponse(url: string, acceptEncoding: string): Promise<{ headers: im
 }
 
 it('reduces dashboard bytes on the wire while preserving snapshots and encoding opt-outs', async () => {
-  const state = { agents: Array.from({ length: 500 }, (_, id) => ({ id, activity: 'Reviewing the session state and recovering a failed connection. '.repeat(80) })) }
+  const state = {
+    agents: Array.from({ length: 500 }, (_, id) => ({
+      id,
+      activity: 'Reviewing the session state and recovering a failed connection. '.repeat(80),
+    })),
+  }
   const app = new H3()
   app.get('/api/state', () => state)
   const server = await startAgentServer({ app, hostname: '127.0.0.1', port: 0 })
@@ -128,7 +138,12 @@ it('delivers compressed live updates before close and releases a cancelled subsc
     stream.onClosed(() => {
       closed = true
     })
-    void stream.push({ event: 'state', data: JSON.stringify({ message: 'session output '.repeat(1000) }) })
+    void stream.push({
+      event: 'state',
+      data: JSON.stringify({
+        message: 'session output '.repeat(1000),
+      }),
+    })
     return stream
   })
   const server = await startAgentServer({ app, hostname: '127.0.0.1', port: 0 })
@@ -137,7 +152,10 @@ it('delivers compressed live updates before close and releases a cancelled subsc
     throw new Error('Expected a TCP listener.')
   const controller = new AbortController()
   try {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/events`, { headers: { 'accept-encoding': 'gzip' }, signal: controller.signal })
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/events`, {
+      headers: { 'accept-encoding': 'gzip' },
+      signal: controller.signal,
+    })
     expect(response.headers.get('content-encoding')).toBe('gzip')
     const reader = response.body!.getReader()
     const decode = new TextDecoder()
@@ -207,7 +225,12 @@ it('cuts a request that never answers when the close grace ends', { timeout: 5_0
     arrived = true
     return new Promise(() => undefined)
   })
-  const server = await startAgentServer({ app, hostname: '127.0.0.1', port: 0, closeGraceMilliseconds: 200 })
+  const server = await startAgentServer({
+    app,
+    hostname: '127.0.0.1',
+    port: 0,
+    closeGraceMilliseconds: 200,
+  })
   const address = server.node!.server!.address()
   if (!address || typeof address === 'string')
     throw new Error('Expected a TCP listener.')

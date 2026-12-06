@@ -66,7 +66,10 @@ export async function resolveWorkerPackage(home: string, command: { name: string
       throw new Error(`The ${command.label} dependency closure exceeds ${maximumPackages} packages.`)
     packages.add(canonical)
     const manifest = JSON.parse(await readFile(join(canonical, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>, optionalDependencies?: Record<string, string> }
-    for (const name of new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.optionalDependencies ?? {})])) {
+    for (const name of new Set([
+      ...Object.keys(manifest.dependencies ?? {}),
+      ...Object.keys(manifest.optionalDependencies ?? {}),
+    ])) {
       if (!packageName.test(name))
         throw new Error(`The ${command.label} dependency name is invalid.`)
       let ancestor = canonical
@@ -89,5 +92,10 @@ export async function resolveWorkerPackage(home: string, command: { name: string
     }
   }
   await visit(packageRoot)
-  return { root: packageRoot, entry, packages: [...packages], links: [...links].filter(([path]) => ![...packages].some(root => within(path, root))).map(([path, target]) => ({ path, target })) }
+  return {
+    root: packageRoot,
+    entry,
+    packages: [...packages],
+    links: [...links].filter(([path]) => ![...packages].some(root => within(path, root))).map(([path, target]) => ({ path, target })),
+  }
 }

@@ -29,8 +29,12 @@ export async function writeCheckinGitHubEvidence(input: {
     repository: input.repository,
     branch: input.branch,
     checkout: input.checkout,
-    observedAt: 'observedAt' in evidence ? evidence.observedAt : new Date().toISOString(),
-    workflowRuns: 'workflowRuns' in evidence ? evidence.workflowRuns : evidence,
+    observedAt: 'observedAt' in evidence
+      ? evidence.observedAt
+      : new Date().toISOString(),
+    workflowRuns: 'workflowRuns' in evidence
+      ? evidence.workflowRuns
+      : evidence,
   }
   const staging = await mkdtemp(join(directory, '.next-'))
   try {

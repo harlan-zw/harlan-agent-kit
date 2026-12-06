@@ -47,7 +47,13 @@ async function fixture(historyLimit = 10, scrollbackLimit = 10, saved?: Terminal
     now: () => now,
     token: () => `writer-${++token}`,
     historyLimit,
-    ...(saved ? { history: { save: snapshots => saved.push([...snapshots]) } } : {}),
+    ...(saved
+      ? {
+          history: {
+            save: snapshots => saved.push([...snapshots]),
+          },
+        }
+      : {}),
   })
   const messages: TerminalServerMessage[] = []
   owner.attach('one', 'generation', message => messages.push(message))
@@ -104,7 +110,12 @@ describe('canonical terminal owner', () => {
       }),
     ).toEqual({ _tag: 'Ok', value: true })
     expect(writes.at(-1)).toBe('\x1B[13;2u')
-    owner.message('one', { type: 'Text', lease, sequence: 2, text: '中👩‍💻' })
+    owner.message('one', {
+      type: 'Text',
+      lease,
+      sequence: 2,
+      text: '中👩‍💻',
+    })
     expect(writes.at(-1)).toBe('中👩‍💻')
     owner.dispose()
   })
@@ -116,19 +127,44 @@ describe('canonical terminal owner', () => {
       reason: 'WriterBusy',
     })
     expect(
-      owner.message('two', { type: 'Text', lease, sequence: 1, text: 'bad' }),
+      owner.message('two', {
+        type: 'Text',
+        lease,
+        sequence: 1,
+        text: 'bad',
+      }),
     ).toEqual({ _tag: 'Err', reason: 'StaleWriter' })
     expect(
-      owner.message('one', { type: 'Text', lease, sequence: 2, text: 'bad' }),
+      owner.message('one', {
+        type: 'Text',
+        lease,
+        sequence: 2,
+        text: 'bad',
+      }),
     ).toEqual({ _tag: 'Err', reason: 'DeliveryUnknown' })
-    owner.message('one', { type: 'Text', lease, sequence: 1, text: 'once' })
+    owner.message('one', {
+      type: 'Text',
+      lease,
+      sequence: 1,
+      text: 'once',
+    })
     expect(
-      owner.message('one', { type: 'Text', lease, sequence: 1, text: 'twice' }),
+      owner.message('one', {
+        type: 'Text',
+        lease,
+        sequence: 1,
+        text: 'twice',
+      }),
     ).toEqual({ _tag: 'Err', reason: 'DuplicateInput' })
     owner.detach('one')
     owner.message('two', { type: 'AcquireWriter' })
     expect(
-      owner.message('two', { type: 'Text', lease, sequence: 1, text: 'stale' }),
+      owner.message('two', {
+        type: 'Text',
+        lease,
+        sequence: 1,
+        text: 'stale',
+      }),
     ).toEqual({ _tag: 'Err', reason: 'StaleWriter' })
     expect(writes).toEqual(['once'])
     owner.dispose()
@@ -138,7 +174,11 @@ describe('canonical terminal owner', () => {
 
     owner.exited({ code: 17 })
 
-    expect(messages.at(-1)).toEqual({ type: 'Process', state: 'Stopping', exit: { code: 17 } })
+    expect(messages.at(-1)).toEqual({
+      type: 'Process',
+      state: 'Stopping',
+      exit: { code: 17 },
+    })
     owner.dispose()
   })
   it('renews a current writer without extending an expired writer', async () => {
@@ -167,7 +207,12 @@ describe('canonical terminal owner', () => {
       sequence: 1,
       text: 'line\nline',
     })
-    owner.message('one', { type: 'Focus', lease, sequence: 2, focused: true })
+    owner.message('one', {
+      type: 'Focus',
+      lease,
+      sequence: 2,
+      focused: true,
+    })
     owner.message('one', {
       type: 'Mouse',
       lease,
@@ -190,7 +235,9 @@ describe('canonical terminal owner', () => {
       '\x1B[I',
       '\x1B[<0;2;3M',
     ])
-    expect(sizes).toEqual([{ cols: 30, rows: 6 }])
+    expect(sizes).toEqual([
+      { cols: 30, rows: 6 },
+    ])
     expect(screen.dimensions).toEqual({ cols: 20, rows: 5 })
     expect(screen.graphemes.flat().join('')).toContain('👩‍💻')
     owner.dispose()
@@ -220,7 +267,13 @@ describe('canonical terminal owner', () => {
 it('keeps history pages identical after output rolls over and the reader reconnects', async () => {
   const { owner, messages } = await fixture(1000, 2 * 1024 * 1024)
   owner.output(Array.from({ length: 1300 }, (_, i) => `line-${i}\r\n`).join(''))
-  expect(owner.message('one', { type: 'History', requestId: 'first', snapshot: null, offset: 0, limit: 10 })).toEqual({ _tag: 'Ok', value: true })
+  expect(owner.message('one', {
+    type: 'History',
+    requestId: 'first',
+    snapshot: null,
+    offset: 0,
+    limit: 10,
+  })).toEqual({ _tag: 'Ok', value: true })
   const first = messages.at(-1)
   if (first?.type !== 'History' || first.result._tag !== 'Page')
     throw new Error('Missing history snapshot')
@@ -230,10 +283,35 @@ it('keeps history pages identical after output rolls over and the reader reconne
   owner.output(Array.from({ length: 1300 }, (_, i) => `new-${i}\r\n`).join(''))
   owner.detach('one')
   owner.attach('reader', 'generation', message => messages.push(message))
-  owner.message('reader', { type: 'History', requestId: 'older', snapshot: original.snapshot, offset: 0, limit: 5 })
-  expect(messages.at(-1)).toMatchObject({ type: 'History', requestId: 'older', result: { _tag: 'Page', snapshot: original.snapshot, offset: 0, lines: original.lines.slice(0, 5) } })
-  owner.message('reader', { type: 'History', requestId: 'newer', snapshot: original.snapshot, offset: 5, limit: 5 })
-  expect(messages.at(-1)).toMatchObject({ result: { lines: original.lines.slice(5, 10) } })
+  owner.message('reader', {
+    type: 'History',
+    requestId: 'older',
+    snapshot: original.snapshot,
+    offset: 0,
+    limit: 5,
+  })
+  expect(messages.at(-1)).toMatchObject({
+    type: 'History',
+    requestId: 'older',
+    result: {
+      _tag: 'Page',
+      snapshot: original.snapshot,
+      offset: 0,
+      lines: original.lines.slice(0, 5),
+    },
+  })
+  owner.message('reader', {
+    type: 'History',
+    requestId: 'newer',
+    snapshot: original.snapshot,
+    offset: 5,
+    limit: 5,
+  })
+  expect(messages.at(-1)).toMatchObject({
+    result: {
+      lines: original.lines.slice(5, 10),
+    },
+  })
   owner.dispose()
 })
 
@@ -241,45 +319,105 @@ it('exports a bounded reading copy before the terminal owner is disposed', async
   const saved: TerminalHistorySnapshot[][] = []
   const { owner, messages } = await fixture(1000, 2 * 1024 * 1024, saved)
   owner.output(Array.from({ length: 20 }, (_, index) => `line-${index}\r\n`).join(''))
-  owner.message('one', { type: 'History', requestId: 'save', snapshot: null, offset: 5, limit: 2 })
+  owner.message('one', {
+    type: 'History',
+    requestId: 'save',
+    snapshot: null,
+    offset: 5,
+    limit: 2,
+  })
   const page = messages.at(-1)
   if (page?.type !== 'History' || page.result._tag !== 'Page')
     throw new Error('Missing history snapshot')
   owner.dispose()
-  expect(saved.at(-1)).toEqual([expect.objectContaining({
-    id: page.result.snapshot,
-    generation: 'generation',
-    lines: expect.arrayContaining(['line-5']),
-  })])
+  expect(saved.at(-1)).toEqual([
+    expect.objectContaining({
+      id: page.result.snapshot,
+      generation: 'generation',
+      lines: expect.arrayContaining(['line-5']),
+    }),
+  ])
 })
 
 it('reports expired history explicitly instead of replacing its lines', async () => {
   const { owner, messages, advance } = await fixture()
   owner.output('one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n')
-  owner.message('one', { type: 'History', requestId: 'first', snapshot: null, offset: null, limit: 5 })
+  owner.message('one', {
+    type: 'History',
+    requestId: 'first',
+    snapshot: null,
+    offset: null,
+    limit: 5,
+  })
   const first = messages.at(-1)
   if (first?.type !== 'History' || first.result._tag !== 'Page')
     throw new Error('Missing history snapshot')
   advance(15 * 60 * 1000 + 1)
-  owner.message('one', { type: 'History', requestId: 'restore', snapshot: first.result.snapshot, offset: 0, limit: 5 })
-  expect(messages.at(-1)).toEqual({ type: 'History', requestId: 'restore', generation: 'generation', result: { _tag: 'Expired' } })
+  owner.message('one', {
+    type: 'History',
+    requestId: 'restore',
+    snapshot: first.result.snapshot,
+    offset: 0,
+    limit: 5,
+  })
+  expect(messages.at(-1)).toEqual({
+    type: 'History',
+    requestId: 'restore',
+    generation: 'generation',
+    result: { _tag: 'Expired' },
+  })
   owner.dispose()
 })
 
 it('preserves Unicode history through resize and evicts old reading copies explicitly', async () => {
   const { owner, messages, lease } = await fixture(1000, 2 * 1024 * 1024)
   owner.output(Array.from({ length: 40 }).fill('中👩‍💻 retained text\r\n').join(''))
-  owner.message('one', { type: 'History', requestId: 'first', snapshot: null, offset: 0, limit: 200 })
+  owner.message('one', {
+    type: 'History',
+    requestId: 'first',
+    snapshot: null,
+    offset: 0,
+    limit: 200,
+  })
   const first = messages.at(-1)
   if (first?.type !== 'History' || first.result._tag !== 'Page')
     throw new Error('Missing history')
   const original = first.result
   expect(original.lines.join('\n')).toContain('中👩‍💻')
-  owner.message('one', { type: 'Resize', cols: 10, rows: 5, lease, sequence: 1 })
-  owner.message('one', { type: 'History', requestId: 'same', snapshot: original.snapshot, offset: 0, limit: 200 })
+  owner.message('one', {
+    type: 'Resize',
+    cols: 10,
+    rows: 5,
+    lease,
+    sequence: 1,
+  })
+  owner.message('one', {
+    type: 'History',
+    requestId: 'same',
+    snapshot: original.snapshot,
+    offset: 0,
+    limit: 200,
+  })
   expect(messages.at(-1)).toMatchObject({ result: original })
-  for (let i = 0; i < 4; i++) owner.message('one', { type: 'History', requestId: `new-${i}`, snapshot: null, offset: null, limit: 200 })
-  owner.message('one', { type: 'History', requestId: 'old', snapshot: original.snapshot, offset: 0, limit: 200 })
-  expect(messages.at(-1)).toMatchObject({ requestId: 'old', result: { _tag: 'Expired' } })
+  for (let i = 0; i < 4; i++) {
+    owner.message('one', {
+      type: 'History',
+      requestId: `new-${i}`,
+      snapshot: null,
+      offset: null,
+      limit: 200,
+    })
+  }
+  owner.message('one', {
+    type: 'History',
+    requestId: 'old',
+    snapshot: original.snapshot,
+    offset: 0,
+    limit: 200,
+  })
+  expect(messages.at(-1)).toMatchObject({
+    requestId: 'old',
+    result: { _tag: 'Expired' },
+  })
   owner.dispose()
 })

@@ -67,25 +67,43 @@ const primaryControl = ref<{ $el: HTMLElement } | null>(null)
 const slideoverOpen = ref(false)
 const confirming = ref<'cancel' | 'dismiss' | undefined>()
 
-const entry = computed(() => card._tag === 'Running' || card._tag === 'Done' ? undefined : card.entry)
-const agent = computed(() => card._tag === 'Running' ? card.agent : undefined)
+const entry = computed(() => card._tag === 'Running' || card._tag === 'Done'
+  ? undefined
+  : card.entry)
+const agent = computed(() => card._tag === 'Running'
+  ? card.agent
+  : undefined)
 const work = computed(() => boardCardWork(card))
 const identity = computed(() => boardCardIdentity(card, snapshot.value))
 const badge = computed(() => boardCardBadge(card))
 const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value))
-const stateLine = computed(() => entry.value === undefined ? undefined : cardStateLine(entry.value, snapshot.value, now.value))
-const recommendation = computed(() => entry.value === undefined ? undefined : queueRecommendation(entry.value, snapshot.value))
+const stateLine = computed(() => entry.value === undefined
+  ? undefined
+  : cardStateLine(entry.value, snapshot.value, now.value))
+const recommendation = computed(() => entry.value === undefined
+  ? undefined
+  : queueRecommendation(entry.value, snapshot.value))
 const primaryLabel = computed(() => recommendation.value?.label)
-const task = computed(() => entry.value === undefined ? undefined : taskFor(entry.value))
+const task = computed(() => entry.value === undefined
+  ? undefined
+  : taskFor(entry.value))
 const taskId = computed(() => agent.value?.id ?? task.value?.id)
 const reviewAllowed = computed(() => entry.value !== undefined && canRunReview(entry.value))
 const actions = computed(() => cardActions(card, { canRunReview: reviewAllowed.value, hasTask: taskId.value !== undefined }))
-const phase = computed(() => agent.value === undefined ? undefined : runningPhaseLine(agent.value))
+const phase = computed(() => agent.value === undefined
+  ? undefined
+  : runningPhaseLine(agent.value))
 const stalled = computed(() => agent.value !== undefined && isProgressStalled(agent.value, now.value))
 
-const approvalKey = computed(() => entry.value === undefined ? '' : approvalKeyFor(entry.value))
-const rerunKey = computed(() => entry.value === undefined ? '' : itemKey(entry.value.repository, entry.value.number, entry.value.revisionId))
-const itemDismissKey = computed(() => identity.value === undefined ? '' : dismissKey(identity.value.repository, identity.value.number))
+const approvalKey = computed(() => entry.value === undefined
+  ? ''
+  : approvalKeyFor(entry.value))
+const rerunKey = computed(() => entry.value === undefined
+  ? ''
+  : itemKey(entry.value.repository, entry.value.number, entry.value.revisionId))
+const itemDismissKey = computed(() => identity.value === undefined
+  ? ''
+  : dismissKey(identity.value.repository, identity.value.number))
 
 const primaryPending = computed(() => approvalPending.value !== undefined && approvalPending.value === approvalKey.value)
 const cancelling = computed(() => taskId.value !== undefined && cancelPending.value === taskId.value)
@@ -97,15 +115,23 @@ const busy = computed(() => controlsUnavailable.value || approvalPending.value !
   || dismissPending.value !== undefined
   || rerunPending.value !== undefined)
 
-const cancelError = computed(() => taskId.value === undefined ? undefined : cancelErrors.value[taskId.value])
+const cancelError = computed(() => taskId.value === undefined
+  ? undefined
+  : cancelErrors.value[taskId.value])
 const dismissError = computed(() => dismissErrors.value[itemDismissKey.value])
 
 /** Errors that belong under the face. Cancel and Dismiss errors show in their modal instead. */
 const faceErrors = computed(() => [
-  entry.value === undefined ? undefined : approvalErrorFor(entry.value),
+  entry.value === undefined
+    ? undefined
+    : approvalErrorFor(entry.value),
   rerunErrors.value[rerunKey.value],
-  confirming.value === 'cancel' ? undefined : cancelError.value,
-  confirming.value === 'dismiss' ? undefined : dismissError.value,
+  confirming.value === 'cancel'
+    ? undefined
+    : cancelError.value,
+  confirming.value === 'dismiss'
+    ? undefined
+    : dismissError.value,
 ].filter((error): error is string => error !== undefined))
 
 const kindIcon = { issue: 'i-octicon-issue-opened-16', pull_request: 'i-octicon-git-pull-request-16' }
@@ -128,10 +154,41 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   const quiet = actions.value.filter(action => action === 'open' || action === 'rerun')
   const destructive = actions.value.filter(action => action === 'cancel' || action === 'dismiss')
   const item = (action: CardAction): DropdownMenuItem => action === 'open'
-    ? { label: actionLabels.open, icon: actionIcons.open, to: identity.value?.url, target: '_blank', rel: 'noreferrer' }
-    : { label: actionLabels[action], icon: actionIcons[action], color: action === 'rerun' ? undefined : 'error', disabled: busy.value, onSelect: () => act(action) }
-  const logs: DropdownMenuItem[] = agent.value === undefined ? [] : [{ label: 'Watch logs', icon: 'i-octicon-terminal-16', to: { path: '/sessions', query: { task: agent.value.id } } }]
-  return [[...logs, ...quiet.map(item)], destructive.map(item)].filter(group => group.length > 0)
+    ? {
+        label: actionLabels.open,
+        icon: actionIcons.open,
+        to: identity.value?.url,
+        target: '_blank',
+        rel: 'noreferrer',
+      }
+    : {
+        label: actionLabels[action],
+        icon: actionIcons[action],
+        color: action === 'rerun'
+          ? undefined
+          : 'error',
+        disabled: busy.value,
+        onSelect: () => act(action),
+      }
+  const logs: DropdownMenuItem[] = agent.value === undefined
+    ? []
+    : [
+        {
+          label: 'Watch logs',
+          icon: 'i-octicon-terminal-16',
+          to: {
+            path: '/sessions',
+            query: { task: agent.value.id },
+          },
+        },
+      ]
+  return [
+    [
+      ...logs,
+      ...quiet.map(item),
+    ],
+    destructive.map(item),
+  ].filter(group => group.length > 0)
 })
 
 const consequence = computed(() => {
@@ -213,13 +270,19 @@ const shape = computed<'row' | 'card' | 'done' | 'timeline'>(() => {
     return 'timeline'
   if (card._tag === 'NeedsYou' || card._tag === 'AgentTask')
     return 'row'
-  return card._tag === 'Done' ? 'done' : 'card'
+  return card._tag === 'Done'
+    ? 'done'
+    : 'card'
 })
 
 /** The dot on a card's state line. Colour means state; grey means waiting its turn. */
 const stateDot = computed<{ tone: 'success' | 'warning' | 'error' | 'neutral', live: boolean }>(() => {
-  if (card._tag === 'Running')
-    return { tone: stalled.value ? 'warning' : 'success', live: !stalled.value }
+  if (card._tag === 'Running') {
+    return {
+      tone: stalled.value ? 'warning' : 'success',
+      live: !stalled.value,
+    }
+  }
   if (stateLine.value?.tone === 'warning')
     return { tone: 'warning', live: false }
   if (stateLine.value?.tone === 'error')
@@ -229,12 +292,17 @@ const stateDot = computed<{ tone: 'success' | 'warning' | 'error' | 'neutral', l
 
 /** The one truncated line under a card title, or beside a row title. */
 const meta = computed(() => {
-  if (card._tag === 'Running' && agent.value !== undefined)
-    return stalled.value ? stalledLabel(agent.value, now.value) : (phase.value ?? 'Working')
+  if (card._tag === 'Running' && agent.value !== undefined) {
+    return stalled.value
+      ? stalledLabel(agent.value, now.value)
+      : (phase.value ?? 'Working')
+  }
   return recommendation.value?.summary ?? stateLine.value?.text ?? ''
 })
 
-const doneAge = computed(() => card._tag === 'Done' ? shortAge(card.record.at, now.value) : '')
+const doneAge = computed(() => card._tag === 'Done'
+  ? shortAge(card.record.at, now.value)
+  : '')
 
 const menuButtonClass = 'shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100'
 

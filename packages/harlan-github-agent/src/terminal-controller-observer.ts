@@ -5,7 +5,19 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
 const prefix = '/api/maintenance'
-const paths = new Set(['/state', '/events', '/timeline', '/reviews', '/stats', '/workflow-events', '/items/pull-request-status', '/items/issue-status', '/items/pull-request-events', '/items/pull-request-diff', '/sessions'])
+const paths = new Set([
+  '/state',
+  '/events',
+  '/timeline',
+  '/reviews',
+  '/stats',
+  '/workflow-events',
+  '/items/pull-request-status',
+  '/items/issue-status',
+  '/items/pull-request-events',
+  '/items/pull-request-diff',
+  '/sessions',
+])
 const maximum = 8 * 1024 * 1024
 interface Config { origin: string, passwordFile: string }
 type ConfigResult = { _tag: 'Ok', value: Config } | { _tag: 'Err', error: 'InvalidRequest' }
@@ -21,7 +33,10 @@ export function parseTerminalControllerObserverConfig(value: unknown): ConfigRes
   const origin = URL.parse(config.origin)
   if (!origin || origin.protocol !== 'https:' || origin.origin !== config.origin || origin.username || origin.password)
     return { _tag: 'Err', error: 'InvalidRequest' }
-  return { _tag: 'Ok', value: { origin: origin.origin, passwordFile: config.passwordFile } }
+  return {
+    _tag: 'Ok',
+    value: { origin: origin.origin, passwordFile: config.passwordFile },
+  }
 }
 
 /** The caller must check local authentication, Host, and Origin before handling. */
@@ -73,7 +88,9 @@ export function createTerminalControllerObserver(options: {
         headers: {
           Authorization: `Basic ${Buffer.from(`agent:${options.password}`).toString('base64')}`,
           Origin: options.origin,
-          Accept: path === `${prefix}/events` ? 'text/event-stream' : 'application/json',
+          Accept: path === `${prefix}/events`
+            ? 'text/event-stream'
+            : 'application/json',
         },
       })
       const stream = path === `${prefix}/events`
@@ -145,7 +162,12 @@ export function createTerminalControllerObserver(options: {
     catch (cause) {
       if (!controller.signal.aborted) {
         // Never log the fetch exception. It can include credentials or remote content.
-        options.log('Controller observation unavailable', { _tag: 'Unavailable', kind: cause instanceof Error ? 'Error' : 'Unknown' })
+        options.log('Controller observation unavailable', {
+          _tag: 'Unavailable',
+          kind: cause instanceof Error
+            ? 'Error'
+            : 'Unknown',
+        })
       }
       failure(response, 'Unavailable', 503)
     }

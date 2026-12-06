@@ -58,10 +58,16 @@ export function weeklyCodexCapacity(result: unknown): ProviderCapacity {
   // stops starts and is never mistaken for a failed read or for spare usage.
   const exhausted = windows.filter(candidate => typeof candidate.usedPercent === 'number' && candidate.usedPercent >= 100 && typeof candidate.resetsAt === 'number')
   if (exhausted.length > 0 || record.ordinaryUsageAllowed === false) {
-    const resets = (exhausted.length > 0 ? exhausted : windows)
+    const resets = (exhausted.length > 0
+      ? exhausted
+      : windows)
       .map(candidate => candidate.resetsAt)
       .filter((value): value is number => typeof value === 'number')
-    return { _tag: 'Available', usedPercent: 100, resetsAt: new Date(Math.min(...resets) * 1_000).toISOString() }
+    return {
+      _tag: 'Available',
+      usedPercent: 100,
+      resetsAt: new Date(Math.min(...resets) * 1_000).toISOString(),
+    }
   }
 
   return {
@@ -184,7 +190,9 @@ export function zaiPlanCapacity(body: unknown): ProviderCapacity {
   if (typeof body !== 'object' || body === null)
     return { _tag: 'Unavailable', reason: 'The GLM Coding Plan answered no quota.' }
   const data = (body as { data?: unknown }).data
-  const limits = typeof data === 'object' && data !== null ? (data as { limits?: unknown }).limits : undefined
+  const limits = typeof data === 'object' && data !== null
+    ? (data as { limits?: unknown }).limits
+    : undefined
   if (!Array.isArray(limits) || limits.length === 0)
     return { _tag: 'Unavailable', reason: 'The GLM Coding Plan answered no quota windows.' }
 
@@ -219,7 +227,9 @@ export function readZaiApiKey(configPath: string = OPENCODE_CONFIG_PATH): string
       providers?: Record<string, { settings?: { apiKey?: unknown } }>
     }
     const key = config.providers?.['zai-coding-plan']?.settings?.apiKey
-    return typeof key === 'string' && key.trim() !== '' ? key.trim() : null
+    return typeof key === 'string' && key.trim() !== ''
+      ? key.trim()
+      : null
   }
   catch {
     // No opencode configuration means the plan is not set up here. Not a fault.
@@ -241,7 +251,9 @@ function zaiFailureReason(error: unknown): string {
   if (error.message.startsWith('The GLM Coding Plan answered '))
     return error.message
   const cause = error.cause
-  const code = typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' ? cause.code : null
+  const code = typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string'
+    ? cause.code
+    : null
   return code === null
     ? `The GLM Coding Plan quota could not be read: ${error.message}`
     : `The GLM Coding Plan quota could not be read: ${code}.`
@@ -249,7 +261,9 @@ function zaiFailureReason(error: unknown): string {
 
 /** Asks the GLM Coding Plan what its windows have left. */
 export async function readZaiCapacity(options: ZaiCapacityOptions = {}): Promise<ProviderCapacity> {
-  const apiKey = options.apiKey === undefined ? readZaiApiKey() : options.apiKey
+  const apiKey = options.apiKey === undefined
+    ? readZaiApiKey()
+    : options.apiKey
   if (apiKey === null)
     return { _tag: 'Unpublished' }
 
@@ -273,7 +287,10 @@ export async function readZaiCapacity(options: ZaiCapacityOptions = {}): Promise
     // Never let the key reach a log. The status or the socket error code is
     // enough to tell a rate limit from a DNS failure, which one bare "could
     // not be read" hid for a whole afternoon of stalled Tasks.
-    return { _tag: 'Unavailable', reason: zaiFailureReason(error) }
+    return {
+      _tag: 'Unavailable',
+      reason: zaiFailureReason(error),
+    }
   }
   finally {
     clearTimeout(timeout)
@@ -376,12 +393,18 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
   /** The reading that decides now, and whether this read failed. */
   const settle = (provider: 'codex' | 'opencode', next: ProviderCapacity): { capacity: ProviderCapacity, failed: boolean } => {
     if (next._tag !== 'Unavailable') {
-      lastGood.set(provider, { capacity: next, at: now() })
+      lastGood.set(provider, {
+        capacity: next,
+        at: now(),
+      })
       return { capacity: next, failed: false }
     }
     const previous = lastGood.get(provider)
     const fresh = previous !== undefined && now() - previous.at <= staleMilliseconds
-    return { capacity: fresh ? previous.capacity : next, failed: true }
+    return {
+      capacity: fresh ? previous.capacity : next,
+      failed: true,
+    }
   }
 
   const refresh = (): Promise<void> => {
@@ -404,7 +427,9 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
         opencode = settledOpencode.capacity
         go = nextGo
         agy = nextAgy
-        failures = settledCodex.failed || settledOpencode.failed ? failures + 1 : 0
+        failures = settledCodex.failed || settledOpencode.failed
+          ? failures + 1
+          : 0
         if (nextCodex._tag === 'Available' && nextCodex.usedPercent < 100)
           options.onUsageAllowed?.('codex', readAt)
       })
@@ -425,7 +450,15 @@ export function createProviderCapacitySource(options: ProviderCapacitySourceOpti
   }
 
   return {
-    read: (provider, model) => provider === 'codex' ? codex : provider === 'agy' ? agy : model?.startsWith('opencode-go/') ? go : model === undefined || model.startsWith('zai-coding-plan/') ? opencode : { _tag: 'Unpublished' },
+    read: (provider, model) => provider === 'codex'
+      ? codex
+      : provider === 'agy'
+        ? agy
+        : model?.startsWith('opencode-go/')
+          ? go
+          : model === undefined || model.startsWith('zai-coding-plan/')
+            ? opencode
+            : { _tag: 'Unpublished' },
     refresh,
     start: () => {
       if (!stopped)

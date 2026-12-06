@@ -103,15 +103,21 @@ function oneOf<Value extends string>(values: readonly Value[], input: unknown): 
 /** One page, one spelling: `https://a.com`, `https://a.com/` and `/` are all `/`. */
 export function pagePath(urlOrPath: string): string {
   const trimmed = urlOrPath.trim()
-  const path = /^https?:\/\//.test(trimmed) && URL.canParse(trimmed) ? new URL(trimmed).pathname : trimmed
+  const path = /^https?:\/\//.test(trimmed) && URL.canParse(trimmed)
+    ? new URL(trimmed).pathname
+    : trimmed
   const withoutSlash = path.replace(/\/+$/, '')
-  return withoutSlash === '' ? '/' : withoutSlash
+  return withoutSlash === ''
+    ? '/'
+    : withoutSlash
 }
 
 function median(values: readonly number[]): number {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
-  return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
+  return sorted.length % 2 === 1
+    ? sorted[middle]!
+    : (sorted[middle - 1]! + sorted[middle]!) / 2
 }
 
 function isWorse(metric: LabMetric, value: number, reference: number): boolean {
@@ -146,13 +152,20 @@ export function parseScanRows(input: unknown): Result<LabScan[], string> {
       return err(`Complete Scan of ${row.url} has no completedAt time.`)
     if (row.lighthouseVersion != null && (typeof row.lighthouseVersion !== 'string' || row.lighthouseVersion.trim() === ''))
       return err(`Complete Scan of ${row.url} needs a Lighthouse version string or null.`)
-    const value = (metric: LabMetric): number | null => isNumber(row[metric]) ? row[metric] : null
+    const value = (metric: LabMetric): number | null => isNumber(row[metric])
+      ? row[metric]
+      : null
     scans.push({
       path: pagePath(row.url),
       strategy,
       completedAt: row.completedAt,
       lighthouseVersion: row.lighthouseVersion ?? null,
-      values: { lcp: value('lcp'), fcp: value('fcp'), tbt: value('tbt'), cls: value('cls') },
+      values: {
+        lcp: value('lcp'),
+        fcp: value('fcp'),
+        tbt: value('tbt'),
+        cls: value('cls'),
+      },
     })
   }
   return ok(scans)
@@ -221,7 +234,10 @@ export function judgeLabScans(scans: readonly LabScan[]): LabJudgement[] {
   const series = new Map<string, LabScan[]>()
   for (const scan of scans) {
     const key = `${scan.path}\n${scan.strategy}`
-    series.set(key, [...(series.get(key) ?? []), scan])
+    series.set(key, [
+      ...(series.get(key) ?? []),
+      scan,
+    ])
   }
   const judged: LabJudgement[] = []
   for (const group of series.values()) {
@@ -239,11 +255,21 @@ export function judgeLabScans(scans: readonly LabScan[]): LabJudgement[] {
         const missingAt = comparable.slice(-PERSISTENT_SCANS)
           .filter(scan => scan.values[metric] === null)
           .map(scan => scan.completedAt)
-        judged.push({ path: first.path, strategy: first.strategy, metric, verdict: { _tag: 'MissingMetric', missingAt } })
+        judged.push({
+          path: first.path,
+          strategy: first.strategy,
+          metric,
+          verdict: { _tag: 'MissingMetric', missingAt },
+        })
         continue
       }
       const points = measuredTail.map(scan => ({ completedAt: scan.completedAt, value: scan.values[metric]! }))
-      judged.push({ path: first.path, strategy: first.strategy, metric, verdict: judgeLabSeries(metric, points) })
+      judged.push({
+        path: first.path,
+        strategy: first.strategy,
+        metric,
+        verdict: judgeLabSeries(metric, points),
+      })
     }
   }
   return judged
@@ -300,7 +326,13 @@ function parseProposal(value: Record<string, unknown>, label: string): Result<Pr
     || !isNumber(value.estimatedChangedFiles) || !Number.isInteger(value.estimatedChangedFiles) || value.estimatedChangedFiles < 1) {
     return err(`${label} needs a title, target, claim, verification, and positive file estimate.`)
   }
-  return ok({ title: value.title, target: value.target, claim: value.claim, verification: value.verification, estimatedChangedFiles: value.estimatedChangedFiles })
+  return ok({
+    title: value.title,
+    target: value.target,
+    claim: value.claim,
+    verification: value.verification,
+    estimatedChangedFiles: value.estimatedChangedFiles,
+  })
 }
 
 /** Parses one `nuxtseo vitals findings --json` row. */
@@ -316,7 +348,14 @@ export function parseVitalsFinding(input: unknown): Result<VitalsFinding, string
     || !isNumber(input.estimatedViews)) {
     return err('A field finding needs the metric (lcp, inp, or cls), severity, p75, route, selector, and estimatedViews that `nuxtseo vitals findings --json` prints.')
   }
-  return ok({ metric, severity, p75: input.p75 as number | null, route: input.route, selector: input.selector, estimatedViews: input.estimatedViews })
+  return ok({
+    metric,
+    severity,
+    p75: input.p75 as number | null,
+    route: input.route,
+    selector: input.selector,
+    estimatedViews: input.estimatedViews,
+  })
 }
 
 function parseFieldProposal(input: unknown): Result<FieldProposal, string> {
@@ -348,11 +387,20 @@ function parseLabProposal(input: unknown): Result<LabProposal, string> {
     return scans
   if (typeof input.suspectCommits !== 'string')
     return err(`Lab finding on ${input.url} needs suspectCommits, empty when no earlier measured reference exists.`)
-  return ok({ ...proposal.value, path: pagePath(input.url), strategy, metric, scans: scans.value, suspectCommits: input.suspectCommits.trim() })
+  return ok({
+    ...proposal.value,
+    path: pagePath(input.url),
+    strategy,
+    metric,
+    scans: scans.value,
+    suspectCommits: input.suspectCommits.trim(),
+  })
 }
 
 function formatValue(metric: FieldMetric | LabMetric, value: number): string {
-  return metric === 'cls' ? String(Math.round(value * 1000) / 1000) : `${Math.round(value)} ms`
+  return metric === 'cls'
+    ? String(Math.round(value * 1000) / 1000)
+    : `${Math.round(value)} ms`
 }
 
 function describeVerdict(metric: LabMetric, verdict: LabVerdict): string {
@@ -368,7 +416,9 @@ function describeVerdict(metric: LabMetric, verdict: LabVerdict): string {
     case 'Unstable':
       return `Unstable: the reference Scans disagree around ${formatValue(metric, verdict.reference)}`
     case 'Poor':
-      return `Poor for the last ${verdict.scans} measured Scans since ${verdict.since}. Latest ${formatValue(metric, verdict.latest)}. ${verdict.lastReferenceAt === null ? 'There is no earlier measured reference' : `Last better Scan: ${verdict.lastReferenceAt}`}`
+      return `Poor for the last ${verdict.scans} measured Scans since ${verdict.since}. Latest ${formatValue(metric, verdict.latest)}. ${verdict.lastReferenceAt === null
+        ? 'There is no earlier measured reference'
+        : `Last better Scan: ${verdict.lastReferenceAt}`}`
     case 'Drop':
       return `Drop from ${formatValue(metric, verdict.reference)} to ${formatValue(metric, verdict.latest)} for ${verdict.scans} Scans, since ${verdict.since}, last reference Scan ${verdict.lastReferenceAt}`
   }
@@ -399,7 +449,9 @@ function decideField(proposals: readonly FieldProposal[], minimumViews: number):
       continue
     }
     const verification = labVerification(finding.metric, proposal.labCls)
-    const p75 = finding.p75 === null ? 'no p75' : `p75 ${formatValue(finding.metric, finding.p75)}`
+    const p75 = finding.p75 === null
+      ? 'no p75'
+      : `p75 ${formatValue(finding.metric, finding.p75)}`
     const evidence = `Field evidence: ${finding.metric.toUpperCase()} ${p75} on ${finding.route}, element \`${finding.selector}\`, about ${finding.estimatedViews} views, rated poor.`
     const lab = verification._tag === 'Lab'
       ? `Lab verification: run Unlighthouse on ${pagePath(finding.route)} before and after the fix. ${finding.metric.toUpperCase()} reproduces in the lab.`
@@ -414,7 +466,12 @@ function decideField(proposals: readonly FieldProposal[], minimumViews: number):
     })
     notes.push(`- ${name}: filed as ${fingerprint}.`)
   }
-  return { candidates: [...candidates.values()], notes }
+  return {
+    candidates: [
+      ...candidates.values(),
+    ],
+    notes,
+  }
 }
 
 function decideLab(proposals: readonly LabProposal[]): Decision {
@@ -443,7 +500,9 @@ function decideLab(proposals: readonly LabProposal[]): Decision {
       notes.push(`- ${name}: merged into ${fingerprint}.`)
       continue
     }
-    const suspects = proposal.suspectCommits === '' ? '' : ` Suspect commits: ${proposal.suspectCommits}.`
+    const suspects = proposal.suspectCommits === ''
+      ? ''
+      : ` Suspect commits: ${proposal.suspectCommits}.`
     candidates.set(fingerprint, {
       fingerprint,
       title: proposal.title,
@@ -454,7 +513,12 @@ function decideLab(proposals: readonly LabProposal[]): Decision {
     })
     notes.push(`- ${name}: filed as ${fingerprint}, ${described}.`)
   }
-  return { candidates: [...candidates.values()], notes }
+  return {
+    candidates: [
+      ...candidates.values(),
+    ],
+    notes,
+  }
 }
 
 const PROPOSAL_PROPERTIES = {
@@ -465,19 +529,39 @@ const PROPOSAL_PROPERTIES = {
   estimatedChangedFiles: { type: 'integer', minimum: 1 },
 } as const
 
-const NULLABLE_NUMBER = { type: ['number', 'null'] } as const
+const NULLABLE_NUMBER = {
+  type: ['number', 'null'],
+} as const
 
 const SCAN_ROW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['url', 'strategy', 'status', 'completedAt', 'lighthouseVersion', 'lcp', 'fcp', 'tbt', 'cls'],
+  required: [
+    'url',
+    'strategy',
+    'status',
+    'completedAt',
+    'lighthouseVersion',
+    'lcp',
+    'fcp',
+    'tbt',
+    'cls',
+  ],
   description: 'One row copied from `nuxtseo scans list --json`. fcp comes from `scans show`; null when not read.',
   properties: {
     url: { type: 'string' },
-    strategy: { type: 'string', enum: ['mobile', 'desktop'] },
+    strategy: {
+      type: 'string',
+      enum: ['mobile', 'desktop'],
+    },
     status: { type: 'string' },
-    completedAt: { type: ['string', 'null'] },
-    lighthouseVersion: { type: ['string', 'null'], description: 'Copy the reported Lighthouse version. Use null only when absent.' },
+    completedAt: {
+      type: ['string', 'null'],
+    },
+    lighthouseVersion: {
+      type: ['string', 'null'],
+      description: 'Copy the reported Lighthouse version. Use null only when absent.',
+    },
     lcp: NULLABLE_NUMBER,
     fcp: NULLABLE_NUMBER,
     tbt: NULLABLE_NUMBER,
@@ -496,12 +580,24 @@ const VITALS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['finding', 'labCls', ...Object.keys(PROPOSAL_PROPERTIES)],
+        required: [
+          'finding',
+          'labCls',
+          ...Object.keys(PROPOSAL_PROPERTIES),
+        ],
         properties: {
           finding: {
             type: 'object',
             additionalProperties: false,
-            required: ['metric', 'severity', 'p75', 'route', 'selector', 'estimatedViews', 'fixPrompt'],
+            required: [
+              'metric',
+              'severity',
+              'p75',
+              'route',
+              'selector',
+              'estimatedViews',
+              'fixPrompt',
+            ],
             description: 'One row copied unchanged from `nuxtseo vitals findings --json`.',
             properties: {
               metric: { type: 'string', enum: FIELD_METRICS },
@@ -523,7 +619,14 @@ const VITALS_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['url', 'strategy', 'metric', 'scans', 'suspectCommits', ...Object.keys(PROPOSAL_PROPERTIES)],
+        required: [
+          'url',
+          'strategy',
+          'metric',
+          'scans',
+          'suspectCommits',
+          ...Object.keys(PROPOSAL_PROPERTIES),
+        ],
         properties: {
           url: { type: 'string' },
           strategy: { type: 'string', enum: STRATEGIES },
@@ -580,10 +683,18 @@ Do not duplicate work already owned by an open issue or pull request.`),
 
       const field = decideField(fieldProposals, options.minimumViews)
       const lab = decideLab(labProposals)
-      const notes = [...field.notes, ...lab.notes]
+      const notes = [
+        ...field.notes,
+        ...lab.notes,
+      ]
       return ok({
-        report: notes.length === 0 ? report : `${report}\n\n## Controller decisions\n\n${notes.join('\n')}`,
-        candidates: [...field.candidates, ...lab.candidates],
+        report: notes.length === 0
+          ? report
+          : `${report}\n\n## Controller decisions\n\n${notes.join('\n')}`,
+        candidates: [
+          ...field.candidates,
+          ...lab.candidates,
+        ],
       })
     },
     issueWork: {

@@ -97,7 +97,9 @@ function parseInstant(value: string | undefined, fallback: number): number | und
   if (!isoInstant.test(value))
     return undefined
   const at = Date.parse(value)
-  return Number.isFinite(at) ? at : undefined
+  return Number.isFinite(at)
+    ? at
+    : undefined
 }
 
 /**
@@ -138,7 +140,10 @@ export function timelineWindowMessage(error: TimelineWindowError): string {
 export function deliveryBuckets(window: TimelineWindow, now: number): { start: number, length: number } {
   const start = Math.floor(window.from / hour) * hour
   const end = Math.min(window.to, now)
-  return { start, length: Math.max(0, Math.ceil((end - start) / minute)) }
+  return {
+    start,
+    length: Math.max(0, Math.ceil((end - start) / minute)),
+  }
 }
 
 /* ---------- Outcomes ---------- */
@@ -163,7 +168,9 @@ export function timelineOutcome(input: { end: TaskEnd, review: 'Ready' | 'Pendin
         return 'PENDING'
       if (input.review === 'Blocked')
         return 'BLOCKED'
-      return input.triageRoute === 'NEEDS_INFO' ? 'Needs info' : 'Completed'
+      return input.triageRoute === 'NEEDS_INFO'
+        ? 'Needs info'
+        : 'Completed'
   }
 }
 

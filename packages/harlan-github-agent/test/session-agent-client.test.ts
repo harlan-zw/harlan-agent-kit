@@ -51,7 +51,12 @@ it('reports only the selected host home and fences every message by host', async
   try {
     await client.report()
     await client.claim(2)
-    expect(calls[0]).toMatchObject({ host: 'hogwild', projects: [{ id: 'pkg/local-project', path: repository }] })
+    expect(calls[0]).toMatchObject({
+      host: 'hogwild',
+      projects: [
+        { id: 'pkg/local-project', path: repository },
+      ],
+    })
     expect(calls[1]).toMatchObject({ host: 'hogwild', freeSlots: 2 })
     await expect(client.run({ host: 'desktop' } as SessionTurn)).rejects.toThrow('another host')
   }
@@ -59,7 +64,12 @@ it('reports only the selected host home and fences every message by host', async
 })
 it('runs a Hogwild child with host credentials and releases capacity after actual teardown', async () => {
   const home = await mkdtemp(join(tmpdir(), 'session-host-child-'))
-  const pool = createHostAgentPool({ localMaximum: 1, desktopMaximum: 0, desktopAvailable: () => false, wait: async () => {} })
+  const pool = createHostAgentPool({
+    localMaximum: 1,
+    desktopMaximum: 0,
+    desktopAvailable: () => false,
+    wait: async () => {},
+  })
   const permit = pool.tryAcquireLocal('session')!
   const inspect = groupProcesses.readDesktopSessionGroup
   const slowInspection = vi.spyOn(groupProcesses, 'readDesktopSessionGroup').mockImplementation(async (pid) => {
@@ -102,15 +112,45 @@ process.stdout.write(JSON.stringify({_tag:'TurnCompleted'})+'\\n')
         return { accepted: true }
       },
       complete: async (input) => {
-        completion = { ...input, stopped, remaining: await readDesktopSessionGroup(groupPid), localActive: pool.read().localActive }
+        completion = {
+          ...input,
+          stopped,
+          remaining: await readDesktopSessionGroup(groupPid),
+          localActive: pool.read().localActive,
+        }
         return { accepted: true }
       },
     }),
   })
   try {
-    await client.run({ host: 'hogwild', sessionId: randomUUID(), turnId: randomUUID(), leaseToken: 'test', project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' }, provider: 'codex', model: 'test', reasoningEffort: 'high', prompt: 'test', workspacePath: null, providerSessionId: null })
+    await client.run({
+      host: 'hogwild',
+      sessionId: randomUUID(),
+      turnId: randomUUID(),
+      leaseToken: 'test',
+      project: {
+        id: 'pkg/test',
+        name: 'test',
+        path: home,
+        kind: 'pkg',
+      },
+      provider: 'codex',
+      model: 'test',
+      reasoningEffort: 'high',
+      prompt: 'test',
+      workspacePath: null,
+      providerSessionId: null,
+    })
     expect(events).toContainEqual({ _tag: 'Message', text: process.env.HOME })
-    expect(completion).toMatchObject({ host: 'hogwild', outcome: 'completed', providerSessionId: 'hogwild-native', workspacePath: home, stopped: true, remaining: [], localActive: 0 })
+    expect(completion).toMatchObject({
+      host: 'hogwild',
+      outcome: 'completed',
+      providerSessionId: 'hogwild-native',
+      workspacePath: home,
+      stopped: true,
+      remaining: [],
+      localActive: 0,
+    })
   }
   finally {
     slowInspection.mockRestore()
@@ -130,7 +170,12 @@ it('releases capacity after spawn failure and leaves no dead recovery handler', 
     signal: new AbortController().signal,
     onStopped: () => { stopped = true },
     transport: transport({
-      report: async () => ({ accepted: true, stops: failedFence === null ? [] : [failedFence] }),
+      report: async () => ({
+        accepted: true,
+        stops: failedFence === null
+          ? []
+          : [failedFence],
+      }),
       complete: async (input) => {
         outcomes.push(input.outcome)
         if (input.outcome === 'failed') {
@@ -142,7 +187,24 @@ it('releases capacity after spawn failure and leaves no dead recovery handler', 
     }),
   })
   try {
-    await expect(client.run({ host: 'desktop', sessionId: randomUUID(), turnId: randomUUID(), leaseToken: 'test', project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' }, provider: 'codex', model: 'test', reasoningEffort: 'high', prompt: 'test', workspacePath: null, providerSessionId: null })).rejects.toThrow('Completion transport is unavailable.')
+    await expect(client.run({
+      host: 'desktop',
+      sessionId: randomUUID(),
+      turnId: randomUUID(),
+      leaseToken: 'test',
+      project: {
+        id: 'pkg/test',
+        name: 'test',
+        path: home,
+        kind: 'pkg',
+      },
+      provider: 'codex',
+      model: 'test',
+      reasoningEffort: 'high',
+      prompt: 'test',
+      workspacePath: null,
+      providerSessionId: null,
+    })).rejects.toThrow('Completion transport is unavailable.')
     expect(stopped).toBe(true)
     await client.report()
     expect(outcomes).toEqual(['failed', 'stopped'])
@@ -171,30 +233,55 @@ setInterval(() => {}, 1000)
   let writerPid = 0
   let complete = false
   let released = false
-  const client = createDesktopSessionClient({ host: 'hogwild', home, root: join(home, 'runtime'), executable, signal: abort.signal, onStopped: () => {
-    released = true
-  }, transport: transport({
-    events: async (input) => {
-      const event = input.events[0]
-      if (event?._tag === 'CommandStarted') {
-        writerPid = Number(event.command)
-        await delay(40)
-        abort.abort()
-      }
-      return { accepted: true }
+  const client = createDesktopSessionClient({
+    host: 'hogwild',
+    home,
+    root: join(home, 'runtime'),
+    executable,
+    signal: abort.signal,
+    onStopped: () => {
+      released = true
     },
-    complete: async (input) => {
-      expect(input.outcome).toBe('stopped')
-      expect(released).toBe(true)
-      const before = await readFile(marker, 'utf8')
-      await delay(60)
-      expect(await readFile(marker, 'utf8')).toBe(before)
-      complete = true
-      return { accepted: true }
-    },
-  }) })
+    transport: transport({
+      events: async (input) => {
+        const event = input.events[0]
+        if (event?._tag === 'CommandStarted') {
+          writerPid = Number(event.command)
+          await delay(40)
+          abort.abort()
+        }
+        return { accepted: true }
+      },
+      complete: async (input) => {
+        expect(input.outcome).toBe('stopped')
+        expect(released).toBe(true)
+        const before = await readFile(marker, 'utf8')
+        await delay(60)
+        expect(await readFile(marker, 'utf8')).toBe(before)
+        complete = true
+        return { accepted: true }
+      },
+    }),
+  })
   try {
-    await client.run({ host: 'hogwild', sessionId: randomUUID(), turnId: randomUUID(), leaseToken: 'test', project: { id: 'pkg/test', name: 'test', path: home, kind: 'pkg' }, provider: 'codex', model: 'test', reasoningEffort: 'high', prompt: 'test', workspacePath: null, providerSessionId: null })
+    await client.run({
+      host: 'hogwild',
+      sessionId: randomUUID(),
+      turnId: randomUUID(),
+      leaseToken: 'test',
+      project: {
+        id: 'pkg/test',
+        name: 'test',
+        path: home,
+        kind: 'pkg',
+      },
+      provider: 'codex',
+      model: 'test',
+      reasoningEffort: 'high',
+      prompt: 'test',
+      workspacePath: null,
+      providerSessionId: null,
+    })
     expect(complete).toBe(true)
   }
   finally {

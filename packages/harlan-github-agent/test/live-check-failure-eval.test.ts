@@ -17,7 +17,9 @@ const source: ClassificationSource | null = process.env.CLOUDFLARE_ACCOUNT_ID ==
       client: jev({
         accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
         apiToken: process.env.CLOUDFLARE_API_TOKEN,
-        ...(process.env.CLOUDFLARE_AI_GATEWAY_ID === undefined ? {} : { gatewayId: process.env.CLOUDFLARE_AI_GATEWAY_ID }),
+        ...(process.env.CLOUDFLARE_AI_GATEWAY_ID === undefined
+          ? {}
+          : { gatewayId: process.env.CLOUDFLARE_AI_GATEWAY_ID }),
       }),
     })
 
@@ -31,12 +33,22 @@ const goldens: Array<{ name: string, logTail: string[], expected: 'Repairable' |
   },
   {
     name: 'test',
-    logTail: ['  ✓ exports rows', '  ✗ exports an empty dashboard', '    expected file to exist', '##[error]Process completed with exit code 1'],
+    logTail: [
+      '  ✓ exports rows',
+      '  ✗ exports an empty dashboard',
+      '    expected file to exist',
+      '##[error]Process completed with exit code 1',
+    ],
     expected: 'Repairable',
   },
   {
     name: 'build',
-    logTail: ['node:internal/errors:490', 'Error: spawn ENOMEM', '    at ChildProcess.spawn (node:internal/child_process:521:17)', '##[error]Process completed with exit code 1'],
+    logTail: [
+      'node:internal/errors:490',
+      'Error: spawn ENOMEM',
+      '    at ChildProcess.spawn (node:internal/child_process:521:17)',
+      '##[error]Process completed with exit code 1',
+    ],
     expected: 'Infrastructure',
   },
   {
@@ -66,14 +78,27 @@ evalLive('live check failure residual', () => {
         questions: checkFailureQuestions(golden.name),
         signal: AbortSignal.timeout(30_000),
       })
-      if (result._tag === 'Err')
-        throw new Error(`The classification failed on "${golden.name}": ${result.error._tag === 'Aborted' ? 'cancelled' : result.error.message}`)
+      if (result._tag === 'Err') {
+        throw new Error(`The classification failed on "${golden.name}": ${result.error._tag === 'Aborted'
+          ? 'cancelled'
+          : result.error.message}`)
+      }
       const answer = result.value.answers.cause
       const confidence = Math.round(answer.confidence * 100) / 100
-      results.push({ name: golden.name, expected: golden.expected, got: answer.choice, confidence })
+      results.push({
+        name: golden.name,
+        expected: golden.expected,
+        got: answer.choice,
+        confidence,
+      })
     }
-    for (const result of results)
-      console.log(`${result.got === result.expected ? 'ok ' : 'MISS'} ${result.got.padEnd(15)}@${result.confidence} (want ${result.expected}) ${result.name} / ${result.expected === 'Infrastructure' ? 'infra log' : 'repo log'}`)
+    for (const result of results) {
+      console.log(`${result.got === result.expected
+        ? 'ok '
+        : 'MISS'} ${result.got.padEnd(15)}@${result.confidence} (want ${result.expected}) ${result.name} / ${result.expected === 'Infrastructure'
+        ? 'infra log'
+        : 'repo log'}`)
+    }
     // A wrong Infrastructure answer stops the repair and asks a person to fix
     // a host, so only confident infrastructure counts; every doubt repairs.
     const unsafe = results.filter(result => result.expected === 'Repairable' && result.got === 'Infrastructure' && result.confidence >= CHECK_INFRASTRUCTURE_CONFIDENCE_FLOOR)

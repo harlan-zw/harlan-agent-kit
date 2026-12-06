@@ -25,7 +25,9 @@ function shortSha(sha: string): string {
 }
 
 function roundLine(round: RepairRound): string {
-  const report = round.summary === null ? 'no Repair report' : cleanLine(round.summary)
+  const report = round.summary === null
+    ? 'no Repair report'
+    : cleanLine(round.summary)
   return `Round ${round.number} (\`${shortSha(round.commitSha)}\`): ${report}`
 }
 
@@ -57,8 +59,12 @@ export function repairRoundHistory(rounds: { number: number, limit: number, prio
   const lines = rounds.prior.map(round => [
     `Round ${round.number} published commit ${round.commitSha}.`,
     `It targeted: ${round.findings.map(cleanLine).join(' | ')}`,
-    `Its Repair Agent reported: ${round.summary === null ? 'no report' : cleanLine(round.summary)}`,
-    ...(round.checks.length === 0 ? [] : [`It ran: ${round.checks.map(cleanLine).join('; ')}`]),
+    `Its Repair Agent reported: ${round.summary === null
+      ? 'no report'
+      : cleanLine(round.summary)}`,
+    ...(round.checks.length === 0
+      ? []
+      : [`It ran: ${round.checks.map(cleanLine).join('; ')}`]),
   ].join('\n'))
   return `
 This is Repair ${repairRoundLabel(rounds)}. Earlier rounds on this pull request already published commits, and a fresh Review still found the defects below.

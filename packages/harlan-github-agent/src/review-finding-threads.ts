@@ -118,8 +118,12 @@ export function reviewFindingThreadMarker(body: string): ReviewFindingThreadMark
   const summary = status?.[1] ?? status?.[2] ?? FINDING_HEADING_PATTERN.exec(heading)?.[1] ?? legacyHeading?.[2]
   return {
     fingerprint: marker[1].toLowerCase(),
-    identity: marker[2] === undefined ? null : Buffer.from(marker[2], 'base64url').toString('utf8'),
-    summary: summary === undefined ? null : sentence(summary),
+    identity: marker[2] === undefined
+      ? null
+      : Buffer.from(marker[2], 'base64url').toString('utf8'),
+    summary: summary === undefined
+      ? null
+      : sentence(summary),
     logged: logged || legacyHeading?.[1] === 'Logged',
   }
 }
@@ -146,16 +150,22 @@ const repairStatusBlock = /\n\n<!-- review-finding-repair-status -->\n[^\n]+(?=\
 
 function withRepairStatus(body: string, status: FindingRepairStatus): string {
   const original = body.replace(repairStatusBlock, '')
-  return status === 'Idle' ? original : aboveFooter(original, `${repairStatusMarker}\n${repairStatusLine[status]}`)
+  return status === 'Idle'
+    ? original
+    : aboveFooter(original, `${repairStatusMarker}\n${repairStatusLine[status]}`)
 }
 
 function findingRepairStatus(finding: ThreadFinding, status: FindingRepairStatus = 'Idle'): FindingRepairStatus {
-  return finding._tag === 'Open' && finding.resolution !== 'Dismissal' ? status : 'Idle'
+  return finding._tag === 'Open' && finding.resolution !== 'Dismissal'
+    ? status
+    : 'Idle'
 }
 
 function sentence(text: string): string {
   const line = cleanLine(text)
-  return /[.!?]$/.test(line) ? line : `${line}.`
+  return /[.!?]$/.test(line)
+    ? line
+    : `${line}.`
 }
 
 /**
@@ -169,25 +179,37 @@ export function reviewFindingThreadBody(finding: ThreadFinding, controls?: { hea
   const summary = cleanLine(finding.summary).replace(/\.$/, '')
   const action = findingNextAction(finding.nextAction ?? '')
   const detail = [
-    ...(finding.impact === undefined ? [] : [`\`${finding.impact}/100\``]),
+    ...(finding.impact === undefined
+      ? []
+      : [`\`${finding.impact}/100\``]),
     blocks ? 'blocks merge' : 'does not block merge',
   ].join(' · ')
   return [
     AUTOMATED_REVIEW_MARKER,
     // The identity rides base64url encoded, so no finding text can close the HTML comment.
-    `<!-- review-finding: ${finding.details.fingerprint.toLowerCase()}${finding.details.identity === undefined ? '' : ` ${Buffer.from(finding.details.identity, 'utf8').toString('base64url')}`} -->`,
-    ...(finding._tag === 'Logged' ? [LOGGED_FINDING_MARKER] : []),
+    `<!-- review-finding: ${finding.details.fingerprint.toLowerCase()}${finding.details.identity === undefined
+      ? ''
+      : ` ${Buffer.from(finding.details.identity, 'utf8').toString('base64url')}`} -->`,
+    ...(finding._tag === 'Logged'
+      ? [LOGGED_FINDING_MARKER]
+      : []),
     // The title names the consequence; the dot says whether it blocks merge.
     statusLine(blocks ? 'act' : 'work', summary, detail),
     '',
     cleanText(finding.details.proof),
-    ...(action === '' ? [] : ['', `**Fix:** ${action}`]),
+    ...(action === ''
+      ? []
+      : ['', `**Fix:** ${action}`]),
     '',
     ...(controls === undefined || finding._tag !== 'Logged'
       ? []
       : [
           `<!-- reviewed-sha: ${controls.headSha} -->`,
-          ...(controls.baseRef === undefined ? [] : [loggedFindingBaseMarker(controls.baseRef)]),
+          ...(controls.baseRef === undefined
+            ? []
+            : [
+                loggedFindingBaseMarker(controls.baseRef),
+              ]),
           loggedFindingControl(finding.details.fingerprint, followUpRoute(finding, controls.repairOnHead)),
           '',
         ]),
@@ -233,7 +255,9 @@ export function planReviewFindingThreads(headSha: string, findings: ReviewFindin
     if (threaded.has(fingerprint) || post.has(fingerprint))
       continue
     const { path, line } = finding.details.location
-    const anchor = line !== null && Number.isSafeInteger(line) && line > 0 ? line : null
+    const anchor = line !== null && Number.isSafeInteger(line) && line > 0
+      ? line
+      : null
     // A Logged finding below the floor is counted on the canonical comment and never threaded.
     if (finding._tag === 'Logged' && (anchor === null || finding.impact < FOLLOW_UP_FLOOR))
       continue
@@ -242,19 +266,28 @@ export function planReviewFindingThreads(headSha: string, findings: ReviewFindin
       path,
       line: anchor,
       body: withRepairStatus(reviewFindingThreadBody(finding, threadControls(headSha, finding, options)), findingRepairStatus(finding, options.repairStatus)),
-      ...(finding._tag === 'Logged' ? { lineOnly: true } as const : {}),
+      ...(finding._tag === 'Logged'
+        ? { lineOnly: true } as const
+        : {}),
     })
   }
   return {
-    post: [...post.values()],
+    post: [
+      ...post.values(),
+    ],
     resolve: threads.filter((thread) => {
       if (thread.resolved || currentFingerprints.has(thread.fingerprint))
         return false
-      const marker = thread.comment === undefined ? null : reviewFindingThreadMarker(thread.comment.body)
+      const marker = thread.comment === undefined
+        ? null
+        : reviewFindingThreadMarker(thread.comment.body)
       if (marker?.logged !== true)
         return true
       return repairs.has(thread.fingerprint) || (marker.summary !== null && fixedSummaries.has(marker.summary))
-    }).map(thread => ({ thread, commitSha: repairs.get(thread.fingerprint) })),
+    }).map(thread => ({
+      thread,
+      commitSha: repairs.get(thread.fingerprint),
+    })),
   }
 }
 
@@ -270,14 +303,23 @@ function fixedLine(commitSha: string, url: string): string {
  * there is nothing left to tick.
  */
 export function resolvedThreadBody(body: string, fingerprint: string, commitSha: string, url: string): string {
-  const controls = new Set([loggedFindingControl(fingerprint, 'Repair'), loggedFindingControl(fingerprint, 'Issue')])
+  const controls = new Set([
+    loggedFindingControl(fingerprint, 'Repair'),
+    loggedFindingControl(fingerprint, 'Issue'),
+  ])
   const lines = normalizeLoggedFindingControls(withRepairStatus(body, 'Idle')).split('\n').filter(line => !controls.has(line))
   const heading = lines.findIndex(line => FINDING_STATUS_PATTERN.test(line) || FINDING_HEADING_PATTERN.test(line) || LEGACY_FINDING_HEADING_PATTERN.test(line))
   if (heading === -1)
     return `${lines.join('\n').trimEnd()}\n\n${fixedLine(commitSha, url)}`
   // A fixed finding blocks nothing, so the merge label goes with the dot.
   const title = lines[heading]!.replace(/^(?:⚪|🟠) \*\*(.+?)\*\*/u, '~~$1~~').replace(/ · (?:blocks merge|does not block merge)$/, '')
-  return [...lines.slice(0, heading), fixedLine(commitSha, url), '', title, ...lines.slice(heading + 1)].join('\n').trimEnd()
+  return [
+    ...lines.slice(0, heading),
+    fixedLine(commitSha, url),
+    '',
+    title,
+    ...lines.slice(heading + 1),
+  ].join('\n').trimEnd()
 }
 
 /**
@@ -318,7 +360,10 @@ async function syncReviewFindingThreads(
     return { _tag: 'Failed', message: threads.error }
   const plan = planReviewFindingThreads(headSha, findings, threads.value, options)
   const receipts: InlineFindingReceipt[] = []
-  const current = new Map(findings.filter(hasThreadDetails).map(finding => [finding.details.fingerprint.toLowerCase(), finding]))
+  const current = new Map(findings.filter(hasThreadDetails).map(finding => [
+    finding.details.fingerprint.toLowerCase(),
+    finding,
+  ]))
   for (const thread of threads.value) {
     const finding = current.get(thread.fingerprint)
     if (thread.comment === undefined || finding === undefined)
@@ -339,20 +384,34 @@ async function syncReviewFindingThreads(
         comment = edited.value
       }
     }
-    if (finding._tag === 'Logged')
-      receipts.push({ fingerprint: thread.fingerprint, commentId: comment.id, body: normalizeLoggedFindingControls(comment.body), resolved: thread.resolved })
+    if (finding._tag === 'Logged') {
+      receipts.push({
+        fingerprint: thread.fingerprint,
+        commentId: comment.id,
+        body: normalizeLoggedFindingControls(comment.body),
+        resolved: thread.resolved,
+      })
+    }
   }
   let posted = 0
   let outsideDiff = 0
-  for (const comment of state === 'merged' ? [] : plan.post) {
+  for (const comment of state === 'merged'
+    ? []
+    : plan.post) {
     const result = await source.postReviewFindingComment(repository, pullRequestNumber, comment, signal, authorize)
     if (result._tag === 'Err')
       return { _tag: 'Failed', message: result.error }
     if (result.value._tag === 'Posted') {
       posted++
       const fingerprint = reviewFindingThreadFingerprint(comment.body)
-      if (result.value.comment !== undefined && fingerprint !== null && current.get(fingerprint)?._tag === 'Logged')
-        receipts.push({ fingerprint, commentId: result.value.comment.id, body: result.value.comment.body, resolved: false })
+      if (result.value.comment !== undefined && fingerprint !== null && current.get(fingerprint)?._tag === 'Logged') {
+        receipts.push({
+          fingerprint,
+          commentId: result.value.comment.id,
+          body: result.value.comment.body,
+          resolved: false,
+        })
+      }
     }
     else {
       outsideDiff++
@@ -376,7 +435,12 @@ async function syncReviewFindingThreads(
       return { _tag: 'Failed', message: result.error }
   }
   options.recordInline?.(receipts)
-  return { _tag: 'Written', posted, outsideDiff, resolved: plan.resolve.length }
+  return {
+    _tag: 'Written',
+    posted,
+    outsideDiff,
+    resolved: plan.resolve.length,
+  }
 }
 
 /** One inline review comment as GitHub lists it, reduced to what a finding discussion reads. */
@@ -433,18 +497,40 @@ export function findingDiscussions(comments: InlineReviewComment[], actorLogin: 
   const own = (comment: InlineReviewComment): boolean => comment.author.toLowerCase().replace(/\[bot\]$/, '') === actor
   const roots = new Map<number, FindingDiscussion>()
   for (const comment of comments) {
-    const marker = comment.inReplyToId === null && own(comment) ? reviewFindingThreadMarker(comment.body) : null
+    const marker = comment.inReplyToId === null && own(comment)
+      ? reviewFindingThreadMarker(comment.body)
+      : null
     if (marker !== null) {
       const { fingerprint, identity, summary } = marker
-      roots.set(comment.id, { fingerprint, identity, summary, path: comment.path, line: comment.line, replies: [] })
+      roots.set(comment.id, {
+        fingerprint,
+        identity,
+        summary,
+        path: comment.path,
+        line: comment.line,
+        replies: [],
+      })
     }
   }
   for (const comment of comments) {
-    const root = comment.inReplyToId === null ? undefined : roots.get(comment.inReplyToId)
-    if (root !== undefined && !own(comment))
-      root.replies.push({ commentId: comment.id, author: comment.author, body: comment.body, updatedAt: comment.updatedAt })
+    const root = comment.inReplyToId === null
+      ? undefined
+      : roots.get(comment.inReplyToId)
+    if (root !== undefined && !own(comment)) {
+      root.replies.push({
+        commentId: comment.id,
+        author: comment.author,
+        body: comment.body,
+        updatedAt: comment.updatedAt,
+      })
+    }
   }
-  return [...roots.values()]
+  return [
+    ...roots.values(),
+  ]
     .filter(discussion => discussion.replies.length > 0)
-    .map(discussion => ({ ...discussion, replies: discussion.replies.toSorted((left, right) => left.commentId - right.commentId) }))
+    .map(discussion => ({
+      ...discussion,
+      replies: discussion.replies.toSorted((left, right) => left.commentId - right.commentId),
+    }))
 }

@@ -25,23 +25,90 @@ const aliases = parseServerAliases({
 const context = {
   aliases,
   nitroRuntimeExports: new Set(['useRuntimeConfig', 'useStorage', 'defineNitroPlugin']),
-  packageSubpath: (path: string) => path === `${ROOT}/node_modules/evlog/dist/runtime/server/index` ? 'evlog/server' : undefined,
+  packageSubpath: (path: string) => path === `${ROOT}/node_modules/evlog/dist/runtime/server/index`
+    ? 'evlog/server'
+    : undefined,
 }
 
 const entries: AutoImport[] = [
-  { name: 'defineEventHandler', as: 'defineEventHandler', from: 'h3', type: false },
-  { name: 'getQuery', as: 'getQuery', from: 'h3', type: false },
-  { name: 'sendRedirect', as: 'sendRedirect', from: 'h3', type: false },
-  { name: 'H3Event', as: 'H3Event', from: 'h3', type: false },
-  { name: 'useRuntimeConfig', as: 'useRuntimeConfig', from: 'nitropack/runtime/internal/config', type: false },
-  { name: 'nitroPlugin', as: 'nitroPlugin', from: 'nitropack/runtime/internal/plugin', type: false },
-  { name: 'greet', as: 'greet', from: `${ROOT}/server/utils/greet`, type: false },
-  { name: 'helper', as: 'layerHelper', from: `${ROOT}/layers/core/server/utils/helper`, type: false },
-  { name: 'getSiteConfig', as: 'getSiteConfig', from: `${ROOT}/node_modules/nuxt-site-config/dist/runtime/server/composables/getSiteConfig`, type: false },
-  { name: 'useImage', as: 'useImage', from: `${ROOT}/node_modules/@nuxt/image/dist/runtime/server/utils/image`, type: false },
-  { name: 'useLogger', as: 'useLogger', from: `${ROOT}/node_modules/evlog/dist/runtime/server/index`, type: false },
-  { name: 'useDb', as: 'useDb', from: `${ROOT}/.nuxt/drizzle/db`, type: false },
-  { name: 'BotContext', as: 'BotContext', from: `${ROOT}/node_modules/nuxt-site-config/dist/runtime/types`, type: true },
+  {
+    name: 'defineEventHandler',
+    as: 'defineEventHandler',
+    from: 'h3',
+    type: false,
+  },
+  {
+    name: 'getQuery',
+    as: 'getQuery',
+    from: 'h3',
+    type: false,
+  },
+  {
+    name: 'sendRedirect',
+    as: 'sendRedirect',
+    from: 'h3',
+    type: false,
+  },
+  {
+    name: 'H3Event',
+    as: 'H3Event',
+    from: 'h3',
+    type: false,
+  },
+  {
+    name: 'useRuntimeConfig',
+    as: 'useRuntimeConfig',
+    from: 'nitropack/runtime/internal/config',
+    type: false,
+  },
+  {
+    name: 'nitroPlugin',
+    as: 'nitroPlugin',
+    from: 'nitropack/runtime/internal/plugin',
+    type: false,
+  },
+  {
+    name: 'greet',
+    as: 'greet',
+    from: `${ROOT}/server/utils/greet`,
+    type: false,
+  },
+  {
+    name: 'helper',
+    as: 'layerHelper',
+    from: `${ROOT}/layers/core/server/utils/helper`,
+    type: false,
+  },
+  {
+    name: 'getSiteConfig',
+    as: 'getSiteConfig',
+    from: `${ROOT}/node_modules/nuxt-site-config/dist/runtime/server/composables/getSiteConfig`,
+    type: false,
+  },
+  {
+    name: 'useImage',
+    as: 'useImage',
+    from: `${ROOT}/node_modules/@nuxt/image/dist/runtime/server/utils/image`,
+    type: false,
+  },
+  {
+    name: 'useLogger',
+    as: 'useLogger',
+    from: `${ROOT}/node_modules/evlog/dist/runtime/server/index`,
+    type: false,
+  },
+  {
+    name: 'useDb',
+    as: 'useDb',
+    from: `${ROOT}/.nuxt/drizzle/db`,
+    type: false,
+  },
+  {
+    name: 'BotContext',
+    as: 'BotContext',
+    from: `${ROOT}/node_modules/nuxt-site-config/dist/runtime/types`,
+    type: true,
+  },
 ]
 
 function edit(code: string, file = `${ROOT}/server/api/hello.ts`) {
@@ -53,7 +120,9 @@ describe('findExportSubpath', () => {
     name: '@scope/pkg',
     exports: {
       '.': { types: './dist/index.d.mts', import: './dist/index.mjs' },
-      './server': { import: { types: './dist/server.d.mts', default: './dist/runtime/server/index.mjs' } },
+      './server': {
+        import: { types: './dist/server.d.mts', default: './dist/runtime/server/index.mjs' },
+      },
       './*': './dist/*.mjs',
     },
   }
@@ -78,10 +147,30 @@ describe('parseNitroImports', () => {
       `export { getRouteRules as getSiteRouteRules, getSiteConfig } from '/site/node_modules/site-config/dist/runtime/server/composables/utils';`,
     ].join('\n')
     expect(parseNitroImports(dts, '/site/.nuxt/types')).toEqual([
-      { name: 'BotDetectionContext', as: 'BotDetectionContext', from: '/site/node_modules/robots/dist/runtime/getBotDetection', type: true },
-      { name: 'useNitroApp', as: 'useNitroApp', from: 'nitropack/runtime/internal/app', type: false },
-      { name: 'getRouteRules', as: 'getSiteRouteRules', from: '/site/node_modules/site-config/dist/runtime/server/composables/utils', type: false },
-      { name: 'getSiteConfig', as: 'getSiteConfig', from: '/site/node_modules/site-config/dist/runtime/server/composables/utils', type: false },
+      {
+        name: 'BotDetectionContext',
+        as: 'BotDetectionContext',
+        from: '/site/node_modules/robots/dist/runtime/getBotDetection',
+        type: true,
+      },
+      {
+        name: 'useNitroApp',
+        as: 'useNitroApp',
+        from: 'nitropack/runtime/internal/app',
+        type: false,
+      },
+      {
+        name: 'getRouteRules',
+        as: 'getSiteRouteRules',
+        from: '/site/node_modules/site-config/dist/runtime/server/composables/utils',
+        type: false,
+      },
+      {
+        name: 'getSiteConfig',
+        as: 'getSiteConfig',
+        from: '/site/node_modules/site-config/dist/runtime/server/composables/utils',
+        type: false,
+      },
     ])
   })
 })
@@ -164,7 +253,13 @@ describe('addExplicitImports', () => {
 
   it('returns the code unchanged when nothing is auto-imported', () => {
     const code = `import { x } from 'y'\nexport const z = x`
-    expect(edit(code)).toEqual({ code, added: [], kept: [], unmapped: [], portable: false })
+    expect(edit(code)).toEqual({
+      code,
+      added: [],
+      kept: [],
+      unmapped: [],
+      portable: false,
+    })
   })
 
   it('marks a file portable only when nuxt/server helpers behave the same', () => {
@@ -188,7 +283,14 @@ describe('run', () => {
     }
   }
 
-  const tsconfig = JSON.stringify({ compilerOptions: { paths: { '#server/*': ['../server/*'], '#shared/*': ['../shared/*'] } } })
+  const tsconfig = JSON.stringify({
+    compilerOptions: {
+      paths: {
+        '#server/*': ['../server/*'],
+        '#shared/*': ['../shared/*'],
+      },
+    },
+  })
 
   it('rewrites server files, limits shared files to shared code, and skips declaration files', () => {
     project({
@@ -201,7 +303,12 @@ describe('run', () => {
       'server/types.d.ts': 'declare const x: typeof defineEventHandler',
       'shared/utils/title.ts': 'export const title = (s: string) => slug(s) + defineEventHandler',
     })
-    const result = run({ root, serverDirs: ['server'], sharedDirs: ['shared'], write: true }, ts)
+    const result = run({
+      root,
+      serverDirs: ['server'],
+      sharedDirs: ['shared'],
+      write: true,
+    }, ts)
     expect(result).toMatchObject({ _tag: 'Ok', scanned: 2 })
     expect(readFileSync(join(root, 'server/api/a.ts'), 'utf8').split('\n').slice(0, 2)).toEqual([
       `import { defineEventHandler } from 'h3'`,
@@ -216,7 +323,12 @@ describe('run', () => {
       '.nuxt/types/nitro-imports.d.ts': `export { defineEventHandler } from 'h3';`,
       'server/api/a.ts': 'export default defineEventHandler(() => 1)',
     })
-    const result = run({ root, serverDirs: ['server'], sharedDirs: [], write: false }, ts)
+    const result = run({
+      root,
+      serverDirs: ['server'],
+      sharedDirs: [],
+      write: false,
+    }, ts)
     expect(result._tag === 'Ok' && result.files[0]?.added).toHaveLength(1)
     expect(readFileSync(join(root, 'server/api/a.ts'), 'utf8')).toBe('export default defineEventHandler(() => 1)')
   })
@@ -229,7 +341,12 @@ describe('run', () => {
         `export { useNitroApp } from 'nitropack/runtime/internal/app';`,
       ].join('\n'),
     })
-    const result = run({ root, serverDirs: ['server'], sharedDirs: [], write: false }, ts)
+    const result = run({
+      root,
+      serverDirs: ['server'],
+      sharedDirs: [],
+      write: false,
+    }, ts)
     expect(result._tag === 'Err' && result.message).toMatch(/nitropack install that does not exist/)
   })
 
@@ -238,7 +355,12 @@ describe('run', () => {
       '.nuxt/tsconfig.server.json': tsconfig,
       '.nuxt/types/nitro-imports.d.ts': 'export {}',
     })
-    const result = run({ root, serverDirs: ['server'], sharedDirs: [], write: false }, ts)
+    const result = run({
+      root,
+      serverDirs: ['server'],
+      sharedDirs: [],
+      write: false,
+    }, ts)
     expect(result._tag === 'Err' && result.message).toMatch(/nitroAutoImports: true/)
   })
 })

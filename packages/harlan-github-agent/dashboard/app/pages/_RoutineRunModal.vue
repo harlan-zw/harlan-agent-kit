@@ -13,7 +13,10 @@ const reasoningEffort = ref<CodexReasoningEffort>('medium')
 const pending = ref(false)
 const error = ref<string>()
 const models = computed(() => [...snapshot.value.agentModels[provider.value]])
-const capacity = computed(() => ({ capacity: selectedModelCapacity(snapshot.value, provider.value, model.value), reservePercent: snapshot.value.providerCapacities.find(entry => entry.provider === provider.value)?.reservePercent ?? 0 }))
+const capacity = computed(() => ({
+  capacity: selectedModelCapacity(snapshot.value, provider.value, model.value),
+  reservePercent: snapshot.value.providerCapacities.find(entry => entry.provider === provider.value)?.reservePercent ?? 0,
+}))
 const canSpend = computed(() => capacity.value !== undefined && hasSpendableCapacity(capacity.value.capacity, capacity.value.reservePercent))
 const canSubmit = computed(() => routine?.enabled && model.value !== undefined && canSpend.value && !controlsUnavailable.value && !pending.value)
 
@@ -28,7 +31,9 @@ watch([provider, open], ([, value]) => {
   model.value = models.value.find(value => value === 'gpt-6.1-sol') ?? models.value.find(value => value === snapshot.value.agentProfile.roles.routine_scan.model) ?? models.value[0]
   if (provider.value === 'opencode' && !hasSpendableCapacity(selectedModelCapacity(snapshot.value, 'opencode', model.value), capacity.value.reservePercent) && snapshot.value.agentModelCapacities?.opencodeGo._tag === 'Unpublished')
     model.value = models.value.find(value => value === 'opencode-go/beam-free') ?? models.value.find(value => value === 'opencode-go/glm-5.3-flash') ?? model.value
-  reasoningEffort.value = provider.value === 'codex' ? 'medium' : 'high'
+  reasoningEffort.value = provider.value === 'codex'
+    ? 'medium'
+    : 'high'
   error.value = undefined
 })
 
@@ -45,8 +50,12 @@ async function submit(): Promise<void> {
     emit('queued', run.id)
   }
   catch (failure) {
-    const data = typeof failure === 'object' && failure !== null && 'data' in failure ? failure.data as { message?: unknown } : undefined
-    error.value = typeof data?.message === 'string' ? data.message : 'Could not queue the Routine run. Retry.'
+    const data = typeof failure === 'object' && failure !== null && 'data' in failure
+      ? failure.data as { message?: unknown }
+      : undefined
+    error.value = typeof data?.message === 'string'
+      ? data.message
+      : 'Could not queue the Routine run. Retry.'
   }
   finally {
     pending.value = false

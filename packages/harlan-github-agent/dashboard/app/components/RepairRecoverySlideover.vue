@@ -13,8 +13,12 @@ type RecoveryState
     | { _tag: 'Accepted', taskId: string }
     | { _tag: 'Failed', message: string }
 const state = ref<RecoveryState>({ _tag: 'Idle' })
-const plan = computed(() => state.value._tag === 'Inspecting' || state.value._tag === 'Applying' ? state.value.plan : undefined)
-const error = computed(() => state.value._tag === 'Failed' ? state.value.message : undefined)
+const plan = computed(() => state.value._tag === 'Inspecting' || state.value._tag === 'Applying'
+  ? state.value.plan
+  : undefined)
+const error = computed(() => state.value._tag === 'Failed'
+  ? state.value.message
+  : undefined)
 const pending = computed(() => state.value._tag === 'Loading' || state.value._tag === 'Applying')
 const accepted = computed(() => state.value._tag === 'Accepted')
 let requestGeneration = 0
@@ -62,7 +66,12 @@ watch(() => [open.value, candidate] as const, ([visible, target]) => {
 function apply(): void {
   if (!canApply.value || plan.value === undefined)
     return
-  void request({ _tag: 'Apply', taskId: plan.value.taskId, commitSha: plan.value.commitSha, expectedBase: plan.value.expectedBase })
+  void request({
+    _tag: 'Apply',
+    taskId: plan.value.taskId,
+    commitSha: plan.value.commitSha,
+    expectedBase: plan.value.expectedBase,
+  })
 }
 </script>
 

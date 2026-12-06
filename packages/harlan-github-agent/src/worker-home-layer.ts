@@ -11,7 +11,12 @@ import { dailyCheckinDirectory } from './workspace-environment.ts'
 
 const execute = promisify(execFile)
 const workerHome = '/home/agent'
-const layerParent = ['.local', 'share', 'harlan-github-agent', 'agent-home-layers'] as const
+const layerParent = [
+  '.local',
+  'share',
+  'harlan-github-agent',
+  'agent-home-layers',
+] as const
 
 export type HomeOverlaySupport = { _tag: 'Supported' } | { _tag: 'Unsupported', reason: string }
 
@@ -42,8 +47,21 @@ export const PERSISTED_HOME_PATHS = [
 ] as const
 
 /** Codex reads these as configuration, instructions, or code. Each turn gets its own copy. */
-const codexFileMasks = ['config.toml', '.env', 'AGENTS.override.md', 'AGENTS.md', 'hooks.json'] as const
-const codexDirectoryMasks = ['plugins', 'skills', 'rules', 'prompts', 'shell_snapshots', 'agents'] as const
+const codexFileMasks = [
+  'config.toml',
+  '.env',
+  'AGENTS.override.md',
+  'AGENTS.md',
+  'hooks.json',
+] as const
+const codexDirectoryMasks = [
+  'plugins',
+  'skills',
+  'rules',
+  'prompts',
+  'shell_snapshots',
+  'agents',
+] as const
 
 /** Opens each component without following an alias, creates missing ones, and returns the canonical directory. */
 async function privateDirectory(root: string, components: readonly string[]): Promise<string> {
@@ -96,7 +114,21 @@ async function removeLayer(path: string): Promise<void> {
 }
 
 function systemMounts(): string[] {
-  return ['--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev']
+  return [
+    '--ro-bind',
+    '/usr',
+    '/usr',
+    '--ro-bind',
+    '/lib',
+    '/lib',
+    '--ro-bind',
+    '/lib64',
+    '/lib64',
+    '--proc',
+    '/proc',
+    '--dev',
+    '/dev',
+  ]
 }
 
 /** Mounts one tiny overlay on the same filesystem as real home layers. */
@@ -104,12 +136,33 @@ export async function probeHomeOverlay(controllerHome: string): Promise<HomeOver
   const root = await privateDirectory(controllerHome, [...layerParent, `probe-${randomUUID()}`])
   try {
     await Promise.all(['lower', 'upper', 'work'].map(name => mkdir(join(root, name), { mode: 0o700 })))
-    await execute('/usr/bin/bwrap', ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-net', '--cap-drop', 'ALL', ...systemMounts(), '--overlay-src', join(root, 'lower'), '--overlay', join(root, 'upper'), join(root, 'work'), workerHome, '/usr/bin/true'], { timeout: 10_000, env: { PATH: '/usr/bin:/bin' } })
+    await execute('/usr/bin/bwrap', [
+      '--die-with-parent',
+      '--new-session',
+      '--unshare-user',
+      '--unshare-pid',
+      '--unshare-net',
+      '--cap-drop',
+      'ALL',
+      ...systemMounts(),
+      '--overlay-src',
+      join(root, 'lower'),
+      '--overlay',
+      join(root, 'upper'),
+      join(root, 'work'),
+      workerHome,
+      '/usr/bin/true',
+    ], {
+      timeout: 10_000,
+      env: { PATH: '/usr/bin:/bin' },
+    })
     return { _tag: 'Supported' }
   }
   catch (error) {
     const failure = error as NodeJS.ErrnoException & { stderr?: unknown }
-    const detail = (typeof failure.stderr === 'string' && failure.stderr.trim() !== '' ? failure.stderr.trim().split('\n')[0]! : failure.message).slice(0, 200)
+    const detail = (typeof failure.stderr === 'string' && failure.stderr.trim() !== ''
+      ? failure.stderr.trim().split('\n')[0]!
+      : failure.message).slice(0, 200)
     return { _tag: 'Unsupported', reason: `Agent turns need bubblewrap 0.10 or later, with overlay mounts, for the worker home (${detail}).` }
   }
   finally {
@@ -133,8 +186,14 @@ function routineStatePaths(taskId: string | undefined): string[] {
   const checkin = dailyCheckinDirectory({ XDG_STATE_HOME: `${workerHome}/.local/state` }, taskId)
   const sentry = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][\w.-]*:sentry-checkin:/i.test(taskId ?? '')
   return [
-    ...(checkin === undefined ? [] : [checkin.slice(workerHome.length + 1)]),
-    ...(sentry ? ['.local/state/sentry-checkin'] : []),
+    ...(checkin === undefined
+      ? []
+      : [
+          checkin.slice(workerHome.length + 1),
+        ]),
+    ...(sentry
+      ? ['.local/state/sentry-checkin']
+      : []),
   ]
 }
 
@@ -148,7 +207,9 @@ async function entry(path: string): Promise<Stats | null> {
 
 /** Creates one bwrap mount point on purpose, so no alias left by an older turn decides where a mask lands. */
 async function maskPoint(path: string, name: string, kind: 'File' | 'Directory'): Promise<void> {
-  const ordinary = (metadata: Stats | null) => metadata !== null && (kind === 'File' ? metadata.isFile() : metadata.isDirectory())
+  const ordinary = (metadata: Stats | null) => metadata !== null && (kind === 'File'
+    ? metadata.isFile()
+    : metadata.isDirectory())
   const current = await entry(path)
   if (ordinary(current))
     return
@@ -163,15 +224,20 @@ async function maskPoint(path: string, name: string, kind: 'File' | 'Directory')
   }
   // A rollback to code without masks reads these stubs. Codex warns on an empty hooks file.
   const created = kind === 'File'
-    ? writeFile(path, name === 'hooks.json' ? '{}' : '', { flag: 'wx', mode: 0o600 })
+    ? writeFile(path, name === 'hooks.json'
+        ? '{}'
+        : '', { flag: 'wx', mode: 0o600 })
     : mkdir(path, { mode: 0o700 })
   // Turns that start together create the same mount point. Keep the other turn's entry when its type matches.
   await created.catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'EEXIST')
       throw error
   })
-  if (!ordinary(await entry(path)))
-    throw new Error(`The Agent worker home must keep .codex/${name} as an ordinary ${kind === 'File' ? 'file' : 'directory'}.`)
+  if (!ordinary(await entry(path))) {
+    throw new Error(`The Agent worker home must keep .codex/${name} as an ordinary ${kind === 'File'
+      ? 'file'
+      : 'directory'}.`)
+  }
 }
 
 async function prepareCodexMasks(codex: string): Promise<string> {
@@ -212,7 +278,12 @@ export function besideHomeLayer(args: readonly string[]): string[] {
   const index = args.indexOf('--overlay')
   if (index === -1 || args[index + 3] !== workerHome)
     return [...args]
-  return [...args.slice(0, index), '--tmp-overlay', workerHome, ...args.slice(index + 4)]
+  return [
+    ...args.slice(0, index),
+    '--tmp-overlay',
+    workerHome,
+    ...args.slice(index + 4),
+  ]
 }
 
 export interface HomeLayer {
@@ -235,19 +306,27 @@ export async function prepareHomeLayer(input: {
   /** Worker-specific AGENTS.md from the controller, overriding the shared home copy. */
   instructionsPath?: string
 }): Promise<HomeLayer> {
-  const layer = await privateDirectory(input.controllerHome, [...layerParent, randomUUID()])
+  const layer = await privateDirectory(input.controllerHome, [
+    ...layerParent,
+    randomUUID(),
+  ])
   let released: Promise<void> | undefined
   const release = () => {
     released ??= removeLayer(layer).catch((error: unknown) => {
       // The turn already finished. A leftover layer costs disk space, never isolation.
-      console.error(`The Agent turn's home writes were not removed: ${layer}`, error instanceof Error ? error.message : String(error))
+      console.error(`The Agent turn's home writes were not removed: ${layer}`, error instanceof Error
+        ? error.message
+        : String(error))
     })
     return released
   }
   try {
     await Promise.all(['upper', 'work', 'codex'].map(name => mkdir(join(layer, name), { mode: 0o700 })))
     const persisted: Array<{ path: string, source: string }> = []
-    for (const path of [...PERSISTED_HOME_PATHS, ...routineStatePaths(input.taskId)]) {
+    for (const path of [
+      ...PERSISTED_HOME_PATHS,
+      ...routineStatePaths(input.taskId),
+    ]) {
       const source = await privateDirectory(input.sharedHome, path.split('/'))
       if (source !== join(input.sharedHome, path))
         throw new Error(`The Agent worker home must keep ${path} inside itself.`)
@@ -266,7 +345,14 @@ export async function prepareHomeLayer(input: {
       writeFile(join(codex, 'hooks.json'), '{}', { mode: 0o400 }),
       writeFile(join(codex, 'AGENTS.md'), instructions, { mode: 0o400 }),
     ])
-    const args = ['--overlay-src', input.sharedHome, '--overlay', join(layer, 'upper'), join(layer, 'work'), workerHome]
+    const args = [
+      '--overlay-src',
+      input.sharedHome,
+      '--overlay',
+      join(layer, 'upper'),
+      join(layer, 'work'),
+      workerHome,
+    ]
     for (const { path, source } of persisted)
       args.push('--bind', source, `${workerHome}/${path}`)
     args.push(

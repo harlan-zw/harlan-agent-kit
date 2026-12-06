@@ -46,7 +46,13 @@ interface HandoffSnapshot {
 }
 
 type WorkflowRun = Awaited<ReturnType<Octokit['rest']['actions']['listWorkflowRuns']>>['data']['workflow_runs'][number]
-const activeStatuses = ['queued', 'in_progress', 'requested', 'pending', 'waiting'] as const
+const activeStatuses = [
+  'queued',
+  'in_progress',
+  'requested',
+  'pending',
+  'waiting',
+] as const
 
 function runEvidence(run: WorkflowRun): ReservationRun {
   return {
@@ -67,7 +73,9 @@ function includeActiveRuns(recent: WorkflowRun[], active: WorkflowRun[]): Workfl
     if (current === undefined || run.updated_at >= current.updated_at)
       runs.set(run.id, run)
   }
-  return [...runs.values()]
+  return [
+    ...runs.values(),
+  ]
 }
 
 export function createReservationSource(options: {
@@ -90,11 +98,21 @@ export function createReservationSource(options: {
         tokens: options.tokens,
         signal,
         userAgent: 'harlan-github-agent',
-        ...(options.createClient === undefined ? {} : { createClient: options.createClient }),
+        ...(options.createClient === undefined
+          ? {}
+          : { createClient: options.createClient }),
       })
     }
-    const [repositoryClient, actionsClient] = await Promise.all([client('read'), client('checks_read')])
-    const snapshot = (await repositoryClient.graphql<HandoffSnapshot>(openHandoffsQuery, { owner, name: repo, base: branch, request })).repository
+    const [repositoryClient, actionsClient] = await Promise.all([
+      client('read'),
+      client('checks_read'),
+    ])
+    const snapshot = (await repositoryClient.graphql<HandoffSnapshot>(openHandoffsQuery, {
+      owner,
+      name: repo,
+      base: branch,
+      request,
+    })).repository
     if (snapshot?.defaultBranchRef?.name !== branch || snapshot.pullRequests.pageInfo.hasNextPage)
       throw new Error('The default branch or GitHub auto-merge handoffs could not be verified.')
     const mainSha = snapshot.defaultBranchRef.target.oid
@@ -104,7 +122,11 @@ export function createReservationSource(options: {
     const handoffs = snapshot.pullRequests.nodes.flatMap((pull) => {
       if (pull === null || pull.autoMergeRequest === undefined)
         throw new Error('GitHub returned an incomplete auto-merge handoff.')
-      return pull.autoMergeRequest === null ? [] : [{ number: pull.number, url: pull.url }]
+      return pull.autoMergeRequest === null
+        ? []
+        : [
+            { number: pull.number, url: pull.url },
+          ]
     })
     const list = (workflow_id: string, event?: 'push') => actionsClient.rest.actions.listWorkflowRuns({
       owner,
@@ -112,7 +134,9 @@ export function createReservationSource(options: {
       workflow_id,
       branch,
       per_page: 100,
-      ...(event === undefined ? {} : { event }),
+      ...(event === undefined
+        ? {}
+        : { event }),
       request,
     }).then(response => response.data.workflow_runs)
     const listActive = async () => (await Promise.all(activeStatuses.map(async (status) => {
@@ -128,16 +152,27 @@ export function createReservationSource(options: {
         throw new Error('GitHub returned incomplete active workflow runs.')
       return data.workflow_runs
     }))).flat()
-    const served = options.fetch('https://nuxtseo.com/', { signal, redirect: 'manual', headers: { 'user-agent': 'harlan-github-agent' } })
+    const served = options.fetch('https://nuxtseo.com/', {
+      signal,
+      redirect: 'manual',
+      headers: { 'user-agent': 'harlan-github-agent' },
+    })
       .then(async (response) => {
         await response.body?.cancel()
-        return response.ok ? response.headers.get('x-release-sha')?.trim().toLowerCase() ?? null : null
+        return response.ok
+          ? response.headers.get('x-release-sha')?.trim().toLowerCase() ?? null
+          : null
       })
       .catch(() => {
         // Missing production evidence must leave the delivery in WouldWait.
         return null
       })
-    const [recentCode, recentDeploys, active, servedRevision] = await Promise.all([list('code.yml', 'push'), list('deploy-prod.yml'), listActive(), served])
+    const [recentCode, recentDeploys, active, servedRevision] = await Promise.all([
+      list('code.yml', 'push'),
+      list('deploy-prod.yml'),
+      listActive(),
+      served,
+    ])
     const current = await repositoryClient.rest.repos.getBranch({ owner, repo, branch, request })
     if (current.data.commit.sha !== mainSha)
       throw new Error('The default branch changed during the observation.')
@@ -146,19 +181,50 @@ export function createReservationSource(options: {
     const deployRuns = includeActiveRuns(recentDeploys, active.filter(run => run.path.split('@')[0] === '.github/workflows/deploy-prod.yml'))
     const activeDocsPolls = includeActiveRuns([], active.filter(run => run.path.split('@')[0] === '.github/workflows/docs-poll.yml')).map(runEvidence)
     const deploys = deployRuns.flatMap<ReservationEvidence['deploys'][number]>((run) => {
-      if (run.event === 'push')
-        return [{ run: runEvidence(run), sourceSha: run.head_sha }]
-      if (run.event === 'workflow_dispatch')
-        return [{ run: runEvidence(run), sourceSha: null }]
+      if (run.event === 'push') {
+        return [
+          {
+            run: runEvidence(run),
+            sourceSha: run.head_sha,
+          },
+        ]
+      }
+      if (run.event === 'workflow_dispatch') {
+        return [
+          {
+            run: runEvidence(run),
+            sourceSha: null,
+          },
+        ]
+      }
       const source = workflowRunSource(run.display_title)
-      if (run.event === 'workflow_run' && source !== null && source.repository.toLowerCase() === repository.github.toLowerCase() && source.branch === branch)
-        return [{ run: runEvidence(run), sourceSha: source.sha }]
+      if (run.event === 'workflow_run' && source !== null && source.repository.toLowerCase() === repository.github.toLowerCase() && source.branch === branch) {
+        return [
+          {
+            run: runEvidence(run),
+            sourceSha: source.sha,
+          },
+        ]
+      }
       // A complete marker that names a PR or another repository proves
       // this run uses an isolated group. Unknown provenance can still block.
       return run.event === 'workflow_run' && / \[take_ownership:[^:\s\]]+:[^:\s\]]+:[^:\s\]]+:[a-f0-9]{40}\]$/.test(run.display_title)
         ? []
-        : [{ run: runEvidence(run), sourceSha: null }]
+        : [
+            {
+              run: runEvidence(run),
+              sourceSha: null,
+            },
+          ]
     })
-    return { mainSha, code: codeRuns.map(runEvidence), deploys, activeDocsPolls, handoffs, servedRevision, mergedAt }
+    return {
+      mainSha,
+      code: codeRuns.map(runEvidence),
+      deploys,
+      activeDocsPolls,
+      handoffs,
+      servedRevision,
+      mergedAt,
+    }
   }
 }

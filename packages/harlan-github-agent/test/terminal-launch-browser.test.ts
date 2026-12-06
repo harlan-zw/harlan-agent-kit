@@ -10,5 +10,10 @@ it('keeps uncertain request identity while explicitly upgrading the requested ad
 it('creates a new request for a different prompt rather than changing saved work', () => {
   const selection = { projectId: 'project', provider: 'codex' as const, initialPrompt: 'first task' }
   const regular = terminalLaunchIntent(undefined, selection, 'old-request', 'Regular')
-  expect(terminalLaunchIntent(regular, { ...selection, initialPrompt: 'second task' }, 'new-request', 'Force')).toEqual({ ...selection, initialPrompt: 'second task', requestId: 'new-request', mode: 'Force' })
+  expect(terminalLaunchIntent(regular, { ...selection, initialPrompt: 'second task' }, 'new-request', 'Force')).toEqual({
+    ...selection,
+    initialPrompt: 'second task',
+    requestId: 'new-request',
+    mode: 'Force',
+  })
 })

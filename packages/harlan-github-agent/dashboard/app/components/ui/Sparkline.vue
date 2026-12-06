@@ -93,8 +93,12 @@ const cssWidth = computed(() => width ?? defaults.value.w)
 const cssHeight = computed(() => height ?? defaults.value.h)
 
 // Internal numeric dimensions for viewBox/path calculations
-const vbW = computed(() => typeof cssWidth.value === 'number' ? cssWidth.value : defaults.value.w)
-const vbH = computed(() => typeof cssHeight.value === 'number' ? cssHeight.value : defaults.value.h)
+const vbW = computed(() => typeof cssWidth.value === 'number'
+  ? cssWidth.value
+  : defaults.value.w)
+const vbH = computed(() => typeof cssHeight.value === 'number'
+  ? cssHeight.value
+  : defaults.value.h)
 
 function normalize(input: number[] | Datum[] | undefined, yAxis?: string): number[] {
   if (!input?.length)
@@ -109,11 +113,19 @@ function normalize(input: number[] | Datum[] | undefined, yAxis?: string): numbe
   if (!first)
     return []
   const yKey = yAxis || guessYKey(first)
-  return data.map(d => (d == null ? 0 : Number(d[yKey]) || 0))
+  return data.map(d => (d == null
+    ? 0
+    : Number(d[yKey]) || 0))
 }
 
 function guessYKey(d: Datum): string {
-  for (const key of ['y', 'value', 'clicks', 'impressions', 'count']) {
+  for (const key of [
+    'y',
+    'value',
+    'clicks',
+    'impressions',
+    'count',
+  ]) {
     if (key in d)
       return key
   }
@@ -192,12 +204,18 @@ const trend = computed<-1 | 0 | 1>(() => {
   const early = mean(v.slice(0, mid))
   const late = mean(v.slice(mid))
   const base = Math.max(Math.abs(early), Math.abs(late))
-  const dir = base === 0 || Math.abs(late - early) / base < 0.02 ? 0 : late > early ? 1 : -1
+  const dir = base === 0 || Math.abs(late - early) / base < 0.02
+    ? 0
+    : late > early
+      ? 1
+      : -1
   // Not a double-negation with the flipped axis — the two cancel by design.
   // `dir` is computed from the raw VALUES, where "up" means a bigger number; on
   // an inverted metric a bigger number is worse AND is drawn lower. Negating
   // here makes `trend` agree with both: +1 = better = the line goes up.
-  return inverted ? (-dir as -1 | 0 | 1) : dir
+  return inverted
+    ? (-dir as -1 | 0 | 1)
+    : dir
 })
 
 // Charts convey data visually only, so the sr-label carries direction AND the
@@ -207,11 +225,21 @@ const trend = computed<-1 | 0 | 1>(() => {
 const ariaLabel = computed(() => {
   const v = values.value
   const dir = inverted
-    ? (trend.value === 1 ? 'improving' : trend.value === -1 ? 'worsening' : 'flat')
-    : (trend.value === 1 ? 'upward' : trend.value === -1 ? 'downward' : 'flat')
+    ? (trend.value === 1
+        ? 'improving'
+        : trend.value === -1
+          ? 'worsening'
+          : 'flat')
+    : (trend.value === 1
+        ? 'upward'
+        : trend.value === -1
+          ? 'downward'
+          : 'flat')
   if (v.length < 2)
     return `Sparkline, ${dir} trend`
-  const fmt = (n: number) => Math.abs(n) >= 10 || Number.isInteger(n) ? String(Math.round(n)) : n.toFixed(2)
+  const fmt = (n: number) => Math.abs(n) >= 10 || Number.isInteger(n)
+    ? String(Math.round(n))
+    : n.toFixed(2)
   const mid = Math.floor(v.length / 2)
   const mean = (arr: number[]) => arr.reduce((a, b) => a + b, 0) / arr.length
   return `Sparkline, ${dir} trend, averaging ${fmt(mean(v.slice(0, mid)))} early to ${fmt(mean(v.slice(mid)))} recently`
@@ -229,7 +257,9 @@ const comparisonGradientColors = computed<string[]>(() => {
   // different representative indices. Map by fractional position instead
   // (both span the same period), so the per-point valence compares like-for-like.
   return curr.map((v, i) => {
-    const frac = curr.length > 1 ? i / (curr.length - 1) : 0
+    const frac = curr.length > 1
+      ? i / (curr.length - 1)
+      : 0
     const pIdx = Math.round(frac * (prev.length - 1))
     const p = prev[pIdx] ?? prev.at(-1) ?? 0
     if (v > p)
@@ -269,8 +299,12 @@ const prevPathD = computed(() => {
 // Build gradient stops for SVG linearGradient (evenly spaced)
 const gradientStops = computed(() => {
   const colors = gradientColors.value
-  if (colors.length <= 1)
-    return [{ offset: '0%', color: colors[0] || 'var(--ui-text-dimmed)' }, { offset: '100%', color: colors[0] || 'var(--ui-text-dimmed)' }]
+  if (colors.length <= 1) {
+    return [
+      { offset: '0%', color: colors[0] || 'var(--ui-text-dimmed)' },
+      { offset: '100%', color: colors[0] || 'var(--ui-text-dimmed)' },
+    ]
+  }
   return colors.map((color, i) => ({
     offset: `${(i / (colors.length - 1)) * 100}%`,
     color,
@@ -294,7 +328,10 @@ const frame = computed<SparklineFrame>(() => ({
 const sharedYScale = computed<{ min: number, max: number } | undefined>(() => {
   if (!hasComparison.value || comparisonStyle !== 'ghost' || variant === 'bars')
     return undefined
-  const all = [...values.value, ...prevValues.value]
+  const all = [
+    ...values.value,
+    ...prevValues.value,
+  ]
   if (!all.length)
     return undefined
   return minMax(all)
@@ -349,10 +386,14 @@ const areaGradientId = `${strokeGradientId}-area`
 const pathD = computed(() => {
   if (values.value.length < 2)
     return ''
-  return variant === 'step' ? buildStepPath(values.value) : buildPath(values.value)
+  return variant === 'step'
+    ? buildStepPath(values.value)
+    : buildPath(values.value)
 })
 
-const bars = computed<BarRect[]>(() => variant === 'bars' ? buildBars(values.value, frame.value) : [])
+const bars = computed<BarRect[]>(() => variant === 'bars'
+  ? buildBars(values.value, frame.value)
+  : [])
 
 const areaPathD = computed(() => {
   // With `projectPoints` flipping the axis, an inverted line sits above the
@@ -366,8 +407,12 @@ const areaPathD = computed(() => {
 })
 
 const endColor = computed(() => gradientColors.value.at(-1) || 'var(--ui-text-dimmed)')
-const areaY1 = computed(() => trend.value === -1 ? '1' : '0')
-const areaY2 = computed(() => trend.value === -1 ? '0' : '1')
+const areaY1 = computed(() => trend.value === -1
+  ? '1'
+  : '0')
+const areaY2 = computed(() => trend.value === -1
+  ? '0'
+  : '1')
 </script>
 
 <template>

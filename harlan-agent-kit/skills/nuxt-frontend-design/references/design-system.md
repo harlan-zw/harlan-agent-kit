@@ -243,7 +243,14 @@ Register custom colors for use as component color props:
 export default defineNuxtConfig({
   ui: {
     theme: {
-      colors: ['primary', 'secondary', 'accent', 'success', 'warning', 'error']
+      colors: [
+        'primary',
+        'secondary',
+        'accent',
+        'success',
+        'warning',
+        'error'
+      ]
     }
   }
 })

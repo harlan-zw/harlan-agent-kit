@@ -17,11 +17,15 @@ routines:
 `
 
 function githubReturning(source: Result<RoutineSpecSource, GitHubReadError>): Pick<GitHubSource, 'readRoutineSpec'> {
-  return { readRoutineSpec: async () => source }
+  return {
+    readRoutineSpec: async () => source,
+  }
 }
 
 const at = (iso = '2026-08-27T08:00:00.000Z') => () => new Date(iso)
-const mapped = [repositoryMapping()]
+const mapped = [
+  repositoryMapping(),
+]
 
 describe('syncing one repository Routine spec', () => {
   it('stores what the default branch declares, with its commit', async () => {
@@ -34,7 +38,13 @@ describe('syncing one repository Routine spec', () => {
       })
 
       expect(outcome).toMatchObject({ _tag: 'Synced' })
-      expect(store.listRoutines()).toMatchObject([{ name: 'sentry-checkin', specSha: 'abc123', crons: ['0 7 * * *'] }])
+      expect(store.listRoutines()).toMatchObject([
+        {
+          name: 'sentry-checkin',
+          specSha: 'abc123',
+          crons: ['0 7 * * *'],
+        },
+      ])
     }
     finally {
       store.close()
@@ -78,7 +88,10 @@ describe('syncing one repository Routine spec', () => {
         store,
       })
 
-      expect(outcome).toEqual({ _tag: 'Absent', retired: ['sentry-checkin'] })
+      expect(outcome).toEqual({
+        _tag: 'Absent',
+        retired: ['sentry-checkin'],
+      })
       expect(store.listRoutines()).toEqual([])
     }
     finally {
@@ -137,7 +150,12 @@ describe('syncing one repository Routine spec', () => {
         store,
       })
       const outcome = await syncRepositoryRoutines(repositoryMapping(), {
-        github: { readRoutineSpec: async () => ({ _tag: 'Err', error: { repository: 'harlan-zw/example', message: 'GitHub is unavailable.' } }) },
+        github: {
+          readRoutineSpec: async () => ({
+            _tag: 'Err',
+            error: { repository: 'harlan-zw/example', message: 'GitHub is unavailable.' },
+          }),
+        },
         now: at('2026-08-27T09:00:00.000Z'),
         store,
       })
@@ -153,7 +171,9 @@ describe('syncing one repository Routine spec', () => {
   it('requests saved Candidates when a report Routine changes to propose', async () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([repositoryMapping()], '2026-08-27T00:00:00.000Z')
+      store.syncRepositories([
+        repositoryMapping(),
+      ], '2026-08-27T00:00:00.000Z')
       store.setRepositoryWritesEnabled('harlan-zw/example', true)
       await syncRepositoryRoutines(repositoryMapping(), {
         github: githubReturning(ok({ _tag: 'Present', specSha: 'report-sha', text: specText })),
@@ -171,14 +191,16 @@ describe('syncing one repository Routine spec', () => {
       const [candidate] = store.recordCandidates({
         routineId: run.routineId,
         runId: run.id,
-        candidates: [{
-          fingerprint: 'src/cache.ts#stale-fallback',
-          title: 'Fixture title',
-          target: 'src/cache.ts',
-          claim: 'The stale fallback differs between cache readers.',
-          verification: 'pnpm test',
-          estimatedChangedFiles: 2,
-        }],
+        candidates: [
+          {
+            fingerprint: 'src/cache.ts#stale-fallback',
+            title: 'Fixture title',
+            target: 'src/cache.ts',
+            claim: 'The stale fallback differs between cache readers.',
+            verification: 'pnpm test',
+            estimatedChangedFiles: 2,
+          },
+        ],
         at: '2026-08-27T07:05:00.000Z',
       })
       if (candidate === undefined)
@@ -216,9 +238,15 @@ describe('planning the Routine runs that are due', () => {
     const store = openJournalStore(':memory:')
     try {
       await seed(store)
-      const plan = planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
+      const plan = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      })
 
-      expect(plan.opened).toMatchObject([{ name: 'sentry-checkin', scheduledFor: '2026-08-27T07:00:00.000Z' }])
+      expect(plan.opened).toMatchObject([
+        { name: 'sentry-checkin', scheduledFor: '2026-08-27T07:00:00.000Z' },
+      ])
       expect(plan.skipped).toEqual([])
     }
     finally {
@@ -230,8 +258,16 @@ describe('planning the Routine runs that are due', () => {
     const store = openJournalStore(':memory:')
     try {
       await seed(store)
-      planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
-      const second = planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:31:00.000Z'), store })
+      planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      })
+      const second = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:31:00.000Z'),
+        store,
+      })
 
       expect(second.opened).toEqual([])
     }
@@ -244,11 +280,21 @@ describe('planning the Routine runs that are due', () => {
     const store = openJournalStore(':memory:')
     try {
       await seed(store)
-      planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
-      const later = planRoutineRuns({ repositories: mapped, now: at('2026-08-29T06:00:00.000Z'), store })
+      planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      })
+      const later = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-29T06:00:00.000Z'),
+        store,
+      })
 
       expect(later.opened).toEqual([])
-      expect(later.skipped).toMatchObject([{ scheduledFor: '2026-08-28T07:00:00.000Z' }])
+      expect(later.skipped).toMatchObject([
+        { scheduledFor: '2026-08-28T07:00:00.000Z' },
+      ])
     }
     finally {
       store.close()
@@ -259,11 +305,23 @@ describe('planning the Routine runs that are due', () => {
     const store = openJournalStore(':memory:')
     try {
       await seed(store)
-      planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
-      planRoutineRuns({ repositories: mapped, now: at('2026-08-29T06:00:00.000Z'), store })
+      planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      })
+      planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-29T06:00:00.000Z'),
+        store,
+      })
 
       expect(store.getDashboardSnapshot('2026-08-29T06:00:00.000Z').routineRuns.find(run => run.scheduledFor === '2026-08-28T07:00:00.000Z'))
-        .toMatchObject({ state: { _tag: 'Skipped' }, reportState: null, report: null })
+        .toMatchObject({
+          state: { _tag: 'Skipped' },
+          reportState: null,
+          report: null,
+        })
     }
     finally {
       store.close()
@@ -283,7 +341,11 @@ routines:
         - cron: "0 7 * * *"
         - cron: "0 7 * * 4"
 `)
-      const plan = planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
+      const plan = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      })
 
       expect(plan.opened).toHaveLength(1)
       expect(plan.opened[0]?.scheduledFor).toBe('2026-08-27T07:00:00.000Z')
@@ -307,7 +369,11 @@ routines:
         - cron: "0 7 * * *"
 `)
 
-      expect(planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store }).opened).toEqual([])
+      expect(planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-27T07:30:00.000Z'),
+        store,
+      }).opened).toEqual([])
     }
     finally {
       store.close()
@@ -326,7 +392,11 @@ describe('moving a Routine spec', () => {
         now: at('2026-08-30T18:00:00.000Z'),
         store,
       })
-      const onTime = planRoutineRuns({ repositories: mapped, now: at('2026-08-30T19:00:30.000Z'), store })
+      const onTime = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-08-30T19:00:30.000Z'),
+        store,
+      })
       expect(onTime.opened.map(run => run.scheduledFor)).toEqual(['2026-08-30T19:00:00.000Z'])
 
       // The next morning passes with no pass planning it. That afternoon the
@@ -342,7 +412,11 @@ describe('moving a Routine spec', () => {
         store,
       })
 
-      const afterMove = planRoutineRuns({ repositories: mapped, now: at('2026-09-01T04:25:00.000Z'), store })
+      const afterMove = planRoutineRuns({
+        repositories: mapped,
+        now: at('2026-09-01T04:25:00.000Z'),
+        store,
+      })
       expect(afterMove.opened).toEqual([])
       expect(afterMove.skipped.map(run => run.scheduledFor)).toEqual(['2026-08-31T19:00:00.000Z'])
     }
@@ -359,7 +433,11 @@ describe('routines of a repository with no Repository mapping', () => {
       now: at('2026-08-26T00:00:00.000Z'),
       store,
     })
-    planRoutineRuns({ repositories: mapped, now: at('2026-08-27T07:30:00.000Z'), store })
+    planRoutineRuns({
+      repositories: mapped,
+      now: at('2026-08-27T07:30:00.000Z'),
+      store,
+    })
   }
 
   it('opens no run and names the Routine when its repository left the mapping', async () => {
@@ -368,11 +446,20 @@ describe('routines of a repository with no Repository mapping', () => {
       await seedQueuedRun(store)
       const renamed = repositoryMapping({ github: 'harlan-zw/example.com' })
 
-      const plan = planRoutineRuns({ repositories: [renamed], now: at('2026-08-28T07:30:00.000Z'), store })
+      const plan = planRoutineRuns({
+        repositories: [renamed],
+        now: at('2026-08-28T07:30:00.000Z'),
+        store,
+      })
 
       expect(plan.opened).toEqual([])
       expect(plan.skipped).toEqual([])
-      expect(plan.unmapped).toEqual([{ repository: 'harlan-zw/example', names: ['sentry-checkin'] }])
+      expect(plan.unmapped).toEqual([
+        {
+          repository: 'harlan-zw/example',
+          names: ['sentry-checkin'],
+        },
+      ])
     }
     finally {
       store.close()
@@ -384,10 +471,21 @@ describe('routines of a repository with no Repository mapping', () => {
     try {
       await seedQueuedRun(store)
 
-      const plan = planRoutineRuns({ repositories: [repositoryMapping({ enabled: false })], now: at('2026-08-28T07:30:00.000Z'), store })
+      const plan = planRoutineRuns({
+        repositories: [
+          repositoryMapping({ enabled: false }),
+        ],
+        now: at('2026-08-28T07:30:00.000Z'),
+        store,
+      })
 
       expect(plan.opened).toEqual([])
-      expect(plan.unmapped).toEqual([{ repository: 'harlan-zw/example', names: ['sentry-checkin'] }])
+      expect(plan.unmapped).toEqual([
+        {
+          repository: 'harlan-zw/example',
+          names: ['sentry-checkin'],
+        },
+      ])
     }
     finally {
       store.close()
@@ -400,19 +498,31 @@ describe('routines of a repository with no Repository mapping', () => {
       await seedQueuedRun(store)
 
       const outcome = retireUnmappedRoutines({
-        repositories: [repositoryMapping({ github: 'harlan-zw/example.com' })],
+        repositories: [
+          repositoryMapping({ github: 'harlan-zw/example.com' }),
+        ],
         unresolved: [],
         now: at('2026-08-28T00:00:00.000Z'),
         store,
       })
 
       expect(outcome).toEqual({
-        retired: [{ repository: 'harlan-zw/example', names: ['sentry-checkin'] }],
+        retired: [
+          {
+            repository: 'harlan-zw/example',
+            names: ['sentry-checkin'],
+          },
+        ],
         deferred: [],
       })
       expect(store.listRoutines()).toEqual([])
       const runs = store.listRoutineRuns('harlan-zw/example:sentry-checkin')
-      expect(runs.map(run => run.state)).toEqual([{ _tag: 'Superseded', reason: expect.stringContaining('Repository mapping') }])
+      expect(runs.map(run => run.state)).toEqual([
+        {
+          _tag: 'Superseded',
+          reason: expect.stringContaining('Repository mapping'),
+        },
+      ])
     }
     finally {
       store.close()
@@ -433,7 +543,12 @@ describe('routines of a repository with no Repository mapping', () => {
 
       expect(outcome).toEqual({
         retired: [],
-        deferred: [{ repository: 'harlan-zw/example', names: ['sentry-checkin'] }],
+        deferred: [
+          {
+            repository: 'harlan-zw/example',
+            names: ['sentry-checkin'],
+          },
+        ],
       })
       expect(store.listRoutines().map(routine => routine.name)).toEqual(['sentry-checkin'])
       const runs = store.listRoutineRuns('harlan-zw/example:sentry-checkin')
@@ -450,7 +565,9 @@ describe('routines of a repository with no Repository mapping', () => {
       await seedQueuedRun(store)
 
       const outcome = retireUnmappedRoutines({
-        repositories: [repositoryMapping({ github: 'Harlan-ZW/Example' })],
+        repositories: [
+          repositoryMapping({ github: 'Harlan-ZW/Example' }),
+        ],
         unresolved: [],
         now: at('2026-08-28T00:00:00.000Z'),
         store,

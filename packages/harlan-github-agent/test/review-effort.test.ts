@@ -4,48 +4,72 @@ import { describe, expect, it } from 'vitest'
 import { applyReviewReasoningEffortBand, DEFAULT_REVIEW_REASONING_EFFORT_POLICY, reviewReasoningEffortBand } from '../src/review-effort.ts'
 
 function file(path: string, additions = 1, deletions = 0): PullRequestFile {
-  return { path, status: 'modified', additions, deletions, previousFilename: null }
+  return {
+    path,
+    status: 'modified',
+    additions,
+    deletions,
+    previousFilename: null,
+  }
 }
 
 describe('review reasoning effort band', () => {
   it('reviews a small, ordinary change at low', () => {
-    const band = reviewReasoningEffortBand([file('src/text.ts', 8, 2), file('test/text.test.ts', 12)])
+    const band = reviewReasoningEffortBand([
+      file('src/text.ts', 8, 2),
+      file('test/text.test.ts', 12),
+    ])
     expect(band.effort).toBe('low')
   })
 
   it('reviews a change an agent reads as instructions at high', () => {
-    const band = reviewReasoningEffortBand([file('AGENTS.md', 3)])
+    const band = reviewReasoningEffortBand([
+      file('AGENTS.md', 3),
+    ])
     expect(band.effort).toBe('high')
     expect(band.reason).toContain('AGENTS.md')
   })
 
   it('reviews the glossary at high, because an agent reads it before it acts', () => {
-    const band = reviewReasoningEffortBand([file('GLOSSARY.md', 3)])
+    const band = reviewReasoningEffortBand([
+      file('GLOSSARY.md', 3),
+    ])
     expect(band.effort).toBe('high')
     expect(band.reason).toContain('GLOSSARY.md')
   })
 
   it('reviews the agent-context directory at high, because an agent reads it before it acts', () => {
-    const band = reviewReasoningEffortBand([file('agent-context/context.md', 3)])
+    const band = reviewReasoningEffortBand([
+      file('agent-context/context.md', 3),
+    ])
     expect(band.effort).toBe('high')
     expect(band.reason).toContain('agent-context/context.md')
   })
 
   it('reviews a sensitive path for this repository at high, whatever its size', () => {
     const band = reviewReasoningEffortBand(
-      [file('server/auth.ts', 2)],
-      { ...DEFAULT_REVIEW_REASONING_EFFORT_POLICY, sensitivePaths: ['server/**'] },
+      [
+        file('server/auth.ts', 2),
+      ],
+      {
+        ...DEFAULT_REVIEW_REASONING_EFFORT_POLICY,
+        sensitivePaths: ['server/**'],
+      },
     )
     expect(band.effort).toBe('high')
   })
 
   it('reviews a wide change at high', () => {
-    const band = reviewReasoningEffortBand([file('src/app.ts', 700, 40)])
+    const band = reviewReasoningEffortBand([
+      file('src/app.ts', 700, 40),
+    ])
     expect(band.effort).toBe('high')
   })
 
   it('reviews a middling change at medium', () => {
-    const band = reviewReasoningEffortBand([file('src/app.ts', 150, 20)])
+    const band = reviewReasoningEffortBand([
+      file('src/app.ts', 150, 20),
+    ])
     expect(band.effort).toBe('medium')
   })
 

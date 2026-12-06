@@ -18,7 +18,10 @@ interface ServerRead { url: string, password: string, workspace: string, signal:
 
 /** MCP discovery is asynchronous. Admit Review only after its isolated server connects. */
 export async function waitOpencodeReviewTools(input: ServerRead): Promise<Result<void, string>> {
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
+  const signal = AbortSignal.any([
+    input.signal,
+    AbortSignal.timeout(15_000),
+  ])
   return (async (): Promise<Result<void, string>> => {
     while (!signal.aborted) {
       const result = await readOpencodeJson({ ...input, signal, path: `/api/mcp?location[directory]=${encodeURIComponent(input.workspace)}` })
@@ -43,11 +46,18 @@ export async function waitOpencodeReviewTools(input: ServerRead): Promise<Result
 }
 
 async function readOpencodeJson(input: ServerRead & { path: string, method?: string, body?: string }): Promise<Result<unknown, string>> {
-  const signal = AbortSignal.any([input.signal, AbortSignal.timeout(15_000)])
+  const signal = AbortSignal.any([
+    input.signal,
+    AbortSignal.timeout(15_000),
+  ])
   return (async (): Promise<Result<unknown, string>> => {
     const response = await (input.fetch ?? fetch)(`${input.url}${input.path}`, {
-      ...(input.method === undefined ? {} : { method: input.method }),
-      ...(input.body === undefined ? {} : { body: input.body }),
+      ...(input.method === undefined
+        ? {}
+        : { method: input.method }),
+      ...(input.body === undefined
+        ? {}
+        : { body: input.body }),
       headers: { 'authorization': `Basic ${Buffer.from(`opencode:${input.password}`).toString('base64')}`, 'content-type': 'application/json' },
       signal,
       redirect: 'error',
@@ -93,7 +103,9 @@ export async function readOpencodeMessages(input: ServerRead & { sessionId: stri
   let cursor: string | undefined
   let bytes = 0
   while (true) {
-    const query = cursor === undefined ? 'order=asc' : `cursor=${encodeURIComponent(cursor)}`
+    const query = cursor === undefined
+      ? 'order=asc'
+      : `cursor=${encodeURIComponent(cursor)}`
     const page = await readOpencodeJson({ ...input, path: `/api/session/${encodeURIComponent(input.sessionId)}/message?limit=200&${query}` })
     if (page._tag === 'Err')
       return page
@@ -104,8 +116,12 @@ export async function readOpencodeMessages(input: ServerRead & { sessionId: stri
     if (bytes > maximumBytes || data.length > maximumMessages)
       return err('The OpenCode result exceeded its message limits.')
     const next = page.value.cursor.next
-    if (next == null)
-      return ok({ data, cursor: { next: null } })
+    if (next == null) {
+      return ok({
+        data,
+        cursor: { next: null },
+      })
+    }
     if (typeof next !== 'string' || next === '' || cursors.has(next) || page.value.data.length === 0)
       return err('The OpenCode result returned an invalid message cursor.')
     cursors.add(next)
@@ -119,10 +135,25 @@ export async function createOpencodeSession(input: ServerRead & { reviewTools?: 
     ? [
         ...['question', 'plan_enter', 'plan_exit'].map(action => ({ action, resource: '*', effect: 'deny' })),
         // The controller assigns this directory. An unattended session cannot answer a permission prompt.
-        ...(input.stateDirectory === undefined ? [] : [{ action: 'external_directory', resource: `${input.stateDirectory}/*`, effect: 'allow' }]),
+        ...(input.stateDirectory === undefined
+          ? []
+          : [
+              { action: 'external_directory', resource: `${input.stateDirectory}/*`, effect: 'allow' },
+            ]),
       ]
-    : [{ action: '*', resource: '*', effect: 'deny' }, ...input.reviewTools.map(action => ({ action, resource: '*', effect: 'allow' }))]
-  const result = await readOpencodeJson({ ...input, path: '/api/session', method: 'POST', body: JSON.stringify({ location: { directory: input.workspace }, permissions }) })
+    : [
+        { action: '*', resource: '*', effect: 'deny' },
+        ...input.reviewTools.map(action => ({ action, resource: '*', effect: 'allow' })),
+      ]
+  const result = await readOpencodeJson({
+    ...input,
+    path: '/api/session',
+    method: 'POST',
+    body: JSON.stringify({
+      location: { directory: input.workspace },
+      permissions,
+    }),
+  })
   if (result._tag === 'Err')
     return result
   if (!record(result.value) || !record(result.value.data) || typeof result.value.data.id !== 'string' || !/^ses_[a-z\d]+$/i.test(result.value.data.id))
@@ -132,7 +163,15 @@ export async function createOpencodeSession(input: ServerRead & { reviewTools?: 
 
 /** Stable content identity shared by the stream and persisted message recovery. */
 export function opencodeDeliveryKey(type: string, part: Record<string, unknown>): string {
-  return JSON.stringify([part.messageID, type, type === 'tool_use' ? part.id : type === 'step_finish' ? '' : part.text])
+  return JSON.stringify([
+    part.messageID,
+    type,
+    type === 'tool_use'
+      ? part.id
+      : type === 'step_finish'
+        ? ''
+        : part.text,
+  ])
 }
 
 /** Recover only this fresh session's single user turn, including every completed assistant step. */
@@ -172,7 +211,12 @@ export function recoverOpencodeResult(value: unknown, sessionId: string, message
     parts += message.content.length
     if (parts > maximumParts)
       return err('The OpenCode result exceeded its part limit.')
-    assistants.push({ ...message, id: message.id, content: message.content, time: message.time })
+    assistants.push({
+      ...message,
+      id: message.id,
+      content: message.content,
+      time: message.time,
+    })
   }
   if (users !== 1 || assistants.length === 0 || (messageId !== undefined && !assistants.some(message => message.id === messageId)))
     return err('The OpenCode result does not contain its parent user message.')
@@ -209,7 +253,19 @@ export function recoverOpencodeResult(value: unknown, sessionId: string, message
         const output = Array.isArray(state.content)
           ? state.content.filter(part => record(part) && part.type === 'text').map(part => part.text).join('\n')
           : ''
-        append('tool_use', { ...identity, id: item.id, type: 'tool', tool: item.name, state: { ...state, output, error: record(state.error) ? state.error.message : undefined } })
+        append('tool_use', {
+          ...identity,
+          id: item.id,
+          type: 'tool',
+          tool: item.name,
+          state: {
+            ...state,
+            output,
+            error: record(state.error)
+              ? state.error.message
+              : undefined,
+          },
+        })
       }
       else {
         return err('The OpenCode result contains unknown content.')
@@ -217,11 +273,22 @@ export function recoverOpencodeResult(value: unknown, sessionId: string, message
     }
     const tokens = message.tokens
     if (!record(tokens) || !record(tokens.cache)
-      || [tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write]
+      || [
+        tokens.input,
+        tokens.output,
+        tokens.reasoning,
+        tokens.cache.read,
+        tokens.cache.write,
+      ]
         .some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
       return err('The OpenCode result contains invalid token usage.')
     }
-    append('step_finish', { ...identity, type: 'step-finish', reason: message.finish, tokens })
+    append('step_finish', {
+      ...identity,
+      type: 'step-finish',
+      reason: message.finish,
+      tokens,
+    })
   }
   return ok(lines)
 }

@@ -31,12 +31,22 @@ export async function serveReviewProof(socketPath: string, run: (input: unknown)
       response.writeHead(400).end('The proof request must contain JSON.')
       return
     }
-    const result = await run(input).catch((error: unknown) => ({ _tag: 'TransportFailed', reason: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500) }))
+    const result = await run(input).catch((error: unknown) => ({
+      _tag: 'TransportFailed',
+      reason: redactSecrets(error instanceof Error
+        ? error.message
+        : String(error)).slice(0, 500),
+    }))
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(result))
   }
   const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, (request, response) => {
     void handle(request, response).catch((error: unknown) => {
-      response.writeHead(500).end(JSON.stringify({ _tag: 'TransportFailed', reason: redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500) }))
+      response.writeHead(500).end(JSON.stringify({
+        _tag: 'TransportFailed',
+        reason: redactSecrets(error instanceof Error
+          ? error.message
+          : String(error)).slice(0, 500),
+      }))
     })
   })
   // Malformed or disconnected clients have no proof effect. Close their connection.
@@ -48,12 +58,22 @@ export async function serveReviewProof(socketPath: string, run: (input: unknown)
       resolve()
     })
   })
-  return { close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) }
+  return {
+    close: () => new Promise<void>((resolve, reject) => server.close(error => error
+      ? reject(error)
+      : resolve())),
+  }
 }
 
 export function requestReviewProof(socketPath: string, input: unknown): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const client = request({ socketPath, path: '/proof', method: 'POST', headers: { 'content-type': 'application/json' }, timeout: 45_000 }, (response) => {
+    const client = request({
+      socketPath,
+      path: '/proof',
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      timeout: 45_000,
+    }, (response) => {
       let body = ''
       response.setEncoding('utf8')
       response.on('data', (chunk: string) => {

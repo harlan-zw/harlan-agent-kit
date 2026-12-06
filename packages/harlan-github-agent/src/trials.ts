@@ -116,8 +116,20 @@ export const TRIALS: readonly Trial[] = [
     onMiss: { _tag: 'Kill' },
     measure: {
       _tag: 'CheckinWhenChanged',
-      whenChangedRepositories: ['harlan-zw/nuxtseo.com', 'harlan-zw/zhead.dev', 'harlan-zw/requestindexing.com', 'harlan-zw/unhead.unjs.io', 'harlan-zw/mdream.dev'],
-      everyRunRepositories: ['harlan-zw/gscdump.com', 'harlan-zw/harlanzw.com', 'harlan-zw/skilld.dev', 'harlan-zw/unlighthouse.dev', 'harlan-zw/scripts.nuxt.com'],
+      whenChangedRepositories: [
+        'harlan-zw/nuxtseo.com',
+        'harlan-zw/zhead.dev',
+        'harlan-zw/requestindexing.com',
+        'harlan-zw/unhead.unjs.io',
+        'harlan-zw/mdream.dev',
+      ],
+      everyRunRepositories: [
+        'harlan-zw/gscdump.com',
+        'harlan-zw/harlanzw.com',
+        'harlan-zw/skilld.dev',
+        'harlan-zw/unlighthouse.dev',
+        'harlan-zw/scripts.nuxt.com',
+      ],
       priorDays: 14,
     },
   },
@@ -138,7 +150,13 @@ export const TRIALS: readonly Trial[] = [
     killRule: 'A real defect is routed DISCUSSION at confidence 0.9 or above.',
     before: '172 Agent triage runs in the 30 days to 17 November, with no route.',
     onMiss: { _tag: 'Kill' },
-    measure: { _tag: 'DiscussionRouteShadow', labelSample: 10, killConfidence: 0.9, minimumTriageShare: 0.1, listLimit: 25 },
+    measure: {
+      _tag: 'DiscussionRouteShadow',
+      labelSample: 10,
+      killConfidence: 0.9,
+      minimumTriageShare: 0.1,
+      listLimit: 25,
+    },
   },
   {
     _tag: 'Measured',
@@ -167,7 +185,12 @@ export const TRIALS: readonly Trial[] = [
     measure: {
       _tag: 'ReadyWait',
       overdueDays: 3,
-      baseline: { measuredAt: '2026-11-17T21:34:50.000Z', ready: 33, overdue: 9, oldestDays: 50 },
+      baseline: {
+        measuredAt: '2026-11-17T21:34:50.000Z',
+        ready: 33,
+        overdue: 9,
+        oldestDays: 50,
+      },
       minimumDrop: 0.5,
       readCheckWeek: 2,
     },

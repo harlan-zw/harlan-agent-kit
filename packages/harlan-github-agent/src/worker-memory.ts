@@ -30,12 +30,30 @@ export function createWorkerMemoryLimiter(dependencies: WorkerMemoryDependencies
       if (pending === undefined) {
         const unit = `hrlagent${key}${dependencies.newId().replaceAll('-', '')}.slice`
         pending = (async () => {
-          await dependencies.execute(['--user', 'set-property', '--runtime', unit, `MemoryMax=${Math.floor(input.memoryGiB * 1024 ** 3)}`, 'MemorySwapMax=0'])
+          await dependencies.execute([
+            '--user',
+            'set-property',
+            '--runtime',
+            unit,
+            `MemoryMax=${Math.floor(input.memoryGiB * 1024 ** 3)}`,
+            'MemorySwapMax=0',
+          ])
           await dependencies.execute(['--user', 'start', unit])
-          const { stdout } = await dependencies.execute(['--user', 'show', unit, '--property=ControlGroup', '--value'])
+          const { stdout } = await dependencies.execute([
+            '--user',
+            'show',
+            unit,
+            '--property=ControlGroup',
+            '--value',
+          ])
           if (!stdout.trim().startsWith('/user.slice/'))
             throw new Error('The Agent Task memory group is missing.')
-          return { references: 0, memoryGiB: input.memoryGiB, events: `/sys/fs/cgroup${stdout.trim()}/memory.events`, unit }
+          return {
+            references: 0,
+            memoryGiB: input.memoryGiB,
+            events: `/sys/fs/cgroup${stdout.trim()}/memory.events`,
+            unit,
+          }
         })().catch(async (error: unknown) => {
           await dependencies.execute(['--user', 'stop', unit])
           await dependencies.execute(['--user', 'revert', unit])
@@ -71,7 +89,16 @@ export function createWorkerMemoryLimiter(dependencies: WorkerMemoryDependencies
     }
     return {
       binary: '/usr/bin/systemd-run',
-      args: ['--user', '--scope', '--quiet', `--slice=${reservation.unit}`, `--unit=harlan-worker-${dependencies.newId()}`, '--property=OOMPolicy=kill', input.binary, ...input.args],
+      args: [
+        '--user',
+        '--scope',
+        '--quiet',
+        `--slice=${reservation.unit}`,
+        `--unit=harlan-worker-${dependencies.newId()}`,
+        '--property=OOMPolicy=kill',
+        input.binary,
+        ...input.args,
+      ],
       memoryExceeded,
       release(): Promise<void> {
         releasePromise ??= (async () => {

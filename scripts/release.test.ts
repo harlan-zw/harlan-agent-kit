@@ -22,7 +22,11 @@ function fixture() {
     mkdirSync(join(cwd, dir), { recursive: true })
   for (const dir of ['.claude-plugin', '.codex-plugin'])
     writeFileSync(join(cwd, 'harlan-agent-kit', dir, 'plugin.json'), JSON.stringify({ version: '1.0.0' }))
-  writeFileSync(join(cwd, '.claude-plugin/marketplace.json'), JSON.stringify({ plugins: [{ version: '1.0.0' }] }))
+  writeFileSync(join(cwd, '.claude-plugin/marketplace.json'), JSON.stringify({
+    plugins: [
+      { version: '1.0.0' },
+    ],
+  }))
   git('add', '.')
   git('commit', '--quiet', '-m', 'chore: initial release')
   const commit = (message: string) => git('commit', '--quiet', '--allow-empty', '-m', message)
@@ -117,7 +121,12 @@ it('prints the preview before releasing and pushes the new version to a local re
   expect(result.stdout).toContain('feat (1)')
   expect(result.stdout.indexOf('feat (1)')).toBeLessThan(result.stdout.indexOf('Bumping'))
   expect(result.stdout).toContain('Released v1.1.0')
-  const manifest = execFileSync('git', ['--git-dir', remote, 'show', 'v1.1.0:harlan-agent-kit/.claude-plugin/plugin.json'], { encoding: 'utf8' })
+  const manifest = execFileSync('git', [
+    '--git-dir',
+    remote,
+    'show',
+    'v1.1.0:harlan-agent-kit/.claude-plugin/plugin.json',
+  ], { encoding: 'utf8' })
   expect(JSON.parse(manifest).version).toBe('1.1.0')
   expect(git('status', '--porcelain')).toBe('')
 })

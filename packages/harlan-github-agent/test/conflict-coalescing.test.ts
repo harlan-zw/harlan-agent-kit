@@ -13,12 +13,19 @@ const at = (seconds: number) => new Date(Date.parse('2026-10-07T00:00:00.000Z') 
 function setup(path = ':memory:') {
   const store = openJournalStore(path)
   stores.push(store)
-  store.syncRepositories([repositoryMapping({ pullRequestReview: false })], at(0))
+  store.syncRepositories([
+    repositoryMapping({ pullRequestReview: false }),
+  ], at(0))
   return store
 }
 
 function observe(store: ReturnType<typeof openJournalStore>, seconds: number, overrides: Partial<GitHubPullRequestItem> = {}) {
-  return store.recordObservation({ externalId: `coalesce:${seconds}:${overrides.repository ?? 'default'}`, observedAt: at(seconds), source: 'poll', subject: pullRequestItem(overrides) })
+  return store.recordObservation({
+    externalId: `coalesce:${seconds}:${overrides.repository ?? 'default'}`,
+    observedAt: at(seconds),
+    source: 'poll',
+    subject: pullRequestItem(overrides),
+  })
 }
 
 const claim = (store: ReturnType<typeof openJournalStore>, seconds: number) => store.claimNextConflictTask('agent', at(seconds), 60_000)
@@ -44,7 +51,13 @@ describe('base movement conflict dispatch', () => {
     observe(store, 70, { baseSha: 'base3' })
     expect(claim(store, 130)).toBeNull()
     expect(claim(store, 190)?.pullRequest.baseSha).toBe('base3')
-    expect(store.heartbeatTask({ taskId: running!.id, workerId: running!.state.workerId, fence: running!.state.fence, at: at(191), leaseMilliseconds: 60_000 })).toBe(false)
+    expect(store.heartbeatTask({
+      taskId: running!.id,
+      workerId: running!.state.workerId,
+      fence: running!.state.fence,
+      at: at(191),
+      leaseMilliseconds: 60_000,
+    })).toBe(false)
   })
 
   it('retains the quiet deadline after the controller restarts', () => {
@@ -76,7 +89,9 @@ describe('base movement conflict dispatch', () => {
     const store = setup()
     observe(store, 0)
     observe(store, 10, { baseSha: 'base2' })
-    store.syncRepositories([repositoryMapping({ pullRequestReview: false, priority: 1 })], at(11))
+    store.syncRepositories([
+      repositoryMapping({ pullRequestReview: false, priority: 1 }),
+    ], at(11))
     expect(store.hasPriorityAgentTask(at(11))).toBe(false)
     expect(store.hasPriorityAgentTask(at(130))).toBe(true)
   })
@@ -120,7 +135,14 @@ describe('base movement conflict dispatch', () => {
     observe(store, 0)
     const task = claim(store, 0)!
     const reason = 'Duplicate ADR-0023 fails validation.'
-    expect(store.needsAttentionTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: at(1), reason, evidence: 'local fixture' })).toBe(true)
+    expect(store.needsAttentionTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: at(1),
+      reason,
+      evidence: 'local fixture',
+    })).toBe(true)
 
     observe(store, 10, { baseSha: 'base2', mergeState: 'unknown' })
     observe(store, 20, { baseSha: 'base2' })
@@ -128,9 +150,16 @@ describe('base movement conflict dispatch', () => {
 
     expect(claim(store, 400)).toBeNull()
     const snapshot = store.getDashboardSnapshot(at(400))
-    expect(snapshot.queue.map(entry => entry.state)).toEqual([{ _tag: 'ActionRequired', reason, work: 'conflict_resolution' }])
+    expect(snapshot.queue.map(entry => entry.state)).toEqual([
+      { _tag: 'ActionRequired', reason, work: 'conflict_resolution' },
+    ])
     expect(snapshot.tasks.filter(value => value.kind === 'resolve_conflict').map(value => [value.id, value.state]))
-      .toEqual([[task.id, { _tag: 'ActionRequired', reason }]])
+      .toEqual([
+        [
+          task.id,
+          { _tag: 'ActionRequired', reason },
+        ],
+      ])
 
     observe(store, 401, { baseSha: 'base3', headSha: 'new-head' })
     expect(claim(store, 401)?.pullRequest.headSha).toBe('new-head')
@@ -140,7 +169,14 @@ describe('base movement conflict dispatch', () => {
     const store = setup()
     observe(store, 0)
     const task = claim(store, 0)!
-    expect(store.needsAttentionTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: at(1), reason: 'Verification failed.', evidence: 'local fixture' })).toBe(true)
+    expect(store.needsAttentionTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: at(1),
+      reason: 'Verification failed.',
+      evidence: 'local fixture',
+    })).toBe(true)
 
     observe(store, 10, { draft: true })
     observe(store, 20)
@@ -153,7 +189,10 @@ describe('base movement conflict dispatch', () => {
     observe(store, 0)
     observe(store, 10, { baseSha: 'base2' })
     const task = store.getDashboardSnapshot(at(11)).tasks.find(task => task.kind === 'resolve_conflict' && task.state._tag === 'Queued')!
-    expect(store.cancelTask({ taskId: task.id, at: at(11) })._tag).toBe('Cancelled')
+    expect(store.cancelTask({
+      taskId: task.id,
+      at: at(11),
+    })._tag).toBe('Cancelled')
     observe(store, 12, { baseSha: 'base2' })
     expect(claim(store, 200)).toBeNull()
     observe(store, 201, { baseSha: 'base3', headSha: 'new-head' })

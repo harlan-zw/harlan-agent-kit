@@ -47,7 +47,9 @@ const items = computed<DropdownMenuItem[][]>(() => {
                 label: paused.value ? 'Resume' : 'Pause',
                 icon: paused.value ? 'i-octicon-play-16' : 'i-octicon-stop-16',
                 disabled: controlPending.value || controlsUnavailable.value,
-                onSelect: () => paused.value ? setAgentControl('resume') : emit('pause'),
+                onSelect: () => paused.value
+                  ? setAgentControl('resume')
+                  : emit('pause'),
               },
             ],
       ]
@@ -76,18 +78,24 @@ const items = computed<DropdownMenuItem[][]>(() => {
         ],
     [
       ...(notifications.supported.value
-        ? [{
-            label: 'Notifications',
-            description: 'When something needs you.',
-            icon: 'i-octicon-bell-16',
-            type: 'checkbox' as const,
-            checked: notifications.enabled.value,
-            onUpdateChecked: () => toggleNotifications(),
-          }]
+        ? [
+            {
+              label: 'Notifications',
+              description: 'When something needs you.',
+              icon: 'i-octicon-bell-16',
+              type: 'checkbox' as const,
+              checked: notifications.enabled.value,
+              onUpdateChecked: () => toggleNotifications(),
+            },
+          ]
         : []),
       {
         label: 'Theme',
-        icon: colorMode.preference === 'dark' ? 'i-octicon-moon-16' : colorMode.preference === 'light' ? 'i-octicon-sun-16' : 'i-octicon-device-desktop-16',
+        icon: colorMode.preference === 'dark'
+          ? 'i-octicon-moon-16'
+          : colorMode.preference === 'light'
+            ? 'i-octicon-sun-16'
+            : 'i-octicon-device-desktop-16',
         children: themes.map(theme => ({
           label: theme.label,
           icon: theme.icon,
@@ -114,7 +122,9 @@ const items = computed<DropdownMenuItem[][]>(() => {
       ? []
       : [
           {
-            label: restartActive.value && restart.value !== undefined ? restart.value.text : 'Restart after current work',
+            label: restartActive.value && restart.value !== undefined
+              ? restart.value.text
+              : 'Restart after current work',
             icon: 'i-octicon-sync-16',
             disabled: controlPending.value || controlsUnavailable.value || restart.value?._tag === 'Requested' || restart.value?._tag === 'Restarting',
             onSelect: () => requestRestart(),

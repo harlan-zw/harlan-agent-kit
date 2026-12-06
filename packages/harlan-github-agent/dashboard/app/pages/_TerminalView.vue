@@ -22,7 +22,9 @@ const canvas = useTemplateRef('canvas')
 const input = useTemplateRef('input')
 const phoneInput = useMediaQuery('(pointer: coarse)')
 const draft = defineModel<string>('draft', { default: '' })
-const submission = defineModel<TerminalSubmission>('submission', { default: () => ({ _tag: 'Editing' }) })
+const submission = defineModel<TerminalSubmission>('submission', {
+  default: () => ({ _tag: 'Editing' }),
+})
 const reading = defineModel<{ snapshot?: string, offset: number, top: number } | null>('reading', { default: null })
 const retainedSnapshot = defineModel<string | null>('retainedSnapshot', { default: null })
 submission.value = interruptTerminalSubmission(submission.value)
@@ -40,12 +42,48 @@ watch(() => session.id, () => {
   phoneKeysOpen.value = false
 })
 const phoneKeys = [
-  { key: 'ArrowUp', code: 'ArrowUp', shiftKey: false, label: '↑', ariaLabel: 'Arrow up' },
-  { key: 'ArrowLeft', code: 'ArrowLeft', shiftKey: false, label: '←', ariaLabel: 'Arrow left' },
-  { key: 'ArrowDown', code: 'ArrowDown', shiftKey: false, label: '↓', ariaLabel: 'Arrow down' },
-  { key: 'ArrowRight', code: 'ArrowRight', shiftKey: false, label: '→', ariaLabel: 'Arrow right' },
-  { key: 'Tab', code: 'Tab', shiftKey: false, label: 'Tab', ariaLabel: 'Tab' },
-  { key: 'Tab', code: 'Tab', shiftKey: true, label: 'Shift+Tab', ariaLabel: 'Shift+Tab' },
+  {
+    key: 'ArrowUp',
+    code: 'ArrowUp',
+    shiftKey: false,
+    label: '↑',
+    ariaLabel: 'Arrow up',
+  },
+  {
+    key: 'ArrowLeft',
+    code: 'ArrowLeft',
+    shiftKey: false,
+    label: '←',
+    ariaLabel: 'Arrow left',
+  },
+  {
+    key: 'ArrowDown',
+    code: 'ArrowDown',
+    shiftKey: false,
+    label: '↓',
+    ariaLabel: 'Arrow down',
+  },
+  {
+    key: 'ArrowRight',
+    code: 'ArrowRight',
+    shiftKey: false,
+    label: '→',
+    ariaLabel: 'Arrow right',
+  },
+  {
+    key: 'Tab',
+    code: 'Tab',
+    shiftKey: false,
+    label: 'Tab',
+    ariaLabel: 'Tab',
+  },
+  {
+    key: 'Tab',
+    code: 'Tab',
+    shiftKey: true,
+    label: 'Shift+Tab',
+    ariaLabel: 'Shift+Tab',
+  },
 ]
 const phoneArrowKeys = computed(() => phoneKeys.filter(item => item.key.startsWith('Arrow')))
 const phoneModifierKeys = computed(() => phoneKeys.filter(item => !item.key.startsWith('Arrow')))
@@ -55,7 +93,13 @@ const phoneArrowPlacement: Record<string, string> = {
   ArrowDown: 'col-start-2 row-start-2',
   ArrowRight: 'col-start-3 row-start-2',
 }
-const submissionCopy = computed(() => sendPending.value ? 'Sending…' : submission.value._tag === 'Acknowledged' ? 'Sent to terminal' : submission.value._tag === 'Pasted' ? 'Text pasted. Press Enter to submit.' : '')
+const submissionCopy = computed(() => sendPending.value
+  ? 'Sending…'
+  : submission.value._tag === 'Acknowledged'
+    ? 'Sent to terminal'
+    : submission.value._tag === 'Pasted'
+      ? 'Text pasted. Press Enter to submit.'
+      : '')
 const deliveryTimeout = useTimeoutFn(() => {
   submission.value = interruptTerminalSubmission(submission.value)
 }, 10000, { immediate: false })
@@ -90,14 +134,24 @@ const earlierRequest = computed(() => terminalEarlierRequest({
 const writable = computed(() => connected.value && ['Starting', 'Running'].includes(processState.value) && !deliveryBlocked.value && writer.value?.viewId === viewId)
 const canAcquireWriter = computed(() => connected.value && ['Starting', 'Running'].includes(processState.value) && !writable.value && writer.value === null)
 const connectionCopy = computed(() => processState.value === 'Exited'
-  ? processExit.value?.signal ? `Agent stopped by signal ${processExit.value.signal}.` : processExit.value?.code === 0 ? 'Session ended.' : processExit.value?.code !== undefined ? `Agent exited with code ${processExit.value.code}.` : 'Agent session exited.'
+  ? processExit.value?.signal
+    ? `Agent stopped by signal ${processExit.value.signal}.`
+    : processExit.value?.code === 0
+      ? 'Session ended.'
+      : processExit.value?.code !== undefined
+        ? `Agent exited with code ${processExit.value.code}.`
+        : 'Agent session exited.'
   : processState.value === 'Interrupted'
     ? 'Agent session interrupted.'
     : processState.value === 'Stopping'
       ? 'Stopping Agent.'
       : processState.value === 'Unknown'
         ? terminalFailureCopy.OwnershipUnknown
-        : !online.value ? 'Offline. Your draft is saved.' : connected.value ? (writable.value ? 'Terminal connected' : 'Read-only viewer') : 'Reconnecting to the terminal.')
+        : !online.value
+            ? 'Offline. Your draft is saved.'
+            : connected.value
+              ? (writable.value ? 'Terminal connected' : 'Read-only viewer')
+              : 'Reconnecting to the terminal.')
 let renderer: CanvasRenderer | undefined
 let socket: WebSocket | undefined
 let disposed = false
@@ -128,7 +182,9 @@ const textLines = computed(() => {
   if (history.value)
     return history.value.lines.join('\n')
   const source = screen.value
-  return source?.lines.map((line, row) => line.map((cell, col) => cell.width === 0 ? '' : source.graphemes[row]?.[col] || String.fromCodePoint(cell.codepoint || 32)).join('')).join('\n') ?? ''
+  return source?.lines.map((line, row) => line.map((cell, col) => cell.width === 0
+    ? ''
+    : source.graphemes[row]?.[col] || String.fromCodePoint(cell.codepoint || 32)).join('')).join('\n') ?? ''
 })
 const historyLineHeight = 20
 const selectionStyle = { fontFamily: 'JetBrains Mono, monospace', fontSize: '14px', lineHeight: `${historyLineHeight}px` }
@@ -140,17 +196,52 @@ const copyAcknowledgementTimeout = useTimeoutFn(() => {
 }, 1800, { immediate: false })
 const selectedTerminalText = computed(() => {
   const selected = selection.text.value
-  const currentSelection = typeof window === 'undefined' ? null : window.getSelection()
+  const currentSelection = typeof window === 'undefined'
+    ? null
+    : window.getSelection()
   if (!selected || !currentSelection || !container.value || !currentSelection.anchorNode || !currentSelection.focusNode)
     return ''
-  return container.value.contains(currentSelection.anchorNode) && container.value.contains(currentSelection.focusNode) ? selected : ''
+  return container.value.contains(currentSelection.anchorNode) && container.value.contains(currentSelection.focusNode)
+    ? selected
+    : ''
 })
 const hasCopyableOutput = computed(() => Boolean(selectedTerminalText.value || textLines.value))
 const copyLabel = computed(() => selectedTerminalText.value ? 'Copy selection' : 'Copy output')
 const terminalMenuItems = computed(() => [
-  ...(hasCopyableOutput.value ? [[{ label: copyLabel.value, icon: 'i-octicon-copy-16', class: 'min-h-11', onSelect: copyTerminalOutput }]] : []),
-  ...(history.value && canAcquireWriter.value ? [[{ label: 'Use terminal', class: 'min-h-11', onSelect: () => send({ type: 'AcquireWriter' }) }]] : []),
-  ...(writable.value ? [[{ label: 'Release terminal', class: 'min-h-11', onSelect: () => send({ type: 'ReleaseWriter' }) }]] : []),
+  ...(hasCopyableOutput.value
+    ? [
+        [
+          {
+            label: copyLabel.value,
+            icon: 'i-octicon-copy-16',
+            class: 'min-h-11',
+            onSelect: copyTerminalOutput,
+          },
+        ],
+      ]
+    : []),
+  ...(history.value && canAcquireWriter.value
+    ? [
+        [
+          {
+            label: 'Use terminal',
+            class: 'min-h-11',
+            onSelect: () => send({ type: 'AcquireWriter' }),
+          },
+        ],
+      ]
+    : []),
+  ...(writable.value
+    ? [
+        [
+          {
+            label: 'Release terminal',
+            class: 'min-h-11',
+            onSelect: () => send({ type: 'ReleaseWriter' }),
+          },
+        ],
+      ]
+    : []),
 ])
 useIntervalFn(() => {
   if (writable.value && writer.value)
@@ -199,7 +290,9 @@ function submitPhone(enter: TerminalInput, state = submission.value) {
   const pasted = state._tag === 'Pasted'
   const text = pasted ? state.text : draft.value
   const lease = writer.value.lease
-  const result = transmitTracked(text && !pasted ? { type: 'Paste', text } : enter)
+  const result = transmitTracked(text && !pasted
+    ? { type: 'Paste', text }
+    : enter)
   const next = beginTerminalSubmission(text, enter, lease, result, pasted)
   submission.value = next
   if (next._tag === 'Pending')
@@ -257,9 +350,21 @@ function earlier() {
 
 function showHistory(page: NonNullable<typeof history.value>) {
   const prior = history.value
-  const added = prior && page.snapshot === prior.snapshot && page.offset < prior.offset && page.offset + page.lines.length >= prior.offset ? prior.offset - page.offset : 0
-  const top = added ? (container.value?.scrollTop ?? 0) + added * historyLineHeight : reading.value?.top
-  history.value = added && prior ? { ...page, lines: [...page.lines.slice(0, added), ...prior.lines] } : page
+  const added = prior && page.snapshot === prior.snapshot && page.offset < prior.offset && page.offset + page.lines.length >= prior.offset
+    ? prior.offset - page.offset
+    : 0
+  const top = added
+    ? (container.value?.scrollTop ?? 0) + added * historyLineHeight
+    : reading.value?.top
+  history.value = added && prior
+    ? {
+        ...page,
+        lines: [
+          ...page.lines.slice(0, added),
+          ...prior.lines,
+        ],
+      }
+    : page
   retainedSnapshot.value = terminalHistoryAfterPage({ reading: reading.value, retainedSnapshot: retainedSnapshot.value }, page.snapshot).retainedSnapshot
   void nextTick(() => {
     if (container.value) {
@@ -277,7 +382,10 @@ async function refreshHistory() {
 
 function rememberScroll() {
   if (history.value && container.value) {
-    reading.value = { ...terminalReadingPosition(history.value.offset, container.value.scrollTop, historyLineHeight), snapshot: history.value.snapshot }
+    reading.value = {
+      ...terminalReadingPosition(history.value.offset, container.value.scrollTop, historyLineHeight),
+      snapshot: history.value.snapshot,
+    }
     if (container.value.scrollTop < 40 && history.value.offset > 0 && !historyRequest)
       earlier()
   }
@@ -339,18 +447,28 @@ function connect() {
   viewId = crypto.randomUUID()
   channel = createTerminalInputChannel({ send, viewId })
   const url = new URL(`/api/terminal/sessions/${encodeURIComponent(session.id)}/stream`, window.location.href)
-  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+  url.protocol = url.protocol === 'https:'
+    ? 'wss:'
+    : 'ws:'
   const next = new WebSocket(url)
   socket = next
   connectTimeout.start()
   next.onopen = () => {
-    if (socket === next)
-      send({ type: 'Attach', protocol: 1, viewId, generation: session.generation })
+    if (socket === next) {
+      send({
+        type: 'Attach',
+        protocol: 1,
+        viewId,
+        generation: session.generation,
+      })
+    }
   }
   next.onmessage = (event) => {
     if (socket !== next)
       return
-    const decoded = parseTerminalFrame(typeof event.data === 'string' ? event.data : '')
+    const decoded = parseTerminalFrame(typeof event.data === 'string'
+      ? event.data
+      : '')
     if (decoded._tag === 'Err') {
       failure.value = terminalFailureCopy[decoded.reason]
       invalidFrame = true
@@ -396,7 +514,9 @@ function connect() {
         next.close(1008, 'Terminal snapshot required')
         return
       }
-      render(result.value, message.type === 'Rows' ? new Set(message.rows.map(row => row.index)) : undefined)
+      render(result.value, message.type === 'Rows'
+        ? new Set(message.rows.map(row => row.index))
+        : undefined)
       if (reading.value && !history.value && !historyRequest)
         earlier()
     }
@@ -455,7 +575,13 @@ function connect() {
       historyLoading.value = false
       historyTimeout.stop()
       historyFailure.value = ''
-      showHistory({ total: message.total, offset: message.offset, lines: message.lines.map((line, row) => line.map((cell, col) => cell.width === 0 ? '' : message.graphemes[row]?.[col] || String.fromCodePoint(cell.codepoint || 32)).join('')) })
+      showHistory({
+        total: message.total,
+        offset: message.offset,
+        lines: message.lines.map((line, row) => line.map((cell, col) => cell.width === 0
+          ? ''
+          : message.graphemes[row]?.[col] || String.fromCodePoint(cell.codepoint || 32)).join('')),
+      })
     }
     else if (message.type === 'Failure') {
       failure.value = terminalFailureCopy[message.reason]
@@ -528,7 +654,16 @@ function wheel(event: WheelEvent) {
     event.preventDefault()
     const bounds = canvas.value.getBoundingClientRect()
     const metrics = renderer.getMetrics()
-    transmit({ type: 'Mouse', action: 'wheel', button: event.deltaY < 0 ? 64 : 65, col: Math.max(1, Math.min(screen.value.dimensions.cols, Math.floor((event.clientX - bounds.left) / metrics.width) + 1)), row: Math.max(1, Math.min(screen.value.dimensions.rows, Math.floor((event.clientY - bounds.top) / metrics.height) + 1)), mods: (event.shiftKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.ctrlKey ? 4 : 0) })
+    transmit({
+      type: 'Mouse',
+      action: 'wheel',
+      button: event.deltaY < 0
+        ? 64
+        : 65,
+      col: Math.max(1, Math.min(screen.value.dimensions.cols, Math.floor((event.clientX - bounds.left) / metrics.width) + 1)),
+      row: Math.max(1, Math.min(screen.value.dimensions.rows, Math.floor((event.clientY - bounds.top) / metrics.height) + 1)),
+      mods: (event.shiftKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.ctrlKey ? 4 : 0),
+    })
     return
   }
   if (event.deltaY < 0 && screen.value.scrollbackLength > 0) {
@@ -567,9 +702,28 @@ function mouse(event: MouseEvent, action: 'down' | 'up' | 'move') {
   const col = Math.max(1, Math.min(screen.value.dimensions.cols, Math.floor((event.clientX - bounds.left) / metrics.width) + 1))
   const row = Math.max(1, Math.min(screen.value.dimensions.rows, Math.floor((event.clientY - bounds.top) / metrics.height) + 1))
   const button = action === 'move'
-    ? event.buttons & 1 ? 0 : event.buttons & 4 ? 1 : event.buttons & 2 ? 2 : 3
-    : event.button === 0 ? 0 : event.button === 1 ? 1 : event.button === 2 ? 2 : 3
-  transmit({ type: 'Mouse', action, button, col, row, mods: (event.shiftKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.ctrlKey ? 4 : 0) })
+    ? event.buttons & 1
+      ? 0
+      : event.buttons & 4
+        ? 1
+        : event.buttons & 2
+          ? 2
+          : 3
+    : event.button === 0
+      ? 0
+      : event.button === 1
+        ? 1
+        : event.button === 2
+          ? 2
+          : 3
+  transmit({
+    type: 'Mouse',
+    action,
+    button,
+    col,
+    row,
+    mods: (event.shiftKey ? 1 : 0) | (event.altKey ? 2 : 0) | (event.ctrlKey ? 4 : 0),
+  })
 }
 
 useResizeObserver(container, resize)
@@ -632,14 +786,21 @@ async function start() {
   const keyboard = (navigator as Navigator & { keyboard?: { getLayoutMap: () => Promise<ReadonlyMap<string, string>> } }).keyboard
   if (keyboard) {
     keyboardLayout = await keyboard.getLayoutMap().catch((cause: unknown) => {
-      console.warn('Keyboard layout is unavailable. Terminal input uses browser key values.', cause instanceof Error ? cause.message : String(cause))
+      console.warn('Keyboard layout is unavailable. Terminal input uses browser key values.', cause instanceof Error
+        ? cause.message
+        : String(cause))
       return undefined
     })
   }
   await document.fonts.load('14px "JetBrains Mono"')
   if (disposed || !canvas.value)
     return
-  renderer = new CanvasRenderer(canvas.value, { fontFamily: 'JetBrains Mono, monospace', fontSize: 14, cursorBlink: false, theme: { background: terminalBackground.value, foreground: terminalForeground.value } })
+  renderer = new CanvasRenderer(canvas.value, {
+    fontFamily: 'JetBrains Mono, monospace',
+    fontSize: 14,
+    cursorBlink: false,
+    theme: { background: terminalBackground.value, foreground: terminalForeground.value },
+  })
   if (screen.value)
     render(screen.value)
   connect()

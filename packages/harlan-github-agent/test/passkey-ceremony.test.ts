@@ -5,7 +5,13 @@ afterEach(() => vi.useRealTimers())
 it('bounds a browser ceremony that never responds and aborts it', async () => {
   vi.useFakeTimers()
   const abortBrowser = vi.fn()
-  const operation = runPasskeyOperation({ prepare: async () => ({}), browser: () => new Promise(() => {}), verify: vi.fn(), abortBrowser, phase: vi.fn() })
+  const operation = runPasskeyOperation({
+    prepare: async () => ({}),
+    browser: () => new Promise(() => {}),
+    verify: vi.fn(),
+    abortBrowser,
+    phase: vi.fn(),
+  })
   await vi.advanceTimersByTimeAsync(120001)
   expect(await operation.result).toEqual({ _tag: 'TimedOut', phase: 'WaitingForBrowser' })
   expect(abortBrowser).toHaveBeenCalledOnce()
@@ -15,9 +21,15 @@ it('discards late browser completion after explicit cancellation before verifica
   const verify = vi.fn()
   const abortBrowser = vi.fn()
   const phases: unknown[] = []
-  const operation = runPasskeyOperation({ prepare: async () => ({}), browser: () => new Promise<string>((done) => {
-    resolve = done
-  }), verify, abortBrowser, phase: phase => phases.push(phase) })
+  const operation = runPasskeyOperation({
+    prepare: async () => ({}),
+    browser: () => new Promise<string>((done) => {
+      resolve = done
+    }),
+    verify,
+    abortBrowser,
+    phase: phase => phases.push(phase),
+  })
   await vi.waitFor(() => expect(phases).toContain('WaitingForBrowser'))
   operation.cancel()
   resolve('late-credential')
@@ -30,20 +42,26 @@ it.each(['Preparing', 'Verifying'] as const)('aborts HTTP at %s and ignores its 
   let resolve!: () => void
   let signal!: AbortSignal
   const phases: unknown[] = []
-  const operation = runPasskeyOperation({ prepare: async (request) => {
-    if (phase === 'Preparing') {
+  const operation = runPasskeyOperation({
+    prepare: async (request) => {
+      if (phase === 'Preparing') {
+        signal = request
+        await new Promise<void>((done) => {
+          resolve = done
+        })
+      }
+      return {}
+    },
+    browser: async () => ({}),
+    verify: async (_, request) => {
       signal = request
       await new Promise<void>((done) => {
         resolve = done
       })
-    }
-    return {}
-  }, browser: async () => ({}), verify: async (_, request) => {
-    signal = request
-    await new Promise<void>((done) => {
-      resolve = done
-    })
-  }, abortBrowser: vi.fn(), phase: phase => phases.push(phase) })
+    },
+    abortBrowser: vi.fn(),
+    phase: phase => phases.push(phase),
+  })
   await vi.waitFor(() => expect(phases).toContain(phase))
   operation.cancel()
   expect(signal.aborted).toBe(true)
@@ -56,10 +74,16 @@ it('bounds a stalled preparation request without opening a browser prompt', asyn
   vi.useFakeTimers()
   const browser = vi.fn()
   let signal!: AbortSignal
-  const operation = runPasskeyOperation({ prepare: (request) => {
-    signal = request
-    return new Promise(() => {})
-  }, browser, verify: vi.fn(), abortBrowser: vi.fn(), phase: vi.fn() })
+  const operation = runPasskeyOperation({
+    prepare: (request) => {
+      signal = request
+      return new Promise(() => {})
+    },
+    browser,
+    verify: vi.fn(),
+    abortBrowser: vi.fn(),
+    phase: vi.fn(),
+  })
   await vi.advanceTimersByTimeAsync(15001)
   expect(await operation.result).toEqual({ _tag: 'TimedOut', phase: 'Preparing' })
   expect(signal.aborted).toBe(true)
@@ -68,21 +92,38 @@ it('bounds a stalled preparation request without opening a browser prompt', asyn
 it('verifies only a completed browser response and clears the visible phase', async () => {
   const phases: unknown[] = []
   const verify = vi.fn(async (_credential: string, _signal: AbortSignal) => ({}))
-  const operation = runPasskeyOperation({ prepare: async () => 'options', browser: async options => `${options}-credential`, verify, abortBrowser: vi.fn(), phase: phase => phases.push(phase) })
+  const operation = runPasskeyOperation({
+    prepare: async () => 'options',
+    browser: async options => `${options}-credential`,
+    verify,
+    abortBrowser: vi.fn(),
+    phase: phase => phases.push(phase),
+  })
   expect(await operation.result).toEqual({ _tag: 'Ok', value: {} })
   expect(verify.mock.calls[0]?.[0]).toBe('options-credential')
-  expect(phases).toEqual(['Preparing', 'WaitingForBrowser', 'Verifying', null])
+  expect(phases).toEqual([
+    'Preparing',
+    'WaitingForBrowser',
+    'Verifying',
+    null,
+  ])
 })
 it('keeps post-verification synchronization bounded and refuses a late session result', async () => {
   vi.useFakeTimers()
   let resolve!: (value: { authenticated: boolean }) => void
   let signal!: AbortSignal
-  const operation = runPasskeyOperation({ prepare: async () => ({}), browser: async () => 'credential', verify: async (_, request) => {
-    signal = request
-    return new Promise<{ authenticated: boolean }>((done) => {
-      resolve = done
-    })
-  }, abortBrowser: vi.fn(), phase: vi.fn() })
+  const operation = runPasskeyOperation({
+    prepare: async () => ({}),
+    browser: async () => 'credential',
+    verify: async (_, request) => {
+      signal = request
+      return new Promise<{ authenticated: boolean }>((done) => {
+        resolve = done
+      })
+    },
+    abortBrowser: vi.fn(),
+    phase: vi.fn(),
+  })
   await vi.advanceTimersByTimeAsync(15001)
   expect(await operation.result).toEqual({ _tag: 'TimedOut', phase: 'Verifying' })
   expect(signal.aborted).toBe(true)

@@ -27,18 +27,28 @@ function openOriginStore(directory: string, origin: string) {
 
 /** The origin and store directory that `pair` writes to. Only a configured, persistent origin qualifies. */
 export function pairingTarget(config: { storage: { path: string }, server: { allowedOrigin: string, browserOrigins?: readonly string[] } }, requested: string | undefined): Result<{ directory: string, origin: string }, string> {
-  const origins = [config.server.allowedOrigin, ...config.server.browserOrigins ?? []]
-  const origin = requested !== undefined && URL.canParse(requested) ? new URL(requested).origin : undefined
+  const origins = [
+    config.server.allowedOrigin,
+    ...config.server.browserOrigins ?? [],
+  ]
+  const origin = requested !== undefined && URL.canParse(requested)
+    ? new URL(requested).origin
+    : undefined
   if (origin === undefined || !origins.includes(origin))
     return err(`Choose a configured origin with --origin: ${origins.join(', ')}.`)
   if (config.storage.path === ':memory:')
     return err('Pairing links require persistent storage.')
-  return ok({ directory: join(dirname(config.storage.path), 'browser-auth'), origin })
+  return ok({
+    directory: join(dirname(config.storage.path), 'browser-auth'),
+    origin,
+  })
 }
 
 /** The host command to run when an origin has no Passkey. */
 export function pairingCommand(origin: string, configPath?: string) {
-  return `harlan-github-agent pair --origin ${origin}${configPath === undefined ? '' : ` --config ${configPath}`}`
+  return `harlan-github-agent pair --origin ${origin}${configPath === undefined
+    ? ''
+    : ` --config ${configPath}`}`
 }
 
 /**
@@ -51,8 +61,12 @@ export function createPairingLink(options: { directory: string, origin: string, 
   try {
     const token = randomBytes(32).toString('base64url')
     const expires = options.now() + pairingMilliseconds
-    if (!store.pairing({ hash: hashBrowserToken(token), expires }, options.now()))
+    if (!store.pairing({
+      hash: hashBrowserToken(token),
+      expires,
+    }, options.now())) {
       return err('Too many pairing links are open for this origin. Wait five minutes, then retry.')
+    }
     return ok({ url: `${options.origin}/#pair=${token}`, expires })
   }
   finally {
@@ -77,16 +91,28 @@ export function createBrowserAuthorities(options: { directory: string, origin: s
       rpId: new URL(origin).hostname,
       store,
       now: options.now,
-      ...(options.webauthn ? { webauthn: options.webauthn } : {}),
-      surface: { _tag: terminalHost ? 'TerminalHost' : 'Dashboard' },
+      ...(options.webauthn
+        ? { webauthn: options.webauthn }
+        : {}),
+      surface: {
+        _tag: terminalHost ? 'TerminalHost' : 'Dashboard',
+      },
       bootstrapKind: 'passkey',
       bootstrap: body => typeof body.token === 'string' && /^[\w-]{32,256}$/.test(body.token) && store.redeemPairing(hashBrowserToken(body.token), options.now()),
     })
   }
   const privateAuthority = authority(options.origin, options.privateTerminalHost)
-  const publicAuthority = options.publicOrigin ? authority(options.publicOrigin, options.publicTerminalHost === true) : undefined
-  return { private: privateAuthority, ...(publicAuthority ? { public: publicAuthority } : {}), close() {
-    for (const store of stores)
-      store.close()
-  } }
+  const publicAuthority = options.publicOrigin
+    ? authority(options.publicOrigin, options.publicTerminalHost === true)
+    : undefined
+  return {
+    private: privateAuthority,
+    ...(publicAuthority
+      ? { public: publicAuthority }
+      : {}),
+    close() {
+      for (const store of stores)
+        store.close()
+    },
+  }
 }

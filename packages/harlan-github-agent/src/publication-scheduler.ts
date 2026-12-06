@@ -63,7 +63,9 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
       fence: command.fence,
       at: options.now().toISOString(),
       evidence: finalized.evidence,
-      ...(finalized.pullRequestNumber === undefined ? {} : { pullRequestNumber: finalized.pullRequestNumber }),
+      ...(finalized.pullRequestNumber === undefined
+        ? {}
+        : { pullRequestNumber: finalized.pullRequestNumber }),
     })
   }
 
@@ -165,16 +167,34 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
         const refreshed = await options.beforeAuthorize?.(command, signal)
         if (refreshed?._tag === 'Err') {
           prevented = true
-          options.store.deferPublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: options.now().toISOString(), reason: refreshed.error, outcomeUnknown: command.outcomeUnknown })
+          options.store.deferPublication({
+            commandId: command.id,
+            workerId: command.workerId,
+            fence: command.fence,
+            at: options.now().toISOString(),
+            reason: refreshed.error,
+            outcomeUnknown: command.outcomeUnknown,
+          })
           return refreshed
         }
         const authority = await options.publisher.validateAuthority(command, signal)
         if (authority._tag === 'Err') {
           prevented = true
-          options.store.supersedePublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: options.now().toISOString(), reason: authority.error })
+          options.store.supersedePublication({
+            commandId: command.id,
+            workerId: command.workerId,
+            fence: command.fence,
+            at: options.now().toISOString(),
+            reason: authority.error,
+          })
           return authority
         }
-        if (signal.aborted || !options.store.authorizePublication({ commandId: command.id, workerId: command.workerId, fence: command.fence, at: options.now().toISOString() })) {
+        if (signal.aborted || !options.store.authorizePublication({
+          commandId: command.id,
+          workerId: command.workerId,
+          fence: command.fence,
+          at: options.now().toISOString(),
+        })) {
           prevented = true
           return err('The pull request no longer authorizes publication.')
         }

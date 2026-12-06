@@ -15,7 +15,12 @@ describe('review status controller', () => {
       repository: repository.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       pullRequest,
@@ -29,11 +34,17 @@ describe('review status controller', () => {
       github: {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
         getPullRequestStatusIdentity: () => Promise.resolve(ok({
-          state: identityChange === 'closed' ? 'closed' as const : pullRequest.state,
-          headSha: identityChange === 'head' ? 'changed-head' : pullRequest.headSha,
+          state: identityChange === 'closed'
+            ? 'closed' as const
+            : pullRequest.state,
+          headSha: identityChange === 'head'
+            ? 'changed-head'
+            : pullRequest.headSha,
           ...(identityChange === 'base'
             ? { baseRef: 'changed-base' }
-            : pullRequest.baseRef === undefined ? {} : { baseRef: pullRequest.baseRef }),
+            : pullRequest.baseRef === undefined
+              ? {}
+              : { baseRef: pullRequest.baseRef }),
         })),
         getPullRequestReviewSnapshot: () => denySnapshot
           ? Promise.reject(new Error('Progress read the full Review snapshot.'))
@@ -91,7 +102,11 @@ describe('review status controller', () => {
       workerId: 'status-worker',
     })
 
-    return { controller, task, read: () => ({ body, replaced }) }
+    return {
+      controller,
+      task,
+      read: () => ({ body, replaced }),
+    }
   }
 
   it('replaces the blocked review comment with repair progress', async () => {
@@ -150,7 +165,12 @@ describe('review status check run sink', () => {
       repository: repository.github,
       pullRequestNumber: pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'repair-worker', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'repair-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       pullRequest,
@@ -159,17 +179,27 @@ describe('review status check run sink', () => {
     let stagedBody = ''
     const deferred: string[] = []
     const upsert = vi.fn((_repository: unknown, _headSha: string, _update: ReviewCheckRunUpdate, _signal: AbortSignal) =>
-      failing === undefined ? Promise.resolve(ok(undefined)) : failing())
+      failing === undefined
+        ? Promise.resolve(ok(undefined))
+        : failing())
     const reports: ReviewCheckRunOutcome[] = []
     const checkRuns = {
-      publisher: { upsertReviewCheckRun: (...args: Parameters<typeof upsert>) => upsert(...args) },
+      publisher: {
+        upsertReviewCheckRun: (...args: Parameters<typeof upsert>) => upsert(...args),
+      },
       report: (_repository: string, outcome: ReviewCheckRunOutcome) => reports.push(outcome),
     }
     const controller = createReviewStatusController({
       checkRuns,
       github: {
         readExistingReviewLabel: () => { throw new Error('Unexpected existing review.') },
-        getPullRequestStatusIdentity: () => Promise.resolve(ok({ state: pullRequest.state, headSha: pullRequest.headSha, ...(pullRequest.baseRef === undefined ? {} : { baseRef: pullRequest.baseRef }) })),
+        getPullRequestStatusIdentity: () => Promise.resolve(ok({
+          state: pullRequest.state,
+          headSha: pullRequest.headSha,
+          ...(pullRequest.baseRef === undefined
+            ? {}
+            : { baseRef: pullRequest.baseRef }),
+        })),
         getPullRequestReviewSnapshot: () => Promise.resolve(ok({
           baseChecks: { _tag: 'Available', checks: [] },
           body: '',
@@ -224,7 +254,13 @@ describe('review status check run sink', () => {
       workerId: 'status-worker',
     })
 
-    return { controller, deferred, reports, upsert, task }
+    return {
+      controller,
+      deferred,
+      reports,
+      upsert,
+      task,
+    }
   }
 
   it('publishes the check run beside the comment, on the reviewed head', async () => {
@@ -248,6 +284,8 @@ describe('review status check run sink', () => {
 
     expect(result).toEqual(ok(undefined))
     expect(deferred).toEqual([])
-    expect(reports).toEqual([{ _tag: 'Failed', message: 'GitHub timed out.' }])
+    expect(reports).toEqual([
+      { _tag: 'Failed', message: 'GitHub timed out.' },
+    ])
   })
 })

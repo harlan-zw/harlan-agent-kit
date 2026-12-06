@@ -59,7 +59,12 @@ export function parseConflictCleanMergeEvidence(evidence: string | null): Confli
     && typeof value.headSha === 'string'
     && typeof value.baseSha === 'string'
     && typeof value.baseRef === 'string'
-    ? { _tag: 'CleanMerge', headSha: value.headSha, baseSha: value.baseSha, baseRef: value.baseRef }
+    ? {
+        _tag: 'CleanMerge',
+        headSha: value.headSha,
+        baseSha: value.baseSha,
+        baseRef: value.baseRef,
+      }
     : undefined
 }
 
@@ -106,7 +111,10 @@ export function parseConflictMergeWithFailingChecks(evidence: string | null): Co
         _tag: 'MergedWithFailingChecks',
         commitSha: value.commitSha,
         baseRef: value.baseRef,
-        failures: value.failures.map(failure => ({ command: failure.command, paths: [...failure.paths] })),
+        failures: value.failures.map(failure => ({
+          command: failure.command,
+          paths: [...failure.paths],
+        })),
       }
     : undefined
 }
@@ -250,7 +258,11 @@ function gitEnvironment(githubToken?: string): NodeJS.ProcessEnv {
     'USER',
     'XDG_CONFIG_HOME',
   ]
-  const environment = Object.fromEntries(allowed.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]))
+  const environment = Object.fromEntries(allowed.flatMap(key => process.env[key] === undefined
+    ? []
+    : [
+        [key, process.env[key]],
+      ]))
   if (githubToken === undefined) {
     return {
       ...environment,
@@ -277,12 +289,37 @@ function runGit(checkout: string, args: string[], signal: AbortSignal, githubTok
     return runGitPathOutput(checkout, args, signal, githubToken, allowFileProtocol)
   return new Promise((resolve) => {
     const protocols = allowFileProtocol
-      ? ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.file.allow=always']
-      : ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always']
+      ? [
+          '-c',
+          'protocol.allow=never',
+          '-c',
+          'protocol.https.allow=always',
+          '-c',
+          'protocol.file.allow=always',
+        ]
+      : [
+          '-c',
+          'protocol.allow=never',
+          '-c',
+          'protocol.https.allow=always',
+        ]
     execFile(
       'git',
-      ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', ...protocols, '-C', checkout, ...args],
-      { encoding: 'buffer', env: gitEnvironment(githubToken), signal },
+      [
+        '-c',
+        'credential.helper=',
+        '-c',
+        'core.hooksPath=/dev/null',
+        ...protocols,
+        '-C',
+        checkout,
+        ...args,
+      ],
+      {
+        encoding: 'buffer',
+        env: gitEnvironment(githubToken),
+        signal,
+      },
       (error, stdout, stderr) => {
         // Replacement decoding can alias two distinct Git paths.
         let output: string
@@ -294,7 +331,11 @@ function runGit(checkout: string, args: string[], signal: AbortSignal, githubTok
           return
         }
         resolve({
-          exitCode: error === null ? 0 : typeof error.code === 'number' ? error.code : 1,
+          exitCode: error === null
+            ? 0
+            : typeof error.code === 'number'
+              ? error.code
+              : 1,
           stdout: output,
           stderr: stderr.toString('utf8').trim() || error?.message.trim() || '',
         })
@@ -306,9 +347,30 @@ function runGit(checkout: string, args: string[], signal: AbortSignal, githubTok
 function runGitPathOutput(checkout: string, args: string[], signal: AbortSignal, githubToken?: string, allowFileProtocol = false): Promise<CommandResult> {
   return new Promise((resolve) => {
     const protocols = allowFileProtocol
-      ? ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.file.allow=always']
-      : ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always']
-    const child = spawn('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', ...protocols, '-C', checkout, ...args], {
+      ? [
+          '-c',
+          'protocol.allow=never',
+          '-c',
+          'protocol.https.allow=always',
+          '-c',
+          'protocol.file.allow=always',
+        ]
+      : [
+          '-c',
+          'protocol.allow=never',
+          '-c',
+          'protocol.https.allow=always',
+        ]
+    const child = spawn('git', [
+      '-c',
+      'credential.helper=',
+      '-c',
+      'core.hooksPath=/dev/null',
+      ...protocols,
+      '-C',
+      checkout,
+      ...args,
+    ], {
       env: gitEnvironment(githubToken),
       signal,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -337,7 +399,15 @@ function runGitPathOutput(checkout: string, args: string[], signal: AbortSignal,
     })
     child.on('close', (code) => {
       decode()
-      resolve({ exitCode: failure === '' ? code ?? 1 : 1, stdout: failure === '' ? stdout : '', stderr: failure || stderr.trim() })
+      resolve({
+        exitCode: failure === ''
+          ? code ?? 1
+          : 1,
+        stdout: failure === ''
+          ? stdout
+          : '',
+        stderr: failure || stderr.trim(),
+      })
     })
   })
 }
@@ -345,7 +415,10 @@ function runGitPathOutput(checkout: string, args: string[], signal: AbortSignal,
 /** Git scalar protocols use whitespace-delimited values, unlike path lists. */
 async function runGitScalar(checkout: string, args: string[], signal: AbortSignal): Promise<CommandResult> {
   const result = await runGit(checkout, args, signal)
-  return { ...result, stdout: result.stdout.trim() }
+  return {
+    ...result,
+    stdout: result.stdout.trim(),
+  }
 }
 
 /**
@@ -367,9 +440,20 @@ function runWt(checkout: string, args: string[], signal: AbortSignal): Promise<C
     execFile(
       'wt',
       ['-C', checkout, ...args],
-      { encoding: 'utf8', env: { ...gitEnvironment(), ...AGENT_IDENTITY }, signal },
+      {
+        encoding: 'utf8',
+        env: {
+          ...gitEnvironment(),
+          ...AGENT_IDENTITY,
+        },
+        signal,
+      },
       (error, stdout, stderr) => resolve({
-        exitCode: error === null ? 0 : typeof error.code === 'number' ? error.code : 1,
+        exitCode: error === null
+          ? 0
+          : typeof error.code === 'number'
+            ? error.code
+            : 1,
         stdout: stdout.trim(),
         stderr: stderr.trim() || error?.message.trim() || '',
       }),
@@ -385,8 +469,24 @@ function runGitDigest(checkout: string, args: string[], signal: AbortSignal): Pr
 
     const child = spawn(
       'git',
-      ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-C', checkout, ...args],
-      { env: gitEnvironment(), signal, stdio: ['ignore', 'pipe', 'pipe'] },
+      [
+        '-c',
+        'credential.helper=',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'protocol.allow=never',
+        '-c',
+        'protocol.https.allow=always',
+        '-C',
+        checkout,
+        ...args,
+      ],
+      {
+        env: gitEnvironment(),
+        signal,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
     )
     child.stdout.on('data', (chunk: Buffer) => hash.update(chunk))
     child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk))
@@ -415,7 +515,14 @@ function runGitDigest(checkout: string, args: string[], signal: AbortSignal): Pr
  * setting, `.gitattributes` driver, or object count can change them.
  */
 function contentDiffArgs(...args: string[]): string[] {
-  return ['diff', '--raw', '-z', '--no-abbrev', '--no-renames', ...args]
+  return [
+    'diff',
+    '--raw',
+    '-z',
+    '--no-abbrev',
+    '--no-renames',
+    ...args,
+  ]
 }
 
 function repositoryGitDirectory(root: string, repository: string): string {
@@ -463,11 +570,19 @@ export function parseWtWorktrees(stdout: string): Result<WtWorktree[], string> {
   for (const entry of list.entries) {
     if (typeof entry !== 'object' || entry === null)
       continue
-    const branch: unknown = 'branch' in entry ? entry.branch : undefined
-    const worktree = 'worktree' in entry ? entry.worktree : undefined
+    const branch: unknown = 'branch' in entry
+      ? entry.branch
+      : undefined
+    const worktree = 'worktree' in entry
+      ? entry.worktree
+      : undefined
     const path: unknown = list._tag === 'Schema1'
-      ? 'path' in entry ? entry.path : undefined
-      : typeof worktree === 'object' && worktree !== null && 'path' in worktree ? worktree.path : undefined
+      ? 'path' in entry
+        ? entry.path
+        : undefined
+      : typeof worktree === 'object' && worktree !== null && 'path' in worktree
+        ? worktree.path
+        : undefined
     if (typeof branch !== 'string' || branch.length === 0)
       continue
     if (typeof path !== 'string' || !isAbsolute(path))
@@ -478,7 +593,12 @@ export function parseWtWorktrees(stdout: string): Result<WtWorktree[], string> {
 }
 
 async function listWtWorktrees(checkout: string, signal: AbortSignal): Promise<Result<WtWorktree[], string>> {
-  const listed = await runWt(checkout, ['--config-set', 'list.json-schema=2', 'list', '--format=json'], signal)
+  const listed = await runWt(checkout, [
+    '--config-set',
+    'list.json-schema=2',
+    'list',
+    '--format=json',
+  ], signal)
   if (listed.exitCode !== 0)
     return err(`Could not list wt worktrees: ${listed.stderr}`)
   return parseWtWorktrees(listed.stdout)
@@ -510,7 +630,9 @@ function agentWorktreeLeaseKeyOf(branch: string): string | null {
   if (!branch.startsWith(AGENT_WORKTREE_PREFIX))
     return null
   const key = branch.slice(branch.lastIndexOf('-') + 1)
-  return /^[0-9a-f]{12}$/u.test(key) ? key : null
+  return /^[0-9a-f]{12}$/u.test(key)
+    ? key
+    : null
 }
 
 export function agentWorktreeBranch(label: string, lease: AgentWorktreeLease): string {
@@ -534,9 +656,21 @@ async function prepareWtWorktree(
     return before
   let prepared = before.value.find(worktree => worktree.branch === branch)
   if (prepared === undefined) {
-    const created = await runWt(checkout, ['switch', '--create', branch, '--base', baseSha, '--yes'], signal)
+    const created = await runWt(checkout, [
+      'switch',
+      '--create',
+      branch,
+      '--base',
+      baseSha,
+      '--yes',
+    ], signal)
     if (created.exitCode !== 0) {
-      const branchExists = await runGit(checkout, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], signal)
+      const branchExists = await runGit(checkout, [
+        'show-ref',
+        '--verify',
+        '--quiet',
+        `refs/heads/${branch}`,
+      ], signal)
       if (branchExists.exitCode !== 0)
         return err(`Could not create the agent worktree with wt: ${created.stderr}`)
       const switched = await runWt(checkout, ['switch', branch, '--yes'], signal)
@@ -606,7 +740,12 @@ export async function releaseAgentWorktree(
   const cleaned = await runGit(worktree.path, ['clean', '-fdq'], signal)
   if (cleaned.exitCode !== 0)
     return err(`Could not clean the agent worktree: ${cleaned.stderr}`)
-  const removed = await runWt(checkout, ['remove', branch, '--yes', '--foreground'], signal)
+  const removed = await runWt(checkout, [
+    'remove',
+    branch,
+    '--yes',
+    '--foreground',
+  ], signal)
   return removed.exitCode === 0
     ? ok('Removed')
     : err(`Could not remove the agent worktree with wt: ${removed.stderr || removed.stdout}`)
@@ -720,10 +859,22 @@ async function conflictWritablePaths(
   const mergeBase = await runGitScalar(worktree.path, ['merge-base', worktree.headSha, worktree.baseSha], signal)
   if (mergeBase.exitCode !== 0)
     return err(`Could not resolve the merge base: ${mergeBase.stderr}`)
-  const merged = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', mergeBase.stdout, worktree.baseSha], signal)
+  const merged = await runGit(worktree.path, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    mergeBase.stdout,
+    worktree.baseSha,
+  ], signal)
   if (merged.exitCode !== 0)
     return err(`Could not inspect what the base branch changed: ${merged.stderr}`)
-  return ok([...new Set([...worktree.conflictedFiles, ...merged.stdout.split('\0').filter(Boolean)])].sort())
+  return ok([
+    ...new Set([
+      ...worktree.conflictedFiles,
+      ...merged.stdout.split('\0').filter(Boolean),
+    ]),
+  ].sort())
 }
 
 /** One problem that `git diff --check` reports. */
@@ -763,13 +914,30 @@ async function resolutionWhitespaceProblems(worktree: PreparedConflictWorktree, 
   if (base.value._tag === 'Clean')
     return ok([])
 
-  const headPaths = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', worktree.headSha], signal)
+  const headPaths = await runGit(worktree.path, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    worktree.headSha,
+  ], signal)
   if (headPaths.exitCode !== 0)
     return err(`Could not inspect what the resolution changed: ${headPaths.stderr}`)
-  const basePaths = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', worktree.baseSha], signal)
+  const basePaths = await runGit(worktree.path, [
+    'diff',
+    '--name-only',
+    '--no-renames',
+    '-z',
+    worktree.baseSha,
+  ], signal)
   if (basePaths.exitCode !== 0)
     return err(`Could not inspect what the resolution changed: ${basePaths.stderr}`)
-  const paths = [...new Set([...headPaths.stdout.split('\0'), ...basePaths.stdout.split('\0')])].filter(Boolean)
+  const paths = [
+    ...new Set([
+      ...headPaths.stdout.split('\0'),
+      ...basePaths.stdout.split('\0'),
+    ]),
+  ].filter(Boolean)
   const headProblems = readDiffCheck(head.value.output, paths)
   if (headProblems._tag === 'Err')
     return headProblems
@@ -783,7 +951,13 @@ async function resolutionWhitespaceProblems(worktree: PreparedConflictWorktree, 
 async function diffCheckAgainst(checkout: string, parent: string, signal: AbortSignal): Promise<Result<DiffCheckOutcome, string>> {
   // A base branch can bring in thousands of problems, so stream the output
   // instead of applying execFile's 1 MiB limit.
-  const check = await runGitPathOutput(checkout, ['diff', '--check', '--no-color', '--no-renames', parent], signal)
+  const check = await runGitPathOutput(checkout, [
+    'diff',
+    '--check',
+    '--no-color',
+    '--no-renames',
+    parent,
+  ], signal)
   if (check.exitCode === 0)
     return ok({ _tag: 'Clean' })
   // `--check` exits 2 when it finds a problem. Any other failure must not read as clean.
@@ -813,7 +987,9 @@ function readDiffCheck(output: string, paths: readonly string[]): Result<DiffChe
       continue
     }
     const newline = output.indexOf('\n', position)
-    const lineEnd = newline === -1 ? output.length : newline + 1
+    const lineEnd = newline === -1
+      ? output.length
+      : newline + 1
     if (headers.length === 0 || output[position] !== '+')
       return err(`Could not read git diff check output: ${cleanLine(output.slice(position, lineEnd))}`)
     position = lineEnd
@@ -890,9 +1066,19 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     // Only a conflict, or a merge that could not start, exits non-zero.
     if (merge.exitCode === 0) {
       await runGit(worktree.value, ['merge', '--abort'], signal)
-      return ok({ _tag: 'CleanMerge', headSha: head.stdout, baseSha: base.stdout, baseRef: baseBranch })
+      return ok({
+        _tag: 'CleanMerge',
+        headSha: head.stdout,
+        baseSha: base.stdout,
+        baseRef: baseBranch,
+      })
     }
-    const unmerged = await runGit(worktree.value, ['diff', '--name-only', '-z', '--diff-filter=U'], signal)
+    const unmerged = await runGit(worktree.value, [
+      'diff',
+      '--name-only',
+      '-z',
+      '--diff-filter=U',
+    ], signal)
     if (unmerged.exitCode !== 0)
       return err(`Could not list the conflicted files: ${unmerged.stderr}`)
     // A merge that never started, for unrelated histories or a file in the way,
@@ -944,7 +1130,12 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     const commitSha = await runGitScalar(worktree.path, ['rev-parse', 'HEAD'], signal)
     if (commitSha.exitCode !== 0)
       return err(`Could not resolve the conflict commit: ${commitSha.stderr}`)
-    const parents = await runGitScalar(worktree.path, ['show', '--no-patch', '--format=%P', commitSha.stdout], signal)
+    const parents = await runGitScalar(worktree.path, [
+      'show',
+      '--no-patch',
+      '--format=%P',
+      commitSha.stdout,
+    ], signal)
     const expectedParents = [worktree.headSha, worktree.baseSha]
     if (parents.exitCode !== 0 || !expectedParents.every(parent => parents.stdout.split(' ').includes(parent)))
       return err('The conflict commit does not contain the expected head and base parents.')
@@ -953,7 +1144,12 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     if (artifactRef._tag === 'Err')
       return artifactRef
 
-    return ok({ ...patch, commitSha: commitSha.stdout, baseSha: worktree.baseSha, artifactRef: artifactRef.value })
+    return ok({
+      ...patch,
+      commitSha: commitSha.stdout,
+      baseSha: worktree.baseSha,
+      artifactRef: artifactRef.value,
+    })
   }
 
   async function verify(
@@ -965,15 +1161,33 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     if (head.exitCode !== 0 || head.stdout !== task.pullRequest.headSha)
       return err('The worker changed HEAD. Workers must not commit or rewrite history.')
 
-    const workerChanged = await runGit(worktree.path, ['diff', '--name-only', '--no-renames', '-z', 'HEAD'], signal)
+    const workerChanged = await runGit(worktree.path, [
+      'diff',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      'HEAD',
+    ], signal)
     if (workerChanged.exitCode !== 0)
       return err(`Could not inspect the conflict fix: ${workerChanged.stderr}`)
-    const indexed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD'], signal)
+    const indexed = await runGit(worktree.path, [
+      'diff',
+      '--cached',
+      '--name-only',
+      '--no-renames',
+      '-z',
+      'HEAD',
+    ], signal)
     if (indexed.exitCode !== 0)
       return err(`Could not inspect the conflict index: ${indexed.stderr}`)
     // A staged edit can be hidden by restoring HEAD in the working tree.
     // Inspect both views so it cannot enter the verified index unnoticed.
-    const workerChangedPaths = [...new Set([...workerChanged.stdout.split('\0'), ...indexed.stdout.split('\0')])].filter(Boolean).sort()
+    const workerChangedPaths = [
+      ...new Set([
+        ...workerChanged.stdout.split('\0'),
+        ...indexed.stdout.split('\0'),
+      ]),
+    ].filter(Boolean).sort()
     // The merge, not the conflict list, bounds what a resolution may touch. A
     // marker is only where two edits met: reconciling them often means the test
     // or the call site the base branch moved, and refusing those killed correct
@@ -986,7 +1200,12 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     const unexpectedPath = workerChangedPaths.find(path => !writablePaths.has(path))
     if (unexpectedPath !== undefined)
       return err(`The worker changed a file the merge did not touch: ${unexpectedPath}.`)
-    const untracked = await runGit(worktree.path, ['ls-files', '-z', '--others', '--exclude-standard'], signal)
+    const untracked = await runGit(worktree.path, [
+      'ls-files',
+      '-z',
+      '--others',
+      '--exclude-standard',
+    ], signal)
     if (untracked.exitCode !== 0)
       return err(`Could not inspect untracked files: ${untracked.stderr}`)
     if (untracked.stdout.length > 0)
@@ -1005,20 +1224,41 @@ export function createConflictWorktreeManager(options: ConflictWorktreeManagerOp
     if (tracked.exitCode !== 0)
       return err(`Could not inspect the conflict index: ${tracked.stderr}`)
     const trackedPaths = new Set(tracked.stdout.split('\0').filter(Boolean))
-    const stagePaths = [...new Set([...worktree.conflictedFiles, ...workerChangedPaths])].filter(path => trackedPaths.has(path))
+    const stagePaths = [
+      ...new Set([
+        ...worktree.conflictedFiles,
+        ...workerChangedPaths,
+      ]),
+    ].filter(path => trackedPaths.has(path))
     if (stagePaths.length > 0) {
-      const staged = await runGit(worktree.path, ['--literal-pathspecs', 'add', '--', ...stagePaths], signal)
+      const staged = await runGit(worktree.path, [
+        '--literal-pathspecs',
+        'add',
+        '--',
+        ...stagePaths,
+      ], signal)
       if (staged.exitCode !== 0)
         return err(`Could not stage the conflict fix: ${staged.stderr}`)
     }
-    const unmerged = await runGit(worktree.path, ['diff', '--name-only', '-z', '--diff-filter=U'], signal)
+    const unmerged = await runGit(worktree.path, [
+      'diff',
+      '--name-only',
+      '-z',
+      '--diff-filter=U',
+    ], signal)
     if (unmerged.exitCode !== 0 || unmerged.stdout.length > 0)
       return err(`Merge conflicts remain: ${unmerged.stdout || unmerged.stderr}`)
 
     const patch = await runGitDigest(worktree.path, contentDiffArgs('--cached', 'HEAD'), signal)
     if (patch.exitCode !== 0)
       return err(`Could not read the conflict resolution patch: ${patch.stderr}`)
-    const changed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '-z', 'HEAD'], signal)
+    const changed = await runGit(worktree.path, [
+      'diff',
+      '--cached',
+      '--name-only',
+      '-z',
+      'HEAD',
+    ], signal)
     if (changed.exitCode !== 0)
       return err(`Could not inspect the conflict resolution files: ${changed.stderr}`)
     const changedPaths = changed.stdout.split('\0').filter(Boolean).sort()
@@ -1047,7 +1287,12 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
     if (token._tag === 'Err')
       return err(token.error.message)
     const remoteUrl = options.remoteUrl?.(task.repository) ?? `https://github.com/${task.repository}.git`
-    const fetch = await runGit(repository, ['fetch', '--no-tags', remoteUrl, ...refs], signal, token.value.token, options.remoteUrl !== undefined)
+    const fetch = await runGit(repository, [
+      'fetch',
+      '--no-tags',
+      remoteUrl,
+      ...refs,
+    ], signal, token.value.token, options.remoteUrl !== undefined)
     if (fetch.exitCode !== 0)
       return err(`Git fetch failed: ${fetch.stderr}`)
 
@@ -1131,7 +1376,9 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
     async prepareFix(task, signal) {
       if (task.pullRequest.state === 'closed' && task.pullRequest.mergedAt !== null) {
         const ref = `refs/harlan-github-agent/fixes/${task.pullRequestNumber}/merged-base`
-        return prepareRepository(task, `fix-${task.pullRequestNumber}${task.pickup === undefined ? '' : `-${task.pickup.finding.details.fingerprint.slice(0, 12)}`}`, [`+refs/heads/${task.repositoryMapping.defaultBranch}:${ref}`], ref, signal)
+        return prepareRepository(task, `fix-${task.pullRequestNumber}${task.pickup === undefined
+          ? ''
+          : `-${task.pickup.finding.details.fingerprint.slice(0, 12)}`}`, [`+refs/heads/${task.repositoryMapping.defaultBranch}:${ref}`], ref, signal)
       }
       const headRef = `refs/harlan-github-agent/fixes/${task.pullRequestNumber}/head`
       const baseRef = `refs/harlan-github-agent/fixes/${task.pullRequestNumber}/base`
@@ -1167,7 +1414,9 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
         `issue-${task.issueNumber}-${task.revisionId.slice(0, 12)}`,
         [
           `+refs/heads/${task.repositoryMapping.defaultBranch}:${defaultRef}`,
-          ...(stacked ? [`+refs/heads/${base.ref}:${stackRef}`] : []),
+          ...(stacked
+            ? [`+refs/heads/${base.ref}:${stackRef}`]
+            : []),
         ],
         stacked ? stackRef : defaultRef,
         signal,
@@ -1193,7 +1442,9 @@ export function createAgentWorkspaceManager(options: ConflictWorktreeManagerOpti
         [
           `+refs/pull/${task.pullRequestNumber}/head:${headRef}`,
           `+${task.pullRequest.baseSha}:${baseRef}`,
-          ...(stacked ? [`+refs/heads/${task.repositoryMapping.defaultBranch}:${policyRef}`] : []),
+          ...(stacked
+            ? [`+refs/heads/${task.repositoryMapping.defaultBranch}:${policyRef}`]
+            : []),
         ],
         headRef,
         signal,
@@ -1253,7 +1504,13 @@ export function createReviewFixWorktreeManager(options: ConflictWorktreeManagerO
       const patch = await runGitDigest(worktree.path, contentDiffArgs('--cached', 'HEAD'), signal)
       if (patch.exitCode !== 0)
         return err(`Could not read the verified repair: ${patch.stderr}`)
-      const changed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '-z', 'HEAD'], signal)
+      const changed = await runGit(worktree.path, [
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        'HEAD',
+      ], signal)
       if (changed.exitCode !== 0)
         return err(`Could not inspect repaired files: ${changed.stderr}`)
       const changedPaths = changed.stdout.split('\0').filter(Boolean)
@@ -1285,13 +1542,23 @@ export function createReviewFixWorktreeManager(options: ConflictWorktreeManagerO
       const commitSha = await runGitScalar(worktree.path, ['rev-parse', 'HEAD'], signal)
       if (commitSha.exitCode !== 0)
         return err(`Could not resolve the repair commit: ${commitSha.stderr}`)
-      const parent = await runGitScalar(worktree.path, ['show', '--no-patch', '--format=%P', commitSha.stdout], signal)
+      const parent = await runGitScalar(worktree.path, [
+        'show',
+        '--no-patch',
+        '--format=%P',
+        commitSha.stdout,
+      ], signal)
       if (parent.exitCode !== 0 || parent.stdout !== worktree.headSha)
         return err('The repair commit does not have the approved head commit as its parent.')
       const artifactRef = await pinPublicationArtifact(options.root, task.repository, task.id, worktree.path, commitSha.stdout, signal)
       if (artifactRef._tag === 'Err')
         return err(`Could not pin the repair artifact: ${artifactRef.error}`)
-      return ok({ ...patch, commitSha: commitSha.stdout, baseSha: worktree.baseSha, artifactRef: artifactRef.value })
+      return ok({
+        ...patch,
+        commitSha: commitSha.stdout,
+        baseSha: worktree.baseSha,
+        artifactRef: artifactRef.value,
+      })
     },
   }
 }
@@ -1341,8 +1608,16 @@ async function repairRecoveryTestCommands(path: string, regressionPaths: string[
           if (script !== undefined) {
             owner = directory
             args = ['--dir', directory, 'run', script]
-            if (typeof (scripts as Record<string, unknown>)['dev:prepare'] === 'string')
-              prepare = [['--dir', directory, 'run', 'dev:prepare']]
+            if (typeof (scripts as Record<string, unknown>)['dev:prepare'] === 'string') {
+              prepare = [
+                [
+                  '--dir',
+                  directory,
+                  'run',
+                  'dev:prepare',
+                ],
+              ]
+            }
             break
           }
         }
@@ -1355,7 +1630,9 @@ async function repairRecoveryTestCommands(path: string, regressionPaths: string[
     command.paths.push(`./${relative(owner, file)}`)
     commands.set(owner, command)
   }
-  return ok([...commands.values()])
+  return ok([
+    ...commands.values(),
+  ])
 }
 
 export async function confirmRepairRecoveryRegression(path: string, regressionPaths: string[], signal: AbortSignal, runCommand: RecoveryCommand = runRecoveryCommand): Promise<Result<void, string>> {
@@ -1365,15 +1642,23 @@ export async function confirmRepairRecoveryRegression(path: string, regressionPa
   let assertions = 0
   for (const command of commands.value) {
     for (const args of command.prepare) {
-      if ((await runCommand({ workspace: path, command: 'pnpm', args, signal })).exitCode !== 0)
+      if ((await runCommand({
+        workspace: path,
+        command: 'pnpm',
+        args,
+        signal,
+      })).exitCode !== 0) {
         return err('The selected regression test preparation failed.')
+      }
     }
     const result = await confirmRegressionCommand(path, command, signal, runCommand)
     if (result._tag === 'Err')
       return result
     assertions += result.value
   }
-  return assertions > 0 ? ok(undefined) : err('The selected regression tests must fail on the current base without setup errors.')
+  return assertions > 0
+    ? ok(undefined)
+    : err('The selected regression tests must fail on the current base without setup errors.')
 }
 
 async function confirmRegressionCommand(path: string, command: { args: string[], paths: string[] }, signal: AbortSignal, runCommand: RecoveryCommand): Promise<Result<number, string>> {
@@ -1394,7 +1679,20 @@ async function confirmRegressionCommand(path: string, command: { args: string[],
     await mkdir(evidenceDirectory)
     await copyFile(installedReporter, reporter)
     // Assertion failures are expected. The isolated reporter supplies their category.
-    await runCommand({ workspace: path, command: 'pnpm', args: [...command.args, '--run', `--reporter=${reporter}`, `--outputFile=${evidenceFile}`, ...command.paths], signal, readOnlyPaths: [reporterDirectory], writablePaths: [evidenceDirectory] })
+    await runCommand({
+      workspace: path,
+      command: 'pnpm',
+      args: [
+        ...command.args,
+        '--run',
+        `--reporter=${reporter}`,
+        `--outputFile=${evidenceFile}`,
+        ...command.paths,
+      ],
+      signal,
+      readOnlyPaths: [reporterDirectory],
+      writablePaths: [evidenceDirectory],
+    })
     output = await readFile(evidenceFile, 'utf8').catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT')
         return undefined
@@ -1429,26 +1727,46 @@ export async function runRepairRecoveryChecks(path: string, regressionPaths: str
   if (tests.value.length === 0)
     return err('Select current regression tests before recovery.')
   const commands: Array<{ command: string, args: string[] }> = [
-    { command: 'pnpm', args: ['install', '--frozen-lockfile'] },
-    ...tests.value.flatMap(test => [...test.prepare, [...test.args, '--run', ...test.paths]].map(args => ({ command: 'pnpm', args }))),
+    {
+      command: 'pnpm',
+      args: ['install', '--frozen-lockfile'],
+    },
+    ...tests.value.flatMap(test => [
+      ...test.prepare,
+      [
+        ...test.args,
+        '--run',
+        ...test.paths,
+      ],
+    ].map(args => ({ command: 'pnpm', args }))),
   ]
   const manifest: unknown = JSON.parse(await readFile(join(path, 'package.json'), 'utf8'))
   if (typeof manifest !== 'object' || manifest === null)
     return err('The recovery repository has no package manifest.')
   const scripts = (manifest as { scripts?: unknown }).scripts
   const declared = (name: string) => typeof scripts === 'object' && scripts !== null && typeof (scripts as Record<string, unknown>)[name] === 'string'
-  if (declared('dev:prepare'))
-    commands.push({ command: 'pnpm', args: ['run', 'dev:prepare'] })
+  if (declared('dev:prepare')) {
+    commands.push({
+      command: 'pnpm',
+      args: ['run', 'dev:prepare'],
+    })
+  }
   commands.push({ command: 'check', args: [] })
-  if (declared('build'))
-    commands.push({ command: 'pnpm', args: ['build'] })
+  if (declared('build')) {
+    commands.push({
+      command: 'pnpm',
+      args: ['build'],
+    })
+  }
   const checks: string[] = []
   for (const command of commands) {
     const result = await runCommand({ workspace: path, ...command, signal })
     if (result.exitCode !== 0) {
       const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim().slice(-16 * 1024)
       const label = [command.command, ...command.args].join(' ')
-      return err(`Fresh Repair checks failed: ${label}.${output ? `\n${output}` : ''}`)
+      return err(`Fresh Repair checks failed: ${label}.${output
+        ? `\n${output}`
+        : ''}`)
     }
     checks.push(`${command.command} ${command.args.join(' ')} passed`.trim())
   }
@@ -1472,16 +1790,33 @@ export function createRepairRecoveryWorktreeManager(options: ConflictWorktreeMan
     const retained = await runGitScalar(checkout, ['rev-parse', '--verify', retainedRef], signal)
     if (retained.exitCode !== 0 || retained.stdout !== target.proof.commitSha)
       return err('The original retained Repair ref does not match the persisted failed pin.')
-    const parents = await runGitScalar(checkout, ['show', '--no-patch', '--format=%P', target.proof.commitSha], signal)
+    const parents = await runGitScalar(checkout, [
+      'show',
+      '--no-patch',
+      '--format=%P',
+      target.proof.commitSha,
+    ], signal)
     if (parents.exitCode !== 0 || !/^[a-f\d]{40}$/.test(parents.stdout))
       return err('The retained Repair must have exactly one parent commit.')
-    const changed = await runGit(checkout, ['diff-tree', '-r', '--no-commit-id', '--name-only', '-z', target.proof.commitSha], signal)
+    const changed = await runGit(checkout, [
+      'diff-tree',
+      '-r',
+      '--no-commit-id',
+      '--name-only',
+      '-z',
+      target.proof.commitSha,
+    ], signal)
     if (changed.exitCode !== 0)
       return err('The retained Repair paths could not be read.')
     const changedPaths = changed.stdout.split('\0').filter(Boolean)
     if (changedPaths.length === 0)
       return err('The retained Repair patch is empty.')
-    const artifact: RepairRecoveryArtifact = { parentSha: parents.stdout, retainedRef, changedPaths, regressionPaths: changedPaths.filter(path => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path)) }
+    const artifact: RepairRecoveryArtifact = {
+      parentSha: parents.stdout,
+      retainedRef,
+      changedPaths,
+      regressionPaths: changedPaths.filter(path => /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path)),
+    }
     return ok(artifact)
   }
   return {
@@ -1490,8 +1825,14 @@ export function createRepairRecoveryWorktreeManager(options: ConflictWorktreeMan
       const retained = await inspectRecovery(target, signal)
       if (retained._tag === 'Err')
         return retained
-      if (JSON.stringify(retained.value) !== JSON.stringify({ parentSha: plan.parentSha, retainedRef: plan.retainedRef, changedPaths: plan.changedPaths, regressionPaths: plan.regressionPaths }))
+      if (JSON.stringify(retained.value) !== JSON.stringify({
+        parentSha: plan.parentSha,
+        retainedRef: plan.retainedRef,
+        changedPaths: plan.changedPaths,
+        regressionPaths: plan.regressionPaths,
+      })) {
         return err('The retained Repair changed after its Plan.')
+      }
       const prepared = await fixes.prepare(task, signal)
       if (prepared._tag === 'Err')
         return prepared
@@ -1512,18 +1853,44 @@ export function createRepairRecoveryWorktreeManager(options: ConflictWorktreeMan
       const patchTree = await runGitScalar(workspace.path, ['write-tree'], signal)
       if (patchTree.exitCode !== 0)
         return err('The retained Repair tree could not be preserved.')
-      const baseline = await runGit(workspace.path, ['restore', '--source=HEAD', '--staged', '--worktree', '--', '.'], signal)
-      const tests = await runGit(workspace.path, ['restore', `--source=${patchTree.stdout}`, '--staged', '--worktree', '--', ...plan.regressionPaths], signal)
+      const baseline = await runGit(workspace.path, [
+        'restore',
+        '--source=HEAD',
+        '--staged',
+        '--worktree',
+        '--',
+        '.',
+      ], signal)
+      const tests = await runGit(workspace.path, [
+        'restore',
+        `--source=${patchTree.stdout}`,
+        '--staged',
+        '--worktree',
+        '--',
+        ...plan.regressionPaths,
+      ], signal)
       if (baseline.exitCode !== 0 || tests.exitCode !== 0)
         return err('The selected regression tests could not be isolated on the current base.')
       // Prepare dependencies before the red run. The same current base owns both test runs.
-      const installed = (await (options.runCommand ?? runRecoveryCommand)({ workspace: workspace.path, command: 'pnpm', args: ['install', '--frozen-lockfile'], signal })).exitCode === 0
+      const installed = (await (options.runCommand ?? runRecoveryCommand)({
+        workspace: workspace.path,
+        command: 'pnpm',
+        args: ['install', '--frozen-lockfile'],
+        signal,
+      })).exitCode === 0
       if (!installed)
         return err('Current base dependencies could not be installed for regression evidence.')
       const regression = await options.confirmRegression(workspace.path, plan.regressionPaths, signal)
       if (regression._tag === 'Err')
         return err({ _tag: 'EvidenceRequired', reason: regression.error })
-      const restored = await runGit(workspace.path, ['restore', `--source=${patchTree.stdout}`, '--staged', '--worktree', '--', '.'], signal)
+      const restored = await runGit(workspace.path, [
+        'restore',
+        `--source=${patchTree.stdout}`,
+        '--staged',
+        '--worktree',
+        '--',
+        '.',
+      ], signal)
       if (restored.exitCode !== 0)
         return err('The retained Repair could not be restored after current regression evidence.')
       const reset = await runGit(workspace.path, ['reset'], signal)
@@ -1549,7 +1916,14 @@ export function createRepairRecoveryWorktreeManager(options: ConflictWorktreeMan
         if (retainedDigest.exitCode !== 0 || retainedDigest.digest !== verified.value.digest)
           return err('Fresh checks changed the retained patch. Request a current Repair.')
         const pinned = await pinPublicationArtifact(options.root, task.repository, task.id, task.repositoryMapping.checkout, target.proof.commitSha, signal)
-        return pinned._tag === 'Err' ? pinned : ok({ ...verified.value, commitSha: target.proof.commitSha, baseSha: plan.expectedBase, artifactRef: pinned.value })
+        return pinned._tag === 'Err'
+          ? pinned
+          : ok({
+              ...verified.value,
+              commitSha: target.proof.commitSha,
+              baseSha: plan.expectedBase,
+              artifactRef: pinned.value,
+            })
       }
       return fixes.commit(task, workspace, verified.value, `fix: recover selected finding from #${task.pullRequestNumber}`, signal)
     },
@@ -1581,7 +1955,13 @@ export function createBaselineRepairWorktreeManager(options: ConflictWorktreeMan
       const patch = await runGitDigest(worktree.path, contentDiffArgs('--cached', 'HEAD'), signal)
       if (patch.exitCode !== 0)
         return err(`Could not read the verified Baseline repair: ${patch.stderr}`)
-      const changed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '-z', 'HEAD'], signal)
+      const changed = await runGit(worktree.path, [
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        'HEAD',
+      ], signal)
       if (changed.exitCode !== 0)
         return err(`Could not inspect repaired files: ${changed.stderr}`)
       const changedFiles = changed.stdout.split('\0').filter(Boolean).length
@@ -1605,13 +1985,23 @@ export function createBaselineRepairWorktreeManager(options: ConflictWorktreeMan
       const commitSha = await runGitScalar(worktree.path, ['rev-parse', 'HEAD'], signal)
       if (commitSha.exitCode !== 0)
         return err(`Could not resolve the Baseline repair commit: ${commitSha.stderr}`)
-      const parent = await runGitScalar(worktree.path, ['show', '--no-patch', '--format=%P', commitSha.stdout], signal)
+      const parent = await runGitScalar(worktree.path, [
+        'show',
+        '--no-patch',
+        '--format=%P',
+        commitSha.stdout,
+      ], signal)
       if (parent.exitCode !== 0 || parent.stdout !== worktree.baseSha)
         return err('The Baseline repair commit does not have the failing base commit as its parent.')
       const artifactRef = await pinPublicationArtifact(options.root, task.repository, task.id, worktree.path, commitSha.stdout, signal)
       if (artifactRef._tag === 'Err')
         return err(`Could not pin the Baseline repair artifact: ${artifactRef.error}`)
-      return ok({ ...patch, commitSha: commitSha.stdout, baseSha: worktree.baseSha, artifactRef: artifactRef.value })
+      return ok({
+        ...patch,
+        commitSha: commitSha.stdout,
+        baseSha: worktree.baseSha,
+        artifactRef: artifactRef.value,
+      })
     },
   }
 }
@@ -1643,13 +2033,25 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
       const add = await runGit(worktree.path, ['add', '--all', '--', '.'], signal)
       if (add.exitCode !== 0)
         return err(`Could not stage the verified change: ${add.stderr}`)
-      const dropped = await runGit(worktree.path, ['reset', '--quiet', 'HEAD', '--', '.pr-lens'], signal)
+      const dropped = await runGit(worktree.path, [
+        'reset',
+        '--quiet',
+        'HEAD',
+        '--',
+        '.pr-lens',
+      ], signal)
       if (dropped.exitCode !== 0)
         return err(`Could not drop the graph document from the verified change: ${dropped.stderr}`)
       const patch = await runGitDigest(worktree.path, contentDiffArgs('--cached', 'HEAD'), signal)
       if (patch.exitCode !== 0)
         return err(`Could not read the verified change: ${patch.stderr}`)
-      const changed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '-z', 'HEAD'], signal)
+      const changed = await runGit(worktree.path, [
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        'HEAD',
+      ], signal)
       if (changed.exitCode !== 0)
         return err(`Could not inspect changed files: ${changed.stderr}`)
       const changedPaths = changed.stdout.split('\0').filter(Boolean)
@@ -1672,7 +2074,12 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
       const stackRef = `refs/harlan-github-agent/issues/${task.issueNumber}/stack`
       const fetched = await runGit(
         worktree.path,
-        ['fetch', '--no-tags', remoteUrl, `+refs/heads/${target.headRef}:${stackRef}`],
+        [
+          'fetch',
+          '--no-tags',
+          remoteUrl,
+          `+refs/heads/${target.headRef}:${stackRef}`,
+        ],
         signal,
         token.value.token,
         options.remoteUrl !== undefined,
@@ -1707,7 +2114,9 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
         if (reset.exitCode !== 0)
           return err(`Could not restore the verified change: ${reset.stderr}`)
         const unstage = await runGit(worktree.path, ['reset', '--soft', worktree.baseSha], signal)
-        return unstage.exitCode === 0 ? ok(undefined) : err(`Could not restore the prepared base: ${unstage.stderr}`)
+        return unstage.exitCode === 0
+          ? ok(undefined)
+          : err(`Could not restore the prepared base: ${unstage.stderr}`)
       }
 
       const moved = await runGit(worktree.path, ['reset', '--hard', target.headSha], signal)
@@ -1720,18 +2129,28 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
         // fails outright, so a failed abort is not evidence of a broken worktree.
         await runGit(worktree.path, ['cherry-pick', '--abort'], signal)
         const restored = await restore()
-        return restored._tag === 'Err' ? restored : ok({ _tag: 'Unstacked', reason })
+        return restored._tag === 'Err'
+          ? restored
+          : ok({ _tag: 'Unstacked', reason })
       }
       const patch = await runGitDigest(worktree.path, contentDiffArgs('--cached', 'HEAD'), signal)
       if (patch.exitCode !== 0)
         return err(`Could not read the restacked change: ${patch.stderr}`)
-      const changed = await runGit(worktree.path, ['diff', '--cached', '--name-only', '-z', 'HEAD'], signal)
+      const changed = await runGit(worktree.path, [
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+        'HEAD',
+      ], signal)
       if (changed.exitCode !== 0)
         return err(`Could not inspect restacked files: ${changed.stderr}`)
       const changedPaths = changed.stdout.split('\0').filter(Boolean)
       if (changedPaths.length === 0) {
         const restored = await restore()
-        return restored._tag === 'Err' ? restored : ok({ _tag: 'Unstacked', reason: 'The stack base already carries this change.' })
+        return restored._tag === 'Err'
+          ? restored
+          : ok({ _tag: 'Unstacked', reason: 'The stack base already carries this change.' })
       }
       return ok({
         _tag: 'Restacked',
@@ -1755,13 +2174,23 @@ export function createIssueWorktreeManager(options: ConflictWorktreeManagerOptio
       const commitSha = await runGitScalar(worktree.path, ['rev-parse', 'HEAD'], signal)
       if (commitSha.exitCode !== 0)
         return err(`Could not resolve the issue work commit: ${commitSha.stderr}`)
-      const parent = await runGitScalar(worktree.path, ['show', '--no-patch', '--format=%P', commitSha.stdout], signal)
+      const parent = await runGitScalar(worktree.path, [
+        'show',
+        '--no-patch',
+        '--format=%P',
+        commitSha.stdout,
+      ], signal)
       if (parent.exitCode !== 0 || parent.stdout !== worktree.baseSha)
         return err('The issue work commit does not have the approved base commit as its parent.')
       const artifactRef = await pinPublicationArtifact(options.root, task.repository, task.id, worktree.path, commitSha.stdout, signal)
       if (artifactRef._tag === 'Err')
         return err(`Could not pin the issue work artifact: ${artifactRef.error}`)
-      return ok({ ...patch, commitSha: commitSha.stdout, baseSha: worktree.baseSha, artifactRef: artifactRef.value })
+      return ok({
+        ...patch,
+        commitSha: commitSha.stdout,
+        baseSha: worktree.baseSha,
+        artifactRef: artifactRef.value,
+      })
     },
   }
 }
@@ -1799,7 +2228,14 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
     if (source === undefined || source(command.repository, command.issueNumber)?.routineName !== 'dependency-updates')
       return null
     const repository = repositoryGitDirectory(options.root, command.repository)
-    const listed = await runGit(repository, ['diff', '--name-status', '--no-renames', '-z', command.expectedHeadSha, command.commitSha], signal)
+    const listed = await runGit(repository, [
+      'diff',
+      '--name-status',
+      '--no-renames',
+      '-z',
+      command.expectedHeadSha,
+      command.commitSha,
+    ], signal)
     if (listed.exitCode !== 0)
       return { _tag: 'NoLabel', reason: `The published diff could not be read: ${listed.stderr}` }
     const fields = listed.stdout.split('\0').filter(field => field !== '')
@@ -1816,7 +2252,10 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       contents.set(path, { before: before.stdout, after: after.stdout })
     }
     return dependencyUpdateLabel({
-      routines: [command.issueNumber, ...command.combinedIssueNumbers ?? []].map(issue => source(command.repository, issue)?.routineName ?? null),
+      routines: [
+        command.issueNumber,
+        ...command.combinedIssueNumbers ?? [],
+      ].map(issue => source(command.repository, issue)?.routineName ?? null),
       ownership: command.repositoryMapping.ownership,
       paths,
       contents,
@@ -1847,7 +2286,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
     if (source === undefined)
       return err('Maintainer authentication is required to merge workflow changes into this contributor branch.')
     const result = await source.getToken(command.repository, access, signal)
-    return result._tag === 'Ok' ? ok(result.value.token) : err(result.error.message)
+    return result._tag === 'Ok'
+      ? ok(result.value.token)
+      : err(result.error.message)
   }
 
   return {
@@ -1898,7 +2339,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         if (
           pullRequest.value.state !== 'open'
           || pullRequest.value.draft
-          || pullRequest.value.mergeState !== (command.taskKind === 'resolve_conflict' ? 'conflicting' : 'clean')
+          || pullRequest.value.mergeState !== (command.taskKind === 'resolve_conflict'
+            ? 'conflicting'
+            : 'clean')
           || pullRequest.value.headSha !== command.expectedHeadSha
           || (command.taskKind === 'review_fix' && pullRequest.value.baseRef !== command.baseRef)
           || pullRequest.value.headRef !== command.headRef
@@ -1936,11 +2379,23 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       if (baseSha && command._tag === 'OpenPullRequest' && command.taskKind === 'issue_work'
         && command.baseRef === command.repositoryMapping.defaultBranch && baseSha !== command.baseSha) {
         const repository = repositoryGitDirectory(options.root, command.repository)
-        const fetched = await runGit(repository, ['fetch', '--no-tags', remoteUrl(command.repository), baseSha], signal, credential.value, options.remoteUrl !== undefined)
+        const fetched = await runGit(repository, [
+          'fetch',
+          '--no-tags',
+          remoteUrl(command.repository),
+          baseSha,
+        ], signal, credential.value, options.remoteUrl !== undefined)
         if (fetched.exitCode !== 0)
           return err(`Could not read the current default branch commit: ${fetched.stderr}`)
-        const ancestor = await runGit(repository, ['merge-base', '--is-ancestor', command.baseSha, baseSha], signal)
-        return ancestor.exitCode === 0 ? ok(undefined) : err('The default branch no longer contains the issue work base commit.')
+        const ancestor = await runGit(repository, [
+          'merge-base',
+          '--is-ancestor',
+          command.baseSha,
+          baseSha,
+        ], signal)
+        return ancestor.exitCode === 0
+          ? ok(undefined)
+          : err('The default branch no longer contains the issue work base commit.')
       }
       return baseSha === command.baseSha
         ? ok(undefined)
@@ -1961,7 +2416,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       if (result.exitCode !== 0)
         return err(`Could not read the remote branch: ${result.stderr}`)
       const headSha = result.stdout.split(/\s+/)[0]
-      return headSha === undefined || headSha.length === 0 ? ok(null) : ok(headSha)
+      return headSha === undefined || headSha.length === 0
+        ? ok(null)
+        : ok(headSha)
     },
     async push(command, signal, beforeSend) {
       if (!isSafeGitRef(command.headRef))
@@ -1970,7 +2427,12 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       const artifact = await runGitScalar(repository, ['rev-parse', command.artifactRef], signal)
       if (artifact.exitCode !== 0 || artifact.stdout !== command.commitSha)
         return err('The pinned publication artifact does not match the prepared commit.')
-      const parents = await runGitScalar(repository, ['show', '--no-patch', '--format=%P', command.commitSha], signal)
+      const parents = await runGitScalar(repository, [
+        'show',
+        '--no-patch',
+        '--format=%P',
+        command.commitSha,
+      ], signal)
       const expectedParents = command.taskKind === 'resolve_conflict'
         ? `${command.expectedHeadSha} ${command.baseSha}`
         : command.expectedHeadSha
@@ -1979,7 +2441,13 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
       const patch = await runGitDigest(repository, contentDiffArgs(command.expectedHeadSha, command.commitSha), signal)
       if (patch.exitCode !== 0 || patch.digest !== command.patchDigest)
         return err('The publication artifact patch digest does not match.')
-      const changed = await runGit(repository, ['diff', '--name-only', '-z', command.expectedHeadSha, command.commitSha], signal)
+      const changed = await runGit(repository, [
+        'diff',
+        '--name-only',
+        '-z',
+        command.expectedHeadSha,
+        command.commitSha,
+      ], signal)
       if (changed.exitCode !== 0 || changed.stdout.split('\0').filter(Boolean).length !== command.changedFiles)
         return err('The publication artifact changed file count does not match.')
       const ancestor = await runGit(repository, [
@@ -2003,7 +2471,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         : `${command.artifactRef}:${ref}`
       const result = await runGit(repository, [
         'push',
-        ...(command._tag === 'UpdatePullRequest' && command.taskKind === 'review_fix' ? [`--force-with-lease=${ref}:${command.expectedHeadSha}`] : []),
+        ...(command._tag === 'UpdatePullRequest' && command.taskKind === 'review_fix'
+          ? [`--force-with-lease=${ref}:${command.expectedHeadSha}`]
+          : []),
         remoteUrl(publicationTargetRepository(command)),
         refspec,
       ], signal, credential.value, options.remoteUrl !== undefined)
@@ -2016,7 +2486,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         return ok({ evidence: `Published ${command.commitSha}.` })
       if (options.pullRequests === undefined)
         return err('Pull request publication is unavailable.')
-      const dependencyLabel = command.taskKind === 'issue_work' ? await dependencyUpdateLabelFor(command, signal) : null
+      const dependencyLabel = command.taskKind === 'issue_work'
+        ? await dependencyUpdateLabelFor(command, signal)
+        : null
       const pullRequest = await options.pullRequests.ensurePullRequest({
         repository: command.repositoryMapping,
         baseRef: command.baseRef,
@@ -2026,16 +2498,24 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         body: command.pullRequestBody,
         labels: [
           ...(command.repositoryMapping.pullRequestReview
-            ? [{
-                name: APPROVAL_LABELS.review,
-                color: '8250df',
-                description: 'Approve automated work for the current issue state or pull request head commit.',
-              }]
+            ? [
+                {
+                  name: APPROVAL_LABELS.review,
+                  color: '8250df',
+                  description: 'Approve automated work for the current issue state or pull request head commit.',
+                },
+              ]
             : []),
-          ...(command.taskKind === 'baseline_repair' ? [BASELINE_REPAIR_LABEL_SPEC] : []),
-          ...(dependencyLabel?._tag === 'Label' ? [AUTO_MERGE_LABEL_SPEC] : []),
+          ...(command.taskKind === 'baseline_repair'
+            ? [BASELINE_REPAIR_LABEL_SPEC]
+            : []),
+          ...(dependencyLabel?._tag === 'Label'
+            ? [AUTO_MERGE_LABEL_SPEC]
+            : []),
         ],
-        ...(command.taskKind === 'issue_work' && command.diagram !== null ? { diagram: command.diagram } : {}),
+        ...(command.taskKind === 'issue_work' && command.diagram !== null
+          ? { diagram: command.diagram }
+          : {}),
       }, signal)
       if (pullRequest._tag === 'Err')
         return err(pullRequest.error.message)
@@ -2044,7 +2524,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         : ''
       const autoMerge = dependencyLabel === null
         ? ''
-        : ` Auto merge label ${dependencyLabel._tag === 'Label' ? 'added' : 'not added'}. ${dependencyLabel.reason}`
+        : ` Auto merge label ${dependencyLabel._tag === 'Label'
+          ? 'added'
+          : 'not added'}. ${dependencyLabel.reason}`
       return ok({ evidence: `Opened pull request #${pullRequest.value.number}: ${pullRequest.value.url}.${diagram}${autoMerge}`, pullRequestNumber: pullRequest.value.number })
     },
   }

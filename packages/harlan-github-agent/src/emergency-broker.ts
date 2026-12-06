@@ -35,7 +35,10 @@ export function createEmergencyBroker(options: {
   const challenges = new Map<string, { challenge: string, credentialId: string, expires: number, action: 'isolate' | 'poweroff' }>()
   let verifying = false
   let requested = false
-  const reply = (status: number, value: unknown) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } })
+  const reply = (status: number, value: unknown) => Response.json(value, {
+    status,
+    headers: { 'cache-control': 'no-store' },
+  })
   return async (operation: string, body: unknown = {}): Promise<Response> => {
     try {
       if (operation === 'status') {
@@ -46,7 +49,9 @@ export function createEmergencyBroker(options: {
       if (!input || typeof input !== 'object' || Array.isArray(input))
         return reply(400, { error: 'Invalid request.' })
       if (operation === 'options' || operation === 'poweroff-options') {
-        const action = operation === 'poweroff-options' ? 'poweroff' : 'isolate'
+        const action = operation === 'poweroff-options'
+          ? 'poweroff'
+          : 'isolate'
         if (action === 'poweroff' && !options.poweroff)
           return reply(503, { error: 'Power off is unavailable.' })
         const credential = options.pins.credentials.find(key => key.id === input.credentialId)
@@ -61,18 +66,34 @@ export function createEmergencyBroker(options: {
         options.check()
         if (options.locked() || requested)
           return reply(409, { error: 'A host action has already been requested.' })
-        const authentication = await generateAuthenticationOptions({ rpID: emergencyRPID, allowCredentials: [{ id: credential.id }], userVerification: 'required', timeout: 120_000 })
+        const authentication = await generateAuthenticationOptions({
+          rpID: emergencyRPID,
+          allowCredentials: [
+            { id: credential.id },
+          ],
+          userVerification: 'required',
+          timeout: 120_000,
+        })
         const ceremonyId = randomUUID()
-        challenges.set(ceremonyId, { challenge: authentication.challenge, credentialId: credential.id, expires: options.now() + 120_000, action })
+        challenges.set(ceremonyId, {
+          challenge: authentication.challenge,
+          credentialId: credential.id,
+          expires: options.now() + 120_000,
+          action,
+        })
         return reply(200, { ceremonyId, options: authentication })
       }
       if (operation !== 'isolate' && operation !== 'poweroff')
         return reply(404, { error: 'Unknown operation.' })
-      const ceremony = typeof input.ceremonyId === 'string' ? challenges.get(input.ceremonyId) : undefined
+      const ceremony = typeof input.ceremonyId === 'string'
+        ? challenges.get(input.ceremonyId)
+        : undefined
       // Consume before verification; failed and concurrent requests cannot replay it.
       if (typeof input.ceremonyId === 'string')
         challenges.delete(input.ceremonyId)
-      const confirmation = operation === 'poweroff' ? 'POWER-OFF-HOGWILD' : 'ISOLATE-HOGWILD'
+      const confirmation = operation === 'poweroff'
+        ? 'POWER-OFF-HOGWILD'
+        : 'ISOLATE-HOGWILD'
       if (!ceremony || ceremony.action !== operation || ceremony.expires <= options.now() || input.confirmation !== confirmation)
         return reply(403, { error: 'Fresh confirmation for this action is required.' })
       if (verifying || requested || options.locked())
@@ -83,8 +104,19 @@ export function createEmergencyBroker(options: {
         return reply(403, { error: 'Passkey does not match.' })
       verifying = true
       try {
-        const credential: WebAuthnCredential = { id: pinned.id, publicKey: new Uint8Array(Buffer.from(pinned.publicKey, 'base64url')), counter: pinned.counter }
-        const result = await verifyAuthenticationResponse({ response: assertion, credential, expectedChallenge: ceremony.challenge, expectedOrigin: emergencyOrigin, expectedRPID: emergencyRPID, requireUserVerification: true }).catch(() => {
+        const credential: WebAuthnCredential = {
+          id: pinned.id,
+          publicKey: new Uint8Array(Buffer.from(pinned.publicKey, 'base64url')),
+          counter: pinned.counter,
+        }
+        const result = await verifyAuthenticationResponse({
+          response: assertion,
+          credential,
+          expectedChallenge: ceremony.challenge,
+          expectedOrigin: emergencyOrigin,
+          expectedRPID: emergencyRPID,
+          requireUserVerification: true,
+        }).catch(() => {
           // Malformed or invalid assertions become the same refusal below; no action runs.
           return null
         })
@@ -93,7 +125,9 @@ export function createEmergencyBroker(options: {
         // Durable monotonic counter precedes the action, including for non-synced keys.
         options.persistCounter(pinned.id, result.authenticationInfo.newCounter)
         pinned.counter = result.authenticationInfo.newCounter
-        const action = operation === 'poweroff' ? options.poweroff : options.isolate
+        const action = operation === 'poweroff'
+          ? options.poweroff
+          : options.isolate
         if (!action)
           return reply(503, { error: 'This host action is unavailable.' })
         // An indeterminate command failure must not authorize another host action.

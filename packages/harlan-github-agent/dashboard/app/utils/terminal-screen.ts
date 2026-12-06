@@ -23,5 +23,17 @@ export function applyTerminalScreen(current: TerminalScreen | undefined, message
     graphemes[row.index] = row.graphemes
     wrapped[row.index] = row.wrapped
   }
-  return { _tag: 'Ok', value: { ...current, revision: message.revision, lines, graphemes, wrapped, cursor: message.cursor, modes: message.modes, scrollbackLength: message.scrollbackLength } }
+  return {
+    _tag: 'Ok',
+    value: {
+      ...current,
+      revision: message.revision,
+      lines,
+      graphemes,
+      wrapped,
+      cursor: message.cursor,
+      modes: message.modes,
+      scrollbackLength: message.scrollbackLength,
+    },
+  }
 }

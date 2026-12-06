@@ -6,14 +6,23 @@ import { repositoryMapping, testPublicText } from './fixtures.ts'
 const fixture = vi.hoisted(() => {
   const labels = new Map<number, Set<string>>()
   const held = (number: number) => labels.get(number) ?? new Set<string>()
-  const response = (number: number) => ({ data: [...held(number)].map(name => ({ name })) })
+  const response = (number: number) => ({
+    data: [
+      ...held(number),
+    ].map(name => ({ name })),
+  })
   const octokit = {
     rest: {
       issues: {
-        get: async ({ issue_number }: { issue_number: number, request?: { signal: AbortSignal } }) => ({ data: { labels: response(issue_number).data } }),
+        get: async ({ issue_number }: { issue_number: number, request?: { signal: AbortSignal } }) => ({
+          data: { labels: response(issue_number).data },
+        }),
         createLabel: async () => ({ data: {} }),
         addLabels: async ({ issue_number, labels: added }: { issue_number: number, labels: string[] }) => {
-          labels.set(issue_number, new Set([...held(issue_number), ...added]))
+          labels.set(issue_number, new Set([
+            ...held(issue_number),
+            ...added,
+          ]))
           return response(issue_number)
         },
         removeLabel: async ({ issue_number, name }: { issue_number: number, name: string, request?: { signal: AbortSignal } }) => {
@@ -80,7 +89,9 @@ describe('concurrent Agent label writes', () => {
 
     expect(await running).toEqual(ok(undefined))
     expect(await cleanup).toEqual(ok(undefined))
-    expect([...fixture.labels.get(24)!]).toEqual([])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual([])
   })
 
   it('does not start a cancelled queued stamp', async () => {
@@ -103,7 +114,9 @@ describe('concurrent Agent label writes', () => {
     expect(await first).toEqual(ok(undefined))
     expect(await cancelled).toEqual(err('The caller cancelled the write.'))
     expect(reads).toEqual([24])
-    expect([...fixture.labels.get(24)!]).toEqual(['harlan-agent-running'])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual(['harlan-agent-running'])
   })
 
   it('settles competing Running and Review stamps in request order', async () => {
@@ -117,8 +130,13 @@ describe('concurrent Agent label writes', () => {
       github.stampAgentLabel(repository, 24, 'BLOCKED', signal),
     ])
 
-    expect(results).toEqual([ok(undefined), ok(undefined)])
-    expect([...fixture.labels.get(24)!].sort()).toEqual(['bug', 'harlan-agent-blocked'])
+    expect(results).toEqual([
+      ok(undefined),
+      ok(undefined),
+    ])
+    expect([
+      ...fixture.labels.get(24)!,
+    ].sort()).toEqual(['bug', 'harlan-agent-blocked'])
   })
 
   it('clears the stamp that precedes a full label clear', async () => {
@@ -132,8 +150,13 @@ describe('concurrent Agent label writes', () => {
       github.clearAgentLabels(repository, 24, signal),
     ])
 
-    expect(results).toEqual([ok(undefined), ok(undefined)])
-    expect([...fixture.labels.get(24)!]).toEqual(['bug'])
+    expect(results).toEqual([
+      ok(undefined),
+      ok(undefined),
+    ])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual(['bug'])
   })
 
   it('clears Running after a concurrent stamp without removing human labels', async () => {
@@ -145,8 +168,13 @@ describe('concurrent Agent label writes', () => {
     expect(await Promise.all([
       github.stampAgentLabel(repository, 24, 'RUNNING', signal),
       github.clearRunningLabel(repository, 24, signal),
-    ])).toEqual([ok(undefined), ok(undefined)])
-    expect([...fixture.labels.get(24)!]).toEqual(['bug'])
+    ])).toEqual([
+      ok(undefined),
+      ok(undefined),
+    ])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual(['bug'])
   })
 
   it('rechecks publication authority after an earlier stamp completes', async () => {
@@ -161,13 +189,17 @@ describe('concurrent Agent label writes', () => {
     const signal = AbortSignal.timeout(1000)
     let authorized = true
     const running = github.stampAgentLabel(repository, 24, 'RUNNING', signal)
-    const verdict = github.stampAgentLabel(repository, 24, 'BLOCKED', signal, () => authorized ? ok(undefined) : err('The Review ended.'))
+    const verdict = github.stampAgentLabel(repository, 24, 'BLOCKED', signal, () => authorized
+      ? ok(undefined)
+      : err('The Review ended.'))
     authorized = false
     pending.resolve()
 
     expect(await running).toEqual(ok(undefined))
     expect(await verdict).toEqual(err('The Review ended.'))
-    expect([...fixture.labels.get(24)!]).toEqual(['harlan-agent-running'])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual(['harlan-agent-running'])
   })
 
   it('continues queued label writes after an earlier read fails', async () => {
@@ -179,8 +211,13 @@ describe('concurrent Agent label writes', () => {
     expect(await Promise.all([
       github.stampAgentLabel(repository, 24, 'RUNNING', signal),
       github.stampAgentLabel(repository, 24, 'READY', signal),
-    ])).toEqual([err('GitHub timed out.'), ok(undefined)])
-    expect([...fixture.labels.get(24)!]).toEqual(['harlan-agent-ready'])
+    ])).toEqual([
+      err('GitHub timed out.'),
+      ok(undefined),
+    ])
+    expect([
+      ...fixture.labels.get(24)!,
+    ]).toEqual(['harlan-agent-ready'])
   })
 
   it('lets another Item proceed while one label read waits', async () => {
@@ -197,7 +234,9 @@ describe('concurrent Agent label writes', () => {
     const first = github.stampAgentLabel(repository, 24, 'RUNNING', signal)
     try {
       expect(await github.stampAgentLabel(repository, 25, 'READY', signal)).toEqual(ok(undefined))
-      expect([...fixture.labels.get(25)!]).toEqual(['harlan-agent-ready'])
+      expect([
+        ...fixture.labels.get(25)!,
+      ]).toEqual(['harlan-agent-ready'])
     }
     finally {
       pending.resolve()

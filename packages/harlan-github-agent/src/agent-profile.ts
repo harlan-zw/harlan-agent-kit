@@ -80,7 +80,13 @@ export const AGENT_ROLES = [
 
 /** Every model an Agent provider answers with, in the order the controls list them. */
 export const AGENT_MODELS = {
-  codex: ['gpt-6.2-sol', 'gpt-6.1-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna'],
+  codex: [
+    'gpt-6.2-sol',
+    'gpt-6.1-sol',
+    'gpt-5.6-sol',
+    'gpt-5.6-terra',
+    'gpt-5.6-luna',
+  ],
   opencode: [
     'opencode-go/beam-free',
     'opencode-go/claude-haiku-5-5',
@@ -148,7 +154,14 @@ export const AGENT_MODELS = {
   ],
 } as const satisfies Record<AgentProviderName, readonly AgentModel[]>
 
-export const REASONING_EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly CodexReasoningEffort[]
+export const REASONING_EFFORTS = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly CodexReasoningEffort[]
 
 export type { AgentSelection, PinnedAgentSelection } from './types.ts'
 
@@ -234,7 +247,9 @@ export function parseAgentSelection(value: unknown): Result<AgentSelection, stri
     return ok({ _tag: 'FollowsConfiguration' })
   if (body._tag === 'Automatic') {
     const order = parseProviderOrder(body.order)
-    return order._tag === 'Err' ? order : ok({ _tag: 'Automatic', order: order.value })
+    return order._tag === 'Err'
+      ? order
+      : ok({ _tag: 'Automatic', order: order.value })
   }
   if (body._tag !== 'Pinned')
     return err('Pin an Agent provider, select automatic, or follow the configuration.')
@@ -244,16 +259,25 @@ export function parseAgentSelection(value: unknown): Result<AgentSelection, stri
 
   const models: readonly AgentModel[] = AGENT_MODELS[provider]
   const requestedModel = body.model ?? null
-  const model = requestedModel === null ? null : models.find(candidate => candidate === requestedModel)
+  const model = requestedModel === null
+    ? null
+    : models.find(candidate => candidate === requestedModel)
   if (model === undefined)
     return err(`The Agent provider ${provider} does not offer that model.`)
 
   const requestedEffort = body.reasoningEffort ?? null
-  const reasoningEffort = requestedEffort === null ? null : REASONING_EFFORTS.find(candidate => candidate === requestedEffort)
+  const reasoningEffort = requestedEffort === null
+    ? null
+    : REASONING_EFFORTS.find(candidate => candidate === requestedEffort)
   if (reasoningEffort === undefined)
     return err(`Select one reasoning effort: ${REASONING_EFFORTS.slice(0, -1).join(', ')}, or ${REASONING_EFFORTS.at(-1)}.`)
 
-  return ok({ _tag: 'Pinned', provider, model, reasoningEffort })
+  return ok({
+    _tag: 'Pinned',
+    provider,
+    model,
+    reasoningEffort,
+  })
 }
 
 /** A pinned Reasoning effort wins, then the configured override, then the provider default. */
@@ -264,7 +288,9 @@ function roleWithSelection(role: RoleProfile, selection: PinnedAgentSelection, c
   const chosen = selection.reasoningEffort ?? configured
   if (chosen !== undefined)
     return { model, reasoningEffort: chosen, reasoningEffortExplicit: true }
-  return role.reasoningEffort === undefined ? { model } : { model, reasoningEffort: role.reasoningEffort }
+  return role.reasoningEffort === undefined
+    ? { model }
+    : { model, reasoningEffort: role.reasoningEffort }
 }
 
 /**
@@ -280,9 +306,15 @@ export function resolveAgentProfile(
   repositoryReasoningEfforts: RoleReasoningEfforts = {},
 ): AgentProfile {
   const base = agentProfile(selection.provider)
-  const configured = { ...roleReasoningEfforts[selection.provider], ...repositoryReasoningEfforts[selection.provider] }
+  const configured = {
+    ...roleReasoningEfforts[selection.provider],
+    ...repositoryReasoningEfforts[selection.provider],
+  }
   const roles = Object.fromEntries(
-    AGENT_ROLES.map(role => [role, roleWithSelection(base.roles[role], selection, configured[role])]),
+    AGENT_ROLES.map(role => [
+      role,
+      roleWithSelection(base.roles[role], selection, configured[role]),
+    ]),
   ) as Record<AgentRole, RoleProfile>
   return { ...base, maximumActiveAgents, roles }
 }
@@ -314,9 +346,13 @@ export function createAgentRuntimeSource(options: AgentRuntimeSourceOptions): Ag
   return (repository, runSelection) => {
     const stored = options.selection()
     const resolved = resolveAgentSelection(stored, configured, options.chooseProvider)
-    const selection = runSelection ?? (stored._tag === 'Automatic' ? options.automaticSelection?.(resolved.provider) ?? resolved : resolved)
+    const selection = runSelection ?? (stored._tag === 'Automatic'
+      ? options.automaticSelection?.(resolved.provider) ?? resolved
+      : resolved)
     return {
-      profile: resolveAgentProfile(selection, options.maximumActiveAgents, options.roleReasoningEfforts, repository === undefined ? undefined : options.repositoryReasoningEfforts?.get(repository)),
+      profile: resolveAgentProfile(selection, options.maximumActiveAgents, options.roleReasoningEfforts, repository === undefined
+        ? undefined
+        : options.repositoryReasoningEfforts?.get(repository)),
       provider: options.providers[selection.provider],
     }
   }

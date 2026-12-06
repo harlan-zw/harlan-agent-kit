@@ -8,7 +8,9 @@ export function createGitHubPullRequestDiff(options: { tokens: GitHubTokenProvid
   const fetch = options.fetch ?? globalThis.fetch
   const boundedFetch: typeof globalThis.fetch = async (input, init) => {
     const timeout = AbortSignal.timeout(10000)
-    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+    const signal = init?.signal
+      ? AbortSignal.any([init.signal, timeout])
+      : timeout
     const response = await fetch(input, { ...init, signal, redirect: 'manual' })
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel()
@@ -52,9 +54,15 @@ export function createGitHubPullRequestDiff(options: { tokens: GitHubTokenProvid
         token: token.value.token,
         userAgent: 'harlan-github-agent',
         signal,
-        createClient: options => new Octokit({ ...options, request: { fetch: boundedFetch } } as ConstructorParameters<typeof Octokit>[0]),
+        createClient: options => new Octokit({
+          ...options,
+          request: { fetch: boundedFetch },
+        } as ConstructorParameters<typeof Octokit>[0]),
       })
-      return client.request(route, { ...parameters, request: { signal } }).then(response => response.data)
+      return client.request(route, {
+        ...parameters,
+        request: { signal },
+      }).then(response => response.data)
     },
   })
 }

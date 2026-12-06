@@ -102,10 +102,30 @@ export interface PresetSelectionConfig {
  * (`strict > balanced > frugal > rapid`) so equidistant ties break safely.
  */
 export const PRESET_ANCHORS: ReadonlyArray<{ bucket: PresetBucket } & RiskTriangle> = [
-  { bucket: 'strict', speed: 15, mustWork: 70, budget: 15 },
-  { bucket: 'balanced', speed: 40, mustWork: 45, budget: 15 },
-  { bucket: 'frugal', speed: 15, mustWork: 35, budget: 50 },
-  { bucket: 'rapid', speed: 55, mustWork: 10, budget: 35 },
+  {
+    bucket: 'strict',
+    speed: 15,
+    mustWork: 70,
+    budget: 15,
+  },
+  {
+    bucket: 'balanced',
+    speed: 40,
+    mustWork: 45,
+    budget: 15,
+  },
+  {
+    bucket: 'frugal',
+    speed: 15,
+    mustWork: 35,
+    budget: 50,
+  },
+  {
+    bucket: 'rapid',
+    speed: 55,
+    mustWork: 10,
+    budget: 35,
+  },
 ]
 
 export const DEFAULT_PRESET_LABELS: GenericPresetLabels = {
@@ -146,7 +166,13 @@ export const BUILTIN_REVIEW_POLICIES: Record<PresetBucket, ReviewPolicy> = {
     multiAgentPool: true,
     reviewers: ['correctness', 'security', 'regression'],
     modelTier: { default: 'flagship', stage1: 'flagship', elevated: 'flagship' },
-    fastMerge: { minEase: 5, minConfidence: 95, allowSanityProof: false, docsAndDepsOnly: true, requireTestChange: true },
+    fastMerge: {
+      minEase: 5,
+      minConfidence: 95,
+      allowSanityProof: false,
+      docsAndDepsOnly: true,
+      requireTestChange: true,
+    },
     delicateMaxEase: 3,
     issueSpecMaxEase: 3,
     mergeRisk: {
@@ -173,7 +199,13 @@ export const BUILTIN_REVIEW_POLICIES: Record<PresetBucket, ReviewPolicy> = {
     multiAgentPool: false,
     reviewers: ['correctness'],
     modelTier: { default: 'flagship', stage1: 'standard', elevated: 'flagship' },
-    fastMerge: { minEase: 4, minConfidence: 90, allowSanityProof: true, docsAndDepsOnly: false, requireTestChange: true },
+    fastMerge: {
+      minEase: 4,
+      minConfidence: 90,
+      allowSanityProof: true,
+      docsAndDepsOnly: false,
+      requireTestChange: true,
+    },
     delicateMaxEase: 2,
     issueSpecMaxEase: 2,
     mergeRisk: {
@@ -200,7 +232,13 @@ export const BUILTIN_REVIEW_POLICIES: Record<PresetBucket, ReviewPolicy> = {
     multiAgentPool: false,
     reviewers: ['correctness'],
     modelTier: { default: 'standard', stage1: 'fast', elevated: 'flagship' },
-    fastMerge: { minEase: 4, minConfidence: 90, allowSanityProof: true, docsAndDepsOnly: false, requireTestChange: false },
+    fastMerge: {
+      minEase: 4,
+      minConfidence: 90,
+      allowSanityProof: true,
+      docsAndDepsOnly: false,
+      requireTestChange: false,
+    },
     delicateMaxEase: 2,
     issueSpecMaxEase: 2,
     mergeRisk: {
@@ -227,7 +265,13 @@ export const BUILTIN_REVIEW_POLICIES: Record<PresetBucket, ReviewPolicy> = {
     multiAgentPool: false,
     reviewers: ['correctness'],
     modelTier: { default: 'fast', stage1: 'fast', elevated: 'flagship' },
-    fastMerge: { minEase: 3, minConfidence: 80, allowSanityProof: true, docsAndDepsOnly: false, requireTestChange: false },
+    fastMerge: {
+      minEase: 3,
+      minConfidence: 80,
+      allowSanityProof: true,
+      docsAndDepsOnly: false,
+      requireTestChange: false,
+    },
     delicateMaxEase: 1,
     issueSpecMaxEase: 1,
     mergeRisk: {
@@ -248,7 +292,12 @@ export const BUILTIN_REVIEW_POLICIES: Record<PresetBucket, ReviewPolicy> = {
   },
 }
 
-const VALID_BUCKETS = new Set<string>(['strict', 'balanced', 'frugal', 'rapid'])
+const VALID_BUCKETS = new Set<string>([
+  'strict',
+  'balanced',
+  'frugal',
+  'rapid',
+])
 
 export function isPresetBucket(value: string): value is PresetBucket {
   return VALID_BUCKETS.has(value)
@@ -285,7 +334,9 @@ export function resolvePresetBucket(triangle: RiskTriangle): Result<PresetBucket
 }
 
 function dedupe<T>(items: readonly T[]): T[] {
-  return [...new Set(items)]
+  return [
+    ...new Set(items),
+  ]
 }
 
 /**
@@ -337,13 +388,23 @@ export function resolveReviewPolicy(config: PresetSelectionConfig): Result<Revie
   }
 
   const base = BUILTIN_REVIEW_POLICIES[bucket]
-  let reviewers: SpecialistRole[] = custom?.reviewers ? [...custom.reviewers] : [...base.reviewers]
-  if (custom?.addReviewers)
-    reviewers = dedupe([...reviewers, ...custom.addReviewers])
+  let reviewers: SpecialistRole[] = custom?.reviewers
+    ? [...custom.reviewers]
+    : [...base.reviewers]
+  if (custom?.addReviewers) {
+    reviewers = dedupe([
+      ...reviewers,
+      ...custom.addReviewers,
+    ])
+  }
   if (config.reviewers?.set)
     reviewers = [...config.reviewers.set]
-  if (config.reviewers?.add)
-    reviewers = dedupe([...reviewers, ...config.reviewers.add])
+  if (config.reviewers?.add) {
+    reviewers = dedupe([
+      ...reviewers,
+      ...config.reviewers.add,
+    ])
+  }
 
   const sensitivePaths = dedupe([
     ...BUILTIN_SENSITIVE_PATHS,
@@ -364,7 +425,10 @@ export function resolveReviewPolicy(config: PresetSelectionConfig): Result<Revie
     triangle: config.triangle ?? custom?.triangle ?? base.triangle,
     multiAgentPool: reviewers.length > 1,
     reviewers,
-    modelTier: { ...base.modelTier, ...custom?.modelTier },
+    modelTier: {
+      ...base.modelTier,
+      ...custom?.modelTier,
+    },
     fastMerge,
     delicateMaxEase: custom?.delicateMaxEase ?? base.delicateMaxEase,
     issueSpecMaxEase: custom?.issueSpecMaxEase ?? base.issueSpecMaxEase,
@@ -399,5 +463,7 @@ export function selectEffectiveModelTier(
 ): ReviewModelTier {
   if (context.ease <= 2 || context.worth >= 5 || context.hasProtectedPaths || context.isExternalFork)
     return policy.modelTier.elevated
-  return context.stage === 1 ? policy.modelTier.stage1 : policy.modelTier.default
+  return context.stage === 1
+    ? policy.modelTier.stage1
+    : policy.modelTier.default
 }

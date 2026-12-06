@@ -26,7 +26,12 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
   let pullRequest = pullRequestItem({ mergeState: 'clean', headSha })
   store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordObservation({ externalId: 'initial', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequest })
+  store.recordObservation({
+    externalId: 'initial',
+    observedAt: '2026-08-13T01:00:00.000Z',
+    source: 'poll',
+    subject: pullRequest,
+  })
   const task = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:01:00.000Z', 60_000)!
   const gates: ReviewGates = {
     merge: { _tag: 'Passed', evidence: [] },
@@ -53,7 +58,9 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
     gates,
     confidence: 96,
     findings: outcome === 'BLOCKED'
-      ? [{ _tag: 'Open' as const, summary: 'Invalid input crosses the boundary.', nextAction: 'Parse input before use.' }]
+      ? [
+          { _tag: 'Open' as const, summary: 'Invalid input crosses the boundary.', nextAction: 'Parse input before use.' },
+        ]
       : [],
   }
   expect(store.recordReviewRun(run)._tag).toBe('Inserted')
@@ -109,7 +116,12 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
     })).toBe('Retrying')
     for (const [index, mergeState] of ['conflicting', 'clean'].entries()) {
       pullRequest = pullRequestItem({ headSha, baseSha: `base-${index}`, mergeState: mergeState as 'conflicting' | 'clean' })
-      store.recordObservation({ externalId: `base-${index}`, observedAt: `2026-08-13T01:02:0${index}.000Z`, source: 'poll', subject: pullRequest })
+      store.recordObservation({
+        externalId: `base-${index}`,
+        observedAt: `2026-08-13T01:02:0${index}.000Z`,
+        source: 'poll',
+        subject: pullRequest,
+      })
     }
     const refresh = store.listReviewGateRefreshes().find(candidate => candidate.reviewRunId === run.id)!
     expect(refresh).toBeDefined()
@@ -127,7 +139,15 @@ function terminalStatus(lineage: 'current' | 'retained', outcome: 'READY' | 'PEN
   }
   if (staged._tag === 'Rejected')
     throw new Error(staged.reason)
-  return { store, repository, pullRequest, run, task, commandId: staged.commandId, gates }
+  return {
+    store,
+    repository,
+    pullRequest,
+    run,
+    task,
+    commandId: staged.commandId,
+    gates,
+  }
 }
 
 type TerminalStatus = ReturnType<typeof terminalStatus>
@@ -157,7 +177,12 @@ async function retainedRepairStatus(path = ':memory:') {
       stampAgentLabel: () => { throw new Error('Expected queued Publication.') },
     },
   }, new AbortController().signal)).toEqual([
-    ok({ _tag: 'PublicationQueued', repository: test.repository.github, pullRequestNumber: test.pullRequest.number, outcome: 'BLOCKED' }),
+    ok({
+      _tag: 'PublicationQueued',
+      repository: test.repository.github,
+      pullRequestNumber: test.pullRequest.number,
+      outcome: 'BLOCKED',
+    }),
   ])
   return test
 }
@@ -178,7 +203,13 @@ function publicationHarness(test: Pick<TerminalStatus, 'store' | 'pullRequest' |
         reads += 1
         if (boundary === 'snapshot')
           change()
-        return Promise.resolve(ok({ state: test.pullRequest.state, headSha: test.pullRequest.headSha, ...(test.pullRequest.baseRef === undefined ? {} : { baseRef: test.pullRequest.baseRef }) }))
+        return Promise.resolve(ok({
+          state: test.pullRequest.state,
+          headSha: test.pullRequest.headSha,
+          ...(test.pullRequest.baseRef === undefined
+            ? {}
+            : { baseRef: test.pullRequest.baseRef }),
+        }))
       },
       getPullRequestReviewSnapshot: () => {
         reads += 1
@@ -233,14 +264,19 @@ function publicationHarness(test: Pick<TerminalStatus, 'store' | 'pullRequest' |
 }
 
 function replaceProjection(test: TerminalStatus) {
-  const outcome = test.gates.review._tag === 'Failed' ? 'BLOCKED' : 'PENDING'
+  const outcome = test.gates.review._tag === 'Failed'
+    ? 'BLOCKED'
+    : 'PENDING'
   const staged = test.store.stageReviewGateStatus({
     reviewRunId: test.run.id,
     repository: test.repository.github,
     pullRequestNumber: test.pullRequest.number,
     revisionId: test.store.listReviewRuns(test.repository.github, test.pullRequest.number)[0]!.revisionId,
     expectedHeadSha: test.pullRequest.headSha,
-    gates: { ...test.gates, ci: { _tag: 'Pending', reason: 'Required checks restarted.', evidence: [] } },
+    gates: {
+      ...test.gates,
+      ci: { _tag: 'Pending', reason: 'Required checks restarted.', evidence: [] },
+    },
     body: `### ${outcome}`,
     desiredOutcome: outcome,
     at: '2026-08-13T01:03:00.000Z',
@@ -255,7 +291,12 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
     await harness.scheduler.runNow()
     harness.advance()
     await harness.scheduler.runNow()
-    expect(harness.writes).toEqual(['comment', outcome === 'PENDING' ? 'NO_VERDICT' : outcome])
+    expect(harness.writes).toEqual([
+      'comment',
+      outcome === 'PENDING'
+        ? 'NO_VERDICT'
+        : outcome,
+    ])
     expect(harness.published).toEqual([test.pullRequest.number])
     expect(harness.failures).toEqual([])
   })
@@ -267,7 +308,9 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
     expect(command).not.toBeNull()
     const result = await publishClaimedReviewStatus(harness.options, command, true, new AbortController().signal)
     expect(result._tag).toBe('Err')
-    expect(harness.writes).toEqual(boundary === 'label' ? ['comment'] : [])
+    expect(harness.writes).toEqual(boundary === 'label'
+      ? ['comment']
+      : [])
     expect(harness.events()).toContainEqual(expect.objectContaining({ event: 'Superseded' }))
     if (boundary === 'label')
       expect(harness.events()).toContainEqual(expect.objectContaining({ event: 'CommentConfirmed' }))
@@ -277,7 +320,16 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
     }
   })
 
-  describe.each(['head', 'target', 'closed', 'writes', 'review disabled', 'newer Review', 'task fence', 'Cancel'] as const)('%s authority', (loss) => {
+  describe.each([
+    'head',
+    'target',
+    'closed',
+    'writes',
+    'review disabled',
+    'newer Review',
+    'task fence',
+    'Cancel',
+  ] as const)('%s authority', (loss) => {
     it.each(['before claim', 'snapshot', 'label'] as const)('prevents further writes after loss at %s', async (boundary) => {
       const directory = mkdtempSync(join(tmpdir(), 'terminal-authority-'))
       directories.push(directory)
@@ -293,14 +345,23 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
               externalId: loss,
               observedAt: at,
               source: 'poll',
-              subject: { ...test.pullRequest, ...(loss === 'head' ? { headSha: 'new-head' } : loss === 'target' ? { baseRef: 'another-base' } : { state: 'closed' as const }) },
+              subject: {
+                ...test.pullRequest,
+                ...(loss === 'head'
+                  ? { headSha: 'new-head' }
+                  : loss === 'target'
+                    ? { baseRef: 'another-base' }
+                    : { state: 'closed' as const }),
+              },
             })
             break
           case 'writes':
             test.store.setRepositoryWritesEnabled(test.repository.github, false)
             break
           case 'review disabled':
-            test.store.syncRepositories([repositoryMapping({ pullRequestReview: false })], at)
+            test.store.syncRepositories([
+              repositoryMapping({ pullRequestReview: false }),
+            ], at)
             break
           case 'newer Review':
             expect(test.store.recordReviewRun({ ...test.run, id: 'review-2', completedAt: at })._tag).toBe('Inserted')
@@ -321,7 +382,9 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
           }
         }
       }
-      const harness = publicationHarness(test, boundary === 'before claim' ? 'none' : boundary, revoke)
+      const harness = publicationHarness(test, boundary === 'before claim'
+        ? 'none'
+        : boundary, revoke)
       if (boundary === 'before claim')
         revoke()
       await harness.scheduler.runNow()
@@ -330,8 +393,12 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
         await harness.scheduler.runNow()
         expect(harness.claim()).toBeNull()
       }
-      expect(harness.writes).toEqual(boundary === 'label' ? ['comment'] : [])
-      expect(harness.reads()).toBe(boundary === 'before claim' ? 0 : 1)
+      expect(harness.writes).toEqual(boundary === 'label'
+        ? ['comment']
+        : [])
+      expect(harness.reads()).toBe(boundary === 'before claim'
+        ? 0
+        : 1)
       expect(harness.published).toEqual([])
       expect(harness.events()).toContainEqual(expect.objectContaining({ to: 'Superseded' }))
       if (boundary === 'label')
@@ -353,13 +420,24 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
   })
 
   describe.each(['Dismissal', 'policy'] as const)('%s', (loss) => {
-    it.each(['before claim', 'expired lease', 'snapshot', 'label'] as const)('retires permanent loss at %s across expired leases', async (boundary) => {
+    it.each([
+      'before claim',
+      'expired lease',
+      'snapshot',
+      'label',
+    ] as const)('retires permanent loss at %s across expired leases', async (boundary) => {
       const test = terminalStatus(lineage)
       const revoke = () => {
-        if (loss === 'Dismissal')
+        if (loss === 'Dismissal') {
           test.store.dismissItem({ repository: test.repository.github, itemNumber: test.pullRequest.number, at: '2026-08-13T01:03:00.000Z' })
-        else
-          test.store.syncRepositories([repositoryMapping({ writablePullRequestHeadPrefixes: ['different/'] })], '2026-08-13T01:03:00.000Z')
+        }
+        else {
+          test.store.syncRepositories([
+            repositoryMapping({
+              writablePullRequestHeadPrefixes: ['different/'],
+            }),
+          ], '2026-08-13T01:03:00.000Z')
+        }
       }
       const duringWrite = boundary === 'snapshot' || boundary === 'label'
       const harness = publicationHarness(test, duringWrite ? boundary : 'none', revoke)
@@ -376,7 +454,9 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
         await harness.scheduler.runNow()
         expect(harness.claim()).toBeNull()
       }
-      expect(harness.writes).toEqual(boundary === 'label' ? ['comment'] : [])
+      expect(harness.writes).toEqual(boundary === 'label'
+        ? ['comment']
+        : [])
       expect(harness.reads()).toBe(duringWrite ? 1 : 0)
       expect(harness.failures).toHaveLength(duringWrite ? 1 : 0)
       expect(harness.published).toEqual([])
@@ -385,7 +465,12 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
     })
   })
 
-  it.each(['before claim', 'expired lease', 'snapshot', 'label'] as const)('keeps Pause pending at %s and publishes once after Resume', async (boundary) => {
+  it.each([
+    'before claim',
+    'expired lease',
+    'snapshot',
+    'label',
+  ] as const)('keeps Pause pending at %s and publishes once after Resume', async (boundary) => {
     const test = terminalStatus(lineage)
     let paused = false
     const pause = () => {
@@ -408,28 +493,46 @@ describe.each(['current', 'retained'] as const)('%s terminal Review authority', 
       await harness.scheduler.runNow()
       expect(harness.claim()).toBeNull()
     }
-    expect(harness.events().filter(event => event.event === 'Claimed')).toHaveLength(boundary === 'before claim' ? 0 : 1)
+    expect(harness.events().filter(event => event.event === 'Claimed')).toHaveLength(boundary === 'before claim'
+      ? 0
+      : 1)
     expect(harness.events().some(event => event.to === 'Superseded')).toBe(false)
-    expect(harness.writes).toEqual(boundary === 'label' ? ['comment'] : [])
+    expect(harness.writes).toEqual(boundary === 'label'
+      ? ['comment']
+      : [])
     test.store.setRepositoryPaused(test.repository.github, false)
     await harness.scheduler.runNow()
     harness.advance()
     await harness.scheduler.runNow()
     expect(harness.published).toEqual([test.pullRequest.number])
-    expect(harness.writes).toEqual(boundary === 'label' ? ['comment', 'comment', 'READY'] : ['comment', 'READY'])
-    expect(harness.commentIds).toEqual(boundary === 'label' ? [null, 42] : [null])
+    expect(harness.writes).toEqual(boundary === 'label'
+      ? ['comment', 'comment', 'READY']
+      : ['comment', 'READY'])
+    expect(harness.commentIds).toEqual(boundary === 'label'
+      ? [null, 42]
+      : [null])
     expect(harness.failures).toHaveLength(duringWrite ? 1 : 0)
   })
 })
 
-it.each(['WAITING', 'SKIPPED', 'snapshot', 'review'] as const)('publishes %s without a Review run identifier', async (status) => {
+it.each([
+  'WAITING',
+  'SKIPPED',
+  'snapshot',
+  'review',
+] as const)('publishes %s without a Review run identifier', async (status) => {
   const store = openJournalStore(':memory:', true)
   stores.push(store)
   const repository = repositoryMapping()
   const pullRequest = pullRequestItem({ mergeState: 'clean' })
   store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
   store.setRepositoryWritesEnabled(repository.github, true)
-  store.recordObservation({ externalId: 'initial', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequest })
+  store.recordObservation({
+    externalId: 'initial',
+    observedAt: '2026-08-13T01:00:00.000Z',
+    source: 'poll',
+    subject: pullRequest,
+  })
   const task = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:01:00.000Z', 60 * 60_000)!
   const terminal = status === 'WAITING' || status === 'SKIPPED'
   const staged = store.stageReviewStatus({
@@ -442,7 +545,9 @@ it.each(['WAITING', 'SKIPPED', 'snapshot', 'review'] as const)('publishes %s wit
     expectedHeadSha: pullRequest.headSha,
     body: `### ${status}`,
     at: '2026-08-13T01:01:10.000Z',
-    ...(terminal ? { desiredOutcome: status } : {}),
+    ...(terminal
+      ? { desiredOutcome: status }
+      : {}),
   })
   if (staged._tag === 'Rejected')
     throw new Error(staged.reason)
@@ -463,7 +568,9 @@ it.each(['WAITING', 'SKIPPED', 'snapshot', 'review'] as const)('publishes %s wit
     const command = harness.claim()!
     expect((await publishClaimedReviewStatus(harness.options, command, true, new AbortController().signal))._tag).toBe('Ok')
   }
-  expect(harness.writes).toEqual(status === 'WAITING' ? ['comment', 'PENDING'] : ['comment'])
+  expect(harness.writes).toEqual(status === 'WAITING'
+    ? ['comment', 'PENDING']
+    : ['comment'])
   expect(harness.claim()).toBeNull()
 })
 
@@ -499,7 +606,10 @@ describe('retained BLOCKED Review with its queued Repair', () => {
     expect(harness.writes).toEqual(['comment', 'BLOCKED'])
     expect(harness.published).toEqual([test.pullRequest.number])
     const repair = claimRepair()!
-    expect(repair).toMatchObject({ kind: 'review_fix', pullRequest: { headSha: test.pullRequest.headSha, baseSha: test.pullRequest.baseSha, baseRef: test.pullRequest.baseRef } })
+    expect(repair).toMatchObject({
+      kind: 'review_fix',
+      pullRequest: { headSha: test.pullRequest.headSha, baseSha: test.pullRequest.baseSha, baseRef: test.pullRequest.baseRef },
+    })
     expect(test.store.getReviewFixFindings(test.repository.github, test.pullRequest.number, repair.revisionId)).toEqual(test.run.findings)
     harness.advance()
     await harness.scheduler.runNow()
@@ -509,12 +619,23 @@ describe('retained BLOCKED Review with its queued Repair', () => {
   it.each(['projection', 'newer Review', 'Review rerun'] as const)('rejects %s replacement despite its queued Repair', async (loss) => {
     const test = await retainedRepairStatus()
     const harness = publicationHarness(test, 'snapshot', () => {
-      if (loss === 'projection')
+      if (loss === 'projection') {
         replaceProjection(test)
-      else if (loss === 'Review rerun')
-        expect(test.store.requestReviewRerun({ repository: test.repository.github, pullRequestNumber: test.pullRequest.number, revisionId: test.run.revisionId, requestId: 'new-review', source: 'dashboard', requestedBy: 'harlan-zw', at: '2026-08-13T01:03:00.000Z' })._tag).toBe('Queued')
-      else
+      }
+      else if (loss === 'Review rerun') {
+        expect(test.store.requestReviewRerun({
+          repository: test.repository.github,
+          pullRequestNumber: test.pullRequest.number,
+          revisionId: test.run.revisionId,
+          requestId: 'new-review',
+          source: 'dashboard',
+          requestedBy: 'harlan-zw',
+          at: '2026-08-13T01:03:00.000Z',
+        })._tag).toBe('Queued')
+      }
+      else {
         expect(test.store.recordReviewRun({ ...test.run, id: 'review-2', completedAt: '2026-08-13T01:03:00.000Z' })._tag).toBe('Inserted')
+      }
     })
     await harness.scheduler.runNow()
     expect(harness.writes).toEqual([])
@@ -525,7 +646,13 @@ describe('retained BLOCKED Review with its queued Repair', () => {
     }
   })
 
-  it.each(['prior Repair', 'other Revision', 'Running Repair', 'Publishing Repair', 'READY'] as const)('does not authorize %s through the queued Repair exception', async (loss) => {
+  it.each([
+    'prior Repair',
+    'other Revision',
+    'Running Repair',
+    'Publishing Repair',
+    'READY',
+  ] as const)('does not authorize %s through the queued Repair exception', async (loss) => {
     const directory = mkdtempSync(join(tmpdir(), 'retained-repair-'))
     directories.push(directory)
     const path = join(directory, 'journal.sqlite')
@@ -580,10 +707,17 @@ describe('live terminal Review publication boundaries', () => {
       const result = await snapshot()
       if (result._tag === 'Err')
         throw new Error('Expected a Review snapshot.')
-      return ok({ ...result.value, pullRequest: {
-        ...result.value.pullRequest,
-        ...(mismatch === 'closed' ? { state: 'closed' as const } : mismatch === 'head' ? { headSha: 'new-head' } : { baseRef: 'next' }),
-      } })
+      return ok({
+        ...result.value,
+        pullRequest: {
+          ...result.value.pullRequest,
+          ...(mismatch === 'closed'
+            ? { state: 'closed' as const }
+            : mismatch === 'head'
+              ? { headSha: 'new-head' }
+              : { baseRef: 'next' }),
+        },
+      })
     }
     expect(test.store.claimNextReviewFixTask('repair', '2026-08-13T01:03:00.000Z', 60_000)).toBeNull()
     for (let index = 0; index < 4; index += 1) {
@@ -603,7 +737,15 @@ describe('live terminal Review publication boundaries', () => {
     const harness = publicationHarness(test, 'none')
     const snapshot = harness.options.github.getPullRequestReviewSnapshot
     let unavailable = true
-    const options = { ...harness.options, github: { ...harness.options.github, getPullRequestReviewSnapshot: () => unavailable ? Promise.resolve(err('GitHub timed out.')) : snapshot() } }
+    const options = {
+      ...harness.options,
+      github: {
+        ...harness.options.github,
+        getPullRequestReviewSnapshot: () => unavailable
+          ? Promise.resolve(err('GitHub timed out.'))
+          : snapshot(),
+      },
+    }
     expect((await publishClaimedReviewStatus(options, harness.claim()!, false, new AbortController().signal))._tag).toBe('Err')
     expect(harness.events()).toContainEqual(expect.objectContaining({ event: 'Deferred' }))
     unavailable = false
@@ -623,14 +765,22 @@ describe('live terminal Review publication boundaries', () => {
       const result = await snapshot()
       if (result._tag === 'Err')
         throw new Error('Expected a Review snapshot.')
-      return ok({ ...result.value, pullRequest: { ...result.value.pullRequest, state: 'closed' as const } })
+      return ok({
+        ...result.value,
+        pullRequest: { ...result.value.pullRequest, state: 'closed' as const },
+      })
     }
     expect((await publishClaimedReviewStatus(harness.options, command, false, new AbortController().signal))._tag).toBe('Err')
     expect(harness.events().some(event => event.event === 'Superseded')).toBe(false)
     harness.advance()
     const next = harness.claim()!
     expect(next.fence).toBeGreaterThan(command.fence)
-    expect(test.store.authorizeReviewStatus({ commandId: next.id, workerId: next.workerId, fence: next.fence, at: '2026-08-13T01:03:04.000Z' })).toBe(true)
+    expect(test.store.authorizeReviewStatus({
+      commandId: next.id,
+      workerId: next.workerId,
+      fence: next.fence,
+      at: '2026-08-13T01:03:04.000Z',
+    })).toBe(true)
   })
 })
 
@@ -649,8 +799,19 @@ describe.each(['current', 'retained'] as const)('%s Review with real GitHub muta
     const test = terminalStatus(lineage, 'READY', ':memory:', 'a'.repeat(40))
     const harness = publicationHarness(test, 'none')
     const command = harness.claim()!
-    const github = githubPublicationFixture({ body: command.body, mode, boundary, change: () => replaceProjection(test) })
-    const result = await publishClaimedReviewStatus({ ...harness.options, github: { ...harness.options.github, ...github.source } }, command, true, new AbortController().signal)
+    const github = githubPublicationFixture({
+      body: command.body,
+      mode,
+      boundary,
+      change: () => replaceProjection(test),
+    })
+    const result = await publishClaimedReviewStatus({
+      ...harness.options,
+      github: {
+        ...harness.options.github,
+        ...github.source,
+      },
+    }, command, true, new AbortController().signal)
     expect(result._tag).toBe('Err')
     const accepted = boundary === 'label token' || boundary === 'labels'
       ? ['create comment']
@@ -658,7 +819,14 @@ describe.each(['current', 'retained'] as const)('%s Review with real GitHub muta
         ? ['create comment', 'create label']
         : boundary === 'add label'
           ? ['create comment', 'create label', 'add label']
-          : boundary === 'remove label' ? ['create comment', 'create label', 'add label', 'remove label'] : []
+          : boundary === 'remove label'
+            ? [
+                'create comment',
+                'create label',
+                'add label',
+                'remove label',
+              ]
+            : []
     expect(github.writes).toEqual(accepted)
     expect(harness.events()).toContainEqual(expect.objectContaining({ event: 'Superseded' }))
     if (accepted.includes('create comment'))
@@ -669,14 +837,43 @@ describe.each(['current', 'retained'] as const)('%s Review with real GitHub muta
     }
   })
 
-  it.each(['create', 'update', 'legacy', 'idempotent'] as const)('publishes valid %s comments and labels once', async (mode) => {
+  it.each([
+    'create',
+    'update',
+    'legacy',
+    'idempotent',
+  ] as const)('publishes valid %s comments and labels once', async (mode) => {
     const test = terminalStatus(lineage, 'READY', ':memory:', 'a'.repeat(40))
     const harness = publicationHarness(test, 'none')
     const command = harness.claim()!
-    const github = githubPublicationFixture({ body: command.body, mode, ...(mode === 'idempotent' ? { labels: ['harlan-agent-ready'] } : {}) })
-    const result = await publishClaimedReviewStatus({ ...harness.options, github: { ...harness.options.github, ...github.source } }, command, true, new AbortController().signal)
+    const github = githubPublicationFixture({
+      body: command.body,
+      mode,
+      ...(mode === 'idempotent'
+        ? {
+            labels: ['harlan-agent-ready'],
+          }
+        : {}),
+    })
+    const result = await publishClaimedReviewStatus({
+      ...harness.options,
+      github: {
+        ...harness.options.github,
+        ...github.source,
+      },
+    }, command, true, new AbortController().signal)
     expect(result._tag).toBe('Ok')
-    expect(github.writes).toEqual(mode === 'idempotent' ? [] : [mode === 'create' ? 'create comment' : 'update comment', 'create label', 'add label', 'remove label', 'remove label'])
+    expect(github.writes).toEqual(mode === 'idempotent'
+      ? []
+      : [
+          mode === 'create'
+            ? 'create comment'
+            : 'update comment',
+          'create label',
+          'add label',
+          'remove label',
+          'remove label',
+        ])
     expect(harness.claim()).toBeNull()
   })
 
@@ -684,17 +881,32 @@ describe.each(['current', 'retained'] as const)('%s Review with real GitHub muta
     const test = terminalStatus(lineage, 'READY', ':memory:', 'a'.repeat(40))
     const harness = publicationHarness(test, 'none')
     const command = harness.claim()!
-    const github = githubPublicationFixture({ body: command.body, mode: 'create', boundary: 'labels', change: () => {
-      if (loss === 'Pause')
-        test.store.setRepositoryPaused(test.repository.github, true)
-      else
-        test.store.setRepositoryWritesEnabled(test.repository.github, false)
-    } })
-    const options = { ...harness.options, github: { ...harness.options.github, ...github.source } }
+    const github = githubPublicationFixture({
+      body: command.body,
+      mode: 'create',
+      boundary: 'labels',
+      change: () => {
+        if (loss === 'Pause')
+          test.store.setRepositoryPaused(test.repository.github, true)
+        else
+          test.store.setRepositoryWritesEnabled(test.repository.github, false)
+      },
+    })
+    const options = {
+      ...harness.options,
+      github: {
+        ...harness.options.github,
+        ...github.source,
+      },
+    }
     expect((await publishClaimedReviewStatus(options, command, true, new AbortController().signal))._tag).toBe('Err')
     expect(github.writes).toEqual(['create comment'])
     expect(harness.events()).toContainEqual(expect.objectContaining({ event: 'CommentConfirmed' }))
-    expect(harness.events()).toContainEqual(expect.objectContaining({ event: loss === 'Pause' ? 'Deferred' : 'Superseded' }))
+    expect(harness.events()).toContainEqual(expect.objectContaining({
+      event: loss === 'Pause'
+        ? 'Deferred'
+        : 'Superseded',
+    }))
     harness.advance()
     expect(harness.claim()).toBeNull()
     if (loss === 'Pause') {
@@ -702,7 +914,13 @@ describe.each(['current', 'retained'] as const)('%s Review with real GitHub muta
       const resumed = harness.claim()!
       expect(resumed.commentId).toBe(42)
       expect((await publishClaimedReviewStatus(options, resumed, true, new AbortController().signal))._tag).toBe('Ok')
-      expect(github.writes).toEqual(['create comment', 'create label', 'add label', 'remove label', 'remove label'])
+      expect(github.writes).toEqual([
+        'create comment',
+        'create label',
+        'add label',
+        'remove label',
+        'remove label',
+      ])
     }
   })
 })

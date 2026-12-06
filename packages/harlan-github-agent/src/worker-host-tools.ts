@@ -3,20 +3,31 @@ import { access, open, readdir, readFile, realpath } from 'node:fs/promises'
 import { dirname, join, normalize } from 'node:path'
 import process from 'node:process'
 
-export const workerToolNames = ['gh', 'bun', 'wt', 'rg', 'fd', 'codex', 'opencode', 'agy'] as const
+export const workerToolNames = [
+  'gh',
+  'bun',
+  'wt',
+  'rg',
+  'fd',
+  'codex',
+  'opencode',
+  'agy',
+] as const
 
 /** Only controller-owned installation directories may supply Agent executables. */
 export async function resolveWorkerHostTools(home: string, directories: readonly string[]): Promise<Record<string, string>> {
   const tools: Record<string, string> = {}
-  const trusted = [...new Set([
-    join(home, '.local/share/harlan-agent-kit/tools/bin'),
-    join(home, '.local/bin'),
-    join(home, '.local/share/pnpm'),
-    join(home, '.bun/bin'),
-    join(home, '.cargo/bin'),
-    join(home, '.opencode/bin'),
-    ...directories,
-  ])]
+  const trusted = [
+    ...new Set([
+      join(home, '.local/share/harlan-agent-kit/tools/bin'),
+      join(home, '.local/bin'),
+      join(home, '.local/share/pnpm'),
+      join(home, '.bun/bin'),
+      join(home, '.cargo/bin'),
+      join(home, '.opencode/bin'),
+      ...directories,
+    ]),
+  ]
   for (const name of workerToolNames) {
     for (const directory of trusted) {
       const path = join(directory, name)
@@ -31,12 +42,16 @@ export async function resolveWorkerHostTools(home: string, directories: readonly
       if (name === 'codex') {
         // pnpm's shell shim points at JavaScript. The namespace needs the native executable.
         const file = await open(binary, 'r')
-        const shim = await file.read({ buffer: Buffer.alloc(65536) }).then(result => result.buffer.subarray(0, result.bytesRead)).finally(() => file.close())
+        const shim = await file.read({
+          buffer: Buffer.alloc(65536),
+        }).then(result => result.buffer.subarray(0, result.bytesRead)).finally(() => file.close())
         if (shim.subarray(0, 2).toString() === '#!') {
           const target = /^# cmd-shim-target=(\/[^\r\n]+)$/m.exec(shim.toString())?.[1]
           if (target === undefined)
             continue
-          const platform = `${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}-unknown-linux-musl`
+          const platform = `${process.arch === 'arm64'
+            ? 'aarch64'
+            : 'x86_64'}-unknown-linux-musl`
           const packageRoot = dirname(dirname(target))
           const candidates = [
             join(packageRoot, 'vendor', platform, 'bin/codex'),
@@ -88,7 +103,14 @@ export function isPnpmPackagePath(path: string): boolean {
  * pointing at a deleted directory and refuse every deploy.
  */
 export async function resolvePnpmPackage(home: string, directories: readonly string[]): Promise<string | undefined> {
-  const trusted = [...new Set([join(home, '.local/share/pnpm/bin'), join(home, '.local/share/pnpm'), join(home, '.local/bin'), ...directories])]
+  const trusted = [
+    ...new Set([
+      join(home, '.local/share/pnpm/bin'),
+      join(home, '.local/share/pnpm'),
+      join(home, '.local/bin'),
+      ...directories,
+    ]),
+  ]
   for (const directory of trusted) {
     const shim = join(directory, 'pnpm')
     const binary = await realpath(shim).catch((error: NodeJS.ErrnoException) => {
@@ -99,7 +121,9 @@ export async function resolvePnpmPackage(home: string, directories: readonly str
     if (binary === undefined)
       continue
     const file = await open(binary, 'r')
-    const head = await file.read({ buffer: Buffer.alloc(65536) }).then(result => result.buffer.subarray(0, result.bytesRead).toString()).finally(() => file.close())
+    const head = await file.read({
+      buffer: Buffer.alloc(65536),
+    }).then(result => result.buffer.subarray(0, result.bytesRead).toString()).finally(() => file.close())
     const target = /^# cmd-shim-target=(\/[^\r\n]+)$/m.exec(head)?.[1] ?? binary
     const candidate = dirname(target)
     if (!isPnpmPackagePath(candidate))
@@ -134,7 +158,9 @@ function declaredRuntimes(manifest: string): string[] {
     throw error
   }
   const runtime = (value as { engines?: { runtime?: unknown } } | null)?.engines?.runtime
-  return [runtime].flat().flatMap(item => typeof item === 'object' && item !== null && 'name' in item && typeof item.name === 'string' ? [item.name] : [])
+  return [runtime].flat().flatMap(item => typeof item === 'object' && item !== null && 'name' in item && typeof item.name === 'string'
+    ? [item.name]
+    : [])
 }
 
 /**

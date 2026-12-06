@@ -3,7 +3,12 @@ import { ask, chance, choice, score } from '../src/index.ts'
 
 const mock = {
   security: { type: 'noul', noul: 0.9 },
-  kind: { type: 'choice', choice: 'bug', confidence: 0.8, probabilities: { bug: 0.8, other: 0.2 } },
+  kind: {
+    type: 'choice',
+    choice: 'bug',
+    confidence: 0.8,
+    probabilities: { bug: 0.8, other: 0.2 },
+  },
   noul: { type: 'noul', noul: 0.9 },
   choice: {
     type: 'choice',
@@ -29,7 +34,9 @@ const mock = {
 
 let seen: { body: { model: string, input: { state: unknown, questions: Record<string, unknown> } } }
 const fetch: typeof globalThis.fetch = async (_url, init) => {
-  seen = { body: JSON.parse(init!.body as string) }
+  seen = {
+    body: JSON.parse(init!.body as string),
+  }
   // The model answers only the questions it was asked, by name or else by type.
   const answers = Object.fromEntries(
     Object.entries(seen.body.input.questions).map(([name, q]) => [
@@ -37,7 +44,11 @@ const fetch: typeof globalThis.fetch = async (_url, init) => {
       mock[name as keyof typeof mock] ?? mock[(q as { type: keyof typeof mock }).type],
     ]),
   )
-  return Response.json({ model: 'jev-1.13.0', answers, usage: { input_tokens: 0, output_tokens: 0 } })
+  return Response.json({
+    model: 'jev-1.13.0',
+    answers,
+    usage: { input_tokens: 0, output_tokens: 0 },
+  })
 }
 const options = { accountId: 'a', apiToken: 'k', fetch }
 
@@ -95,8 +106,16 @@ describe('ask', () => {
           true: 'Exploitable',
           false: 'Not exploitable',
         }),
-        kind: { type: 'choice', instructions: 'What kind?', criteria: { bug: null, other: null } },
-        severity: { type: 'score', instructions: 'Severity?', criteria: ['low', 'mid', 'high'] },
+        kind: {
+          type: 'choice',
+          instructions: 'What kind?',
+          criteria: { bug: null, other: null },
+        },
+        severity: {
+          type: 'score',
+          instructions: 'Severity?',
+          criteria: ['low', 'mid', 'high'],
+        },
       },
       options,
     )
@@ -146,7 +165,9 @@ describe('ask', () => {
     const issue = { title: 'Checkout is down' }
     const policy = ['Outages are P1']
     await ask.if(options)`Is ${issue} a ${'P1'} under ${policy}?`
-    expect(seen.body.input.state).toEqual({ input: [issue, policy] })
+    expect(seen.body.input.state).toEqual({
+      input: [issue, policy],
+    })
     expect(seen.body.input.questions.input).toEqual({
       type: 'noul',
       instructions: 'Is `input[0]` a P1 under `input[1]`?',
@@ -174,7 +195,10 @@ describe('ask', () => {
       { bug: ask.if`Is ${issue} a bug?`, dupe: ask.if`Is ${issue} a duplicate of ${other}?` },
       options,
     )
-    expect(seen.body.input.state).toEqual({ repo: 'a/b', input: [issue, other] })
+    expect(seen.body.input.state).toEqual({
+      repo: 'a/b',
+      input: [issue, other],
+    })
     expect(seen.body.input.questions).toEqual({
       bug: { type: 'noul', instructions: 'Is `input[0]` a bug?' },
       dupe: { type: 'noul', instructions: 'Is `input[0]` a duplicate of `input[1]`?' },
@@ -187,7 +211,9 @@ describe('ask', () => {
     expect(seen.body.input.questions.bug).toEqual({ type: 'noul', instructions: 'Is `input` a bug?' })
 
     await ask('Triage', { urgent: 'Is this urgent?', bug: ask.if`Is ${issue} a bug?` }, options)
-    expect(seen.body.input.state).toEqual({ input: ['Triage', issue] })
+    expect(seen.body.input.state).toEqual({
+      input: ['Triage', issue],
+    })
 
     await expect(ask({ input: 1 }, { bug: ask.if`Is ${issue} a bug?` }, options)).rejects.toThrow(
       /already has "input"/,
@@ -214,7 +240,9 @@ describe('ask', () => {
     const issue = { title: 'Crash on login' }
     const kind = ask.choice`Kind of ${issue}, again ${issue}?`({ bug: null, other: null }, options)
     await ask('Triage', { kind, same: kind }, options)
-    expect(seen.body.input.state).toEqual({ input: ['Triage', issue] })
+    expect(seen.body.input.state).toEqual({
+      input: ['Triage', issue],
+    })
     expect(seen.body.input.questions.kind).toEqual({
       type: 'choice',
       instructions: 'Kind of `input[1]`, again `input[1]`?',
@@ -225,12 +253,23 @@ describe('ask', () => {
   })
 
   it('validates limits before sending', async () => {
-    const opts = { accountId: 'a', apiToken: 'k', fetch: () => Promise.reject(new Error('no')) }
-    await expect(ask(null, { c: choice`c`({ only: null }) }, opts)).rejects.toThrow(/2 to 255/)
+    const opts = {
+      accountId: 'a',
+      apiToken: 'k',
+      fetch: () => Promise.reject(new Error('no')),
+    }
+    await expect(ask(null, {
+      c: choice`c`({ only: null }),
+    }, opts)).rejects.toThrow(/2 to 255/)
     await expect(
       ask(
         null,
-        { s: { type: 'score', criteria: Array.from({ length: 11 }).fill(null) as never } },
+        {
+          s: {
+            type: 'score',
+            criteria: Array.from({ length: 11 }).fill(null) as never,
+          },
+        },
         opts,
       ),
     ).rejects.toThrow(/2 to 10/)

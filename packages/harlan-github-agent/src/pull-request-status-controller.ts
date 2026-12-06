@@ -41,7 +41,9 @@ export function createPullRequestStatusController(options: PullRequestStatusCont
   const sync: PullRequestStatusController['sync'] = async (snapshot, signal) => {
     const now = options.now().getTime()
     const openPullRequests = new Set(snapshot.items.flatMap(subject =>
-      subject.kind === 'pull_request' ? [`${subject.repository}:${subject.number}`] : []))
+      subject.kind === 'pull_request'
+        ? [`${subject.repository}:${subject.number}`]
+        : []))
     const recentReviews = snapshot.agents
       .filter((agent): agent is ReviewAgent => agent._tag === 'ReviewAgent')
       .toSorted((left, right) => right.completedAt.localeCompare(left.completedAt))

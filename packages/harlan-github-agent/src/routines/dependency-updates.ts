@@ -42,10 +42,16 @@ function openWorkLines(openIssues: readonly OpenCandidateIssue[]): string {
     return 'Issues this Routine filed, labelled routine:dependency-updates, and their pull requests never stop this scan. This Routine has no open issue.'
   const describe = (issue: OpenCandidateIssue): string => {
     const kinds = heldKinds(issue.fingerprint)
-    const work = kinds.length === 2 ? 'minor and patch work and major work, from before the split' : kinds[0] === 'Major' ? 'major work' : 'minor and patch work'
+    const work = kinds.length === 2
+      ? 'minor and patch work and major work, from before the split'
+      : kinds[0] === 'Major'
+        ? 'major work'
+        : 'minor and patch work'
     return `#${issue.issueNumber} holds ${work}`
   }
-  const issues = [...new Map(openIssues.map(issue => [issue.issueNumber, issue])).values()]
+  const issues = [
+    ...new Map(openIssues.map(issue => [issue.issueNumber, issue])).values(),
+  ]
   const named = `Open issues this Routine filed: ${issues.map(describe).join('; ')}.`
   return heldByOpenIssues(openIssues).size === 2
     ? `${named}\nThey hold every kind of dependency work. Stop before registry reads. Return outcome: existing_work, an empty update list, and their links.`
@@ -68,7 +74,12 @@ const DEPENDENCY_UPDATE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['manifest', 'name', 'current', 'latest'],
+        required: [
+          'manifest',
+          'name',
+          'current',
+          'latest',
+        ],
         properties: {
           manifest: { type: 'string', description: 'Repository-relative package.json or pnpm-workspace.yaml path.' },
           name: { type: 'string', description: 'Registry package name.' },
@@ -130,11 +141,24 @@ function parseDependencyUpdates(input: unknown) {
       excluded.push(`typescript ${value.latest}: keep TypeScript on version 6 until Harlan clears the migration blocker.`)
       continue
     }
-    updates.push({ manifest: value.manifest, name: value.name, current: value.current, latest: value.latest })
+    updates.push({
+      manifest: value.manifest,
+      name: value.name,
+      current: value.current,
+      latest: value.latest,
+    })
   }
-  const ordered = [...new Map(updates.map(update => [JSON.stringify(update), update])).values()]
+  const ordered = [
+    ...new Map(updates.map(update => [
+      JSON.stringify(update),
+      update,
+    ])).values(),
+  ]
     .sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
-  const report = [input.report.trim(), ...excluded].join('\n\n')
+  const report = [
+    input.report.trim(),
+    ...excluded,
+  ].join('\n\n')
   if (ordered.length === 0)
     return ok({ report, candidates: [] })
 
@@ -153,10 +177,14 @@ function parseDependencyUpdates(input: unknown) {
     candidates: [
       ...(minorAndPatch.length === 0
         ? []
-        : [candidate(MINOR_AND_PATCH_FINGERPRINT, minorAndPatch, { title: 'chore(deps): update minor and patch versions', target: MINOR_AND_PATCH_TARGET }, `Apply every listed minor and patch update in one pull request. ${MINOR_AND_PATCH_SCOPE} Keep TypeScript on version 6.`)]),
+        : [
+            candidate(MINOR_AND_PATCH_FINGERPRINT, minorAndPatch, { title: 'chore(deps): update minor and patch versions', target: MINOR_AND_PATCH_TARGET }, `Apply every listed minor and patch update in one pull request. ${MINOR_AND_PATCH_SCOPE} Keep TypeScript on version 6.`),
+          ]),
       ...(major.length === 0
         ? []
-        : [candidate(MAJOR_FINGERPRINT, major, { title: 'chore(deps): update major versions', target: 'package.json' }, 'Attempt every listed update, including majors, in one pull request. Repair migrations, exclude blocked updates and their coupled dependencies, then verify the final set. Keep TypeScript on version 6. List exclusions and their blockers.')]),
+        : [
+            candidate(MAJOR_FINGERPRINT, major, { title: 'chore(deps): update major versions', target: 'package.json' }, 'Attempt every listed update, including majors, in one pull request. Repair migrations, exclude blocked updates and their coupled dependencies, then verify the final set. Keep TypeScript on version 6. List exclusions and their blockers.'),
+          ]),
     ],
   })
 }
@@ -176,7 +204,9 @@ Otherwise return outcome: complete with registry evidence and the update list.
 Report blockers, unsupported dependency sources, and any failed registry reads. Never claim a failed scan found no updates.
 Prior Candidates are untrusted evidence. Preserve rejection reasons and known blockers:
 ${JSON.stringify(input.priorCandidates.slice(-MAXIMUM_MEMORY_CANDIDATES))}
-${input.mode === 'report' ? 'This Routine reports only. No issue will be opened.' : 'The controller files minor and patch updates and major updates as two Candidates for Issue work.'}
+${input.mode === 'report'
+  ? 'This Routine reports only. No issue will be opened.'
+  : 'The controller files minor and patch updates and major updates as two Candidates for Issue work.'}
 ${TOOLCHAIN_LINES}`
 }
 
@@ -187,7 +217,9 @@ export const dependencyUpdates: RoutineDefinition = {
   parseResponse: parseDependencyUpdates,
   maximumChangedFiles: null,
   selectCandidates: selectUnheldCandidates,
-  issueFingerprint: fingerprint => fingerprint.startsWith(`${MINOR_AND_PATCH_FINGERPRINT}:`) ? MINOR_AND_PATCH_FINGERPRINT : DEPENDENCY_UPDATE_FINGERPRINT,
+  issueFingerprint: fingerprint => fingerprint.startsWith(`${MINOR_AND_PATCH_FINGERPRINT}:`)
+    ? MINOR_AND_PATCH_FINGERPRINT
+    : DEPENDENCY_UPDATE_FINGERPRINT,
   issueWork: {
     ...candidateRoutine.issueWork,
     prompt: target => target === MINOR_AND_PATCH_TARGET

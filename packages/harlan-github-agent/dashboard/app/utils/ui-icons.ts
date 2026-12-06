@@ -80,5 +80,7 @@ export type UiIconRole = keyof typeof uiIconRoles
 export type UiIcon = UiIconRole | (string & {})
 
 export function resolveUiIcon(name: string): string {
-  return name in uiIconRoles ? uiIconRoles[name as UiIconRole] : name
+  return name in uiIconRoles
+    ? uiIconRoles[name as UiIconRole]
+    : name
 }

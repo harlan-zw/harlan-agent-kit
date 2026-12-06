@@ -15,8 +15,18 @@ import { createTerminalRuntime } from './terminal-runtime.ts'
 export function controllerTerminalProviderArguments(mode: AgentSessionsCodexMode) {
   return {
     codex: mode === 'full_access'
-      ? ['--ask-for-approval', 'never', '--sandbox', 'danger-full-access']
-      : ['--ask-for-approval', 'on-request', '--sandbox', 'workspace-write'],
+      ? [
+          '--ask-for-approval',
+          'never',
+          '--sandbox',
+          'danger-full-access',
+        ]
+      : [
+          '--ask-for-approval',
+          'on-request',
+          '--sandbox',
+          'workspace-write',
+        ],
     claude: [],
     opencode: [],
   }
@@ -64,7 +74,9 @@ export function createTerminalDiffRequests(now: () => number) {
     const id = url.searchParams.get('snapshot')
     const file = url.searchParams.get('path')
     if (id !== null || file !== null) {
-      const stored = id === null ? undefined : snapshots.get(id)
+      const stored = id === null
+        ? undefined
+        : snapshots.get(id)
       if (file === null || stored === undefined || stored.sessionId !== intent.session.id)
         return { _tag: 'Err', error: 'Changed' }
       return readTerminalDiff(path, stored.snapshot, file)
@@ -85,7 +97,15 @@ export function createTerminalDiffRequests(now: () => number) {
     if (snapshots.size >= 32)
       snapshots.delete(snapshots.keys().next().value!)
     snapshots.set(result.value.id, { sessionId: intent.session.id, expiresAt: now() + 60000, snapshot: result.value })
-    return { _tag: 'Ok', value: { id: result.value.id, base: result.value.base, source: result.value.source, files: result.value.files.map(({ path, status }) => ({ path, status })) } }
+    return {
+      _tag: 'Ok',
+      value: {
+        id: result.value.id,
+        base: result.value.base,
+        source: result.value.source,
+        files: result.value.files.map(({ path, status }) => ({ path, status })),
+      },
+    }
   }
 }
 
@@ -97,11 +117,15 @@ export async function createControllerTerminals(options: { directory: string, or
     discoverDesktopSessionProjects(homedir()),
   ])
   const providerArguments = controllerTerminalProviderArguments(options.codexMode)
-  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'mjs'
+  const extension = import.meta.url.endsWith('.ts')
+    ? 'ts'
+    : 'mjs'
   return createTerminalRuntime({
     directory: options.directory,
     origin: options.origin,
-    origins: [...new Set([options.origin, options.listenOrigin])],
+    origins: [
+      ...new Set([options.origin, options.listenOrigin]),
+    ],
     hostLabel: 'Hogwild',
     controller: true,
     projects: projects.map(({ id, name, path }) => ({ id, name, path })),
@@ -117,8 +141,12 @@ export async function createControllerTerminals(options: { directory: string, or
     protectedPaths: options.protectedPaths,
     memoryGiB: options.memoryGiB,
     authorize: request => terminalDashboardAccess(request, options.password),
-    ...(options.browserAuth ? { browserAuth: options.browserAuth } : {}),
-    ...(options.publicBrowserAuth ? { publicBrowserAuth: options.publicBrowserAuth } : {}),
+    ...(options.browserAuth
+      ? { browserAuth: options.browserAuth }
+      : {}),
+    ...(options.publicBrowserAuth
+      ? { publicBrowserAuth: options.publicBrowserAuth }
+      : {}),
     diff: createTerminalDiffRequests(Date.now),
   })
 }

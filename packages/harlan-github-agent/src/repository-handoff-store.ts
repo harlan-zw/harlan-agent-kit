@@ -24,7 +24,12 @@ export type HandoffPostResult
     | { _tag: 'RequestConflict' }
 
 function decode(row: HandoffRow): RepositoryHandoff {
-  return { id: row.id, repository: row.repository, createdAt: row.created_at, ...JSON.parse(row.content) as HandoffContent }
+  return {
+    id: row.id,
+    repository: row.repository,
+    createdAt: row.created_at,
+    ...JSON.parse(row.content) as HandoffContent,
+  }
 }
 
 export function createRepositoryHandoffStore(database: DatabaseSync) {
@@ -42,7 +47,9 @@ export function createRepositoryHandoffStore(database: DatabaseSync) {
   return {
     findHandoff(repository: string, id: number): RepositoryHandoff | null {
       const row = find.get(repository, id) as HandoffRow | undefined
-      return row === undefined ? null : decode(row)
+      return row === undefined
+        ? null
+        : decode(row)
     },
     listHandoffs(query: HandoffQuery): RepositoryHandoff[] {
       const limit = query.limit ?? 20
@@ -52,15 +59,26 @@ export function createRepositoryHandoffStore(database: DatabaseSync) {
       return (rows as unknown as HandoffRow[]).map(decode)
     },
     appendHandoff(repository: string, requestId: string, content: HandoffContent, at: string): HandoffPostResult {
-      const senderKey = content.sender._tag === 'Control' ? `control:${content.sender.agent}` : `task:${content.sender.taskId}`
+      const senderKey = content.sender._tag === 'Control'
+        ? `control:${content.sender.agent}`
+        : `task:${content.sender.taskId}`
       const inserted = append.get(repository, senderKey, requestId, JSON.stringify(content), at) as HandoffRow | undefined
-      if (inserted !== undefined)
-        return { _tag: 'Posted', handoff: decode(inserted), inserted: true }
+      if (inserted !== undefined) {
+        return {
+          _tag: 'Posted',
+          handoff: decode(inserted),
+          inserted: true,
+        }
+      }
       const prior = byRequest.get(repository, senderKey, requestId) as HandoffRow | undefined
       if (prior === undefined)
         throw new Error('The Journal could not read the existing Handoff.')
       return isDeepStrictEqual(JSON.parse(prior.content), content)
-        ? { _tag: 'Posted', handoff: decode(prior), inserted: false }
+        ? {
+            _tag: 'Posted',
+            handoff: decode(prior),
+            inserted: false,
+          }
         : { _tag: 'RequestConflict' }
     },
   }

@@ -29,22 +29,60 @@ describe('restart request', () => {
     const path = join(directory, 'state.sqlite')
     const at = '2026-10-12T01:00:00.000Z'
     const first = openJournalStore(path)
-    first.requestRestart({ id: 'pending-update', source: 'helper', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' }, at })
+    first.requestRestart({
+      id: 'pending-update',
+      source: 'helper',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
+      at,
+    })
     first.close()
     const next = openJournalStore(path)
     stores.push(next)
-    expect(next.getRestartRequest()).toMatchObject({ _tag: 'Requested', operation: { preparation: 'Pending' } })
+    expect(next.getRestartRequest()).toMatchObject({
+      _tag: 'Requested',
+      operation: { preparation: 'Pending' },
+    })
     expect(next.beginRestart({ id: 'pending-update', processId: 'next', at })).toBeNull()
-    expect(next.finishUpdatePreparation({ id: 'pending-update', _tag: 'Ready', at })).toMatchObject({ operation: { preparation: 'Ready' } })
-    expect(next.finishUpdatePreparation({ id: 'pending-update', _tag: 'Ready', at })).toMatchObject({ operation: { preparation: 'Ready' } })
+    expect(next.finishUpdatePreparation({ id: 'pending-update', _tag: 'Ready', at })).toMatchObject({
+      operation: { preparation: 'Ready' },
+    })
+    expect(next.finishUpdatePreparation({ id: 'pending-update', _tag: 'Ready', at })).toMatchObject({
+      operation: { preparation: 'Ready' },
+    })
   })
 
   it('records a scheduled Update as its own source', () => {
     const store = createStore()
     const at = '2026-10-20T16:05:00.000Z'
-    expect(store.requestRestart({ id: 'scheduled-update', source: 'schedule', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' }, at }))
-      .toMatchObject({ _tag: 'Requested', source: 'schedule', operation: { _tag: 'Update', preparation: 'Ready' } })
-    expect(store.requestRestart({ id: 'dashboard-update', source: 'dashboard', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' }, at }))
+    expect(store.requestRestart({
+      id: 'scheduled-update',
+      source: 'schedule',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Ready',
+      },
+      at,
+    }))
+      .toMatchObject({
+        _tag: 'Requested',
+        source: 'schedule',
+        operation: { _tag: 'Update', preparation: 'Ready' },
+      })
+    expect(store.requestRestart({
+      id: 'dashboard-update',
+      source: 'dashboard',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Ready',
+      },
+      at,
+    }))
       .toMatchObject({ id: 'scheduled-update', source: 'schedule' })
   })
 
@@ -52,15 +90,33 @@ describe('restart request', () => {
     vi.useFakeTimers()
     const store = createStore()
     const at = '2026-10-12T01:00:00.000Z'
-    store.requestRestart({ id: 'preparing-update', source: 'helper', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' }, at })
+    store.requestRestart({
+      id: 'preparing-update',
+      source: 'helper',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
+      at,
+    })
     const prepareUpdate = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
-    const controller = createRestartController({ store, processId: 'process', now: () => new Date(at), prepareUpdate, onActionRequired: vi.fn(), intervalMilliseconds: 1_000 })
+    const controller = createRestartController({
+      store,
+      processId: 'process',
+      now: () => new Date(at),
+      prepareUpdate,
+      onActionRequired: vi.fn(),
+      intervalMilliseconds: 1_000,
+    })
     controller.start()
     await vi.advanceTimersByTimeAsync(1_000)
     expect(prepareUpdate).not.toHaveBeenCalled()
     expect(store.beginRestart({ id: 'preparing-update', processId: 'wrong-process', at })).toBeNull()
     expect(store.finishUpdatePreparation({ id: 'wrong', _tag: 'Ready', at })).toBeNull()
-    expect(store.finishUpdatePreparation({ id: 'preparing-update', _tag: 'Ready', at })).toMatchObject({ operation: { preparation: 'Ready' } })
+    expect(store.finishUpdatePreparation({ id: 'preparing-update', _tag: 'Ready', at })).toMatchObject({
+      operation: { preparation: 'Ready' },
+    })
     await vi.advanceTimersByTimeAsync(1_000)
     await controller.waitForRestart()
     expect(prepareUpdate).toHaveBeenCalledWith('a'.repeat(40))
@@ -70,9 +126,23 @@ describe('restart request', () => {
   it('releases a failed preparation without changing manual Pause', () => {
     const store = createStore()
     const at = '2026-10-12T01:00:00.000Z'
-    store.requestRestart({ id: 'failed-update', source: 'helper', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Pending' }, at })
+    store.requestRestart({
+      id: 'failed-update',
+      source: 'helper',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Pending',
+      },
+      at,
+    })
     store.pauseAgents(at)
-    expect(store.finishUpdatePreparation({ id: 'failed-update', _tag: 'Failed', reason: 'File sync failed.', at })).toMatchObject({ _tag: 'ActionRequired', reason: 'File sync failed.' })
+    expect(store.finishUpdatePreparation({
+      id: 'failed-update',
+      _tag: 'Failed',
+      reason: 'File sync failed.',
+      at,
+    })).toMatchObject({ _tag: 'ActionRequired', reason: 'File sync failed.' })
     expect(store.finishUpdatePreparation({ id: 'failed-update', _tag: 'Ready', at })).toBeNull()
     expect(store.getDashboardSnapshot(at).agentControl).toMatchObject({ _tag: 'Paused' })
   })
@@ -80,7 +150,16 @@ describe('restart request', () => {
   it('waits for native Sessions before preparing an Update', async () => {
     vi.useFakeTimers()
     const store = createStore()
-    store.requestRestart({ id: 'session-update', source: 'dashboard', operation: { _tag: 'Update', targetCommit: 'a'.repeat(40), preparation: 'Ready' }, at: '2026-08-29T01:00:00.000Z' })
+    store.requestRestart({
+      id: 'session-update',
+      source: 'dashboard',
+      operation: {
+        _tag: 'Update',
+        targetCommit: 'a'.repeat(40),
+        preparation: 'Ready',
+      },
+      at: '2026-08-29T01:00:00.000Z',
+    })
     let ready = false
     const prepareUpdate = vi.fn(async () => ({ _tag: 'Ok' as const, value: undefined }))
     const controller = createRestartController({

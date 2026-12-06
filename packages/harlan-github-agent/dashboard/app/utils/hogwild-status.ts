@@ -119,7 +119,12 @@ export interface SparklineProjection {
 }
 
 const hogwildHostname = 'hogwild.tailcad325.ts.net'
-const serviceNames = ['AdGuard Home', 'Cloudflare Tunnel', 'GitHub runner', 'Jellyfin'] as const
+const serviceNames = [
+  'AdGuard Home',
+  'Cloudflare Tunnel',
+  'GitHub runner',
+  'Jellyfin',
+] as const
 const temperatureNames = ['CPU', 'Storage'] as const
 
 export function emptyHogwildHistory(): HogwildHistory {
@@ -148,9 +153,12 @@ export function appendHogwildSample(history: HogwildHistory, status: HogwildStat
     load: appendSample(history.load, status.load[0], limit),
     serviceMemoryMb: Object.fromEntries(serviceNames.map((name) => {
       const state = services.get(name)
-      return [name, state?._tag === 'Active'
-        ? appendSample(history.serviceMemoryMb[name], state.metrics.memoryBytes / 1024 ** 2, limit)
-        : []]
+      return [
+        name,
+        state?._tag === 'Active'
+          ? appendSample(history.serviceMemoryMb[name], state.metrics.memoryBytes / 1024 ** 2, limit)
+          : [],
+      ]
     })) as Record<HogwildServiceName, number[]>,
     temperatures: {
       CPU: appendOptionalSample(history.temperatures.CPU, temperatures.get('CPU'), limit),
@@ -191,7 +199,11 @@ export function sparklineProjection(values: number[], width = 96, height = 24): 
   const end = points.at(-1)
   return end === undefined
     ? undefined
-    : { end, path: segments.join(' '), summary: sparklineSummary(values) }
+    : {
+        end,
+        path: segments.join(' '),
+        summary: sparklineSummary(values),
+      }
 }
 
 export function hogwildLiveUrl(hostname: string, protocol: string): string | undefined {
@@ -251,7 +263,9 @@ export function formatHogwildRunnerCapacity(status: HogwildRunnerStatus): string
 
   const running = sum(status.pools, pool => pool.running)
   const queued = status.pools.every(pool => pool.queue._tag === 'Available')
-    ? String(sum(status.pools, pool => pool.queue._tag === 'Available' ? pool.queue.jobs : 0))
+    ? String(sum(status.pools, pool => pool.queue._tag === 'Available'
+        ? pool.queue.jobs
+        : 0))
     : 'Unavailable'
   const live = sum(status.pools, pool => pool.live)
   const maximum = sum(status.pools, pool => pool.maximum)
@@ -292,7 +306,9 @@ export function hogwildRunnerSummary(status: HogwildRunnerStatus): HogwildRunner
     return undefined
   const running = sum(status.pools, pool => pool.running)
   const queued = status.pools.every(pool => pool.queue._tag === 'Available')
-    ? sum(status.pools, pool => pool.queue._tag === 'Available' ? pool.queue.jobs : 0)
+    ? sum(status.pools, pool => pool.queue._tag === 'Available'
+        ? pool.queue.jobs
+        : 0)
     : undefined
   const live = sum(status.pools, pool => pool.live)
   const maximum = sum(status.pools, pool => pool.maximum)
@@ -305,12 +321,16 @@ export function hogwildRunnerSummary(status: HogwildRunnerStatus): HogwildRunner
     const described = describePoolHold(pool.hold)
     if (described === undefined)
       continue
-    const poolQueued = pool.queue._tag === 'Available' ? pool.queue.jobs : 0
+    const poolQueued = pool.queue._tag === 'Available'
+      ? pool.queue.jobs
+      : 0
     if (pool.hold._tag === 'AtMaximum' && poolQueued === 0)
       continue
     heldPools.push({
       name: pool.name ?? pool.repository ?? 'Runner pool',
-      ...(pool.repository === undefined ? {} : { repository: pool.repository }),
+      ...(pool.repository === undefined
+        ? {}
+        : { repository: pool.repository }),
       ...described,
       queued: poolQueued,
       live: pool.live,
@@ -333,7 +353,9 @@ export function hogwildRunnerSummary(status: HogwildRunnerStatus): HogwildRunner
 
 function formatGibibytes(bytes: number): string {
   const gibibytes = bytes / 1024 ** 3
-  return `${Number.isInteger(gibibytes) ? gibibytes : gibibytes.toFixed(1)} GiB`
+  return `${Number.isInteger(gibibytes)
+    ? gibibytes
+    : gibibytes.toFixed(1)} GiB`
 }
 
 function sum<Value>(values: Value[], select: (value: Value) => number): number {
@@ -352,7 +374,10 @@ function formatDuration(seconds: number): string {
 
 function parseJson(input: string): { _tag: 'Ok', value: unknown } | { _tag: 'Err', reason: string } {
   try {
-    return { _tag: 'Ok', value: JSON.parse(input) as unknown }
+    return {
+      _tag: 'Ok',
+      value: JSON.parse(input) as unknown,
+    }
   }
   catch {
     return { _tag: 'Err', reason: 'Hogwild sent invalid JSON.' }
@@ -374,7 +399,14 @@ function parseStatus(value: Record<string, unknown>): HogwildStatus | undefined 
     || updatedAt === undefined) {
     return undefined
   }
-  return { host, load, runners, services, temperatures, updatedAt }
+  return {
+    host,
+    load,
+    runners,
+    services,
+    temperatures,
+    updatedAt,
+  }
 }
 
 function parseRunners(value: unknown): HogwildRunnerStatus | undefined {
@@ -414,7 +446,9 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
   if (!isRecord(value) || typeof value._tag !== 'string')
     return undefined
   const since = count(value.since)
-  const optionalSince = since === undefined ? {} : { since }
+  const optionalSince = since === undefined
+    ? {}
+    : { since }
   switch (value._tag) {
     case 'NotHeld':
       return { _tag: 'NotHeld' }
@@ -427,7 +461,14 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
     case 'AtMaximum': {
       const live = count(value.live)
       const maximum = count(value.maximum)
-      return live === undefined || maximum === undefined ? undefined : { _tag: 'AtMaximum', live, maximum, ...optionalSince }
+      return live === undefined || maximum === undefined
+        ? undefined
+        : {
+            _tag: 'AtMaximum',
+            live,
+            maximum,
+            ...optionalSince,
+          }
     }
     case 'CpuBudget': {
       const budgetCpu = count(value.budgetCpu)
@@ -435,7 +476,13 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const poolCpu = count(value.poolCpu)
       return budgetCpu === undefined || inFlightCpu === undefined || poolCpu === undefined
         ? undefined
-        : { _tag: 'CpuBudget', budgetCpu, inFlightCpu, poolCpu, ...optionalSince }
+        : {
+            _tag: 'CpuBudget',
+            budgetCpu,
+            inFlightCpu,
+            poolCpu,
+            ...optionalSince,
+          }
     }
     case 'MemoryBudget': {
       const budgetBytes = count(value.budgetBytes)
@@ -443,7 +490,13 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const poolBytes = count(value.poolBytes)
       return budgetBytes === undefined || inFlightBytes === undefined || poolBytes === undefined
         ? undefined
-        : { _tag: 'MemoryBudget', budgetBytes, inFlightBytes, poolBytes, ...optionalSince }
+        : {
+            _tag: 'MemoryBudget',
+            budgetBytes,
+            inFlightBytes,
+            poolBytes,
+            ...optionalSince,
+          }
     }
     case 'MemoryHeadroom': {
       const availableBytes = count(value.availableBytes)
@@ -452,7 +505,14 @@ function parseRunnerHold(value: unknown): HogwildRunnerHold | undefined {
       const ramBackedBytes = count(value.ramBackedBytes)
       return availableBytes === undefined || headroomBytes === undefined || poolBytes === undefined || ramBackedBytes === undefined
         ? undefined
-        : { _tag: 'MemoryHeadroom', availableBytes, headroomBytes, poolBytes, ramBackedBytes, ...optionalSince }
+        : {
+            _tag: 'MemoryHeadroom',
+            availableBytes,
+            headroomBytes,
+            poolBytes,
+            ramBackedBytes,
+            ...optionalSince,
+          }
     }
     default:
       return undefined
@@ -480,19 +540,31 @@ function parseRunnerPool(value: unknown): HogwildRunnerPool | undefined {
   const queue = parseRunnerQueue(value.queue)
   if (queue === undefined)
     return undefined
-  const name = nonEmptyString(value.name) ? value.name : undefined
-  const repository = nonEmptyString(value.repository) ? value.repository : undefined
-  const hold = value.hold === undefined ? undefined : parseRunnerHold(value.hold)
+  const name = nonEmptyString(value.name)
+    ? value.name
+    : undefined
+  const repository = nonEmptyString(value.repository)
+    ? value.repository
+    : undefined
+  const hold = value.hold === undefined
+    ? undefined
+    : parseRunnerHold(value.hold)
   return {
     cpuPerRunner,
-    ...(hold === undefined ? {} : { hold }),
+    ...(hold === undefined
+      ? {}
+      : { hold }),
     live,
     maximum,
     memoryLimitBytes,
     memoryReservationBytes,
-    ...(name === undefined ? {} : { name }),
+    ...(name === undefined
+      ? {}
+      : { name }),
     queue,
-    ...(repository === undefined ? {} : { repository }),
+    ...(repository === undefined
+      ? {}
+      : { repository }),
     running,
   }
 }
@@ -548,7 +620,9 @@ function parseService(value: unknown): HogwildStatus['services'][number] | undef
   if (!isRecord(value) || !oneOf(value.name, serviceNames))
     return undefined
   const state = parseServiceState(value.state)
-  return state === undefined ? undefined : { name: value.name, state }
+  return state === undefined
+    ? undefined
+    : { name: value.name, state }
 }
 
 function parseServiceState(value: unknown): HogwildServiceState | undefined {
@@ -572,7 +646,13 @@ function parseServiceState(value: unknown): HogwildServiceState | undefined {
   }
   return {
     _tag: 'Active',
-    metrics: { cpuTimeSeconds, memoryBytes, restarts, tasks, uptimeSeconds },
+    metrics: {
+      cpuTimeSeconds,
+      memoryBytes,
+      restarts,
+      tasks,
+      uptimeSeconds,
+    },
   }
 }
 
@@ -600,7 +680,9 @@ function appendSample(values: number[], value: number, limit: number): number[] 
 }
 
 function appendOptionalSample(values: number[], value: number | undefined, limit: number): number[] {
-  return value === undefined ? [] : appendSample(values, value, limit)
+  return value === undefined
+    ? []
+    : appendSample(values, value, limit)
 }
 
 function minMax(values: number[]): { max: number, min: number } {
@@ -628,7 +710,9 @@ function sparklineSummary(values: number[]): string {
   const base = Math.max(Math.abs(early), Math.abs(recent))
   const direction = base === 0 || Math.abs(recent - early) / base < 0.02
     ? 'flat'
-    : recent > early ? 'upward' : 'downward'
+    : recent > early
+      ? 'upward'
+      : 'downward'
   return `${direction} trend, averaging ${formatSparklineNumber(early)} early to ${formatSparklineNumber(recent)} recently`
 }
 
@@ -637,7 +721,9 @@ function mean(values: number[]): number {
 }
 
 function formatSparklineNumber(value: number): string {
-  return Math.abs(value) >= 10 || Number.isInteger(value) ? String(Math.round(value)) : value.toFixed(2)
+  return Math.abs(value) >= 10 || Number.isInteger(value)
+    ? String(Math.round(value))
+    : value.toFixed(2)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -653,7 +739,9 @@ function nonNegativeNumber(value: unknown): value is number {
 }
 
 function count(value: unknown): number | undefined {
-  return nonNegativeNumber(value) && Number.isSafeInteger(value) ? value : undefined
+  return nonNegativeNumber(value) && Number.isSafeInteger(value)
+    ? value
+    : undefined
 }
 
 function oneOf<const Values extends readonly string[]>(value: unknown, values: Values): value is Values[number] {

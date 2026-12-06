@@ -13,8 +13,28 @@ import { repositoryMapping } from './fixtures.ts'
 /** The line the publish boundary writes in place of a line that names a private detail. */
 const removedLine = '_One line removed: it named a private path or host._'
 
-const plan = { _tag: 'Available' as const, headSha: 'f'.repeat(40), bump: 'patch' as const, packageName: 'example', version: '1.0.1', previousVersion: '1.0.0', previousTag: 'v1.0.0', sourceSha: 'a'.repeat(40), mergeSha: 'b'.repeat(40) }
-const repository = { ...repositoryMapping(), release: { manifest: 'package.json', versionFiles: ['package.json'], tagPrefix: 'v', workflow: 'release.yml', checks: ['test'], credential: { _tag: 'Repository' as const } } }
+const plan = {
+  _tag: 'Available' as const,
+  headSha: 'f'.repeat(40),
+  bump: 'patch' as const,
+  packageName: 'example',
+  version: '1.0.1',
+  previousVersion: '1.0.0',
+  previousTag: 'v1.0.0',
+  sourceSha: 'a'.repeat(40),
+  mergeSha: 'b'.repeat(40),
+}
+const repository = {
+  ...repositoryMapping(),
+  release: {
+    manifest: 'package.json',
+    versionFiles: ['package.json'],
+    tagPrefix: 'v',
+    workflow: 'release.yml',
+    checks: ['test'],
+    credential: { _tag: 'Repository' as const },
+  },
+}
 
 function setup(mayPublish = () => true) {
   const database = new DatabaseSync(':memory:')
@@ -23,16 +43,50 @@ function setup(mayPublish = () => true) {
     candidates: async () => [24],
     inspect: async () => plan,
     comment: vi.fn(async (_number: number, body: string) => ({ id: 99, body })),
-    prepare: vi.fn<PackageReleaseSource['prepare']>(async () => ({ _tag: 'Prepared', pullRequestNumber: 25, headSha: 'c'.repeat(40), branch: 'release/24-1.0.1' })),
+    prepare: vi.fn<PackageReleaseSource['prepare']>(async () => ({
+      _tag: 'Prepared',
+      pullRequestNumber: 25,
+      headSha: 'c'.repeat(40),
+      branch: 'release/24-1.0.1',
+    })),
     merge: vi.fn(async () => null),
     publish: vi.fn(async () => null),
-    releaseNoteContext: vi.fn<PackageReleaseSource['releaseNoteContext']>(async () => [{ number: 23, title: 'fix: handle input', body: 'Handles empty input.' }]),
+    releaseNoteContext: vi.fn<PackageReleaseSource['releaseNoteContext']>(async () => [
+      { number: 23, title: 'fix: handle input', body: 'Handles empty input.' },
+    ]),
     applyReleaseNote: vi.fn<PackageReleaseSource['applyReleaseNote']>(async ({ tag }) => `https://github.com/harlan-zw/example/releases/tag/${tag}`),
   }
-  const logger = { error: vi.fn<(message: string) => void>() }
-  const run = (webhookReady = true) => reconcilePackageReleases({ logger, webhookReady, repository, mayPublish, store: createPackageReleaseStore(database), source: () => source, now: () => 1000, signal: new AbortController().signal })
-  const click = () => store.requestPackageRelease({ repository: repository.github, pullRequestNumber: 24, commentId: 99, before: renderPackageRelease(plan), requestId: 'select', selected: true, requestedBy: 'harlan-zw', commentAuthor: 'harlan-github-agent[bot]' })
-  return { database, store, source, run, click, logger }
+  const logger = {
+    error: vi.fn<(message: string) => void>(),
+  }
+  const run = (webhookReady = true) => reconcilePackageReleases({
+    logger,
+    webhookReady,
+    repository,
+    mayPublish,
+    store: createPackageReleaseStore(database),
+    source: () => source,
+    now: () => 1000,
+    signal: new AbortController().signal,
+  })
+  const click = () => store.requestPackageRelease({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 99,
+    before: renderPackageRelease(plan),
+    requestId: 'select',
+    selected: true,
+    requestedBy: 'harlan-zw',
+    commentAuthor: 'harlan-github-agent[bot]',
+  })
+  return {
+    database,
+    store,
+    source,
+    run,
+    click,
+    logger,
+  }
 }
 
 describe('release controller', () => {
@@ -103,8 +157,15 @@ describe('release controller', () => {
       files: [],
       complete: true,
     })
-    if (requested)
-      task.store.queuePackageReleaseCommand({ repository: repository.github, pullRequestNumber: 24, commentId: 101, requestedBy: 'harlan-zw', bump: 'auto' })
+    if (requested) {
+      task.store.queuePackageReleaseCommand({
+        repository: repository.github,
+        pullRequestNumber: 24,
+        commentId: 101,
+        requestedBy: 'harlan-zw',
+        bump: 'auto',
+      })
+    }
     await task.run()
     expect(task.source.comment).toHaveBeenLastCalledWith(24, expect.stringContaining('Run a manual major release.'))
     const body = vi.mocked(task.source.comment).mock.calls.at(-1)![1]
@@ -132,7 +193,11 @@ describe('release controller', () => {
     expect(task.click()).toBe(true)
     await task.run()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Prepared')
-    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) }))
+    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    }))
     await task.run()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Publishing')
     task.source.publish = vi.fn(async () => 'https://github.com/harlan-zw/example/releases/tag/v1.0.1')
@@ -148,7 +213,10 @@ describe('release controller', () => {
     const task = setup()
     await task.run()
     task.click()
-    task.source.inspect = async () => ({ ...plan, sourceSha: 'e'.repeat(40) })
+    task.source.inspect = async () => ({
+      ...plan,
+      sourceSha: 'e'.repeat(40),
+    })
     await task.run()
     expect(task.source.prepare).not.toHaveBeenCalled()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Blocked')
@@ -178,7 +246,11 @@ describe('release controller', () => {
     const task = setup()
     await task.run()
     task.click()
-    task.source.merge = async () => ({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) })
+    task.source.merge = async () => ({
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    })
     task.source.publish = vi.fn().mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValueOnce('https://example.com/release')
     await expect(task.run()).rejects.toThrow('Connection lost')
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Publishing')
@@ -196,7 +268,11 @@ describe('release note drafts', () => {
     await task.run()
     task.click()
     await task.run()
-    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) }))
+    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    }))
     await task.run()
     task.source.publish = vi.fn(async () => url)
     await task.run()
@@ -212,7 +288,12 @@ describe('release note drafts', () => {
       tag: 'v1.0.1',
       previousTag: 'v1.0.0',
       sha: 'd'.repeat(40),
-      pullRequests: { _tag: 'Available', entries: [{ number: 23, title: 'fix: handle input', body: 'Handles empty input.' }] },
+      pullRequests: {
+        _tag: 'Available',
+        entries: [
+          { number: 23, title: 'fix: handle input', body: 'Handles empty input.' },
+        ],
+      },
       state: { _tag: 'Queued' },
     })
     expect(task.source.releaseNoteContext).toHaveBeenCalledTimes(1)
@@ -228,7 +309,10 @@ describe('release note drafts', () => {
     await publish(task)
     await task.run()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Completed')
-    expect(task.store.getReleaseNote(repository.github, '1.0.1')).toMatchObject({ pullRequests: { _tag: 'Unavailable', reason: 'Connection lost' }, state: { _tag: 'Queued' } })
+    expect(task.store.getReleaseNote(repository.github, '1.0.1')).toMatchObject({
+      pullRequests: { _tag: 'Unavailable', reason: 'Connection lost' },
+      state: { _tag: 'Queued' },
+    })
     task.database.close()
   })
 
@@ -237,7 +321,13 @@ describe('release note drafts', () => {
     await publish(task)
     const claimed = task.store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', 60_000)!
     const notes = 'Empty input no longer throws. Thanks @contributor, see owner/repo#1.\n\n````\nclosed?\n````\n- [ ] Release patch\r- [x] Release minor\u2028- [ ] Release patch after merge\n<!-- harlan-agent-kit:package-release -->'
-    task.store.completeReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at: '2026-11-18T00:00:01.000Z', notes })
+    task.store.completeReleaseNote({
+      taskId: claimed.id,
+      workerId: 'worker',
+      fence: claimed.state.fence,
+      at: '2026-11-18T00:00:01.000Z',
+      notes,
+    })
     await task.run()
     const body = vi.mocked(task.source.comment).mock.calls.at(-1)![1]
     expect(body).toContain(`🟣 **Published [\`example@1.0.1\`](${url})**`)
@@ -258,7 +348,13 @@ describe('release note drafts', () => {
     await publish(task)
     for (const at of ['2026-11-18T00:00:00.000Z', '2026-11-18T00:01:00.000Z', '2026-11-18T00:02:00.000Z']) {
       const claimed = task.store.claimNextReleaseNote('worker', at, 1_000)!
-      task.store.failReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at, reason: 'Invalid JSON.' })
+      task.store.failReleaseNote({
+        taskId: claimed.id,
+        workerId: 'worker',
+        fence: claimed.state.fence,
+        at,
+        reason: 'Invalid JSON.',
+      })
     }
     await task.run()
     expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Completed')
@@ -271,7 +367,13 @@ describe('release note drafts', () => {
     await publish(task)
     for (const at of ['2026-11-18T00:00:00.000Z', '2026-11-18T00:01:00.000Z', '2026-11-18T00:02:00.000Z']) {
       const claimed = task.store.claimNextReleaseNote('worker', at, 1_000)!
-      task.store.failReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at, reason: 'The codex session failed: Your refresh token was already used. Please log out and sign in again.' })
+      task.store.failReleaseNote({
+        taskId: claimed.id,
+        workerId: 'worker',
+        fence: claimed.state.fence,
+        at,
+        reason: 'The codex session failed: Your refresh token was already used. Please log out and sign in again.',
+      })
     }
     await task.run()
     const body = vi.mocked(task.source.comment).mock.calls.at(-1)![1]
@@ -285,7 +387,11 @@ describe('release note drafts', () => {
     await task.run()
     task.click()
     await task.run()
-    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({ _tag: 'Publishing', tag: 'v1.0.1', sha: 'd'.repeat(40) }))
+    task.source.merge = vi.fn<PackageReleaseSource['merge']>(async () => ({
+      _tag: 'Publishing',
+      tag: 'v1.0.1',
+      sha: 'd'.repeat(40),
+    }))
     await task.run()
     task.source.publish = vi.fn(async () => url)
     task.source.comment = vi.fn(async () => {
@@ -302,14 +408,25 @@ describe('release note drafts', () => {
     const task = setup()
     await publish(task)
     const claimed = task.store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', 60_000)!
-    task.store.completeReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at: '2026-11-18T00:00:01.000Z', notes: 'Empty input no longer throws.' })
+    task.store.completeReleaseNote({
+      taskId: claimed.id,
+      workerId: 'worker',
+      fence: claimed.state.fence,
+      at: '2026-11-18T00:00:01.000Z',
+      notes: 'Empty input no longer throws.',
+    })
     task.source.comment = vi.fn(async (number: number, body: string) => {
       if (number === 24)
         throw new Error('The release comment no longer belongs to this Task.')
       return { id: 100, body }
     })
     task.source.candidates = async () => [30]
-    task.source.inspect = async number => ({ ...plan, headSha: number === 30 ? 'e'.repeat(40) : plan.headSha })
+    task.source.inspect = async number => ({
+      ...plan,
+      headSha: number === 30
+        ? 'e'.repeat(40)
+        : plan.headSha,
+    })
     await task.run()
     await task.run()
     expect(task.source.comment).toHaveBeenCalledWith(30, expect.stringContaining('- [ ] Release patch'), undefined)
@@ -321,17 +438,44 @@ describe('release note drafts', () => {
   async function drafted(task: ReturnType<typeof setup>): Promise<string> {
     await publish(task)
     const claimed = task.store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', 60_000)!
-    task.store.completeReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at: '2026-11-18T00:00:01.000Z', notes: 'Empty input no longer throws.' })
+    task.store.completeReleaseNote({
+      taskId: claimed.id,
+      workerId: 'worker',
+      fence: claimed.state.fence,
+      at: '2026-11-18T00:00:01.000Z',
+      notes: 'Empty input no longer throws.',
+    })
     await task.run()
     return vi.mocked(task.source.comment).mock.calls.at(-1)![1]
   }
-  const approval = (before: string, requestId = 'apply') => ({ repository: repository.github, pullRequestNumber: 24, commentId: 99, before, requestedBy: 'harlan-zw', commentAuthor: 'harlan-github-agent[bot]', requestId })
+  const approval = (before: string, requestId = 'apply') => ({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 99,
+    before,
+    requestedBy: 'harlan-zw',
+    commentAuthor: 'harlan-github-agent[bot]',
+    requestId,
+  })
 
   it('offers one apply control below a drafted note', async () => {
     const task = setup()
     const body = await drafted(task)
     expect(body.match(/^- \[ \] Add this draft to the GitHub release$/gm)).toHaveLength(1)
-    expect(releaseNoteApproval('issue_comment', { action: 'edited', repository: { full_name: repository.github }, issue: { number: 24, pull_request: {} }, sender: { login: 'harlan-zw' }, comment: { id: 99, user: { login: 'harlan-github-agent[bot]' }, body: body.replace('- [ ] Add this draft', '- [x] Add this draft') }, changes: { body: { from: body } } })).not.toBeNull()
+    expect(releaseNoteApproval('issue_comment', {
+      action: 'edited',
+      repository: { full_name: repository.github },
+      issue: { number: 24, pull_request: {} },
+      sender: { login: 'harlan-zw' },
+      comment: {
+        id: 99,
+        user: { login: 'harlan-github-agent[bot]' },
+        body: body.replace('- [ ] Add this draft', '- [x] Add this draft'),
+      },
+      changes: {
+        body: { from: body },
+      },
+    })).not.toBeNull()
     task.database.close()
   })
 
@@ -353,7 +497,10 @@ describe('release note drafts', () => {
   it('applies only the displayed draft after the dashboard hostname changes', async () => {
     const task = setup()
     let hosts = ['old-dashboard.example.test']
-    const outgoing = (writer: 'release comment' | 'GitHub release', body: string) => publicBody({ details: { paths: [], hosts }, report: () => {} }, { repository: repository.github, itemNumber: 24, writer }, body)
+    const outgoing = (writer: 'release comment' | 'GitHub release', body: string) => publicBody({
+      details: { paths: [], hosts },
+      report: () => {},
+    }, { repository: repository.github, itemNumber: 24, writer }, body)
     task.source.comment = vi.fn(async (_number: number, body: string) => ({ id: 99, body: outgoing('release comment', body).text }))
     const releases: string[] = []
     task.source.applyReleaseNote = vi.fn(async ({ text }) => outgoing('GitHub release', text).send(async (body) => {
@@ -362,7 +509,13 @@ describe('release note drafts', () => {
     }))
     await publish(task)
     const claimed = task.store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', 60_000)!
-    task.store.completeReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at: '2026-11-18T00:00:01.000Z', notes: 'Empty input no longer throws.\nSee https://old-dashboard.example.test/tasks/24.' })
+    task.store.completeReleaseNote({
+      taskId: claimed.id,
+      workerId: 'worker',
+      fence: claimed.state.fence,
+      at: '2026-11-18T00:00:01.000Z',
+      notes: 'Empty input no longer throws.\nSee https://old-dashboard.example.test/tasks/24.',
+    })
     await task.run()
     const shown = task.store.listPackageReleases(repository.github)[0]!.body
     expect(shown).toContain(`> ${removedLine}`)
@@ -378,12 +531,24 @@ describe('release note drafts', () => {
 
   it('keeps an unclosed private link draft visible and approvable', async () => {
     const task = setup()
-    const outgoing = (body: string) => publicBody({ details: { paths: [], hosts: ['notes.localhost'] }, report: () => {} }, { repository: repository.github, itemNumber: 24, writer: 'release comment' }, body)
+    const outgoing = (body: string) => publicBody({
+      details: {
+        paths: [],
+        hosts: ['notes.localhost'],
+      },
+      report: () => {},
+    }, { repository: repository.github, itemNumber: 24, writer: 'release comment' }, body)
     task.source.comment = vi.fn(async (_number: number, body: string) => outgoing(body).send(async sent => ({ id: 99, body: sent })))
     await publish(task)
     const claimed = task.store.claimNextReleaseNote('worker', '2026-11-18T00:00:00.000Z', 60_000)!
     const notes = 'Read [notes](https://notes.localhost/reports/quarterly(final)/appendix.pdf\nPublic text survives.'
-    task.store.completeReleaseNote({ taskId: claimed.id, workerId: 'worker', fence: claimed.state.fence, at: '2026-11-18T00:00:01.000Z', notes })
+    task.store.completeReleaseNote({
+      taskId: claimed.id,
+      workerId: 'worker',
+      fence: claimed.state.fence,
+      at: '2026-11-18T00:00:01.000Z',
+      notes,
+    })
     await task.run()
     const shown = task.store.listPackageReleases(repository.github)[0]!.body
     expect(shown).toContain(`> ${removedLine}\n> Public text survives.\n> \`\`\``)
@@ -427,13 +592,30 @@ describe('release note drafts', () => {
 
   const requestFailure = (status: number, message: string, headers: Record<string, string>) => new RequestError(message, status, {
     request: { method: 'PATCH', url: 'https://api.github.com/repos/harlan-zw/example/releases/7', headers: {} },
-    response: { status, url: 'https://api.github.com/repos/harlan-zw/example/releases/7', headers, data: { message } },
+    response: {
+      status,
+      url: 'https://api.github.com/repos/harlan-zw/example/releases/7',
+      headers,
+      data: { message },
+    },
   })
   it.each([
-    ['a 429', requestFailure(429, 'Too Many Requests', {})],
-    ['a primary limit sent as 403', requestFailure(403, 'API rate limit exceeded', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1794952322' })],
-    ['a secondary limit sent as 403', requestFailure(403, 'You have exceeded a secondary rate limit', { 'retry-after': '60' })],
-    ['an expired credential', requestFailure(401, 'Bad credentials', {})],
+    [
+      'a 429',
+      requestFailure(429, 'Too Many Requests', {}),
+    ],
+    [
+      'a primary limit sent as 403',
+      requestFailure(403, 'API rate limit exceeded', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1794952322' }),
+    ],
+    [
+      'a secondary limit sent as 403',
+      requestFailure(403, 'You have exceeded a secondary rate limit', { 'retry-after': '60' }),
+    ],
+    [
+      'an expired credential',
+      requestFailure(401, 'Bad credentials', {}),
+    ],
   ])('keeps retrying an apply after %s', async (_name, failure) => {
     const task = setup()
     const body = await drafted(task)
@@ -454,7 +636,12 @@ describe('release note drafts', () => {
     task.store.approveReleaseNote(approval(body))
     task.source.applyReleaseNote = vi.fn<PackageReleaseSource['applyReleaseNote']>().mockRejectedValueOnce(new Error('Resource not accessible by integration')).mockResolvedValueOnce(url)
     task.source.candidates = async () => [30]
-    task.source.inspect = async number => ({ ...plan, headSha: number === 30 ? 'e'.repeat(40) : plan.headSha })
+    task.source.inspect = async number => ({
+      ...plan,
+      headSha: number === 30
+        ? 'e'.repeat(40)
+        : plan.headSha,
+    })
     await task.run()
     expect(task.store.getReleaseNote(repository.github, '1.0.1')?.state._tag).toBe('Approved')
     expect(task.logger.error).toHaveBeenCalledWith(expect.stringContaining('Resource not accessible by integration'))
@@ -467,47 +654,147 @@ describe('release note drafts', () => {
   it.each(['valid', 'other-sender', 'foreign-comment'])('authenticates an apply click: %s', async (mode) => {
     const task = setup()
     const before = await drafted(task)
-    const body = JSON.stringify({ action: 'edited', repository: { full_name: repository.github }, issue: { number: 24, pull_request: {} }, sender: { login: mode === 'other-sender' ? 'contributor' : 'harlan-zw' }, comment: { id: 99, user: { login: mode === 'foreign-comment' ? 'contributor' : 'harlan-github-agent[bot]' }, body: before.replace('- [ ] Add this draft', '- [x] Add this draft') }, changes: { body: { from: before } } })
-    const app = createWebhookApp({ secret: 'secret', allowedOwners: ['harlan-zw'], onHint: () => {}, logger: { info: () => {} }, packageRelease: { allowedAuthor: 'harlan-zw', actorLogin: () => 'harlan-github-agent[bot]', apply: () => {}, approveNote: (request) => {
-      task.store.approveReleaseNote(request)
-    } } })
-    const response = await app.fetch(new Request('http://localhost/webhook', { method: 'POST', body, headers: {
-      'x-github-event': 'issue_comment',
-      'x-github-delivery': 'apply-click',
-      'x-hub-signature-256': `sha256=${createHmac('sha256', 'secret').update(body).digest('hex')}`,
-    } }))
+    const body = JSON.stringify({
+      action: 'edited',
+      repository: { full_name: repository.github },
+      issue: { number: 24, pull_request: {} },
+      sender: {
+        login: mode === 'other-sender'
+          ? 'contributor'
+          : 'harlan-zw',
+      },
+      comment: {
+        id: 99,
+        user: {
+          login: mode === 'foreign-comment'
+            ? 'contributor'
+            : 'harlan-github-agent[bot]',
+        },
+        body: before.replace('- [ ] Add this draft', '- [x] Add this draft'),
+      },
+      changes: {
+        body: { from: before },
+      },
+    })
+    const app = createWebhookApp({
+      secret: 'secret',
+      allowedOwners: ['harlan-zw'],
+      onHint: () => {},
+      logger: {
+        info: () => {},
+      },
+      packageRelease: {
+        allowedAuthor: 'harlan-zw',
+        actorLogin: () => 'harlan-github-agent[bot]',
+        apply: () => {},
+        approveNote: (request) => {
+          task.store.approveReleaseNote(request)
+        },
+      },
+    })
+    const response = await app.fetch(new Request('http://localhost/webhook', {
+      method: 'POST',
+      body,
+      headers: {
+        'x-github-event': 'issue_comment',
+        'x-github-delivery': 'apply-click',
+        'x-hub-signature-256': `sha256=${createHmac('sha256', 'secret').update(body).digest('hex')}`,
+      },
+    }))
     expect(response.status).toBe(204)
-    expect(task.store.getReleaseNote(repository.github, '1.0.1')?.state._tag).toBe(mode === 'valid' ? 'Approved' : 'Drafted')
+    expect(task.store.getReleaseNote(repository.github, '1.0.1')?.state._tag).toBe(mode === 'valid'
+      ? 'Approved'
+      : 'Drafted')
     task.database.close()
   })
 })
 
-it.each(['valid', 'other-sender', 'foreign-comment', 'bad-signature'])('authenticates a merged pull request release click: %s', async (mode) => {
+it.each([
+  'valid',
+  'other-sender',
+  'foreign-comment',
+  'bad-signature',
+])('authenticates a merged pull request release click: %s', async (mode) => {
   const task = setup()
   await task.run()
   const before = renderPackageRelease(plan)
-  const body = JSON.stringify({ action: 'edited', repository: { full_name: repository.github }, issue: { number: 24, pull_request: {} }, sender: { login: mode === 'other-sender' ? 'contributor' : 'harlan-zw' }, comment: { id: 99, user: { login: mode === 'foreign-comment' ? 'contributor' : 'harlan-github-agent[bot]' }, body: before.replace('[ ]', '[x]') }, changes: { body: { from: before } } })
-  const app = createWebhookApp({ secret: 'secret', allowedOwners: ['harlan-zw'], onHint: () => {}, logger: { info: () => {} }, packageRelease: { allowedAuthor: 'harlan-zw', actorLogin: () => 'harlan-github-agent[bot]', apply: (request) => {
-    task.store.requestPackageRelease(request)
-  } } })
-  const response = await app.fetch(new Request('http://localhost/webhook', { method: 'POST', body, headers: {
-    'x-github-event': 'issue_comment',
-    'x-github-delivery': 'release-click',
-    'x-hub-signature-256': `sha256=${createHmac('sha256', mode === 'bad-signature' ? 'wrong' : 'secret').update(body).digest('hex')}`,
-  } }))
-  expect(response.status).toBe(mode === 'bad-signature' ? 401 : 204)
-  expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe(mode === 'valid' ? 'Queued' : 'Available')
+  const body = JSON.stringify({
+    action: 'edited',
+    repository: { full_name: repository.github },
+    issue: { number: 24, pull_request: {} },
+    sender: {
+      login: mode === 'other-sender'
+        ? 'contributor'
+        : 'harlan-zw',
+    },
+    comment: {
+      id: 99,
+      user: {
+        login: mode === 'foreign-comment'
+          ? 'contributor'
+          : 'harlan-github-agent[bot]',
+      },
+      body: before.replace('[ ]', '[x]'),
+    },
+    changes: {
+      body: { from: before },
+    },
+  })
+  const app = createWebhookApp({
+    secret: 'secret',
+    allowedOwners: ['harlan-zw'],
+    onHint: () => {},
+    logger: {
+      info: () => {},
+    },
+    packageRelease: {
+      allowedAuthor: 'harlan-zw',
+      actorLogin: () => 'harlan-github-agent[bot]',
+      apply: (request) => {
+        task.store.requestPackageRelease(request)
+      },
+    },
+  })
+  const response = await app.fetch(new Request('http://localhost/webhook', {
+    method: 'POST',
+    body,
+    headers: {
+      'x-github-event': 'issue_comment',
+      'x-github-delivery': 'release-click',
+      'x-hub-signature-256': `sha256=${createHmac('sha256', mode === 'bad-signature'
+        ? 'wrong'
+        : 'secret').update(body).digest('hex')}`,
+    },
+  }))
+  expect(response.status).toBe(mode === 'bad-signature'
+    ? 401
+    : 204)
+  expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe(mode === 'valid'
+    ? 'Queued'
+    : 'Available')
   task.database.close()
 })
 
 it('keeps a text command that arrives before the offer exists', async () => {
   const task = setup()
-  task.store.queuePackageReleaseCommand({ repository: repository.github, pullRequestNumber: 24, commentId: 101, requestedBy: 'harlan-zw', bump: 'auto' })
+  task.store.queuePackageReleaseCommand({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 101,
+    requestedBy: 'harlan-zw',
+    bump: 'auto',
+  })
   await task.run()
   expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Queued')
   await task.run()
   expect(task.source.prepare).toHaveBeenCalledTimes(1)
-  task.store.queuePackageReleaseCommand({ repository: repository.github, pullRequestNumber: 24, commentId: 101, requestedBy: 'harlan-zw', bump: 'auto' })
+  task.store.queuePackageReleaseCommand({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 101,
+    requestedBy: 'harlan-zw',
+    bump: 'auto',
+  })
   expect(task.store.listPackageReleaseCommands(repository.github)).toEqual([])
   task.database.close()
 })
@@ -520,7 +807,9 @@ it.each(['harlan-zw', 'contributor'])('accepts pre-merge signed text requests on
     secret: 'secret',
     allowedOwners: ['harlan-zw'],
     onHint: () => {},
-    logger: { info: () => {} },
+    logger: {
+      info: () => {},
+    },
     packageRelease: {
       allowedAuthor: 'harlan-zw',
       actorLogin: () => 'harlan-github-agent[bot]',
@@ -528,7 +817,17 @@ it.each(['harlan-zw', 'contributor'])('accepts pre-merge signed text requests on
       command: command => task.store.queuePackageReleaseCommand(command),
     },
   })
-  const body = JSON.stringify({ action: 'created', repository: { full_name: repository.github }, issue: { number: 24, pull_request: {} }, sender: { login: author }, comment: { id: 101, user: { login: author }, body: 'do release patch' } })
+  const body = JSON.stringify({
+    action: 'created',
+    repository: { full_name: repository.github },
+    issue: { number: 24, pull_request: {} },
+    sender: { login: author },
+    comment: {
+      id: 101,
+      user: { login: author },
+      body: 'do release patch',
+    },
+  })
   await app.fetch(new Request('http://localhost/webhook', {
     method: 'POST',
     body,
@@ -540,7 +839,9 @@ it.each(['harlan-zw', 'contributor'])('accepts pre-merge signed text requests on
   }))
   await task.run()
   await task.run()
-  expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe(author === 'harlan-zw' ? 'AwaitingMerge' : 'Available')
+  expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe(author === 'harlan-zw'
+    ? 'AwaitingMerge'
+    : 'Available')
   expect(task.source.prepare).not.toHaveBeenCalled()
   if (author === 'harlan-zw') {
     expect(task.source.comment).toHaveBeenLastCalledWith(24, expect.stringContaining('- [x] Release patch after merge'), 99)
@@ -556,8 +857,27 @@ it.each([
   ['Repository', 0],
 ] as const)('offers a maintained repository release only with the %s credential opt in', async (credential, offers) => {
   const task = setup()
-  const maintained = { ...repository, github: 'nuxt-modules/example', ownership: 'maintained' as const, release: { ...repository.release, credential: { _tag: credential } } }
-  await reconcilePackageReleases({ logger: { error: () => undefined }, webhookReady: true, repository: maintained, mayPublish: () => true, store: task.store, source: () => task.source, now: () => 1000, signal: new AbortController().signal })
+  const maintained = {
+    ...repository,
+    github: 'nuxt-modules/example',
+    ownership: 'maintained' as const,
+    release: {
+      ...repository.release,
+      credential: { _tag: credential },
+    },
+  }
+  await reconcilePackageReleases({
+    logger: {
+      error: () => undefined,
+    },
+    webhookReady: true,
+    repository: maintained,
+    mayPublish: () => true,
+    store: task.store,
+    source: () => task.source,
+    now: () => 1000,
+    signal: new AbortController().signal,
+  })
   expect(task.source.comment).toHaveBeenCalledTimes(offers)
   task.database.close()
 })
@@ -572,12 +892,29 @@ it('does not offer or publish releases while the webhook listener is unavailable
 
 it('saves a selection before merge and resumes after restart', async () => {
   const task = setup()
-  const preview = { _tag: 'BeforeMerge' as const, bump: plan.bump, packageName: plan.packageName, version: plan.version, previousVersion: plan.previousVersion, previousTag: plan.previousTag, headSha: 'f'.repeat(40) }
+  const preview = {
+    _tag: 'BeforeMerge' as const,
+    bump: plan.bump,
+    packageName: plan.packageName,
+    version: plan.version,
+    previousVersion: plan.previousVersion,
+    previousTag: plan.previousTag,
+    headSha: 'f'.repeat(40),
+  }
   task.source.inspect = async () => preview
   await task.run()
   const offer = task.store.listPackageReleases(repository.github)[0]!
   expect(offer.body).toContain('- [ ] Release patch after merge')
-  expect(task.store.requestPackageRelease({ repository: repository.github, pullRequestNumber: 24, commentId: 99, before: offer.body, requestId: 'select', selected: true, requestedBy: 'harlan-zw', commentAuthor: 'bot' })).toBe(true)
+  expect(task.store.requestPackageRelease({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 99,
+    before: offer.body,
+    requestId: 'select',
+    selected: true,
+    requestedBy: 'harlan-zw',
+    commentAuthor: 'bot',
+  })).toBe(true)
   await task.run()
   await task.run()
   expect(task.source.prepare).not.toHaveBeenCalled()
@@ -592,12 +929,41 @@ it('saves a selection before merge and resumes after restart', async () => {
 
 it.each(['push', 'bump', 'closed'])('revokes a pre-merge selection after %s', async (change) => {
   const task = setup()
-  const preview = { _tag: 'BeforeMerge' as const, bump: plan.bump, packageName: plan.packageName, version: plan.version, previousVersion: plan.previousVersion, previousTag: plan.previousTag, headSha: 'f'.repeat(40) }
+  const preview = {
+    _tag: 'BeforeMerge' as const,
+    bump: plan.bump,
+    packageName: plan.packageName,
+    version: plan.version,
+    previousVersion: plan.previousVersion,
+    previousTag: plan.previousTag,
+    headSha: 'f'.repeat(40),
+  }
   task.source.inspect = async () => preview
   await task.run()
   const offer = task.store.listPackageReleases(repository.github)[0]!
-  task.store.requestPackageRelease({ repository: repository.github, pullRequestNumber: 24, commentId: 99, before: offer.body, requestId: 'select', selected: true, requestedBy: 'harlan-zw', commentAuthor: 'bot' })
-  task.source.inspect = async () => change === 'closed' ? { _tag: 'Unavailable', reason: 'Closed without merge.' } : change === 'push' ? { ...preview, headSha: 'e'.repeat(40) } : { ...plan, headSha: preview.headSha, bump: 'minor', version: '1.1.0' }
+  task.store.requestPackageRelease({
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 99,
+    before: offer.body,
+    requestId: 'select',
+    selected: true,
+    requestedBy: 'harlan-zw',
+    commentAuthor: 'bot',
+  })
+  task.source.inspect = async () => change === 'closed'
+    ? { _tag: 'Unavailable', reason: 'Closed without merge.' }
+    : change === 'push'
+      ? {
+          ...preview,
+          headSha: 'e'.repeat(40),
+        }
+      : {
+          ...plan,
+          headSha: preview.headSha,
+          bump: 'minor',
+          version: '1.1.0',
+        }
   await task.run()
   expect(task.source.prepare).not.toHaveBeenCalled()
   expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).not.toBe('AwaitingMerge')
@@ -607,12 +973,34 @@ it.each(['push', 'bump', 'closed'])('revokes a pre-merge selection after %s', as
 
 it('lets Harlan clear a selection before merge, including before the next reconciliation', async () => {
   const task = setup()
-  task.source.inspect = async () => ({ _tag: 'BeforeMerge', bump: plan.bump, packageName: plan.packageName, version: plan.version, previousVersion: plan.previousVersion, previousTag: plan.previousTag, headSha: 'f'.repeat(40) })
+  task.source.inspect = async () => ({
+    _tag: 'BeforeMerge',
+    bump: plan.bump,
+    packageName: plan.packageName,
+    version: plan.version,
+    previousVersion: plan.previousVersion,
+    previousTag: plan.previousTag,
+    headSha: 'f'.repeat(40),
+  })
   await task.run()
   const offer = task.store.listPackageReleases(repository.github)[0]!
-  const request = { repository: repository.github, pullRequestNumber: 24, commentId: 99, before: offer.body, requestId: 'select', selected: true, requestedBy: 'harlan-zw', commentAuthor: 'bot' }
+  const request = {
+    repository: repository.github,
+    pullRequestNumber: 24,
+    commentId: 99,
+    before: offer.body,
+    requestId: 'select',
+    selected: true,
+    requestedBy: 'harlan-zw',
+    commentAuthor: 'bot',
+  }
   expect(task.store.requestPackageRelease(request)).toBe(true)
-  expect(task.store.requestPackageRelease({ ...request, requestId: 'cancel', selected: false, before: offer.body.replace('[ ]', '[x]') })).toBe(true)
+  expect(task.store.requestPackageRelease({
+    ...request,
+    requestId: 'cancel',
+    selected: false,
+    before: offer.body.replace('[ ]', '[x]'),
+  })).toBe(true)
   expect(createPackageReleaseStore(task.database).requestPackageRelease(request)).toBe(false)
   await task.run()
   expect(task.store.listPackageReleases(repository.github)[0]?.state._tag).toBe('Available')

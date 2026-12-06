@@ -16,7 +16,9 @@ function createStore() {
 
 function storeWithQueuedReview() {
   const store = createStore()
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'pause-observation',
     observedAt: '2026-08-13T01:00:00.000Z',

@@ -47,7 +47,10 @@ export function pullRequestPurpose(input: PullRequestPurposeInput): PullRequestP
     || input.labels.some(label => label.toLowerCase() === BASELINE_REPAIR_LABEL)
     || branch !== null
   return marked && branch?.[1] !== undefined
-    ? { _tag: 'BaselineRepair', baseShaPrefix: branch[1].toLowerCase() }
+    ? {
+        _tag: 'BaselineRepair',
+        baseShaPrefix: branch[1].toLowerCase(),
+      }
     : { _tag: 'Change' }
 }
 

@@ -48,7 +48,12 @@ describe('hw plan', () => {
   })
 
   it('installs as admin and links as the agent, never the other way', () => {
-    const result = steps(['install', 'fd-find', '--link', 'fd=fdfind'])
+    const result = steps([
+      'install',
+      'fd-find',
+      '--link',
+      'fd=fdfind',
+    ])
     expect(result.map(step => step.host)).toEqual(['admin', 'agent', 'local'])
     expect(result[0]?.command).toBe('sudo apt-get install -y fd-find')
     expect(result[1]?.command).toContain('ln -sf "$(command -v fdfind)" ~/.local/bin/fd')
@@ -56,7 +61,12 @@ describe('hw plan', () => {
 
   it('rejects package and link names that could carry shell text', () => {
     expect(plan(['install', 'fd; rm -rf /'])).toMatchObject({ _tag: 'Err' })
-    expect(plan(['install', 'fd-find', '--link', 'fd=$(id)'])).toMatchObject({ _tag: 'Err' })
+    expect(plan([
+      'install',
+      'fd-find',
+      '--link',
+      'fd=$(id)',
+    ])).toMatchObject({ _tag: 'Err' })
   })
 
   it('validates before a caddy reload', () => {
@@ -66,7 +76,14 @@ describe('hw plan', () => {
   })
 
   it('never runs a sudo command on the agent account', () => {
-    const every = ['status', 'runners', 'pending', 'caddy check', 'logs jellyfin', 'install unzip']
+    const every = [
+      'status',
+      'runners',
+      'pending',
+      'caddy check',
+      'logs jellyfin',
+      'install unzip',
+    ]
       .flatMap(argv => steps(argv.split(' ')))
     for (const step of every.filter(step => step.host === 'agent'))
       expect(step.command).not.toContain('sudo')
@@ -74,14 +91,31 @@ describe('hw plan', () => {
 
   it('refuses sudo in run agent and keeps it for run admin', () => {
     expect(plan(['run', 'agent', 'sudo', 'ls'])).toMatchObject({ _tag: 'Err' })
-    expect(plan(['run', 'agent', 'ls', '&&', 'sudo', 'ls'])).toMatchObject({ _tag: 'Err' })
-    expect(steps(['run', 'admin', 'sudo', 'ls'])).toEqual([{ host: 'admin', command: 'sudo ls' }])
-    expect(steps(['run', 'agent', 'echo', 'pseudo'])).toEqual([{ host: 'agent', command: 'echo pseudo' }])
+    expect(plan([
+      'run',
+      'agent',
+      'ls',
+      '&&',
+      'sudo',
+      'ls',
+    ])).toMatchObject({ _tag: 'Err' })
+    expect(steps(['run', 'admin', 'sudo', 'ls'])).toEqual([
+      { host: 'admin', command: 'sudo ls' },
+    ])
+    expect(steps(['run', 'agent', 'echo', 'pseudo'])).toEqual([
+      { host: 'agent', command: 'echo pseudo' },
+    ])
   })
 
   it('passes the remote command to ssh as one unquoted argument', () => {
     const argv = stepArgv({ host: 'admin', command: 'echo "here" | cat' })
-    expect(argv).toEqual(['ssh', '-o', 'BatchMode=yes', 'hogwild-admin', 'echo "here" | cat'])
+    expect(argv).toEqual([
+      'ssh',
+      '-o',
+      'BatchMode=yes',
+      'hogwild-admin',
+      'echo "here" | cat',
+    ])
   })
 
   it('prints every pending item when the Pending section ends the README', () => {
@@ -148,8 +182,12 @@ function runnersDiff(live: string | false, repo: string | false | undefined) {
       writeFileSync(repoFile, repo)
     const [step] = steps(['runners'])
     const command = step!.command
-      .replaceAll(`ssh ${SSH_HOST.admin} sudo cat /var/lib/github-runner/config/runners.conf`, live === false ? 'false' : `cat ${liveFile}`)
-      .replaceAll(`cat ${RUNNER_REPO_CONF}`, repo === false ? 'false' : `cat ${repoFile}`)
+      .replaceAll(`ssh ${SSH_HOST.admin} sudo cat /var/lib/github-runner/config/runners.conf`, live === false
+        ? 'false'
+        : `cat ${liveFile}`)
+      .replaceAll(`cat ${RUNNER_REPO_CONF}`, repo === false
+        ? 'false'
+        : `cat ${repoFile}`)
     const { status, stdout, stderr } = spawnSync('bash', ['-o', 'pipefail', '-c', command], { encoding: 'utf8' })
     return { status: status ?? 1, output: `${stdout}${stderr}` }
   }
@@ -159,5 +197,11 @@ function runnersDiff(live: string | false, repo: string | false | undefined) {
 }
 
 it('makes installed Agent commands visible in noninteractive SSH sessions', () => {
-  expect(stepArgv({ host: 'agent', command: 'harlan-github-agent control status' })).toEqual(['ssh', '-o', 'BatchMode=yes', 'hogwild', 'export PATH="$HOME/.local/bin:$PATH"; harlan-github-agent control status'])
+  expect(stepArgv({ host: 'agent', command: 'harlan-github-agent control status' })).toEqual([
+    'ssh',
+    '-o',
+    'BatchMode=yes',
+    'hogwild',
+    'export PATH="$HOME/.local/bin:$PATH"; harlan-github-agent control status',
+  ])
 })

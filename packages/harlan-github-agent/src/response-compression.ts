@@ -5,7 +5,12 @@ function acceptsGzip(header: string | null): boolean {
   const encodings = (header ?? '').toLowerCase().split(',').map((entry) => {
     const [name, ...parameters] = entry.trim().split(';')
     const quality = parameters.find(value => value.trim().startsWith('q='))?.trim().slice(2)
-    return { name: name?.trim(), quality: quality === undefined ? 1 : Number(quality) }
+    return {
+      name: name?.trim(),
+      quality: quality === undefined
+        ? 1
+        : Number(quality),
+    }
   })
   const encoding = encodings.find(entry => entry.name === 'gzip') ?? encodings.find(entry => entry.name === '*')
   return encoding !== undefined && encoding.quality > 0 && encoding.quality <= 1
@@ -24,8 +29,11 @@ export function compressResponse(request: Request, response: Response): Response
   // remains flushable here because the encoder below sync-flushes each chunk.
   const headers = new Headers(response.headers)
   const vary = headers.get('vary')
-  if (!vary?.split(',').some(value => ['*', 'accept-encoding'].includes(value.trim().toLowerCase())))
-    headers.set('vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding')
+  if (!vary?.split(',').some(value => ['*', 'accept-encoding'].includes(value.trim().toLowerCase()))) {
+    headers.set('vary', vary
+      ? `${vary}, Accept-Encoding`
+      : 'Accept-Encoding')
+  }
   if (!acceptsGzip(request.headers.get('accept-encoding')))
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 
@@ -37,7 +45,10 @@ export function compressResponse(request: Request, response: Response): Response
   // subscriber when the browser disconnects. Sync flush keeps small heartbeats live.
   pipeline(source, gzip, () => undefined)
   return new Response(Readable.toWeb(gzip, {
-    strategy: { highWaterMark: gzip.readableHighWaterMark, size: chunk => chunk.byteLength },
+    strategy: {
+      highWaterMark: gzip.readableHighWaterMark,
+      size: chunk => chunk.byteLength,
+    },
   }) as ReadableStream<Uint8Array>, {
     status: response.status,
     statusText: response.statusText,

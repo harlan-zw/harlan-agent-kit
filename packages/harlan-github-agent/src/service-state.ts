@@ -71,7 +71,9 @@ function sourceCheck(database: DatabaseSync, source: SourceName): CombineService
       OR EXISTS (SELECT 1 FROM routine_report_commands WHERE state_tag = 'Running')
     ) AS busy
   `).get() as { busy: number }
-  return busy.busy === 0 ? null : { _tag: 'SourceBusy', source }
+  return busy.busy === 0
+    ? null
+    : { _tag: 'SourceBusy', source }
 }
 
 function tableColumns(database: DatabaseSync, schema: 'main' | 'routine_state', table: string): string[] {
@@ -97,7 +99,13 @@ function mergeRoutineState(database: DatabaseSync): CombinedServiceState {
       DELETE FROM publication_commands WHERE routine_run_id IS NOT NULL;
       DELETE FROM routines;
     `)
-    for (const table of ['routines', 'routine_runs', 'candidates', 'candidate_issue_commands', 'routine_report_commands'])
+    for (const table of [
+      'routines',
+      'routine_runs',
+      'candidates',
+      'candidate_issue_commands',
+      'routine_report_commands',
+    ])
       copyTable(database, table)
     database.exec(`
       INSERT INTO publication_commands
@@ -205,7 +213,10 @@ export async function combineServiceState(
   if (new Set([githubPath, routinePath, outputPath]).size !== 3)
     return err({ _tag: 'PathConflict', path: outputPath })
 
-  for (const [source, path] of [['GitHub', githubPath], ['Routine', routinePath]] as const) {
+  for (const [source, path] of [
+    ['GitHub', githubPath],
+    ['Routine', routinePath],
+  ] as const) {
     if (!existsSync(path) || !lstatSync(path).isFile())
       return err({ _tag: 'SourceUnavailable', source, path })
   }
@@ -277,7 +288,12 @@ export async function combineServiceState(
       result = mergeRoutineState(combined)
     }
     catch (error) {
-      return err({ _tag: 'StateConflict', reason: error instanceof Error ? error.message : String(error) })
+      return err({
+        _tag: 'StateConflict',
+        reason: error instanceof Error
+          ? error.message
+          : String(error),
+      })
     }
     finally {
       combined.exec('DETACH DATABASE routine_state')
@@ -299,7 +315,9 @@ export async function combineServiceState(
     return ok(result)
   }
   catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
+    const reason = error instanceof Error
+      ? error.message
+      : String(error)
     return operation._tag === 'ReadSource'
       ? err({ _tag: 'SourceInvalid', source: operation.source, reason })
       : err({ _tag: 'OutputPublicationFailed', path: outputPath, reason })

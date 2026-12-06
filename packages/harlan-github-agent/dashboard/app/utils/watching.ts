@@ -21,7 +21,9 @@ export function repositoriesEmpty(total: number, text: string): RepositoriesEmpt
   if (total === 0)
     return { _tag: 'None' }
   const query = text.trim()
-  return query.length === 0 ? undefined : { _tag: 'Filtered', text: query }
+  return query.length === 0
+    ? undefined
+    : { _tag: 'Filtered', text: query }
 }
 
 export function repositoriesEmptyLine(empty: RepositoriesEmpty): string {
@@ -43,9 +45,16 @@ export type RepositoryAction
  * change could only answer 404. The menu never offers it.
  */
 export function repositoryActions(repository: RepositoryStatus): RepositoryAction[] {
-  const actions: RepositoryAction[] = [repository.paused ? { _tag: 'Resume' } : { _tag: 'Pause' }]
-  if (repository.ownership !== 'external')
-    actions.push(repository.writesEnabled ? { _tag: 'DisableWrites' } : { _tag: 'EnableWrites' })
+  const actions: RepositoryAction[] = [
+    repository.paused
+      ? { _tag: 'Resume' }
+      : { _tag: 'Pause' },
+  ]
+  if (repository.ownership !== 'external') {
+    actions.push(repository.writesEnabled
+      ? { _tag: 'DisableWrites' }
+      : { _tag: 'EnableWrites' })
+  }
   return actions
 }
 

@@ -66,7 +66,9 @@ export function findingScope(location: { path: string, line: number | null }, di
   }
   if (file._tag !== 'Changed')
     return undefined
-  return file.added.has(location.line) ? 'change' : 'existing'
+  return file.added.has(location.line)
+    ? 'change'
+    : 'existing'
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -91,13 +93,28 @@ export function changedLinesFromComparison(data: unknown): Result<ChangedLines, 
       files.push({ _tag: 'Removed', path })
       continue
     }
-    const previousPath = typeof file.previous_filename === 'string' ? file.previous_filename : null
-    if (typeof file.patch === 'string')
-      files.push({ _tag: 'Changed', path, previousPath, added: addedHeadLines(file.patch) })
-    else if (file.additions === 0)
-      files.push({ _tag: 'Changed', path, previousPath, added: new Set() })
-    else
+    const previousPath = typeof file.previous_filename === 'string'
+      ? file.previous_filename
+      : null
+    if (typeof file.patch === 'string') {
+      files.push({
+        _tag: 'Changed',
+        path,
+        previousPath,
+        added: addedHeadLines(file.patch),
+      })
+    }
+    else if (file.additions === 0) {
+      files.push({
+        _tag: 'Changed',
+        path,
+        previousPath,
+        added: new Set(),
+      })
+    }
+    else {
       files.push({ _tag: 'Unreadable', path })
+    }
   }
   return ok({ files, complete: files.length < comparisonFileLimit })
 }
@@ -114,6 +131,11 @@ export function withFindingScopes(findings: readonly ReviewFinding[], diff: Chan
       return finding
     const { scope: _stale, ...details } = finding.details
     const scope = findingScope(details.location, diff)
-    return { ...finding, details: scope === undefined ? details : { ...details, scope } }
+    return {
+      ...finding,
+      details: scope === undefined
+        ? details
+        : { ...details, scope },
+    }
   })
 }

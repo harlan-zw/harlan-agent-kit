@@ -30,27 +30,87 @@ describe('agent selection parsing', () => {
   it('accepts a provider on its own and keeps every role default', () => {
     const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode' })
 
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: null } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'opencode',
+        model: null,
+        reasoningEffort: null,
+      },
+    })
   })
 
   it('accepts a model and a reasoning effort the provider offers', () => {
-    const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'codex', model: 'gpt-5.6-luna', reasoningEffort: 'max' })
+    const parsed = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'codex',
+      model: 'gpt-5.6-luna',
+      reasoningEffort: 'max',
+    })
 
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'codex', model: 'gpt-5.6-luna', reasoningEffort: 'max' } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'codex',
+        model: 'gpt-5.6-luna',
+        reasoningEffort: 'max',
+      },
+    })
   })
 
   it('accepts GPT 6.2 Sol from Codex', () => {
-    const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' })
+    const parsed = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'codex',
+      model: 'gpt-6.2-sol',
+      reasoningEffort: 'high',
+    })
 
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'codex', model: 'gpt-6.2-sol', reasoningEffort: 'high' } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'codex',
+        model: 'gpt-6.2-sol',
+        reasoningEffort: 'high',
+      },
+    })
   })
 
   it('accepts GLM 5.3 Flash and Beam Free from OpenCode Go', () => {
-    const parsed = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' })
-    const beam = parseAgentSelection({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' })
+    const parsed = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: 'opencode-go/glm-5.3-flash',
+      reasoningEffort: 'high',
+    })
+    const beam = parseAgentSelection({
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: 'opencode-go/beam-free',
+      reasoningEffort: 'high',
+    })
 
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/glm-5.3-flash', reasoningEffort: 'high' } })
-    expect(beam).toEqual({ _tag: 'Ok', value: { _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/beam-free', reasoningEffort: 'high' } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'opencode',
+        model: 'opencode-go/glm-5.3-flash',
+        reasoningEffort: 'high',
+      },
+    })
+    expect(beam).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Pinned',
+        provider: 'opencode',
+        model: 'opencode-go/beam-free',
+        reasoningEffort: 'high',
+      },
+    })
   })
 
   it('rejects a model that belongs to the other provider', () => {
@@ -74,7 +134,10 @@ describe('agent selection parsing', () => {
   it('accepts a selection that follows the configuration', () => {
     const parsed = parseAgentSelection({ _tag: 'FollowsConfiguration' })
 
-    expect(parsed).toEqual({ _tag: 'Ok', value: { _tag: 'FollowsConfiguration' } })
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'FollowsConfiguration' },
+    })
   })
 
   it('rejects a body that names no selection state', () => {
@@ -94,8 +157,12 @@ describe('agent profile resolution', () => {
 
     expect(profile.roles.adversarial_review).toEqual({ model: 'gpt-6.2-sol', reasoningEffort: 'high' })
     for (const [role, settings] of Object.entries(profile.roles)) {
-      expect(settings.model).toBe(role === 'adversarial_review' ? 'gpt-6.2-sol' : 'gpt-6.1-sol')
-      expect(settings.reasoningEffort).toBe(role === 'adversarial_review' ? 'high' : 'medium')
+      expect(settings.model).toBe(role === 'adversarial_review'
+        ? 'gpt-6.2-sol'
+        : 'gpt-6.1-sol')
+      expect(settings.reasoningEffort).toBe(role === 'adversarial_review'
+        ? 'high'
+        : 'medium')
     }
   })
 
@@ -110,7 +177,9 @@ describe('agent profile resolution', () => {
     const profile = resolveAgentProfile(
       { provider: 'opencode', model: null, reasoningEffort: null },
       3,
-      { opencode: { review_fix: 'medium', issue_triage: 'low' } },
+      {
+        opencode: { review_fix: 'medium', issue_triage: 'low' },
+      },
     )
 
     expect(profile.roles.review_fix).toEqual({ model: 'opencode-go/beam-free', reasoningEffort: 'medium', reasoningEffortExplicit: true })
@@ -122,7 +191,9 @@ describe('agent profile resolution', () => {
     const profile = resolveAgentProfile(
       { provider: 'codex', model: null, reasoningEffort: null },
       3,
-      { opencode: { review_fix: 'low' } },
+      {
+        opencode: { review_fix: 'low' },
+      },
     )
 
     expect(profile.roles.review_fix).toEqual({ model: 'gpt-6.1-sol', reasoningEffort: 'medium' })
@@ -132,7 +203,9 @@ describe('agent profile resolution', () => {
     const profile = resolveAgentProfile(
       { provider: 'opencode', model: null, reasoningEffort: 'xhigh' },
       3,
-      { opencode: { review_fix: 'medium' } },
+      {
+        opencode: { review_fix: 'medium' },
+      },
     )
 
     expect(profile.roles.review_fix.reasoningEffort).toBe('xhigh')
@@ -142,7 +215,9 @@ describe('agent profile resolution', () => {
     const profile = resolveAgentProfile(
       { provider: 'opencode', model: 'zai-coding-plan/glm-5.3', reasoningEffort: null },
       3,
-      { opencode: { review_fix: 'medium' } },
+      {
+        opencode: { review_fix: 'medium' },
+      },
     )
 
     expect(profile.roles.review_fix).toEqual({ model: 'zai-coding-plan/glm-5.3', reasoningEffort: 'medium', reasoningEffortExplicit: true })
@@ -159,7 +234,10 @@ describe('agent profile resolution', () => {
 describe('agent runtime source', () => {
   it.each(['codex', 'opencode'] as const)('scopes %s Review effort by repository and preserves global and pinned settings', async (provider) => {
     const capture = { requests: [] as AgentTurnRequest[] }
-    let selection: AgentSelection = { _tag: 'Automatic', order: [provider] }
+    let selection: AgentSelection = {
+      _tag: 'Automatic',
+      order: [provider],
+    }
     const runtime = createAgentRuntimeSource({
       configuredProvider: provider,
       maximumActiveAgents: 6,
@@ -168,16 +246,27 @@ describe('agent runtime source', () => {
         opencode: stubProvider(turnEvents({ outcome: 'resolved' }), capture, 'opencode'),
         agy: agyProvider,
       },
-      roleReasoningEfforts: { [provider]: { review_fix: 'low' } },
+      roleReasoningEfforts: {
+        [provider]: { review_fix: 'low' },
+      },
       repositoryReasoningEfforts: new Map([
-        ['harlan-zw/melbjs-clone', { [provider]: { adversarial_review: 'medium' as const } }],
+        [
+          'harlan-zw/melbjs-clone',
+          {
+            [provider]: { adversarial_review: 'medium' as const },
+          },
+        ],
       ]),
       selection: () => selection,
     })
     const options = {
       now: () => new Date('2026-09-09T01:00:00.000Z'),
       runtime,
-      store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger },
+      store: {
+        getWorkerSession: () => null,
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+      },
     }
     const input = {
       number: 24,
@@ -193,7 +282,12 @@ describe('agent runtime source', () => {
     await runAgentTurn(options, { ...input, repository: 'harlan-zw/another-repository' }, signal)
     await runAgentTurn(options, { ...input, role: 'review_fix' }, signal)
 
-    selection = { _tag: 'Pinned', provider, model: null, reasoningEffort: 'xhigh' }
+    selection = {
+      _tag: 'Pinned',
+      provider,
+      model: null,
+      reasoningEffort: 'xhigh',
+    }
     await runAgentTurn(options, input, signal)
     expect(capture.requests.map(request => request.reasoningEffort)).toEqual(['medium', 'high', 'low', 'xhigh'])
 
@@ -202,8 +296,15 @@ describe('agent runtime source', () => {
     await runRepairedAgentTurn({
       ...options,
       parse: () => {
-        selection = { _tag: 'Pinned', provider, model: null, reasoningEffort: 'xhigh' }
-        return ++parses === 1 ? err('Invalid result.') : ok('resolved')
+        selection = {
+          _tag: 'Pinned',
+          provider,
+          model: null,
+          reasoningEffort: 'xhigh',
+        }
+        return ++parses === 1
+          ? err('Invalid result.')
+          : ok('resolved')
       },
     }, input, signal)
     expect(capture.requests.slice(-2).map(request => request.reasoningEffort)).toEqual(['medium', 'medium'])
@@ -219,7 +320,12 @@ describe('agent runtime source', () => {
     })
 
     const before = runtime()
-    selection = { _tag: 'Pinned', provider: 'opencode', model: null, reasoningEffort: null }
+    selection = {
+      _tag: 'Pinned',
+      provider: 'opencode',
+      model: null,
+      reasoningEffort: null,
+    }
     const after = runtime()
 
     expect(before.provider).toBe(codexProvider)
@@ -246,7 +352,11 @@ describe('switching the Agent selection at runtime', () => {
         },
         selection: store.getAgentSelection,
       }),
-      store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger },
+      store: {
+        getWorkerSession: () => null,
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+      },
     }
     const input = {
       number: 24,
@@ -260,7 +370,12 @@ describe('switching the Agent selection at runtime', () => {
 
     try {
       await runAgentTurn(options, input, new AbortController().signal)
-      store.selectAgent({ _tag: 'Pinned', provider: 'opencode', model: 'opencode-go/deepseek-v4-pro', reasoningEffort: 'low' }, '2026-08-18T01:01:00.000Z')
+      store.selectAgent({
+        _tag: 'Pinned',
+        provider: 'opencode',
+        model: 'opencode-go/deepseek-v4-pro',
+        reasoningEffort: 'low',
+      }, '2026-08-18T01:01:00.000Z')
       await runAgentTurn(options, input, new AbortController().signal)
     }
     finally {
@@ -268,8 +383,12 @@ describe('switching the Agent selection at runtime', () => {
     }
 
     expect(codex.requests.map(request => [request.model, request.reasoningEffort]))
-      .toEqual([['gpt-6.1-sol', 'medium']])
+      .toEqual([
+        ['gpt-6.1-sol', 'medium'],
+      ])
     expect(opencode.requests.map(request => [request.model, request.reasoningEffort]))
-      .toEqual([['opencode-go/deepseek-v4-pro', 'low']])
+      .toEqual([
+        ['opencode-go/deepseek-v4-pro', 'low'],
+      ])
   })
 })

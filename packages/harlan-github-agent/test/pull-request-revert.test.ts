@@ -7,15 +7,60 @@ const sha = 'a1b2c3d4'.repeat(5)
 describe('revertTarget', () => {
   // Each title keeps the shape of a real revert. The words are made up.
   it.each([
-    ['GitHub\'s Revert button', 'Revert "docs(guide): add a setup section"', `Reverts ${repository}#700`, { _tag: 'PullRequest', number: 700 }],
-    ['the Revert button with a lowercase repository spelling', 'Revert "fix: x"', 'Reverts Harlan-ZW/Example#12\n\nIt broke the build.', { _tag: 'PullRequest', number: 12 }],
-    ['a conventional subject that names the pull request', 'chore: revert the config shim from #714', '', { _tag: 'PullRequest', number: 714 }],
-    ['the revert type', 'revert: parser change (#26), it broke the build', '', { _tag: 'PullRequest', number: 26 }],
-    ['git revert of a merge commit', 'Revert "Merge pull request #6 from harlan-zw/notice"', '', { _tag: 'PullRequest', number: 6 }],
-    ['git revert of a squash commit, by its exact commit', 'Revert "fix: use the native parser (#41)"', `This reverts commit ${sha}.`, { _tag: 'Commit', sha }],
-    ['the exact commit over a reference the quoted subject happens to make', 'Revert "fix: parser crash from #12"', `This reverts commit ${sha}.`, { _tag: 'Commit', sha }],
-    ['the title when no commit is named', 'Revert "fix: use the native parser (#41)"', '', { _tag: 'PullRequest', number: 41 }],
-    ['git revert with only the commit', 'fix(ci): revert the crawl step that broke every page', `This reverts commit ${sha}.`, { _tag: 'Commit', sha }],
+    [
+      'GitHub\'s Revert button',
+      'Revert "docs(guide): add a setup section"',
+      `Reverts ${repository}#700`,
+      { _tag: 'PullRequest', number: 700 },
+    ],
+    [
+      'the Revert button with a lowercase repository spelling',
+      'Revert "fix: x"',
+      'Reverts Harlan-ZW/Example#12\n\nIt broke the build.',
+      { _tag: 'PullRequest', number: 12 },
+    ],
+    [
+      'a conventional subject that names the pull request',
+      'chore: revert the config shim from #714',
+      '',
+      { _tag: 'PullRequest', number: 714 },
+    ],
+    [
+      'the revert type',
+      'revert: parser change (#26), it broke the build',
+      '',
+      { _tag: 'PullRequest', number: 26 },
+    ],
+    [
+      'git revert of a merge commit',
+      'Revert "Merge pull request #6 from harlan-zw/notice"',
+      '',
+      { _tag: 'PullRequest', number: 6 },
+    ],
+    [
+      'git revert of a squash commit, by its exact commit',
+      'Revert "fix: use the native parser (#41)"',
+      `This reverts commit ${sha}.`,
+      { _tag: 'Commit', sha },
+    ],
+    [
+      'the exact commit over a reference the quoted subject happens to make',
+      'Revert "fix: parser crash from #12"',
+      `This reverts commit ${sha}.`,
+      { _tag: 'Commit', sha },
+    ],
+    [
+      'the title when no commit is named',
+      'Revert "fix: use the native parser (#41)"',
+      '',
+      { _tag: 'PullRequest', number: 41 },
+    ],
+    [
+      'git revert with only the commit',
+      'fix(ci): revert the crawl step that broke every page',
+      `This reverts commit ${sha}.`,
+      { _tag: 'Commit', sha },
+    ],
   ])('reads %s', (_case, title, body, expected) => {
     expect(revertTarget({ repository, title, body })).toEqual(expected)
   })

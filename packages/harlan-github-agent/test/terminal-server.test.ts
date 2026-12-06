@@ -81,15 +81,31 @@ it('pairs once, reads controller Timeline history, and preserves authentication 
   const now = '2026-11-21T12:00:00.000Z'
   const store = openJournalStore(':memory:', true)
   cleanup.push(async () => store.close())
-  store.syncRepositories([repositoryMapping()], now)
+  store.syncRepositories([
+    repositoryMapping(),
+  ], now)
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
-  store.recordPollObservation({ observedAt: now, subject: pullRequestItem() })
+  store.recordPollObservation({
+    observedAt: now,
+    subject: pullRequestItem(),
+  })
   const task = store.claimNextConflictTask('worker', '2026-11-21T09:00:00.000Z', 3_600_000)
   if (!task)
     throw new Error('Expected a conflict Task')
-  store.completeTask({ taskId: task.id, workerId: 'worker', fence: task.state.fence, at: '2026-11-21T09:20:00.000Z', evidence: 'Resolved.' })
+  store.completeTask({
+    taskId: task.id,
+    workerId: 'worker',
+    fence: task.state.fence,
+    at: '2026-11-21T09:20:00.000Z',
+    evidence: 'Resolved.',
+  })
   const controllerOrigin = 'https://controller.example'
-  const controller = createAgentApp({ allowedOrigin: controllerOrigin, dashboardPassword: 'fixture-controller-password', now: () => new Date(now), store })
+  const controller = createAgentApp({
+    allowedOrigin: controllerOrigin,
+    dashboardPassword: 'fixture-controller-password',
+    now: () => new Date(now),
+    store,
+  })
   const observer = createTerminalControllerObserver({
     origin: controllerOrigin,
     password: 'fixture-controller-password',
@@ -147,17 +163,38 @@ it('pairs once, reads controller Timeline history, and preserves authentication 
   })
   expect(await paired.json()).toEqual({ _tag: 'Ok', value: true })
   const cookie = paired.headers.get('set-cookie')!.split(';')[0]!
-  const historyResponse = await request(historyUrl, { headers: { cookie } })
+  const historyResponse = await request(historyUrl, {
+    headers: { cookie },
+  })
   expect(historyResponse.status).toBe(200)
   const history = parseTimelineHistory(await historyResponse.json())
-  expect(history?.tasks).toEqual([expect.objectContaining({ id: task.id, title: 'Fix the broken thing' })])
-  const sections = timelineSections({ snapshot: dashboardSnapshot(), history, now: Date.parse(now), from: Date.parse('2026-11-21T08:00:00.000Z'), to: Date.parse('2026-11-21T13:00:00.000Z') })
-  expect(sections.flatMap(section => [...section.rows, ...section.folded]).some(row => row._tag === 'Item' && row.item.title === 'Fix the broken thing' && row.marks.some(mark => mark._tag === 'Span'))).toBe(true)
-  expect((await request(historyUrl, { method: 'POST', headers: { cookie, origin } })).status).toBe(405)
+  expect(history?.tasks).toEqual([
+    expect.objectContaining({ id: task.id, title: 'Fix the broken thing' }),
+  ])
+  const sections = timelineSections({
+    snapshot: dashboardSnapshot(),
+    history,
+    now: Date.parse(now),
+    from: Date.parse('2026-11-21T08:00:00.000Z'),
+    to: Date.parse('2026-11-21T13:00:00.000Z'),
+  })
+  expect(sections.flatMap(section => [
+    ...section.rows,
+    ...section.folded,
+  ]).some(row => row._tag === 'Item' && row.item.title === 'Fix the broken thing' && row.marks.some(mark => mark._tag === 'Span'))).toBe(true)
+  expect((await request(historyUrl, {
+    method: 'POST',
+    headers: { cookie, origin },
+  })).status).toBe(405)
   const forcedBrowser = await request(`${origin}/api/terminal/sessions`, {
     method: 'POST',
     headers: { origin, cookie },
-    body: JSON.stringify({ requestId: 'forced-browser', projectId: 'project', provider: 'codex', mode: 'Force' }),
+    body: JSON.stringify({
+      requestId: 'forced-browser',
+      projectId: 'project',
+      provider: 'codex',
+      mode: 'Force',
+    }),
   })
   expect(forcedBrowser.status).toBe(200)
   expect(await forcedBrowser.json()).toEqual({ _tag: 'Err', reason: 'ProjectUnavailable' })
@@ -211,12 +248,20 @@ it('pairs once, reads controller Timeline history, and preserves authentication 
       delay(500).then(() => false),
     ]),
   ).toBe(true)
-  api = createTerminalServer({ ...options, authorize: request => request.headers.authorization === 'Basic machine-fixture' })
+  api = createTerminalServer({
+    ...options,
+    authorize: request => request.headers.authorization === 'Basic machine-fixture',
+  })
   await new Promise<void>(resolve => api.server.listen(43627, '127.0.0.1', resolve))
   const forcedMachine = await request(`${origin}/api/terminal/sessions`, {
     method: 'POST',
     headers: { origin, authorization: 'Basic machine-fixture' },
-    body: JSON.stringify({ requestId: 'forced-machine', projectId: 'project', provider: 'codex', mode: 'Force' }),
+    body: JSON.stringify({
+      requestId: 'forced-machine',
+      projectId: 'project',
+      provider: 'codex',
+      mode: 'Force',
+    }),
   })
   expect(forcedMachine.status).toBe(401)
   expect(await forcedMachine.json()).toEqual({ _tag: 'Err', reason: 'AuthenticationRequired' })
@@ -229,7 +274,12 @@ it('pairs once, reads controller Timeline history, and preserves authentication 
   const normalMachine = await request(`${origin}/api/terminal/sessions`, {
     method: 'POST',
     headers: { origin, authorization: 'Basic machine-fixture' },
-    body: JSON.stringify({ requestId: 'normal-machine', projectId: 'project', provider: 'codex', mode: 'Regular' }),
+    body: JSON.stringify({
+      requestId: 'normal-machine',
+      projectId: 'project',
+      provider: 'codex',
+      mode: 'Regular',
+    }),
   })
   expect(normalMachine.status).toBe(200)
   expect(await normalMachine.json()).toEqual({ _tag: 'Err', reason: 'ProjectUnavailable' })

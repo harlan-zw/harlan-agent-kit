@@ -26,7 +26,9 @@ async function privateFile(path: string, name: string): Promise<Result<string>> 
 
 export async function loadKitServiceSettings(path: string) {
   const input = await privateFile(path, 'Service configuration')
-  return input._tag === 'Err' ? input : parseKitServiceConfig(input.value)
+  return input._tag === 'Err'
+    ? input
+    : parseKitServiceConfig(input.value)
 }
 
 export async function loadKitAppPrivateKey(path: string): Promise<Result<string>> {

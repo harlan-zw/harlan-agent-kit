@@ -7,5 +7,7 @@ export const APPROVAL_LABELS = {
 export function approvalLabels(labels: string[]): PullRequestApprovalKind[] {
   const normalized = new Set(labels.map(label => label.toLowerCase()))
   return (Object.entries(APPROVAL_LABELS) as Array<[PullRequestApprovalKind, string]>)
-    .flatMap(([kind, label]) => normalized.has(label) ? [kind] : [])
+    .flatMap(([kind, label]) => normalized.has(label)
+      ? [kind]
+      : [])
 }

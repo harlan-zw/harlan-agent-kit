@@ -44,19 +44,23 @@ describe('service preflight', () => {
   it('reports a configuration this revision rejects and reads no secret', async () => {
     const loadGitHubAppPrivateKey = vi.fn(async () => ok('private-key'))
     const result = await loadServiceInputs('/config/agent.yml', dependencies({
-      loadConfig: vi.fn(async () => err([{
-        path: '$.agent.reasoning_effort.opencode.pull_request_triage',
-        message: 'Expected one Agent role: adversarial_review, review_fix.',
-      }])),
+      loadConfig: vi.fn(async () => err([
+        {
+          path: '$.agent.reasoning_effort.opencode.pull_request_triage',
+          message: 'Expected one Agent role: adversarial_review, review_fix.',
+        },
+      ])),
       loadGitHubAppPrivateKey,
     }))
 
     expect(result).toEqual({
       _tag: 'Err',
-      error: [{
-        path: '$.agent.reasoning_effort.opencode.pull_request_triage',
-        message: 'Expected one Agent role: adversarial_review, review_fix.',
-      }],
+      error: [
+        {
+          path: '$.agent.reasoning_effort.opencode.pull_request_triage',
+          message: 'Expected one Agent role: adversarial_review, review_fix.',
+        },
+      ],
     })
     expect(loadGitHubAppPrivateKey).not.toHaveBeenCalled()
   })
@@ -83,7 +87,9 @@ describe('service preflight', () => {
 
     expect(result).toEqual({
       _tag: 'Err',
-      error: [{ path: '$.server.dashboardPassword', message: 'The dashboard password file does not exist.' }],
+      error: [
+        { path: '$.server.dashboardPassword', message: 'The dashboard password file does not exist.' },
+      ],
     })
   })
 

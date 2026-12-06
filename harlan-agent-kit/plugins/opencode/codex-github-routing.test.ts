@@ -20,8 +20,14 @@ function decision(command: string, key = 'command'): string | undefined {
     if (!new RegExp(group.matcher).test('Bash'))
       continue
     for (const hook of group.hooks) {
-      const result = spawnSync('bash', [hook.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, root)], {
-        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { [key]: command } }),
+      const result = spawnSync('bash', [
+        hook.command.replace(/\$\{CLAUDE_PLUGIN_ROOT\}/, root),
+      ], {
+        input: JSON.stringify({
+          hook_event_name: 'PreToolUse',
+          tool_name: 'Bash',
+          tool_input: { [key]: command },
+        }),
         encoding: 'utf8',
         env: { ...process.env, XDG_STATE_HOME: stateDirectory },
       })

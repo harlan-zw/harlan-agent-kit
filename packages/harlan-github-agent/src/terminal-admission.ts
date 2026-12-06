@@ -126,13 +126,27 @@ export function createTerminalAdmissionCli(path: string): TerminalAdmission {
     return result
   }
   return {
-    completedReceipt: value => command(['completed', JSON.stringify(value)]),
+    completedReceipt: value => command([
+      'completed',
+      JSON.stringify(value),
+    ]),
     status: () => command(['status']),
     capacity: () => command(['capacity', '8']),
-    reserve: ({ admission, ...value }) => command([admission === 'ManualOverride' ? 'reserve-manual' : 'reserve', JSON.stringify(value)]),
-    bind: value => command(['bind', JSON.stringify(value)]),
+    reserve: ({ admission, ...value }) => command([
+      admission === 'ManualOverride'
+        ? 'reserve-manual'
+        : 'reserve',
+      JSON.stringify(value),
+    ]),
+    bind: value => command([
+      'bind',
+      JSON.stringify(value),
+    ]),
     reconcile: key => command(['reconcile', 'agent', key]),
     release: key => command(['release', 'agent', key]),
-    cancel: value => command(['cancel', JSON.stringify(value)]),
+    cancel: value => command([
+      'cancel',
+      JSON.stringify(value),
+    ]),
   }
 }

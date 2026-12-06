@@ -17,10 +17,22 @@ const routineId = 'harlan-zw/example:pr-triage'
 const runId = `${routineId}:2026-08-27T07:00:00.000Z`
 const footer = '<sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) posted this automated Routine report, not Harlan. [AI policy](https://harlanzw.com/blog/ai-in-open-source).</sub>'
 
-const quiet: RoutineScanTally = { found: 0, fresh: 0, known: 0, outsideScope: 0, oversized: null, fingerprints: [] }
+const quiet: RoutineScanTally = {
+  found: 0,
+  fresh: 0,
+  known: 0,
+  outsideScope: 0,
+  oversized: null,
+  fingerprints: [],
+}
 
 function scanned(evidence: string, rest: Partial<Extract<RoutineRunReport, { _tag: 'Scanned' }>> = {}): RoutineRunReport {
-  return { _tag: 'Scanned', evidence, tally: quiet, ...rest }
+  return {
+    _tag: 'Scanned',
+    evidence,
+    tally: quiet,
+    ...rest,
+  }
 }
 
 it('replaces a staged result when a retry finishes with newer evidence', () => {
@@ -48,12 +60,22 @@ it('publishes the final failure when a retried scan staged an earlier report', (
 })
 
 function seed(store: ReturnType<typeof openJournalStore>, name: RoutineName = 'pr-triage'): void {
-  store.syncRepositories([repositoryMapping()], '2026-08-27T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-27T00:00:00.000Z')
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
   store.syncRoutines({
     repository: 'harlan-zw/example',
     specSha: 'abc123',
-    entries: [{ name, crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+    entries: [
+      {
+        name,
+        crons: ['0 7 * * *'],
+        timeZone: 'UTC',
+        mode: 'propose',
+        enabled: true,
+      },
+    ],
     at: '2026-08-27T00:00:00.000Z',
   })
   store.openRoutineRun({
@@ -134,8 +156,12 @@ function publisher(calls: Calls, issueNumber = 42): GitHubIssuePublisher {
     findOpenIssueByFingerprint: async () => ok(null),
     findOpenIssueByMarker: async () => ok(null),
     findFollowUpIssues: async () => ok([]),
-    findRoutineTrackingIssue: async () => ok(created ? { number: issueNumber, url: `https://github.com/harlan-zw/example/issues/${issueNumber}` } : null),
-    findIssueCommentByMarker: async input => ok(calls.comments.findIndex(comment => comment.body.includes(input.marker)) < 0 ? null : { id: 901 }),
+    findRoutineTrackingIssue: async () => ok(created
+      ? { number: issueNumber, url: `https://github.com/harlan-zw/example/issues/${issueNumber}` }
+      : null),
+    findIssueCommentByMarker: async input => ok(calls.comments.findIndex(comment => comment.body.includes(input.marker)) < 0
+      ? null
+      : { id: 901 }),
   }
 }
 
@@ -162,20 +188,22 @@ describe('the private archive of one run', () => {
   })
 
   it('includes every saved result so the archive does not hide what was found', () => {
-    const found: Candidate[] = [{
-      id: `${runId}:src/store.ts#openRoutineRun`,
-      routineId,
-      runId,
-      fingerprint: 'src/store.ts#openRoutineRun',
-      title: 'Fixture title',
-      target: 'src/store.ts',
-      claim: 'The scheduler can open the same run twice.',
-      verification: 'pnpm vitest run test/routine-controller.test.ts',
-      estimatedChangedFiles: 2,
-      result: { _tag: 'Proposed', pullRequest: null },
-      createdAt: now().toISOString(),
-      updatedAt: now().toISOString(),
-    }]
+    const found: Candidate[] = [
+      {
+        id: `${runId}:src/store.ts#openRoutineRun`,
+        routineId,
+        runId,
+        fingerprint: 'src/store.ts#openRoutineRun',
+        title: 'Fixture title',
+        target: 'src/store.ts',
+        claim: 'The scheduler can open the same run twice.',
+        verification: 'pnpm vitest run test/routine-controller.test.ts',
+        estimatedChangedFiles: 2,
+        result: { _tag: 'Proposed', pullRequest: null },
+        createdAt: now().toISOString(),
+        updatedAt: now().toISOString(),
+      },
+    ]
     const body = routineReportBody(
       { scheduledFor: '2026-08-27T07:00:00.000Z' },
       scanned('pr-triage | 1 found | 1 new'),
@@ -240,7 +268,13 @@ describe('a run log entry', () => {
         fingerprints: ['pnpm-lock.yaml#transitive'],
         verdict: { severity: 'RED', coverage: 'incomplete' },
       },
-      reported: [{ title: 'Vulnerable transitive dependencies after pending updates', result: { _tag: 'Proposed', pullRequest: null }, issue: { _tag: 'Filed', number: 752 } }],
+      reported: [
+        {
+          title: 'Vulnerable transitive dependencies after pending updates',
+          result: { _tag: 'Proposed', pullRequest: null },
+          issue: { _tag: 'Filed', number: 752 },
+        },
+      ],
     })).toBe([
       '<!-- routine-run: harlan-zw/harlan-agent-kit:ci-review:2026-11-22T23:00:00.000Z -->',
       '### 🟠 ci-review · Nov 22, 23:00 UTC',
@@ -293,7 +327,11 @@ describe('a run log entry', () => {
   it('marks a run that a person must act on even when it reports no Candidate', () => {
     const body = runLogEntryComment({
       ...ciReview,
-      entry: { _tag: 'Scanned', ...quiet, verdict: { severity: 'AMBER', coverage: 'complete' } },
+      entry: {
+        _tag: 'Scanned',
+        ...quiet,
+        verdict: { severity: 'AMBER', coverage: 'complete' },
+      },
       reported: [],
     })
 
@@ -304,7 +342,11 @@ describe('a run log entry', () => {
   it('keeps a quiet verdict white when its coverage is incomplete', () => {
     const body = runLogEntryComment({
       ...ciReview,
-      entry: { _tag: 'Scanned', ...quiet, verdict: { severity: 'GREEN', coverage: 'incomplete' } },
+      entry: {
+        _tag: 'Scanned',
+        ...quiet,
+        verdict: { severity: 'GREEN', coverage: 'incomplete' },
+      },
       reported: [],
     })
 
@@ -312,18 +354,55 @@ describe('a run log entry', () => {
   })
 
   it.each([
-    [{ _tag: 'Proposed', pullRequest: null }, { _tag: 'Requested' }, 'issue queued'],
-    [{ _tag: 'Proposed', pullRequest: null }, { _tag: 'Refused' }, 'filing failed'],
-    [{ _tag: 'Proposed', pullRequest: null }, { _tag: 'NotRequested' }, 'no issue'],
-    [{ _tag: 'Proposed', pullRequest: 31 }, { _tag: 'NotRequested' }, '#31'],
-    [{ _tag: 'Merged', pullRequest: 31 }, { _tag: 'NotRequested' }, '#31'],
-    [{ _tag: 'Rejected', reason: 'Not a defect.' }, { _tag: 'NotRequested' }, 'rejected'],
-    [{ _tag: 'Merged', pullRequest: 31 }, { _tag: 'Filed', number: 12 }, '#12'],
+    [
+      { _tag: 'Proposed', pullRequest: null },
+      { _tag: 'Requested' },
+      'issue queued',
+    ],
+    [
+      { _tag: 'Proposed', pullRequest: null },
+      { _tag: 'Refused' },
+      'filing failed',
+    ],
+    [
+      { _tag: 'Proposed', pullRequest: null },
+      { _tag: 'NotRequested' },
+      'no issue',
+    ],
+    [
+      { _tag: 'Proposed', pullRequest: 31 },
+      { _tag: 'NotRequested' },
+      '#31',
+    ],
+    [
+      { _tag: 'Merged', pullRequest: 31 },
+      { _tag: 'NotRequested' },
+      '#31',
+    ],
+    [
+      { _tag: 'Rejected', reason: 'Not a defect.' },
+      { _tag: 'NotRequested' },
+      'rejected',
+    ],
+    [
+      { _tag: 'Merged', pullRequest: 31 },
+      { _tag: 'Filed', number: 12 },
+      '#12',
+    ],
   ] as const)('names the owner of a %o Candidate whose issue is %o as %s', (result, issue, owner) => {
     const body = runLogEntryComment({
       ...ciReview,
-      entry: { _tag: 'Scanned', ...quiet, found: 1, known: 1, fingerprints: ['a'], verdict: null },
-      reported: [{ title: 'A defect', result, issue }],
+      entry: {
+        _tag: 'Scanned',
+        ...quiet,
+        found: 1,
+        known: 1,
+        fingerprints: ['a'],
+        verdict: null,
+      },
+      reported: [
+        { title: 'A defect', result, issue },
+      ],
     })
 
     expect(body).toContain(`| A defect | ${owner} |`)
@@ -349,8 +428,18 @@ describe('a run log entry', () => {
   })
 
   it('heads the ready digest with a dot only when a pull request waits', () => {
-    const waiting = runLogEntryComment({ ...ciReview, routineName: 'ready-digest', entry: { _tag: 'ReadyDigest', total: 1, list: '1 pull request is READY with passing CI, oldest first.\n\n- `harlan-zw/example#4`: 2 days since READY' }, reported: [] })
-    const none = runLogEntryComment({ ...ciReview, routineName: 'ready-digest', entry: { _tag: 'ReadyDigest', total: 0, list: 'No pull request is READY with passing CI.' }, reported: [] })
+    const waiting = runLogEntryComment({
+      ...ciReview,
+      routineName: 'ready-digest',
+      entry: { _tag: 'ReadyDigest', total: 1, list: '1 pull request is READY with passing CI, oldest first.\n\n- `harlan-zw/example#4`: 2 days since READY' },
+      reported: [],
+    })
+    const none = runLogEntryComment({
+      ...ciReview,
+      routineName: 'ready-digest',
+      entry: { _tag: 'ReadyDigest', total: 0, list: 'No pull request is READY with passing CI.' },
+      reported: [],
+    })
 
     expect(waiting).toContain('### 🟠 ready-digest · Nov 22, 23:00 UTC\n\n1 pull request is READY with passing CI, oldest first.\n\n- `harlan-zw/example#4`: 2 days since READY\n\n<sub>')
     expect(none).toContain('### ⚪ ready-digest · Nov 22, 23:00 UTC\n\nNo pull request is READY with passing CI.')
@@ -362,8 +451,21 @@ describe('private details in a cell', () => {
     runId,
     routineName: 'pr-triage',
     scheduledFor: '2026-08-27T07:00:00.000Z',
-    entry: { _tag: 'Scanned', ...quiet, found: 1, fresh: 1, fingerprints: ['a'], verdict: null },
-    reported: [{ title, result: { _tag: 'Proposed', pullRequest: null }, issue: { _tag: 'NotRequested' } }],
+    entry: {
+      _tag: 'Scanned',
+      ...quiet,
+      found: 1,
+      fresh: 1,
+      fingerprints: ['a'],
+      verdict: null,
+    },
+    reported: [
+      {
+        title,
+        result: { _tag: 'Proposed', pullRequest: null },
+        issue: { _tag: 'NotRequested' },
+      },
+    ],
     privateHosts: ['agent.example.org'],
   })
 
@@ -392,7 +494,13 @@ describe('private details in a cell', () => {
       failRun(store, runId, 'https://agent.example.org/api refused the request.')
       const calls: Calls = { issues: [], comments: [] }
 
-      await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter', privateHosts: ['agent.example.org'] })
+      await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+        privateHosts: ['agent.example.org'],
+      })
         .publishPending(new AbortController().signal)
 
       expect(calls.comments[0]?.body).toContain('| Aug 27, 07:00 UTC | The Dashboard History page keeps this cause. | next scheduled run |')
@@ -407,12 +515,34 @@ describe('private details in a cell', () => {
 describe('stored run log entries', () => {
   it('reads every staged run log entry back unchanged', () => {
     const reports: RoutineRunReport[] = [
-      scanned('evidence', { tally: { found: 2, fresh: 1, known: 1, outsideScope: 0, oversized: { limit: 5, count: 0 }, fingerprints: ['a', 'b', 'a'] }, detail: 'Two found.', verdict: { severity: 'AMBER', coverage: 'complete' } }),
-      { _tag: 'ReadyDigest', evidence: 'ready-digest | 0', total: 0, list: 'No pull request is READY with passing CI.' },
+      scanned('evidence', {
+        tally: {
+          found: 2,
+          fresh: 1,
+          known: 1,
+          outsideScope: 0,
+          oversized: { limit: 5, count: 0 },
+          fingerprints: ['a', 'b', 'a'],
+        },
+        detail: 'Two found.',
+        verdict: { severity: 'AMBER', coverage: 'complete' },
+      }),
+      {
+        _tag: 'ReadyDigest',
+        evidence: 'ready-digest | 0',
+        total: 0,
+        list: 'No pull request is READY with passing CI.',
+      },
       { _tag: 'Failed', reason: 'Collection failed.' },
     ]
     for (const report of reports) {
-      const { entry } = routineReportCommand({ repository: 'harlan-zw/example', routineId, routineName: 'pr-triage', run: { id: runId, scheduledFor: '2026-08-27T07:00:00.000Z' }, report })
+      const { entry } = routineReportCommand({
+        repository: 'harlan-zw/example',
+        routineId,
+        routineName: 'pr-triage',
+        run: { id: runId, scheduledFor: '2026-08-27T07:00:00.000Z' },
+        report,
+      })
       expect(parseRunLogEntry(JSON.stringify(entry))).toEqual(entry)
     }
   })
@@ -447,21 +577,28 @@ describe('publishing the run log', () => {
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
 
-      await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
-      expect(calls.comments.map(comment => comment.body)).toEqual([[
-        `<!-- routine-run: ${runId} -->`,
-        '### ⚪ pr-triage · Aug 27, 07:00 UTC',
-        '',
-        '| Found | New | Known |',
-        '| --: | --: | --: |',
-        '| 0 | 0 | 0 |',
-        '',
-        'The Dashboard History page keeps the full report.',
-        '',
-        footer,
-      ].join('\n')])
+      expect(calls.comments.map(comment => comment.body)).toEqual([
+        [
+          `<!-- routine-run: ${runId} -->`,
+          '### ⚪ pr-triage · Aug 27, 07:00 UTC',
+          '',
+          '| Found | New | Known |',
+          '| --: | --: | --: |',
+          '| 0 | 0 | 0 |',
+          '',
+          'The Dashboard History page keeps the full report.',
+          '',
+          footer,
+        ].join('\n'),
+      ])
       expect(store.getDashboardSnapshot(now().toISOString()).routineRuns[0]?.report?.body).toContain(detail)
     }
     finally {
@@ -473,18 +610,42 @@ describe('publishing the run log', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      store.recordCandidates({ routineId, runId, candidates: [proposal('src/store.ts#openRoutineRun', 'Fixture title')], at: now().toISOString() })
+      store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [
+          proposal('src/store.ts#openRoutineRun', 'Fixture title'),
+        ],
+        at: now().toISOString(),
+      })
       stage(store, scanned('pr-triage | 1 found', {
-        tally: { found: 1, fresh: 1, known: 0, outsideScope: 0, oversized: { limit: 5, count: 0 }, fingerprints: ['src/store.ts#openRoutineRun'] },
+        tally: {
+          found: 1,
+          fresh: 1,
+          known: 0,
+          outsideScope: 0,
+          oversized: { limit: 5, count: 0 },
+          fingerprints: ['src/store.ts#openRoutineRun'],
+        },
         detail: `The scheduler can open one run twice.\n\n## Evidence\n\n${'x'.repeat(15_000)}`,
       }))
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
 
-      const results = await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const results = await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
-      expect(results).toEqual([{ _tag: 'Ok', value: { repository: 'harlan-zw/example', issueNumber: 42 } }])
+      expect(results).toEqual([
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/example', issueNumber: 42 },
+        },
+      ])
       expect(calls.issues).toEqual(['pr-triage: run log for harlan-zw/example'])
       expect(calls.comments[0]?.body).toBe([
         `<!-- routine-run: ${runId} -->`,
@@ -513,23 +674,76 @@ describe('publishing the run log', () => {
     try {
       seed(store)
       const context = { repository: 'harlan-zw/example', name: 'pr-triage' as const, scheduledFor: '2026-08-27T07:00:00.000Z' }
-      const first = store.recordCandidates({ routineId, runId, candidates: [proposal('src/a.ts#known', 'Known defect')], at: now().toISOString() })
-      store.stageCandidateIssues({ commands: candidateIssueCommands(first, context), at: now().toISOString() })
+      const first = store.recordCandidates({
+        routineId,
+        runId,
+        candidates: [
+          proposal('src/a.ts#known', 'Known defect'),
+        ],
+        at: now().toISOString(),
+      })
+      store.stageCandidateIssues({
+        commands: candidateIssueCommands(first, context),
+        at: now().toISOString(),
+      })
       const filing = store.claimNextCandidateIssue('filer', now().toISOString(), 60_000)
       if (filing === null)
         throw new Error('Expected a Candidate issue command.')
-      store.completeCandidateIssue({ commandId: filing.id, workerId: filing.workerId, fence: filing.fence, at: now().toISOString(), issueNumber: 77, url: 'https://github.com/harlan-zw/example/issues/77' })
-      stage(store, scanned('first run', { tally: { ...quiet, found: 1, fresh: 1, fingerprints: ['src/a.ts#known'] } }))
+      store.completeCandidateIssue({
+        commandId: filing.id,
+        workerId: filing.workerId,
+        fence: filing.fence,
+        at: now().toISOString(),
+        issueNumber: 77,
+        url: 'https://github.com/harlan-zw/example/issues/77',
+      })
+      stage(store, scanned('first run', {
+        tally: {
+          ...quiet,
+          found: 1,
+          fresh: 1,
+          fingerprints: ['src/a.ts#known'],
+        },
+      }))
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       await controller.publishPending(new AbortController().signal)
 
       const secondRun = `${routineId}:2026-08-28T07:00:00.000Z`
-      store.openRoutineRun({ routineId, scheduledFor: '2026-08-28T07:00:00.000Z', specSha: 'abc123', at: '2026-08-28T07:00:05.000Z' })
-      const second = store.recordCandidates({ routineId, runId: secondRun, candidates: [proposal('src/a.ts#known', 'Known defect'), proposal('src/b.ts#new', 'New | defect for @octocat')], at: now().toISOString() })
-      store.stageCandidateIssues({ commands: candidateIssueCommands(second, { ...context, scheduledFor: '2026-08-28T07:00:00.000Z' }), at: now().toISOString() })
-      stage(store, scanned('second run', { tally: { ...quiet, found: 2, fresh: 1, known: 1, fingerprints: ['src/a.ts#known', 'src/b.ts#new'] } }), { id: secondRun, scheduledFor: '2026-08-28T07:00:00.000Z' })
+      store.openRoutineRun({
+        routineId,
+        scheduledFor: '2026-08-28T07:00:00.000Z',
+        specSha: 'abc123',
+        at: '2026-08-28T07:00:05.000Z',
+      })
+      const second = store.recordCandidates({
+        routineId,
+        runId: secondRun,
+        candidates: [
+          proposal('src/a.ts#known', 'Known defect'),
+          proposal('src/b.ts#new', 'New | defect for @octocat'),
+        ],
+        at: now().toISOString(),
+      })
+      store.stageCandidateIssues({
+        commands: candidateIssueCommands(second, { ...context, scheduledFor: '2026-08-28T07:00:00.000Z' }),
+        at: now().toISOString(),
+      })
+      stage(store, scanned('second run', {
+        tally: {
+          ...quiet,
+          found: 2,
+          fresh: 1,
+          known: 1,
+          fingerprints: ['src/a.ts#known', 'src/b.ts#new'],
+        },
+      }), { id: secondRun, scheduledFor: '2026-08-28T07:00:00.000Z' })
       settleRun(store, secondRun)
       await controller.publishPending(new AbortController().signal)
 
@@ -557,16 +771,34 @@ describe('publishing the run log', () => {
         routineId,
         runId,
         candidates: [
-          { ...proposal('src/a.ts#blank', ''), claim: 'Private claim A names a report-mode defect.' },
-          { ...proposal('src/b.ts#fallback', 'Private claim B names a report-mode defect.'), claim: 'Private claim B names a report-mode defect.' },
+          {
+            ...proposal('src/a.ts#blank', ''),
+            claim: 'Private claim A names a report-mode defect.',
+          },
+          {
+            ...proposal('src/b.ts#fallback', 'Private claim B names a report-mode defect.'),
+            claim: 'Private claim B names a report-mode defect.',
+          },
         ],
         at: now().toISOString(),
       })
-      stage(store, scanned('evidence', { tally: { ...quiet, found: 2, fresh: 2, fingerprints: ['src/a.ts#blank', 'src/b.ts#fallback'] } }))
+      stage(store, scanned('evidence', {
+        tally: {
+          ...quiet,
+          found: 2,
+          fresh: 2,
+          fingerprints: ['src/a.ts#blank', 'src/b.ts#fallback'],
+        },
+      }))
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
 
-      await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       expect(calls.comments[0]?.body).toContain('| Untitled proposal | no issue |\n| Untitled proposal | no issue |')
@@ -584,7 +816,12 @@ describe('publishing the run log', () => {
       failRun(store, runId, 'Collection failed on every retry.')
       const calls: Calls = { issues: [], comments: [] }
 
-      await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       expect(calls.comments[0]?.body).toContain('### 🟠 pr-triage · failed\n\n| Run | Cause | Next |\n| :-- | :-- | :-- |\n| Aug 27, 07:00 UTC | Collection failed on every retry. | next scheduled run |')
@@ -601,7 +838,12 @@ describe('publishing the run log', () => {
       stage(store, scanned('first run'))
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       await controller.publishPending(new AbortController().signal)
 
       store.openRoutineRun({
@@ -642,7 +884,9 @@ describe('publishing the run log', () => {
       seed(store)
 
       expect(stage(store, scanned('same evidence'))).toBe(true)
-      expect(stage(store, scanned('same evidence', { tally: { ...quiet, found: 1, outsideScope: 1 } }))).toBe(true)
+      expect(stage(store, scanned('same evidence', {
+        tally: { ...quiet, found: 1, outsideScope: 1 },
+      }))).toBe(true)
       settleRun(store, runId)
       expect(store.claimNextRoutineReport('reporter', now().toISOString(), 60_000)?.entry).toMatchObject({ found: 1, outsideScope: 1 })
     }
@@ -659,7 +903,10 @@ describe('publishing the run log', () => {
       settleRun(store, runId)
       const refusing: GitHubIssuePublisher = {
         createIssue: async () => ok({ number: 42, url: 'https://github.com/harlan-zw/example/issues/42' }),
-        createComment: async () => ({ _tag: 'Err' as const, error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' } }),
+        createComment: async () => ({
+          _tag: 'Err' as const,
+          error: { repository: 'harlan-zw/example', message: 'GitHub returned 502.' },
+        }),
         updateIssue: async () => ok(undefined),
         findOpenIssueByFingerprint: async () => ok(null),
         findOpenIssueByMarker: async () => ok(null),
@@ -668,7 +915,12 @@ describe('publishing the run log', () => {
         findIssueCommentByMarker: async () => ok(null),
       }
 
-      const failed = await createRoutineReportController({ github: refusing, now, store, workerId: 'reporter' })
+      const failed = await createRoutineReportController({
+        github: refusing,
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       expect(failed).toHaveLength(1)
@@ -701,7 +953,10 @@ describe('publishing the run log', () => {
 
       held = false
       expect(await controller.publishPending(new AbortController().signal)).toEqual([
-        { _tag: 'Ok', value: { repository: 'harlan-zw/example', issueNumber: 42 } },
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/example', issueNumber: 42 },
+        },
       ])
     }
     finally {
@@ -729,22 +984,38 @@ describe('publishing the run log', () => {
         createIssue: async () => {
           issueWrites += 1
           issue = { number: 42, url: 'https://github.com/harlan-zw/example/issues/42' }
-          return { _tag: 'Err', error: { repository: 'harlan-zw/example', message: 'The issue response was lost.' } }
+          return {
+            _tag: 'Err',
+            error: { repository: 'harlan-zw/example', message: 'The issue response was lost.' },
+          }
         },
         createComment: async () => {
           commentWrites += 1
           comment = { id: 900 }
-          return { _tag: 'Err', error: { repository: 'harlan-zw/example', message: 'The comment response was lost.' } }
+          return {
+            _tag: 'Err',
+            error: { repository: 'harlan-zw/example', message: 'The comment response was lost.' },
+          }
         },
       }
-      const controller = createRoutineReportController({ github, now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github,
+        now,
+        store,
+        workerId: 'reporter',
+      })
 
       await controller.publishPending(new AbortController().signal)
       await controller.publishPending(new AbortController().signal)
       const recovered = await controller.publishPending(new AbortController().signal)
 
       expect({ issueWrites, commentWrites }).toEqual({ issueWrites: 1, commentWrites: 1 })
-      expect(recovered).toEqual([{ _tag: 'Ok', value: { repository: 'harlan-zw/example', issueNumber: 42 } }])
+      expect(recovered).toEqual([
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/example', issueNumber: 42 },
+        },
+      ])
     }
     finally {
       store.close()
@@ -757,12 +1028,23 @@ describe('publishing the run log', () => {
       seed(store)
       stage(store, scanned('first run'))
       const working = repositoryMapping({ github: 'harlan-zw/working', checkout: '/home/harlan/pkg/working' })
-      store.syncRepositories([repositoryMapping(), working], '2026-08-27T07:10:01.000Z')
+      store.syncRepositories([
+        repositoryMapping(),
+        working,
+      ], '2026-08-27T07:10:01.000Z')
       store.setRepositoryWritesEnabled(working.github, true)
       store.syncRoutines({
         repository: working.github,
         specSha: 'def456',
-        entries: [{ name: 'pr-triage', crons: ['0 8 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+        entries: [
+          {
+            name: 'pr-triage',
+            crons: ['0 8 * * *'],
+            timeZone: 'UTC',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
         at: '2026-08-27T07:10:02.000Z',
       })
       const workingRoutineId = `${working.github}:pr-triage`
@@ -789,7 +1071,10 @@ describe('publishing the run log', () => {
       const comments: Calls['comments'] = []
       const github: GitHubIssuePublisher = {
         createIssue: async input => input.repository.github === 'harlan-zw/example'
-          ? { _tag: 'Err' as const, error: { repository: input.repository.github, message: 'Issues are disabled.' } }
+          ? {
+              _tag: 'Err' as const,
+              error: { repository: input.repository.github, message: 'Issues are disabled.' },
+            }
           : ok({ number: 42, url: 'https://github.com/harlan-zw/working/issues/42' }),
         createComment: async (input) => {
           comments.push({ issueNumber: input.issueNumber, body: input.body })
@@ -803,12 +1088,20 @@ describe('publishing the run log', () => {
         findIssueCommentByMarker: async () => ok(null),
       }
 
-      const results = await createRoutineReportController({ github, now, store, workerId: 'reporter' })
+      const results = await createRoutineReportController({
+        github,
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       expect(results).toEqual([
         { _tag: 'Err', error: 'harlan-zw/example: Issues are disabled.' },
-        { _tag: 'Ok', value: { repository: 'harlan-zw/working', issueNumber: 42 } },
+        {
+          _tag: 'Ok',
+          value: { repository: 'harlan-zw/working', issueNumber: 42 },
+        },
       ])
       expect(comments).toHaveLength(1)
     }
@@ -826,7 +1119,12 @@ describe('publishing the run log', () => {
       store.setRepositoryWritesEnabled('harlan-zw/example', false)
       const calls: Calls = { issues: [], comments: [] }
 
-      const results = await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const results = await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       expect(results).toEqual([])
@@ -869,7 +1167,12 @@ describe('publishing the run log', () => {
       const store = openJournalStore(path)
       try {
         const calls: Calls = { issues: [], comments: [] }
-        await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+        await createRoutineReportController({
+          github: publisher(calls),
+          now,
+          store,
+          workerId: 'reporter',
+        })
           .publishPending(new AbortController().signal)
 
         expect(calls.comments[0]?.body).toBe(`<!-- routine-run: ${runId} -->\n**2026-08-27T07:00:00.000Z** — pr-triage | 0 found\n\nThe old report.`)
@@ -886,11 +1189,26 @@ describe('publishing the run log', () => {
 
 describe('daily check-in issues', () => {
   it.each([
-    [{ severity: 'GREEN', coverage: 'complete' }, 'CLEAR'],
-    [{ severity: 'AMBER', coverage: 'complete' }, 'ACTION NEEDED'],
-    [{ severity: 'RED', coverage: 'complete' }, 'ACTION NEEDED'],
-    [{ severity: 'GREEN', coverage: 'incomplete' }, 'BLOCKED'],
-    [{ severity: 'RED', coverage: 'incomplete' }, 'BLOCKED'],
+    [
+      { severity: 'GREEN', coverage: 'complete' },
+      'CLEAR',
+    ],
+    [
+      { severity: 'AMBER', coverage: 'complete' },
+      'ACTION NEEDED',
+    ],
+    [
+      { severity: 'RED', coverage: 'complete' },
+      'ACTION NEEDED',
+    ],
+    [
+      { severity: 'GREEN', coverage: 'incomplete' },
+      'BLOCKED',
+    ],
+    [
+      { severity: 'RED', coverage: 'incomplete' },
+      'BLOCKED',
+    ],
   ] as const)('publishes %o with status %s', async (verdict, status) => {
     const detail = `# Daily check-in: example.com\n\n${verdict.severity}. Coverage ${verdict.coverage}.`
     const store = openJournalStore(':memory:')
@@ -898,9 +1216,19 @@ describe('daily check-in issues', () => {
       seed(store, 'daily-checkin')
       const dailyId = 'harlan-zw/example:daily-checkin'
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       for (const scheduledFor of ['2026-08-27T07:00:00.000Z', '2026-08-27T08:00:00.000Z', '2026-08-28T07:00:00.000Z']) {
-        store.openRoutineRun({ routineId: dailyId, scheduledFor, specSha: 'abc123', at: scheduledFor })
+        store.openRoutineRun({
+          routineId: dailyId,
+          scheduledFor,
+          specSha: 'abc123',
+          at: scheduledFor,
+        })
         store.stageRoutineReport({
           command: routineReportCommand({
             repository: 'harlan-zw/example',
@@ -935,14 +1263,22 @@ describe('daily check-in issues', () => {
       const dailyId = 'harlan-zw/example:daily-checkin'
       const scheduledFor = '2026-08-27T07:00:00.000Z'
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       store.stageRoutineReport({
         command: routineReportCommand({
           repository: 'harlan-zw/example',
           routineId: dailyId,
           routineName: 'daily-checkin',
           run: { id: `${dailyId}:${scheduledFor}`, scheduledFor },
-          report: scanned('0 new Candidates', { detail, verdict: { severity: 'GREEN', coverage: 'complete' } }),
+          report: scanned('0 new Candidates', {
+            detail,
+            verdict: { severity: 'GREEN', coverage: 'complete' },
+          }),
         }),
         at: now().toISOString(),
       })
@@ -963,7 +1299,12 @@ describe('daily check-in issues', () => {
       const dailyId = 'harlan-zw/example:daily-checkin'
       const scheduledFor = '2026-08-27T07:00:00.000Z'
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       store.stageRoutineReport({
         command: routineReportCommand({
           repository: 'harlan-zw/example',
@@ -993,14 +1334,16 @@ describe('daily check-in issues', () => {
       store.recordCandidates({
         routineId: dailyId,
         runId: dailyRun,
-        candidates: [{
-          fingerprint: 'scripts/check.ts#probe',
-          title: 'Fixture title',
-          target: 'scripts/check.ts',
-          claim: 'The probe reports the wrong status.',
-          verification: 'pnpm vitest run test/routine-report.test.ts',
-          estimatedChangedFiles: 1,
-        }],
+        candidates: [
+          {
+            fingerprint: 'scripts/check.ts#probe',
+            title: 'Fixture title',
+            target: 'scripts/check.ts',
+            claim: 'The probe reports the wrong status.',
+            verification: 'pnpm vitest run test/routine-report.test.ts',
+            estimatedChangedFiles: 1,
+          },
+        ],
         at: now().toISOString(),
       })
       store.stageRoutineReport({
@@ -1009,13 +1352,21 @@ describe('daily check-in issues', () => {
           routineId: dailyId,
           routineName: 'daily-checkin',
           run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('1 found', { detail: 'GREEN. All checks passed.', verdict: { severity: 'GREEN', coverage: 'complete' } }),
+          report: scanned('1 found', {
+            detail: 'GREEN. All checks passed.',
+            verdict: { severity: 'GREEN', coverage: 'complete' },
+          }),
         }),
         at: now().toISOString(),
       })
       settleRun(store, dailyRun)
       const calls: Calls = { issues: [], comments: [] }
-      await createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      await createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
         .publishPending(new AbortController().signal)
 
       const heading = calls.updates?.at(-1)?.body.match(/^# \[([^\]]+)\] Daily check-in/m)?.[1] ?? ''
@@ -1041,12 +1392,20 @@ describe('daily check-in issues', () => {
           routineId: dailyId,
           routineName: 'daily-checkin',
           run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('0 found', { detail: 'GREEN. All checks passed.', verdict: { severity: 'GREEN', coverage: 'complete' } }),
+          report: scanned('0 found', {
+            detail: 'GREEN. All checks passed.',
+            verdict: { severity: 'GREEN', coverage: 'complete' },
+          }),
         }),
         at: now().toISOString(),
       })
       const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({ github: publisher(calls), now, store, workerId: 'reporter' })
+      const controller = createRoutineReportController({
+        github: publisher(calls),
+        now,
+        store,
+        workerId: 'reporter',
+      })
       await controller.publishPending(new AbortController().signal)
       expect(calls.issues).toEqual([])
 
@@ -1054,14 +1413,16 @@ describe('daily check-in issues', () => {
       store.recordCandidates({
         routineId: dailyId,
         runId: dailyRun,
-        candidates: [{
-          fingerprint: 'scripts/check.ts#probe',
-          title: 'Fixture title',
-          target: 'scripts/check.ts',
-          claim: 'The probe reports the wrong status.',
-          verification: 'pnpm vitest run test/routine-report.test.ts',
-          estimatedChangedFiles: 1,
-        }],
+        candidates: [
+          {
+            fingerprint: 'scripts/check.ts#probe',
+            title: 'Fixture title',
+            target: 'scripts/check.ts',
+            claim: 'The probe reports the wrong status.',
+            verification: 'pnpm vitest run test/routine-report.test.ts',
+            estimatedChangedFiles: 1,
+          },
+        ],
         at: now().toISOString(),
       })
       expect(store.stageRoutineReport({
@@ -1070,7 +1431,10 @@ describe('daily check-in issues', () => {
           routineId: dailyId,
           routineName: 'daily-checkin',
           run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('1 found', { detail: 'GREEN. All checks passed.', verdict: { severity: 'GREEN', coverage: 'complete' } }),
+          report: scanned('1 found', {
+            detail: 'GREEN. All checks passed.',
+            verdict: { severity: 'GREEN', coverage: 'complete' },
+          }),
         }),
         at: now().toISOString(),
       })).toBe(true)
@@ -1115,21 +1479,45 @@ it('reuses the persistent issue after GitHub loses its create response', async (
     seed(store, 'daily-checkin')
     const id = 'harlan-zw/example:daily-checkin'
     const dailyRun = `${id}:2026-08-27T07:00:00.000Z`
-    store.stageRoutineReport({ command: routineReportCommand({ repository: 'harlan-zw/example', routineId: id, routineName: 'daily-checkin', run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' }, report: scanned('Quiet.', { verdict: { severity: 'GREEN', coverage: 'complete' } }) }), at: now().toISOString() })
+    store.stageRoutineReport({
+      command: routineReportCommand({
+        repository: 'harlan-zw/example',
+        routineId: id,
+        routineName: 'daily-checkin',
+        run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
+        report: scanned('Quiet.', {
+          verdict: { severity: 'GREEN', coverage: 'complete' },
+        }),
+      }),
+      at: now().toISOString(),
+    })
     settleRun(store, dailyRun)
     const calls: Calls = { issues: [], comments: [] }
     const github = publisher(calls)
     const create = github.createIssue
     github.createIssue = async (input) => {
       await create(input)
-      return { _tag: 'Err', error: { repository: 'harlan-zw/example', message: 'Response lost.' } }
+      return {
+        _tag: 'Err',
+        error: { repository: 'harlan-zw/example', message: 'Response lost.' },
+      }
     }
-    const controller = createRoutineReportController({ github, now, store, workerId: 'reporter' })
+    const controller = createRoutineReportController({
+      github,
+      now,
+      store,
+      workerId: 'reporter',
+    })
     expect((await controller.publishPending(new AbortController().signal, 1))[0]?._tag).toBe('Err')
     expect((await controller.publishPending(new AbortController().signal, 1))[0]?._tag).toBe('Ok')
     expect(calls.issues).toHaveLength(1)
     expect(calls.comments).toHaveLength(1)
-    expect(isRoutineTrackingIssue({ repository: 'harlan-zw/example', title: calls.issues[0]!, body: calls.updates?.at(-1)?.body, labels: ['routine:daily-checkin'] })).toBe(true)
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: calls.issues[0]!,
+      body: calls.updates?.at(-1)?.body,
+      labels: ['routine:daily-checkin'],
+    })).toBe(true)
   }
   finally { store.close() }
 })
@@ -1141,8 +1529,24 @@ it('publishes the latest settled daily report when an older report retries', asy
     const id = 'harlan-zw/example:daily-checkin'
     for (const date of ['2026-08-27', '2026-08-28']) {
       const scheduledFor = `${date}T07:00:00.000Z`
-      store.openRoutineRun({ routineId: id, scheduledFor, specSha: 'abc123', at: scheduledFor })
-      store.stageRoutineReport({ command: routineReportCommand({ repository: 'harlan-zw/example', routineId: id, routineName: 'daily-checkin', run: { id: `${id}:${scheduledFor}`, scheduledFor }, report: scanned(date, { verdict: { severity: 'GREEN', coverage: 'complete' } }) }), at: scheduledFor })
+      store.openRoutineRun({
+        routineId: id,
+        scheduledFor,
+        specSha: 'abc123',
+        at: scheduledFor,
+      })
+      store.stageRoutineReport({
+        command: routineReportCommand({
+          repository: 'harlan-zw/example',
+          routineId: id,
+          routineName: 'daily-checkin',
+          run: { id: `${id}:${scheduledFor}`, scheduledFor },
+          report: scanned(date, {
+            verdict: { severity: 'GREEN', coverage: 'complete' },
+          }),
+        }),
+        at: scheduledFor,
+      })
       settleRun(store, `${id}:${scheduledFor}`)
     }
     const report = store.claimNextRoutineReport('reporter', now().toISOString(), 60_000)

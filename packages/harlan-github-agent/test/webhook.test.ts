@@ -52,27 +52,37 @@ describe('reading what one delivery asks for', () => {
   const owners = ['harlan-zw']
 
   it('asks to reconcile the repository the delivery names', () => {
-    expect(webhookHint('pull_request', { repository: { full_name: 'harlan-zw/example' } }, owners))
+    expect(webhookHint('pull_request', {
+      repository: { full_name: 'harlan-zw/example' },
+    }, owners))
       .toEqual({ _tag: 'Reconcile', repository: 'harlan-zw/example' })
   })
 
   it('ignores an owner outside the allowed list', () => {
-    expect(webhookHint('pull_request', { repository: { full_name: 'someone-else/example' } }, owners))
+    expect(webhookHint('pull_request', {
+      repository: { full_name: 'someone-else/example' },
+    }, owners))
       .toMatchObject({ _tag: 'Ignored' })
   })
 
   it('keeps a sibling repository outside an individually allowed repository', () => {
-    expect(webhookHint('pull_request_review_comment', { repository: { full_name: 'unjs/other' } }, ['unjs/unhead']))
+    expect(webhookHint('pull_request_review_comment', {
+      repository: { full_name: 'unjs/other' },
+    }, ['unjs/unhead']))
       .toMatchObject({ _tag: 'Ignored' })
   })
 
   it('matches an owner whatever its case', () => {
-    expect(webhookHint('issues', { repository: { full_name: 'Harlan-ZW/example' } }, owners))
+    expect(webhookHint('issues', {
+      repository: { full_name: 'Harlan-ZW/example' },
+    }, owners))
       .toMatchObject({ _tag: 'Reconcile' })
   })
 
   it('ignores an event the service reads nothing from', () => {
-    expect(webhookHint('star', { repository: { full_name: 'harlan-zw/example' } }, owners))
+    expect(webhookHint('star', {
+      repository: { full_name: 'harlan-zw/example' },
+    }, owners))
       .toMatchObject({ _tag: 'Ignored' })
   })
 
@@ -86,15 +96,24 @@ describe('reading what one delivery asks for', () => {
 })
 
 describe('the webhook listener', () => {
-  const logger = { info: () => undefined }
+  const logger = {
+    info: () => undefined,
+  }
 
   function app(onHint: (repository: string) => void) {
-    return createWebhookApp({ allowedOwners: ['harlan-zw'], logger, onHint, secret })
+    return createWebhookApp({
+      allowedOwners: ['harlan-zw'],
+      logger,
+      onHint,
+      secret,
+    })
   }
 
   it('hints a reconciliation for a signed delivery', async () => {
     const hints: string[] = []
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
 
     const response = await deliver(app(repository => hints.push(repository)), {
       body,
@@ -108,7 +127,9 @@ describe('the webhook listener', () => {
 
   it('refuses an unsigned delivery and hints nothing', async () => {
     const hints: string[] = []
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
 
     const response = await deliver(app(repository => hints.push(repository)), {
       body,
@@ -122,10 +143,14 @@ describe('the webhook listener', () => {
 
   it('refuses a delivery whose body was changed after signing', async () => {
     const hints: string[] = []
-    const signed = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
+    const signed = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
 
     const response = await deliver(app(repository => hints.push(repository)), {
-      body: JSON.stringify({ repository: { full_name: 'attacker/example' } }),
+      body: JSON.stringify({
+        repository: { full_name: 'attacker/example' },
+      }),
       event: 'pull_request',
       signature: sign(signed),
     })
@@ -172,7 +197,9 @@ describe('repository-scoped reconciliation', () => {
       hint.hint('harlan-zw/first')
       hint.hint('harlan-zw/second')
       await vi.advanceTimersByTimeAsync(3_000)
-      expect(reads).toEqual([['harlan-zw/first', 'harlan-zw/second']])
+      expect(reads).toEqual([
+        ['harlan-zw/first', 'harlan-zw/second'],
+      ])
       await hint.stop()
     }
     finally {
@@ -202,7 +229,10 @@ describe('repository-scoped reconciliation', () => {
       hint.hint('harlan-zw/first')
       finish()
       await vi.advanceTimersByTimeAsync(3_000)
-      expect(reads).toEqual([['harlan-zw/first'], ['harlan-zw/second', 'harlan-zw/first']])
+      expect(reads).toEqual([
+        ['harlan-zw/first'],
+        ['harlan-zw/second', 'harlan-zw/first'],
+      ])
       await hint.stop()
     }
     finally {
@@ -235,7 +265,9 @@ describe('stopping repository reads', () => {
       await stopped
       hint.hint('harlan-zw/third')
       await vi.advanceTimersByTimeAsync(6_000)
-      expect(reads).toEqual([['harlan-zw/first']])
+      expect(reads).toEqual([
+        ['harlan-zw/first'],
+      ])
     }
     finally {
       vi.useRealTimers()
@@ -318,9 +350,22 @@ describe('coalescing a burst of deliveries', () => {
 describe('delivery recovery', () => {
   it('acknowledges a repeated delivery without requesting another read', async () => {
     const hints: string[] = []
-    const app = createWebhookApp({ allowedOwners: ['harlan-zw'], logger: { info: () => undefined }, onHint: repository => hints.push(repository), secret })
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
-    const input = { body, event: 'check_run', signature: sign(body) }
+    const app = createWebhookApp({
+      allowedOwners: ['harlan-zw'],
+      logger: {
+        info: () => undefined,
+      },
+      onHint: repository => hints.push(repository),
+      secret,
+    })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
+    const input = {
+      body,
+      event: 'check_run',
+      signature: sign(body),
+    }
 
     expect((await deliver(app, input)).status).toBe(204)
     expect((await deliver(app, input)).status).toBe(204)
@@ -330,9 +375,23 @@ describe('delivery recovery', () => {
   it('accepts another delivery and permits redelivery after retention expires', async () => {
     const hints: string[] = []
     let now = 0
-    const app = createWebhookApp({ allowedOwners: ['harlan-zw'], logger: { info: () => undefined }, onHint: repository => hints.push(repository), secret, now: () => now })
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
-    const input = { body, event: 'check_suite', signature: sign(body) }
+    const app = createWebhookApp({
+      allowedOwners: ['harlan-zw'],
+      logger: {
+        info: () => undefined,
+      },
+      onHint: repository => hints.push(repository),
+      secret,
+      now: () => now,
+    })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
+    const input = {
+      body,
+      event: 'check_suite',
+      signature: sign(body),
+    }
 
     await deliver(app, input)
     await deliver(app, { ...input, delivery: 'delivery-2' })
@@ -343,20 +402,51 @@ describe('delivery recovery', () => {
 
   it('does not let a rejected signature consume a delivery', async () => {
     const hints: string[] = []
-    const app = createWebhookApp({ allowedOwners: ['harlan-zw'], logger: { info: () => undefined }, onHint: repository => hints.push(repository), secret })
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
+    const app = createWebhookApp({
+      allowedOwners: ['harlan-zw'],
+      logger: {
+        info: () => undefined,
+      },
+      onHint: repository => hints.push(repository),
+      secret,
+    })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
 
-    expect((await deliver(app, { body, event: 'status', signature: sign(body, 'wrong') })).status).toBe(401)
-    expect((await deliver(app, { body, event: 'status', signature: sign(body) })).status).toBe(204)
+    expect((await deliver(app, {
+      body,
+      event: 'status',
+      signature: sign(body, 'wrong'),
+    })).status).toBe(401)
+    expect((await deliver(app, {
+      body,
+      event: 'status',
+      signature: sign(body),
+    })).status).toBe(204)
     expect(hints).toEqual(['harlan-zw/example'])
   })
 
   it('rejects a signed delivery without an identity', async () => {
     const hints: string[] = []
-    const app = createWebhookApp({ allowedOwners: ['harlan-zw'], logger: { info: () => undefined }, onHint: repository => hints.push(repository), secret })
-    const body = JSON.stringify({ repository: { full_name: 'harlan-zw/example' } })
+    const app = createWebhookApp({
+      allowedOwners: ['harlan-zw'],
+      logger: {
+        info: () => undefined,
+      },
+      onHint: repository => hints.push(repository),
+      secret,
+    })
+    const body = JSON.stringify({
+      repository: { full_name: 'harlan-zw/example' },
+    })
 
-    expect((await deliver(app, { body, event: 'status', delivery: '', signature: sign(body) })).status).toBe(400)
+    expect((await deliver(app, {
+      body,
+      event: 'status',
+      delivery: '',
+      signature: sign(body),
+    })).status).toBe(400)
     expect(hints).toEqual([])
   })
 
@@ -399,30 +489,79 @@ describe('reading what the Timeline keeps of a delivery', () => {
   const at = Date.parse('2026-10-13T12:00:00.000Z')
   const allowedOwners = ['harlan-zw']
   const repository = { full_name: 'harlan-zw/example' }
-  const read = (event: string, payload: object, command = false, appId: number | null = null) => deliveryRecord({ event, payload, at, allowedOwners, appId, command })
+  const read = (event: string, payload: object, command = false, appId: number | null = null) => deliveryRecord({
+    event,
+    payload,
+    at,
+    allowedOwners,
+    appId,
+    command,
+  })
 
   it('marks a check run that this Service\'s own App created', () => {
-    expect(read('check_run', { action: 'completed', check_run: { app: { id: 77 } }, repository }, false, 77))
-      .toEqual({ at, repository: 'harlan-zw/example', event: 'check_run', action: 'completed', ownCheck: true, workItem: null })
-    expect(read('check_suite', { action: 'completed', check_suite: { app: { id: 15368 } }, repository }, false, 77).ownCheck).toBe(false)
+    expect(read('check_run', {
+      action: 'completed',
+      check_run: {
+        app: { id: 77 },
+      },
+      repository,
+    }, false, 77))
+      .toEqual({
+        at,
+        repository: 'harlan-zw/example',
+        event: 'check_run',
+        action: 'completed',
+        ownCheck: true,
+        workItem: null,
+      })
+    expect(read('check_suite', {
+      action: 'completed',
+      check_suite: {
+        app: { id: 15368 },
+      },
+      repository,
+    }, false, 77).ownCheck).toBe(false)
   })
 
   it('names the item a work-causing delivery moves, and nothing for other actions', () => {
-    expect(read('pull_request', { action: 'opened', number: 24, pull_request: { number: 24 }, repository }).workItem).toBe(24)
-    expect(read('issues', { action: 'opened', issue: { number: 9 }, repository }).workItem).toBe(9)
-    expect(read('issue_comment', { action: 'edited', issue: { number: 9 }, repository }, true).workItem).toBe(9)
-    expect(read('issue_comment', { action: 'created', issue: { number: 9 }, repository }).workItem).toBeNull()
+    expect(read('pull_request', {
+      action: 'opened',
+      number: 24,
+      pull_request: { number: 24 },
+      repository,
+    }).workItem).toBe(24)
+    expect(read('issues', {
+      action: 'opened',
+      issue: { number: 9 },
+      repository,
+    }).workItem).toBe(9)
+    expect(read('issue_comment', {
+      action: 'edited',
+      issue: { number: 9 },
+      repository,
+    }, true).workItem).toBe(9)
+    expect(read('issue_comment', {
+      action: 'created',
+      issue: { number: 9 },
+      repository,
+    }).workItem).toBeNull()
     expect(read('pull_request', { action: 'labeled', number: 24, repository }).workItem).toBeNull()
   })
 
   it('keeps the repository of any event inside the allowed scope, and no item outside it', () => {
     expect(read('workflow_run', { action: 'completed', repository }).repository).toBe('harlan-zw/example')
-    expect(read('pull_request', { action: 'opened', number: 24, repository: { full_name: 'someone-else/example' } }))
+    expect(read('pull_request', {
+      action: 'opened',
+      number: 24,
+      repository: { full_name: 'someone-else/example' },
+    }))
       .toMatchObject({ repository: null, workItem: null })
   })
 
   it('keeps an empty action for an event that has none, and refuses a malformed name', () => {
     expect(read('push', { ref: 'refs/heads/main', repository })).toMatchObject({ event: 'push', action: '' })
-    expect(read('Push; DROP', { action: 'x'.repeat(65) })).toMatchObject({ event: 'unknown', action: '', repository: null })
+    expect(read('Push; DROP', {
+      action: 'x'.repeat(65),
+    })).toMatchObject({ event: 'unknown', action: '', repository: null })
   })
 })

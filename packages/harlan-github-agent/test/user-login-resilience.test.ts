@@ -3,7 +3,9 @@ import type { GitHubUserAccess } from '../src/github-user-access.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveUserLogin, serviceNeedsUserLogin } from '../src/service.ts'
 
-const silentLogger = { info: (() => undefined) as unknown as ConsolaInstance['info'] }
+const silentLogger = {
+  info: (() => undefined) as unknown as ConsolaInstance['info'],
+}
 
 function userAccess(login: () => Promise<string>): Pick<GitHubUserAccess, 'login'> {
   return { login }
@@ -61,7 +63,9 @@ describe('resolveUserLogin', () => {
       let calls = 0
       await resolveUserLogin(userAccess(() => {
         calls += 1
-        return calls < 2 ? Promise.reject(new Error('degraded')) : Promise.resolve('harlan-zw')
+        return calls < 2
+          ? Promise.reject(new Error('degraded'))
+          : Promise.resolve('harlan-zw')
       }), silentLogger, 2, 1)
       expect(timers.length).toBeGreaterThan(0)
       expect(timers.every(timer => (timer as unknown as { hasRef: () => boolean }).hasRef())).toBe(true)
@@ -73,7 +77,29 @@ describe('resolveUserLogin', () => {
 })
 
 it('resolves the human account for signed checkbox controls with only App repositories', async () => {
-  expect(serviceNeedsUserLogin({ webhook: { _tag: 'Enabled', host: '127.0.0.1', port: 3211, secretPath: '/secret' }, mutationsEnabled: true, repositories: [] }, 0, 'secret')).toBe(true)
-  expect(serviceNeedsUserLogin({ webhook: { _tag: 'Disabled' }, mutationsEnabled: true, repositories: [] }, 0)).toBe(false)
-  expect(serviceNeedsUserLogin({ webhook: { _tag: 'Enabled', host: '127.0.0.1', port: 3211, secretPath: '/secret' }, mutationsEnabled: true, repositories: [] }, 0)).toBe(false)
+  expect(serviceNeedsUserLogin({
+    webhook: {
+      _tag: 'Enabled',
+      host: '127.0.0.1',
+      port: 3211,
+      secretPath: '/secret',
+    },
+    mutationsEnabled: true,
+    repositories: [],
+  }, 0, 'secret')).toBe(true)
+  expect(serviceNeedsUserLogin({
+    webhook: { _tag: 'Disabled' },
+    mutationsEnabled: true,
+    repositories: [],
+  }, 0)).toBe(false)
+  expect(serviceNeedsUserLogin({
+    webhook: {
+      _tag: 'Enabled',
+      host: '127.0.0.1',
+      port: 3211,
+      secretPath: '/secret',
+    },
+    mutationsEnabled: true,
+    repositories: [],
+  }, 0)).toBe(false)
 })

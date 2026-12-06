@@ -83,8 +83,12 @@ export function rankServiceQueue<T extends ServiceQueueEntry>(items: readonly T[
       return right.value - left.value
     if (right.fleetPriority !== left.fleetPriority)
       return right.fleetPriority - left.fleetPriority
-    const leftEase = 'ease' in left ? left.ease : 0
-    const rightEase = 'ease' in right ? right.ease : 0
+    const leftEase = 'ease' in left
+      ? left.ease
+      : 0
+    const rightEase = 'ease' in right
+      ? right.ease
+      : 0
     return rightEase - leftEase
   })
 }

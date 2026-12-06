@@ -60,7 +60,12 @@ const cases: CommandCase[] = [
   {
     name: 'an owned repository whose owner cannot command it',
     mapping: repositoryMapping({ github: 'acme/example' }),
-    pullRequest: pullRequestItem({ mergeState: 'clean', repository: 'acme/example', headRepository: 'acme/example', url: 'https://github.com/acme/example/pull/24' }),
+    pullRequest: pullRequestItem({
+      mergeState: 'clean',
+      repository: 'acme/example',
+      headRepository: 'acme/example',
+      url: 'https://github.com/acme/example/pull/24',
+    }),
     allowedAuthors: allowed,
     commands: ['Rerun', 'Stop'],
   },
@@ -109,14 +114,38 @@ async function storeAccepts(input: CommandCase, command: PullRequestCommand): Pr
   // A stop acts only after a read that started later than its comment.
   const written = '2026-10-09T00:59:00Z'
   // The store observes only enabled repositories, so a disabled one is disabled after its pull request arrived.
-  store.syncRepositories([{ ...input.mapping, enabled: true }], at)
-  store.recordObservation({ externalId: 'pr', observedAt: at, source: 'poll', subject: input.pullRequest })
+  store.syncRepositories([
+    { ...input.mapping, enabled: true },
+  ], at)
+  store.recordObservation({
+    externalId: 'pr',
+    observedAt: at,
+    source: 'poll',
+    subject: input.pullRequest,
+  })
   store.syncRepositories([input.mapping], at)
   const requests = input.allowedAuthors.map((author, index) => command === 'Change'
-    ? { author, commentId: index + 1, origin: 'ChangeRequest' as const, instruction: 'Rename the option.', pullRequestNumber: input.pullRequest.number, updatedAt: written }
-    : { author, commentId: index + 1, origin: command === 'Stop' ? 'Stop' as const : 'Command' as const, pullRequestNumber: input.pullRequest.number, updatedAt: written })
+    ? {
+        author,
+        commentId: index + 1,
+        origin: 'ChangeRequest' as const,
+        instruction: 'Rename the option.',
+        pullRequestNumber: input.pullRequest.number,
+        updatedAt: written,
+      }
+    : {
+        author,
+        commentId: index + 1,
+        origin: command === 'Stop'
+          ? 'Stop' as const
+          : 'Command' as const,
+        pullRequestNumber: input.pullRequest.number,
+        updatedAt: written,
+      })
   const synced = await syncOpenReviewRerunRequests([input.mapping], {
-    github: { listReviewRerunRequests: async () => ok(requests) },
+    github: {
+      listReviewRerunRequests: async () => ok(requests),
+    },
     store,
     allowedAuthors: input.allowedAuthors,
     now: () => new Date(at),
@@ -138,12 +167,18 @@ describe('pull request comment commands', () => {
   })
 
   it('names every command the pull request accepts', () => {
-    expect(automatedDisclosure({ kind: 'review', commands: ['Change', 'Rerun', 'Stop'] }))
+    expect(automatedDisclosure({
+      kind: 'review',
+      commands: ['Change', 'Rerun', 'Stop'],
+    }))
       .toMatch(/ · `@harlan-agent rerun` · `@harlan-agent stop` · `@harlan-agent <change>`<\/sub>$/)
   })
 
   it('names only rerun when the pull request accepts only rerun', () => {
-    const footer = automatedDisclosure({ kind: 'review', commands: ['Rerun'] })
+    const footer = automatedDisclosure({
+      kind: 'review',
+      commands: ['Rerun'],
+    })
     expect(footer).toMatch(/ · `@harlan-agent rerun`<\/sub>$/)
     expect(footer).not.toContain('<change>')
   })

@@ -44,58 +44,111 @@ const NOTES_HOST = 'notes.localhost'
 export const DASHBOARD_LOCAL_HOST = 'harlan-github-agent.localhost'
 
 /** Loopback names a finding may describe. They never name a private host on their own. */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1'])
+const LOOPBACK_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  '[::1]',
+  '::1',
+])
 
 /**
  * Top-level directories every Linux host shares. Denying one would remove
  * ordinary lines, so a root equal to one of these never counts. A dedicated
  * top-level root such as `/worker-data` does.
  */
-const SHARED_ROOTS = new Set(['/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/media', '/mnt', '/opt', '/proc', '/root', '/run', '/sbin', '/snap', '/srv', '/sys', '/tmp', '/usr', '/var'])
+const SHARED_ROOTS = new Set([
+  '/bin',
+  '/boot',
+  '/dev',
+  '/etc',
+  '/home',
+  '/lib',
+  '/lib64',
+  '/media',
+  '/mnt',
+  '/opt',
+  '/proc',
+  '/root',
+  '/run',
+  '/sbin',
+  '/snap',
+  '/srv',
+  '/sys',
+  '/tmp',
+  '/usr',
+  '/var',
+])
 
 function privateRoot(path: string): string | null {
   if (!isAbsolute(path))
     return null
   const root = normalize(path).replace(/\/+$/, '')
-  return root === '' || SHARED_ROOTS.has(root) ? null : root
+  return root === '' || SHARED_ROOTS.has(root)
+    ? null
+    : root
 }
 
 /** Every way a body can spell one root: absolute, and from the home directory when it sits there. */
 function spellings(root: string, home: string | null): string[] {
   if (home === null || (root !== home && !root.startsWith(`${home}/`)))
     return [root]
-  if (root === home)
-    return [root, '~/', `~${basename(home)}/`, '$HOME/', `\${HOME}/`]
+  if (root === home) {
+    return [
+      root,
+      '~/',
+      `~${basename(home)}/`,
+      '$HOME/',
+      `\${HOME}/`,
+    ]
+  }
   const rest = root.slice(home.length + 1)
-  return [root, `~/${rest}`, `~${basename(home)}/${rest}`, `$HOME/${rest}`, `\${HOME}/${rest}`]
+  return [
+    root,
+    `~/${rest}`,
+    `~${basename(home)}/${rest}`,
+    `$HOME/${rest}`,
+    `\${HOME}/${rest}`,
+  ]
 }
 
 export function privateDetailsFor(sources: PrivateDetailSources): PrivateDetails {
   // The home is a prefix, never a denied root, so a one-segment home such as /root still counts.
-  const home = isAbsolute(sources.home) && normalize(sources.home) !== '/' ? normalize(sources.home).replace(/\/+$/, '') : null
+  const home = isAbsolute(sources.home) && normalize(sources.home) !== '/'
+    ? normalize(sources.home).replace(/\/+$/, '')
+    : null
   const roots = [
     dirname(sources.storagePath),
     ...sources.checkoutRoots,
     ...sources.workerHomes,
-    ...(home === null ? [] : PRIVATE_HOME_DIRECTORIES.map(name => `${home}/${name}`)),
+    ...(home === null
+      ? []
+      : PRIVATE_HOME_DIRECTORIES.map(name => `${home}/${name}`)),
   ].flatMap(path => privateRoot(path) ?? [])
   const hosts = sources.serviceOrigins.flatMap((origin) => {
     if (!URL.canParse(origin))
       return []
     const host = new URL(origin).hostname.toLowerCase()
-    return LOOPBACK_HOSTS.has(host) ? [] : [host]
+    return LOOPBACK_HOSTS.has(host)
+      ? []
+      : [host]
   })
   return {
     // Workers report paths relative to their own HOME. Protect that entire home,
     // while controller aliases still cover only its configured private roots.
-    paths: [...new Set([
-      ...roots.flatMap(root => spellings(root, home)),
-      ...sources.workerHomes.flatMap((path) => {
-        const root = privateRoot(path)
-        return root === null ? [] : spellings(root, root)
-      }),
-    ])],
-    hosts: [...new Set([NOTES_HOST, DASHBOARD_LOCAL_HOST, ...hosts])],
+    paths: [
+      ...new Set([
+        ...roots.flatMap(root => spellings(root, home)),
+        ...sources.workerHomes.flatMap((path) => {
+          const root = privateRoot(path)
+          return root === null
+            ? []
+            : spellings(root, root)
+        }),
+      ]),
+    ],
+    hosts: [
+      ...new Set([NOTES_HOST, DASHBOARD_LOCAL_HOST, ...hosts]),
+    ],
   }
 }
 
@@ -107,7 +160,9 @@ export function privateDetailsFor(sources: PrivateDetailSources): PrivateDetails
 const ENTITY_ENCODED_CHARACTERS = '&<>@[]#`*_~'
 
 export function encodeEntities(value: string): string {
-  return [...value].map(character => ENTITY_ENCODED_CHARACTERS.includes(character) ? `&#${character.charCodeAt(0)};` : character).join('')
+  return [...value].map(character => ENTITY_ENCODED_CHARACTERS.includes(character)
+    ? `&#${character.charCodeAt(0)};`
+    : character).join('')
 }
 
 /** One private detail a body carried, named by the deny list entry it matched. */
@@ -146,7 +201,9 @@ function htmlComments(line: string): string[] {
   let from = 0
   for (;;) {
     const open = line.indexOf('<!--', from)
-    const close = open === -1 ? -1 : line.indexOf('-->', open + 4)
+    const close = open === -1
+      ? -1
+      : line.indexOf('-->', open + 4)
     if (close === -1)
       return comments
     comments.push(line.slice(open, close + 3))
@@ -197,18 +254,32 @@ interface Detector {
 const TOKEN_START = String.raw`(?<![\w.~$-])`
 
 function detector(details: PrivateDetails, spell: (entry: string) => string, end: string, start = TOKEN_START): Detector {
-  const entries = new Map(details.paths.map(entry => [spell(entry), entry]))
-  const hosts = new Map(details.hosts.map(host => [spell(host).toLowerCase(), host]))
+  const entries = new Map(details.paths.map(entry => [
+    spell(entry),
+    entry,
+  ]))
+  const hosts = new Map(details.hosts.map(host => [
+    spell(host).toLowerCase(),
+    host,
+  ]))
   const longestFirst = (values: Iterable<string>) => [...values].filter(Boolean).sort((left, right) => right.length - left.length).map(escape)
   // A spelling ending in a slash already marks the directory boundary.
-  const paths = [...entries.keys()].filter(Boolean).sort((left, right) => right.length - left.length).map(path => `${escape(path)}${path.endsWith('/') ? '' : end}`)
+  const paths = [
+    ...entries.keys(),
+  ].filter(Boolean).sort((left, right) => right.length - left.length).map(path => `${escape(path)}${path.endsWith('/')
+    ? ''
+    : end}`)
   const names = longestFirst(hosts.keys())
   return {
     entries,
     hosts,
-    path: paths.length === 0 ? null : new RegExp(String.raw`${start}(?:${paths.join('|')})`, 'g'),
+    path: paths.length === 0
+      ? null
+      : new RegExp(String.raw`${start}(?:${paths.join('|')})`, 'g'),
     // User information before an at sign is part of the line, so it goes with it.
-    link: names.length === 0 ? null : new RegExp(String.raw`(?:${AUTHORITY}|(?<![\w./-]))(?:[\w-]{1,63}\.){0,8}(?:${names.join('|')})${HOST_END}`, 'gi'),
+    link: names.length === 0
+      ? null
+      : new RegExp(String.raw`(?:${AUTHORITY}|(?<![\w./-]))(?:[\w-]{1,63}\.){0,8}(?:${names.join('|')})${HOST_END}`, 'gi'),
   }
 }
 
@@ -216,8 +287,12 @@ function entryFor(detect: Detector, hit: PrivateDetailHit['_tag'], matched: stri
   if (hit === 'Path')
     return detect.entries.get(matched) ?? matched
   const host = matched.replace(/^(?:[a-z][a-z\d+.-]*:)?\/\//i, '').toLowerCase()
-  const entry = [...detect.hosts.keys()].find(name => host === name || host.endsWith(`.${name}`))
-  return entry === undefined ? host : detect.hosts.get(entry) ?? host
+  const entry = [
+    ...detect.hosts.keys(),
+  ].find(name => host === name || host.endsWith(`.${name}`))
+  return entry === undefined
+    ? host
+    : detect.hosts.get(entry) ?? host
 }
 
 /** Characters GitHub renders as nothing: every format character, such as U+200B, and the variation selectors. */
@@ -267,7 +342,9 @@ function withoutInlineComments(text: string): string {
   let from = 0
   for (;;) {
     const open = text.indexOf('<!--', from)
-    const close = open === -1 ? -1 : text.indexOf('-->', open + 4)
+    const close = open === -1
+      ? -1
+      : text.indexOf('-->', open + 4)
     if (close === -1)
       return output + text.slice(from)
     const lineEnd = text.indexOf('\n', open)
@@ -326,7 +403,9 @@ function normalizedAuthorities(text: string): string {
     // Parse the host alone. Ports and Markdown delimiters cannot invalidate its normalization.
     const url = URL.parse(`http://${hostname}`)
     // An invalid host still passes through the other views.
-    return url === null ? authority : `${prefix}${url.hostname}`
+    return url === null
+      ? authority
+      : `${prefix}${url.hostname}`
   })
 }
 
@@ -411,29 +490,74 @@ function detailsInAligned(detect: Detectors, text: string): Array<{ line: number
   const views: Array<[Detector, string]> = [
     [detect.raw, text],
     [detect.decoded, decoded],
-    [detect.decoded, aligned(decoded, normalizedAuthorities)],
+    [
+      detect.decoded,
+      aligned(decoded, normalizedAuthorities),
+    ],
     [detect.decoded, parsedURLs],
-    [detect.decoded, normalizedAuthorities(parsedURLs)],
-    [detect.normalised, aligned(decoded, normalise)],
-    [detect.decoded, aligned(decoded, normalizedPaths)],
-    [detect.normalised, aligned(decoded, text => normalizedPaths(normalise(text)))],
-    [detect.decoded, aligned(identities, decodeAll)],
-    [detect.normalised, aligned(identities, text => normalizedPaths(normalise(decodeAll(text))))],
-    [detect.joined, aligned(decoded, joinedPaths)],
-    [detect.joined, aligned(decoded, text => joinedPaths(normalise(text)))],
-    [detect.joined, aligned(identities, text => joinedPaths(decodeAll(text)))],
+    [
+      detect.decoded,
+      normalizedAuthorities(parsedURLs),
+    ],
+    [
+      detect.normalised,
+      aligned(decoded, normalise),
+    ],
+    [
+      detect.decoded,
+      aligned(decoded, normalizedPaths),
+    ],
+    [
+      detect.normalised,
+      aligned(decoded, text => normalizedPaths(normalise(text))),
+    ],
+    [
+      detect.decoded,
+      aligned(identities, decodeAll),
+    ],
+    [
+      detect.normalised,
+      aligned(identities, text => normalizedPaths(normalise(decodeAll(text)))),
+    ],
+    [
+      detect.joined,
+      aligned(decoded, joinedPaths),
+    ],
+    [
+      detect.joined,
+      aligned(decoded, text => joinedPaths(normalise(text))),
+    ],
+    [
+      detect.joined,
+      aligned(identities, text => joinedPaths(decodeAll(text))),
+    ],
   ]
   return views.flatMap(([view, viewText]) => {
     const matches = (['Link', 'Path'] as const).flatMap((tag) => {
-      const pattern = tag === 'Link' ? view.link : view.path
-      return pattern === null ? [] : [...viewText.matchAll(pattern)].map(match => ({ index: match.index ?? 0, hit: { _tag: tag, entry: entryFor(view, tag, match[0]) } }))
+      const pattern = tag === 'Link'
+        ? view.link
+        : view.path
+      return pattern === null
+        ? []
+        : [
+            ...viewText.matchAll(pattern),
+          ].map(match => ({
+            index: match.index ?? 0,
+            hit: {
+              _tag: tag,
+              entry: entryFor(view, tag, match[0]),
+            },
+          }))
     })
     if (matches.length === 0)
       return []
     const starts = [0]
     for (let at = viewText.indexOf('\n'); at !== -1; at = viewText.indexOf('\n', at + 1))
       starts.push(at + 1)
-    return matches.map(({ index, hit }) => ({ line: lineAt(starts, index), hit }))
+    return matches.map(({ index, hit }) => ({
+      line: lineAt(starts, index),
+      hit,
+    }))
   })
 }
 
@@ -514,9 +638,17 @@ interface OpenHtmlBlock {
 /** Raw HTML owns its lines, including lines that resemble Markdown fences or quotes. */
 function htmlBlockEnd(rest: string): HtmlBlockEnd | null {
   const literal = /^ {0,3}<(script|pre|style|textarea)(?=[\s>])/i.exec(rest)
-  if (literal !== null)
-    return { _tag: 'Closing', pattern: new RegExp(`</${literal[1]}[ \\t]*>`, 'i') }
-  for (const [start, end] of [['<!--', /-->/], ['<?', /\?>/], ['<![CDATA[', /\]\]>/]] as const) {
+  if (literal !== null) {
+    return {
+      _tag: 'Closing',
+      pattern: new RegExp(`</${literal[1]}[ \\t]*>`, 'i'),
+    }
+  }
+  for (const [start, end] of [
+    ['<!--', /-->/],
+    ['<?', /\?>/],
+    ['<![CDATA[', /\]\]>/],
+  ] as const) {
     if (rest.trimStart().startsWith(start))
       return { _tag: 'Closing', pattern: end }
   }
@@ -524,7 +656,9 @@ function htmlBlockEnd(rest: string): HtmlBlockEnd | null {
     return { _tag: 'Closing', pattern: />/ }
   if (HTML_BLOCK.test(rest))
     return { _tag: 'Blank', interrupts: true }
-  return HTML_BLOCK_TAG.test(rest) ? { _tag: 'Blank', interrupts: false } : null
+  return HTML_BLOCK_TAG.test(rest)
+    ? { _tag: 'Blank', interrupts: false }
+    : null
 }
 
 /** An open paragraph: its blockquote depth, and the content column of the list item it starts in. */
@@ -569,7 +703,12 @@ const NESTED_LIST_MARKERS = 8
 
 /** `paragraph` after a line that continues it and holds `depth` blockquote markers at any indentation. */
 function continued(paragraph: OpenParagraph | null, depth: number): OpenParagraph | null {
-  return paragraph === null ? null : { ...paragraph, widest: Math.max(paragraph.widest, depth) }
+  return paragraph === null
+    ? null
+    : {
+        ...paragraph,
+        widest: Math.max(paragraph.widest, depth),
+      }
 }
 
 /** The paragraph that `rest` opens, or null for a heading, a thematic break, or a list item with no text yet. */
@@ -607,7 +746,9 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
   let html: OpenHtmlBlock | null = null
   for (const [index, original] of lines.entries()) {
     // Read the outgoing structure without discarding the original attribute evidence.
-    const line = removed.has(index) ? `${LINE_STRUCTURE.exec(original)?.[0] ?? ''}${REMOVED_LINE}` : original
+    const line = removed.has(index)
+      ? `${LINE_STRUCTURE.exec(original)?.[0] ?? ''}${REMOVED_LINE}`
+      : original
     starts.push(offset)
     contentStarts.push(offset + (CONTENT_START.exec(line)?.[0].length ?? 0))
     const container = CONTAINER.exec(line)?.[0] ?? ''
@@ -642,7 +783,12 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
     }
     else if (fence !== null || opensFence) {
       if (fence === null && marker?.[1] !== undefined) {
-        fence = { char: marker[1].charAt(0), length: marker[1].length, depth: fenceDepth, start: offset }
+        fence = {
+          char: marker[1].charAt(0),
+          length: marker[1].length,
+          depth: fenceDepth,
+          start: offset,
+        }
       }
       else if (fence !== null && marker?.[1]?.[0] === fence.char && marker[1].length >= fence.length && marker[2]?.trim() === '') {
         code.push({ start: fence.start, end: offset + line.length })
@@ -666,7 +812,11 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
       definite.push(ends)
       deeper.push(goesDeeper)
       possible.push(ends || anyQuotes !== previousQuotes || anyRest.trim() === '' || POSSIBLE_BLOCK_START.test(anyRest) || previousOneLine)
-      paragraph = blank ? null : ends ? opensParagraph(rest, depth, anyDepth) : continued(paragraph, anyDepth)
+      paragraph = blank
+        ? null
+        : ends
+          ? opensParagraph(rest, depth, anyDepth)
+          : continued(paragraph, anyDepth)
     }
     previousQuotes = anyQuotes
     previousOneLine = POSSIBLE_ONE_LINE_BLOCK.test(anyRest)
@@ -703,7 +853,13 @@ function layoutOf(text: string, removed: ReadonlySet<number> = new Set()): Layou
     index = (partner[index] ?? index) + 1
   }
   code.sort((left, right) => left.start - right.start)
-  return { starts, breaks, deeper, contentStarts, code }
+  return {
+    starts,
+    breaks,
+    deeper,
+    contentStarts,
+    code,
+  }
 }
 
 /** For each index, how many values up to and including it are true. */
@@ -779,7 +935,9 @@ function htmlLines(text: string, layout: Layout): Array<{ text: string, first: n
       closer = text.indexOf('-->', markup.lastIndex)
     if (comment && closer === -1)
       continue
-    const end = comment ? closer + 3 : markup.lastIndex
+    const end = comment
+      ? closer + 3
+      : markup.lastIndex
     const first = lineAt(layout.starts, start)
     const last = lineAt(layout.starts, end - 1)
     if (last > first && codeAt(layout, start) !== undefined)
@@ -796,8 +954,14 @@ function htmlLines(text: string, layout: Layout): Array<{ text: string, first: n
       // From the Service Repair 45bd9228. Markdown removes each continuation
       // line's container markers and indentation before an attribute URL
       // renders, and the URL parser then drops tabs and line breaks.
-      const attributes = match[0].split('\n').map((part, index) => index === 0 ? part : withoutContainers(part)).join('\n')
-      lines.push({ text: decodeAll(attributes).replaceAll(/[\t\r\n]/g, ''), first: line, last: line + lineBreaks(match[0]) })
+      const attributes = match[0].split('\n').map((part, index) => index === 0
+        ? part
+        : withoutContainers(part)).join('\n')
+      lines.push({
+        text: decodeAll(attributes).replaceAll(/[\t\r\n]/g, ''),
+        first: line,
+        last: line + lineBreaks(match[0]),
+      })
     }
     line += lineBreaks(text.slice(start, end))
     current.last = line
@@ -820,7 +984,11 @@ function detailsIn(detect: Detectors, text: string, removed: ReadonlySet<number>
     remember(hit)
   }
   const decoded = aligned(text, decodeAll)
-  const sources = new Set([text, aligned(text, decodedFindingIdentities), aligned(decoded, decodedFindingIdentities)])
+  const sources = new Set([
+    text,
+    aligned(text, decodedFindingIdentities),
+    aligned(decoded, decodedFindingIdentities),
+  ])
   const views = new Set([decoded])
   // Native reviews encode their payload. Preserve HTML boundaries at every layer.
   // Decoding all layers first can turn an attribute entity into a closing quote.
@@ -854,7 +1022,12 @@ function detailsIn(detect: Detectors, text: string, removed: ReadonlySet<number>
     else
       merged.push(span)
   }
-  return { spans: merged, hits: [...hits.values()] }
+  return {
+    spans: merged,
+    hits: [
+      ...hits.values(),
+    ],
+  }
 }
 
 /** The index of the line that holds `offset`, given each line's first offset in order. */
@@ -878,7 +1051,9 @@ function removedLine(detect: Detectors, line: string): string {
     if (detailsIn(detect, marker).hits.length === 0)
       return [marker]
     const fingerprintOnly = withoutFindingIdentity(marker)
-    return fingerprintOnly !== marker && detailsIn(detect, fingerprintOnly).hits.length === 0 ? [fingerprintOnly] : []
+    return fingerprintOnly !== marker && detailsIn(detect, fingerprintOnly).hits.length === 0
+      ? [fingerprintOnly]
+      : []
   })
   return [`${structure}${REMOVED_LINE}`, ...markers].join(' ')
 }
@@ -922,11 +1097,33 @@ function guarded(detect: Detectors, text: string, initial: ReadonlySet<number> =
   }
   const lines = removed.size === 0
     ? text
-    : text.split('\n').map((line, index) => removed.has(index) ? `${removedLine(detect, line)}${line.endsWith('\r') ? '\r' : ''}` : line).join('\n')
+    : text.split('\n').map((line, index) => removed.has(index)
+        ? `${removedLine(detect, line)}${line.endsWith('\r')
+          ? '\r'
+          : ''}`
+        : line).join('\n')
   const residue = joinedHits(detect, lines)
-  if (!settled || residue.length > 0)
-    return { text: withheldBody(detect, lines), hits: [...new Map([...hits, ...residue].map(hit => [`${hit._tag}:${hit.entry}`, hit])).values()], removed, withheld: true }
-  return { text: lines, hits: [...new Map(hits.map(hit => [`${hit._tag}:${hit.entry}`, hit])).values()], removed, withheld: false }
+  if (!settled || residue.length > 0) {
+    return {
+      text: withheldBody(detect, lines),
+      hits: [
+        ...new Map([
+          ...hits,
+          ...residue,
+        ].map(hit => [`${hit._tag}:${hit.entry}`, hit])).values(),
+      ],
+      removed,
+      withheld: true,
+    }
+  }
+  return {
+    text: lines,
+    hits: [
+      ...new Map(hits.map(hit => [`${hit._tag}:${hit.entry}`, hit])).values(),
+    ],
+    removed,
+    withheld: false,
+  }
 }
 
 /** The text that replaces a whole body when a private detail spans its lines. */
@@ -974,8 +1171,17 @@ function joinedHits(detect: Detectors, text: string): PrivateDetailHit[] {
   const lines = text.split('\n').map(line => line.replace(/\r$/, ''))
   const { deeper } = layoutOf(lines.join('\n'))
   const contents = lines.map(containerContent)
-  const unmarked = contents.map(({ content, listItem }, index) => index > 0 && (listItem || deeper[index]) ? ` ${content}` : content).join('')
-  return [...new Set([lines.join(' '), lines.join(''), contents.map(({ content }) => content).join(' '), unmarked])]
+  const unmarked = contents.map(({ content, listItem }, index) => index > 0 && (listItem || deeper[index])
+    ? ` ${content}`
+    : content).join('')
+  return [
+    ...new Set([
+      lines.join(' '),
+      lines.join(''),
+      contents.map(({ content }) => content).join(' '),
+      unmarked,
+    ]),
+  ]
     .flatMap(joined => detailsIn(detect, joined).hits)
 }
 
@@ -994,8 +1200,12 @@ function containerContent(line: string): { content: string, listItem: boolean } 
   for (;;) {
     CONTAINER_MARKER.lastIndex = at
     const marker = CONTAINER_MARKER.exec(line)
-    if (marker === null)
-      return { content: line.slice(at).replace(/^[ \t]+/, ''), listItem }
+    if (marker === null) {
+      return {
+        content: line.slice(at).replace(/^[ \t]+/, ''),
+        listItem,
+      }
+    }
     listItem ||= !marker[0].endsWith('>')
     at = CONTAINER_MARKER.lastIndex
   }
@@ -1109,10 +1319,14 @@ export function removalsBySource(published: string, source: string): KeptRemoval
  * deny list change cannot publish it again.
  */
 export function removalsByPosition(published: string): KeptRemovals {
-  const publishedLines = published.includes(REMOVED_LINE) ? published.split('\n') : []
+  const publishedLines = published.includes(REMOVED_LINE)
+    ? published.split('\n')
+    : []
   return (line, index) => {
     const shown = publishedLines[index]
-    return shown !== undefined && shown !== line && isRemovedFormOf(shown, line) ? shown : undefined
+    return shown !== undefined && shown !== line && isRemovedFormOf(shown, line)
+      ? shown
+      : undefined
   }
 }
 
@@ -1134,7 +1348,9 @@ function withKeptRemovals(redacted: string, source: string, kept: KeptRemovals, 
     const sourceLine = sourceLines[index] ?? line
     if (line !== sourceLine)
       return line
-    return kept(sourceLine, index) ?? (carried.removed.has(index) ? carriedLines[index] ?? line : line)
+    return kept(sourceLine, index) ?? (carried.removed.has(index)
+      ? carriedLines[index] ?? line
+      : line)
   }).join('\n')
 }
 
@@ -1198,10 +1414,18 @@ export interface PublicFields<Field extends string> {
 }
 
 export function publicFields<Field extends string>(guard: PublicTextGuard, target: PublicTextTarget, source: Record<Field, string>): PublicFields<Field> {
-  const redactions = (Object.entries(source) as Array<[Field, string]>).map(([field, text]) => [field, redactPrivateDetails(text, guard.details)] as const)
+  const redactions = (Object.entries(source) as Array<[Field, string]>).map(([field, text]) => [
+    field,
+    redactPrivateDetails(text, guard.details),
+  ] as const)
   const text = Object.fromEntries(redactions.map(([field, redaction]) => [field, redaction.text])) as Record<Field, string>
-  const hits = [...new Map(redactions.flatMap(([, redaction]) => redaction.hits).map(hit => [`${hit._tag}:${hit.entry}`, hit])).values()]
-  return { text, send: reportingSend(guard, target, text, hits) }
+  const hits = [
+    ...new Map(redactions.flatMap(([, redaction]) => redaction.hits).map(hit => [`${hit._tag}:${hit.entry}`, hit])).values(),
+  ]
+  return {
+    text,
+    send: reportingSend(guard, target, text, hits),
+  }
 }
 
 /** Writes `body`, then reports `hits` once, after GitHub accepts the first write. */
@@ -1230,21 +1454,42 @@ export function publicBody(guard: PublicTextGuard, target: PublicTextTarget, sou
   const detect = detectorsFor(guard.details)
   if (kept === undefined) {
     const redaction = guarded(detect, source)
-    return { text: redaction.text, send: reportingSend(guard, target, redaction.text, redaction.hits) }
+    return {
+      text: redaction.text,
+      send: reportingSend(guard, target, redaction.text, redaction.hits),
+    }
   }
   const carried = guarded(detect, source.split('\n').map((line, index) => kept(line, index) ?? line).join('\n'))
-  const combined = carried.withheld ? carried.text : withKeptRemovals(guarded(detect, source).text, source, kept, carried)
-  if (carried.withheld)
-    return { text: combined, send: reportingSend(guard, target, combined, carried.hits) }
+  const combined = carried.withheld
+    ? carried.text
+    : withKeptRemovals(guarded(detect, source).text, source, kept, carried)
+  if (carried.withheld) {
+    return {
+      text: combined,
+      send: reportingSend(guard, target, combined, carried.hits),
+    }
+  }
   const sourceLines = source.split('\n')
-  const removed = new Set(combined.split('\n').flatMap((line, index) => line !== sourceLines[index] ? [index] : []))
+  const removed = new Set(combined.split('\n').flatMap((line, index) => line !== sourceLines[index]
+    ? [index]
+    : []))
   const checked = guarded(detect, source, removed)
   const text = checked.withheld
     ? checked.text
     : combined.split('\n').map((line, index) =>
-        checked.removed.has(index) && !removed.has(index) ? removedLine(detect, sourceLines[index] ?? line) : line).join('\n')
-  const hits = [...new Map([...carried.hits, ...checked.hits].map(hit => [`${hit._tag}:${hit.entry}`, hit])).values()]
-  return { text, send: reportingSend(guard, target, text, hits) }
+        checked.removed.has(index) && !removed.has(index)
+          ? removedLine(detect, sourceLines[index] ?? line)
+          : line).join('\n')
+  const hits = [
+    ...new Map([
+      ...carried.hits,
+      ...checked.hits,
+    ].map(hit => [`${hit._tag}:${hit.entry}`, hit])).values(),
+  ]
+  return {
+    text,
+    send: reportingSend(guard, target, text, hits),
+  }
 }
 
 export const PRIVATE_DETAIL_OPERATION = 'public_text'
@@ -1254,8 +1499,12 @@ export const PRIVATE_DETAIL_OPERATION = 'public_text'
  * leak raises the occurrence count on one Incident instead of adding rows.
  */
 export function privateDetailIncidentMessage(leak: PrivateDetailLeak): string {
-  const entries = [...new Set(leak.hits.map(hit => hit.entry))].sort().join(', ')
-  const item = leak.itemNumber === null ? `the ${leak.writer} in ${leak.repository}` : `the ${leak.writer} on ${leak.repository}#${leak.itemNumber}`
+  const entries = [
+    ...new Set(leak.hits.map(hit => hit.entry)),
+  ].sort().join(', ')
+  const item = leak.itemNumber === null
+    ? `the ${leak.writer} in ${leak.repository}`
+    : `the ${leak.writer} on ${leak.repository}#${leak.itemNumber}`
   return `The controller removed private details (${entries}) from ${item}. Find the template or agent output that wrote them.`
 }
 
@@ -1289,7 +1538,9 @@ export function createPublicTextGuard(options: {
         })
       }
       catch (error) {
-        options.log(`${message} The Incident was not recorded: ${error instanceof Error ? error.message : String(error)}`)
+        options.log(`${message} The Incident was not recorded: ${error instanceof Error
+          ? error.message
+          : String(error)}`)
       }
     },
   }

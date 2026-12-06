@@ -62,9 +62,15 @@ export async function setMockItemDismissed(event: H3Event, dismissed: boolean): 
     throw createError({ statusCode: 404, statusMessage: 'This issue or pull request is no longer tracked.' })
   updateMock(current => ({
     ...current,
-    items: current.items.map(item => item.repository === repository && item.number === itemNumber ? { ...item, dismissed } : item),
+    items: current.items.map(item => item.repository === repository && item.number === itemNumber
+      ? { ...item, dismissed }
+      : item),
     /* A Dismissal leaves the Queue and cancels its Tasks; Restore waits for the next observation. */
-    queue: dismissed ? current.queue.filter(entry => entry.repository !== repository || entry.number !== itemNumber) : current.queue,
+    queue: dismissed
+      ? current.queue.filter(entry => entry.repository !== repository || entry.number !== itemNumber)
+      : current.queue,
   }))
-  return { _tag: dismissed ? 'Dismissed' : 'Restored' }
+  return {
+    _tag: dismissed ? 'Dismissed' : 'Restored',
+  }
 }

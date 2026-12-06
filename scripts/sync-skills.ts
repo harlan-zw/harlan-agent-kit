@@ -30,8 +30,20 @@ function runCli(input: Invocation): number {
 export function syncSkills(input: SyncInput, run: (input: Invocation) => number = runCli): number {
   return run({
     binary: input.binary,
-    args: ['sync', '--manifest', resolve(input.manifest), '--global', input.check ? '--check' : '--adopt', '--plain'],
-    env: { ...process.env, SKILLD_DATA_DIR: resolve(input.dataRoot), SKILLD_NO_UPGRADE: '1', SKILLD_NO_WEEKLY: '1' },
+    args: [
+      'sync',
+      '--manifest',
+      resolve(input.manifest),
+      '--global',
+      input.check ? '--check' : '--adopt',
+      '--plain',
+    ],
+    env: {
+      ...process.env,
+      SKILLD_DATA_DIR: resolve(input.dataRoot),
+      SKILLD_NO_UPGRADE: '1',
+      SKILLD_NO_WEEKLY: '1',
+    },
   })
 }
 

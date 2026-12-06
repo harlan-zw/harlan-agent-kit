@@ -20,32 +20,42 @@ export function migrateOpencodeConfiguration(value: unknown): Record<string, unk
     result.providers = Object.fromEntries(Object.entries(value.provider).map(([id, entry]) => {
       if (!record(entry) || !record(entry.options) || Object.keys(entry).some(key => key !== 'options'))
         throw new Error('Convert custom OpenCode providers before migrating this host.')
-      return [id, { settings: entry.options }]
+      return [
+        id,
+        { settings: entry.options },
+      ]
     }))
     delete result.provider
   }
   if (value.small_model !== undefined) {
     if (typeof value.small_model !== 'string')
-      throw new Error('The OpenCode title model must contain a string.')
-    result.agents = { ...(record(value.agents) ? value.agents : {}), title: { model: value.small_model } }
+      throw new TypeError('The OpenCode title model must contain a string.')
+    result.agents = {
+      ...(record(value.agents)
+        ? value.agents
+        : {}),
+      title: { model: value.small_model },
+    }
     delete result.small_model
   }
   if (value.mcp !== undefined) {
     if (!record(value.mcp))
       throw new Error('The OpenCode MCP configuration must contain an object.')
     if (!('servers' in value.mcp)) {
-      result.mcp = { servers: Object.fromEntries(Object.entries(value.mcp).map(([id, entry]) => {
-        if (!record(entry) || (entry.type !== 'local' && entry.type !== 'remote'))
-          throw new Error('The OpenCode MCP server requires its type.')
-        const server = { ...entry }
-        if (entry.enabled !== undefined) {
-          server.disabled = !entry.enabled
-          delete server.enabled
-        }
-        if (typeof entry.timeout === 'number')
-          server.timeout = { catalog: entry.timeout, execution: entry.timeout }
-        return [id, server]
-      })) }
+      result.mcp = {
+        servers: Object.fromEntries(Object.entries(value.mcp).map(([id, entry]) => {
+          if (!record(entry) || (entry.type !== 'local' && entry.type !== 'remote'))
+            throw new Error('The OpenCode MCP server requires its type.')
+          const server = { ...entry }
+          if (entry.enabled !== undefined) {
+            server.disabled = !entry.enabled
+            delete server.enabled
+          }
+          if (typeof entry.timeout === 'number')
+            server.timeout = { catalog: entry.timeout, execution: entry.timeout }
+          return [id, server]
+        })),
+      }
     }
   }
   return result
@@ -53,7 +63,9 @@ export function migrateOpencodeConfiguration(value: unknown): Record<string, unk
 
 async function main() {
   const workerOnly = process.argv[2] === '--worker'
-  const home = resolve(workerOnly ? process.env.HOME! : process.argv[2] ?? process.env.HOME!)
+  const home = resolve(workerOnly
+    ? process.env.HOME!
+    : process.argv[2] ?? process.env.HOME!)
   const root = dirname(dirname(fileURLToPath(import.meta.url)))
   const configuration = join(home, '.config/opencode')
   if (workerOnly) {
@@ -71,13 +83,19 @@ async function main() {
     const providers: Record<string, unknown> = {}
     for (const id of ['zai-coding-plan', 'opencode-go']) {
       const entry = configured.providers[id]
-      if (record(entry) && record(entry.settings) && typeof entry.settings.apiKey === 'string')
-        providers[id] = { settings: { apiKey: entry.settings.apiKey } }
+      if (record(entry) && record(entry.settings) && typeof entry.settings.apiKey === 'string') {
+        providers[id] = {
+          settings: { apiKey: entry.settings.apiKey },
+        }
+      }
     }
     await mkdir(join(worker, '.config/opencode/plugins'), { recursive: true, mode: 0o700 })
     await copyFile(join(root, 'harlan-agent-kit/plugins/opencode/harlan-hooks.ts'), join(worker, '.config/opencode/plugins/harlan-hooks.ts'))
     const workerConfiguration = join(worker, '.config/opencode/opencode.json')
-    await writeFile(workerConfiguration, JSON.stringify({ providers, plugins: ['./plugins/harlan-hooks.ts'] }), { mode: 0o600 })
+    await writeFile(workerConfiguration, JSON.stringify({
+      providers,
+      plugins: ['./plugins/harlan-hooks.ts'],
+    }), { mode: 0o600 })
     await chmod(workerConfiguration, 0o600)
     process.stdout.write('OpenCode V2 worker configuration refreshed.\n')
     return
@@ -96,8 +114,14 @@ async function main() {
   const primary = staged[0]!
   const parsed = JSON.parse(primary.contents) as { providers?: Record<string, unknown> }
   const go = auth['opencode-go']
-  if (go?.type === 'api' && typeof go.key === 'string')
-    parsed.providers = { ...parsed.providers, 'opencode-go': { settings: { apiKey: go.key } } }
+  if (go?.type === 'api' && typeof go.key === 'string') {
+    parsed.providers = {
+      ...parsed.providers,
+      'opencode-go': {
+        settings: { apiKey: go.key },
+      },
+    }
+  }
   primary.contents = `${JSON.stringify(parsed, null, 2)}\n`
   const plugins = join(configuration, 'plugins')
   for (const name of ['harlan-hooks.ts', 'worktrunk.ts']) {
@@ -105,11 +129,15 @@ async function main() {
     await copyFile(join(root, 'harlan-agent-kit/plugins/opencode', name), join(plugins, name))
   }
   const configured = JSON.parse(primary.contents) as Record<string, unknown>
-  configured.plugins = [...new Set([
-    ...(Array.isArray(configured.plugins) ? configured.plugins : []),
-    join(plugins, 'harlan-hooks.ts'),
-    join(plugins, 'worktrunk.ts'),
-  ])]
+  configured.plugins = [
+    ...new Set([
+      ...(Array.isArray(configured.plugins)
+        ? configured.plugins
+        : []),
+      join(plugins, 'harlan-hooks.ts'),
+      join(plugins, 'worktrunk.ts'),
+    ]),
+  ]
   primary.contents = `${JSON.stringify(configured, null, 2)}\n`
   for (const entry of staged) {
     await writeFile(entry.path, entry.contents, { mode: 0o600 })

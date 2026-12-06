@@ -41,11 +41,19 @@ export interface ReservationObservation {
 
 export function unavailableReservationObservation(at: Date): ReservationObservation {
   const unknown = { verdict: 'Unknown', reason: 'The Service could not verify the release pipeline.' } as const
-  return { mode: 'Observation', observedAt: at.toISOString(), mainSha: null, beforeMerge: unknown, afterMerge: unknown }
+  return {
+    mode: 'Observation',
+    observedAt: at.toISOString(),
+    mainSha: null,
+    beforeMerge: unknown,
+    afterMerge: unknown,
+  }
 }
 
 function newest<T>(items: T[], id: (item: T) => number): T | undefined {
-  return items.reduce<T | undefined>((latest, item) => latest === undefined || id(item) > id(latest) ? item : latest, undefined)
+  return items.reduce<T | undefined>((latest, item) => latest === undefined || id(item) > id(latest)
+    ? item
+    : latest, undefined)
 }
 
 function matchesRevision(sha: string, served: string | null): boolean {
@@ -61,7 +69,9 @@ function followsCode(deploy: ReservationEvidence['deploys'][number], codeRun: Re
 }
 
 function runFinding(run: ReservationRun | undefined, reason: string): ReservationFinding | undefined {
-  return run === undefined ? undefined : { reason, url: run.url }
+  return run === undefined
+    ? undefined
+    : { reason, url: run.url }
 }
 
 export function observeMergeReservation(evidence: ReservationEvidence, at: Date): ReservationObservation {
@@ -141,5 +151,11 @@ export function observeMergeReservation(evidence: ReservationEvidence, at: Date)
   else {
     afterMerge = { verdict: 'Unknown', reason: 'Delivery evidence for this main commit is missing.' }
   }
-  return { mode: 'Observation', observedAt: at.toISOString(), mainSha, beforeMerge, afterMerge }
+  return {
+    mode: 'Observation',
+    observedAt: at.toISOString(),
+    mainSha,
+    beforeMerge,
+    afterMerge,
+  }
 }

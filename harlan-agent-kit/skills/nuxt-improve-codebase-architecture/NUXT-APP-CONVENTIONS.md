@@ -92,15 +92,25 @@ export function usePost(id: MaybeRef<string>) {
   return useAsyncData(
     () => `post:${unref(id)}`,
     () => $fetch<Post>(`/api/posts/${unref(id)}`),
-    { watch: [() => unref(id)] },
+    {
+      watch: [
+        () => unref(id)
+      ]
+    },
   )
 }
 
 export function usePostList(params?: MaybeRef<{ tag?: string }>) {
   return useAsyncData(
     () => `posts:${JSON.stringify(unref(params) ?? {})}`,
-    () => $fetch<Post[]>('/api/posts', { query: unref(params) }),
-    { watch: [() => JSON.stringify(unref(params) ?? {})] },
+    () => $fetch<Post[]>('/api/posts', {
+      query: unref(params)
+    }),
+    {
+      watch: [
+        () => JSON.stringify(unref(params) ?? {})
+      ]
+    },
   )
 }
 ```

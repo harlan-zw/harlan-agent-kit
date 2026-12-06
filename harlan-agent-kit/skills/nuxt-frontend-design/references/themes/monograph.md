@@ -143,9 +143,21 @@ Academic publishing. A natural history museum specimen label, a herbarium sheet,
 export default defineNuxtConfig({
   fonts: {
     families: [
-      { name: 'Source Serif 4', provider: 'google', weights: [400, 600] },
-      { name: 'Source Sans 3', provider: 'google', weights: [400, 600] },
-      { name: 'Source Code Pro', provider: 'google', weights: [400, 500] },
+      {
+        name: 'Source Serif 4',
+        provider: 'google',
+        weights: [400, 600]
+      },
+      {
+        name: 'Source Sans 3',
+        provider: 'google',
+        weights: [400, 600]
+      },
+      {
+        name: 'Source Code Pro',
+        provider: 'google',
+        weights: [400, 500]
+      },
     ],
   },
   colorMode: { preference: 'system', fallback: 'light', classSuffix: '' },

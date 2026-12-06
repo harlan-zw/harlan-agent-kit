@@ -13,9 +13,19 @@ export interface AgentCliOptions {
 
 export function planAgentCli(options: AgentCliOptions): { file: string, args: string[], cwd?: string } {
   if (basename(options.executable) === 'hw') {
-    return { file: options.runtime, args: ['--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', join(options.home, '.local/share/harlan-agent-kit/hogwild/scripts/hw.ts'), ...options.args] }
+    return {
+      file: options.runtime,
+      args: [
+        '--experimental-strip-types',
+        '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+        join(options.home, '.local/share/harlan-agent-kit/hogwild/scripts/hw.ts'),
+        ...options.args,
+      ],
+    }
   }
-  const args = options.args.length === 0 ? ['--help'] : [...options.args]
+  const args = options.args.length === 0
+    ? ['--help']
+    : [...options.args]
   const pathOptions = ['--config', '-c', '--password-file']
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!
@@ -37,5 +47,14 @@ export function planAgentCli(options: AgentCliOptions): { file: string, args: st
         args.push('--url', options.url)
     }
   }
-  return { file: options.runtime, args: ['--experimental-strip-types', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', join(options.checkout, 'packages/harlan-github-agent/src/cli.ts'), ...args], cwd: options.checkout }
+  return {
+    file: options.runtime,
+    args: [
+      '--experimental-strip-types',
+      '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
+      join(options.checkout, 'packages/harlan-github-agent/src/cli.ts'),
+      ...args,
+    ],
+    cwd: options.checkout,
+  }
 }

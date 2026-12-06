@@ -94,7 +94,9 @@ export function projectPoints(
         : padX + (i / (vals.length - 1)) * chartW
       return {
         x,
-        y: frame.inverted === true ? padY + t * chartH : padY + chartH - t * chartH,
+        y: frame.inverted === true
+          ? padY + t * chartH
+          : padY + chartH - t * chartH,
       }
     }),
   }

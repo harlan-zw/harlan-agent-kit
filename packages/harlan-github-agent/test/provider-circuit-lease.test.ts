@@ -15,12 +15,30 @@ function fixture(provider: AgentProvider) {
   const store = openJournalStore(':memory:')
   stores.push(store)
   const key = { provider: provider.name, credential: 'fixture', model: 'fixture/model' }
-  for (const at of ['2026-10-18T00:00:00.000Z', '2026-10-18T00:00:01.000Z', '2026-10-18T00:00:02.000Z'])
-    store.recordProviderFailure({ ...key, failureClass: 'authentication', detail: 'Fixture unauthorized', at })
+  for (const at of ['2026-10-18T00:00:00.000Z', '2026-10-18T00:00:01.000Z', '2026-10-18T00:00:02.000Z']) {
+    store.recordProviderFailure({
+      ...key,
+      failureClass: 'authentication',
+      detail: 'Fixture unauthorized',
+      at,
+    })
+  }
   vi.setSystemTime(new Date('2026-10-18T00:05:02.000Z'))
-  const protectedProvider = createCircuitProtectedProvider({ credential: key.credential, now: () => new Date(), store, provider })
+  const protectedProvider = createCircuitProtectedProvider({
+    credential: key.credential,
+    now: () => new Date(),
+    store,
+    provider,
+  })
   const controller = new AbortController()
-  const request = { model: key.model, outputSchema: {}, prompt: '', sessionId: null, signal: controller.signal, workspace: '/fixture' }
+  const request = {
+    model: key.model,
+    outputSchema: {},
+    prompt: '',
+    sessionId: null,
+    signal: controller.signal,
+    workspace: '/fixture',
+  }
   const start = (taskId: string) => protectedProvider.runTurn({ ...request, taskId })[Symbol.asyncIterator]()
   return { store, key, controller, start }
 }
@@ -37,7 +55,9 @@ it.each(['quiet', 'yielded'] as const)('retains a %s canary beyond its original 
   })
   const first = start('first')
   await first.next()
-  const pending = mode === 'quiet' ? first.next() : null
+  const pending = mode === 'quiet'
+    ? first.next()
+    : null
   const second = start('second')
   try {
     await vi.advanceTimersByTimeAsync(121_000)
@@ -76,12 +96,17 @@ it.each(['lost', 'store-error'] as const)('stops a quiet turn after renewal %s w
   const first = start('first')
   await first.next()
   const pending = first.next()
-  const rejected = expect(pending).rejects.toThrow(failure === 'store-error' ? error : 'reservation was lost')
+  const rejected = expect(pending).rejects.toThrow(failure === 'store-error'
+    ? error
+    : 'reservation was lost')
   await vi.advanceTimersByTimeAsync(40_000)
   await rejected
   expect(providerSignal?.aborted).toBe(true)
   expect(vi.getTimerCount()).toBe(0)
-  expect(store.listProviderCircuits()[0]).toMatchObject({ failures: 3, state: { _tag: 'Open' } })
+  expect(store.listProviderCircuits()[0]).toMatchObject({
+    failures: 3,
+    state: { _tag: 'Open' },
+  })
 })
 
 it('stops renewal when an iterator closes while waiting for provider output', async () => {
@@ -105,7 +130,10 @@ it('stops renewal when an iterator closes while waiting for provider output', as
     expect(vi.getTimerCount()).toBe(0)
     await pending
     await closed
-    expect(store.listProviderCircuits()[0]).toMatchObject({ failures: 3, state: { _tag: 'Open' } })
+    expect(store.listProviderCircuits()[0]).toMatchObject({
+      failures: 3,
+      state: { _tag: 'Open' },
+    })
   }
   finally {
     controller.abort()
@@ -114,14 +142,26 @@ it('stops renewal when an iterator closes while waiting for provider output', as
   }
 })
 
-it.each(['return', 'abort', 'failure', 'throw', 'host-failure'] as const)('stops renewal after %s without claiming success', async (ending) => {
+it.each([
+  'return',
+  'abort',
+  'failure',
+  'throw',
+  'host-failure',
+] as const)('stops renewal after %s without claiming success', async (ending) => {
   const { store, key, controller, start } = fixture({
     name: 'codex',
     async* runTurn(): AsyncGenerator<AgentEvent> {
       yield { _tag: 'SessionStarted', sessionId: 'fixture' }
       if (ending === 'throw')
         throw new Error('Fixture network failure')
-      yield { _tag: 'Failed', reason: 'Fixture network failure', ...(ending === 'host-failure' ? { cause: 'host-cancelled' as const } : {}) }
+      yield {
+        _tag: 'Failed',
+        reason: 'Fixture network failure',
+        ...(ending === 'host-failure'
+          ? { cause: 'host-cancelled' as const }
+          : {}),
+      }
     },
   })
   const first = start('first')
@@ -136,6 +176,11 @@ it.each(['return', 'abort', 'failure', 'throw', 'host-failure'] as const)('stops
   await first.return?.()
   await vi.advanceTimersByTimeAsync(121_000)
   expect(store.listProviderCircuits()[0]?.state._tag).toBe('Open')
-  const later = store.reserveProviderStart({ ...key, workerId: 'later', at: new Date(Date.now() + 300_000).toISOString(), leaseMilliseconds: 120_000 })
+  const later = store.reserveProviderStart({
+    ...key,
+    workerId: 'later',
+    at: new Date(Date.now() + 300_000).toISOString(),
+    leaseMilliseconds: 120_000,
+  })
   expect(later._tag).toBe('Allowed')
 })

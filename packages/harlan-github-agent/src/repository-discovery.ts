@@ -42,7 +42,15 @@ export interface GitHubAppRepositoryDiscoveryOptions {
 
 function runGit(checkout: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], { encoding: 'utf8' }, (error, stdout) => {
+    execFile('git', [
+      '-c',
+      'credential.helper=',
+      '-c',
+      'core.hooksPath=/dev/null',
+      '-C',
+      checkout,
+      ...args,
+    ], { encoding: 'utf8' }, (error, stdout) => {
       if (error !== null) {
         reject(error)
         return
@@ -77,7 +85,9 @@ export async function discoverLocalCheckouts(roots: string[]): Promise<LocalChec
       return undefined
     })))
 
-  return checkouts.flatMap(checkout => checkout === undefined ? [] : [checkout])
+  return checkouts.flatMap(checkout => checkout === undefined
+    ? []
+    : [checkout])
 }
 
 export async function discoverGitHubAppRepositories(options: GitHubAppRepositoryDiscoveryOptions): Promise<InstalledRepository[]> {
@@ -126,9 +136,15 @@ function inheritedRelease(repository: InstalledRepository, checkout: string, def
       return undefined
     }
     const workflow: unknown = parse(readFileSync(join(checkout, '.github', 'workflows', defaults.policy.workflow), 'utf8'))
-    const triggers = typeof workflow === 'object' && workflow !== null && 'on' in workflow ? workflow.on : null
-    const push = typeof triggers === 'object' && triggers !== null && 'push' in triggers ? triggers.push : null
-    const tags = typeof push === 'object' && push !== null && 'tags' in push ? push.tags : null
+    const triggers = typeof workflow === 'object' && workflow !== null && 'on' in workflow
+      ? workflow.on
+      : null
+    const push = typeof triggers === 'object' && triggers !== null && 'push' in triggers
+      ? triggers.push
+      : null
+    const tags = typeof push === 'object' && push !== null && 'tags' in push
+      ? push.tags
+      : null
     if (!Array.isArray(tags) || !tags.some(pattern => pattern === `${defaults.policy.tagPrefix}*` || pattern === '*' || pattern === '**'))
       return undefined
     return defaults.policy
@@ -144,7 +160,9 @@ function inheritedRelease(repository: InstalledRepository, checkout: string, def
 }
 
 function defaultMapping(repository: InstalledRepository, checkout: string, releaseDefaults?: PackageReleaseDefaults): RepositoryMapping {
-  const ownership = repository.owner.type === 'User' ? 'owned' : 'maintained'
+  const ownership = repository.owner.type === 'User'
+    ? 'owned'
+    : 'maintained'
   const release = inheritedRelease(repository, checkout, releaseDefaults)
   return {
     github: repository.github,
@@ -152,10 +170,22 @@ function defaultMapping(repository: InstalledRepository, checkout: string, relea
     enabled: !repository.archived,
     authentication: repository.authentication,
     ownership,
-    ...(release === undefined ? {} : { release }),
+    ...(release === undefined
+      ? {}
+      : { release }),
     defaultBranch: repository.defaultBranch,
     writablePullRequestAuthors: ['harlan-zw', AGENT_ACTOR_LOGIN],
-    writablePullRequestHeadPrefixes: ['fix/', 'feat/', 'chore/', 'docs/', 'refactor/', 'perf/', 'test/', 'ci/', 'terminal/'],
+    writablePullRequestHeadPrefixes: [
+      'fix/',
+      'feat/',
+      'chore/',
+      'docs/',
+      'refactor/',
+      'perf/',
+      'test/',
+      'ci/',
+      'terminal/',
+    ],
     issueWork: ownership === 'owned',
     maxOpenPullRequests: null,
     pullRequestReview: true,
@@ -190,7 +220,9 @@ export function isAllowedRepository(github: string, allowedOwners: readonly stri
   const owner = full.split('/')[0]
   return allowedOwners.some((entry) => {
     const allowed = entry.trim().toLowerCase()
-    return allowed.includes('/') ? allowed === full : allowed === owner
+    return allowed.includes('/')
+      ? allowed === full
+      : allowed === owner
   })
 }
 
@@ -229,7 +261,12 @@ export async function discoverUserRepositories(options: UserRepositoryDiscoveryO
   const installed = new Set(options.installed.map(repository => repository.github.toLowerCase()))
   const candidates = options.checkouts.filter(checkout =>
     isAllowedRepository(checkout.github, options.allowedOwners) && !installed.has(checkout.github.toLowerCase()))
-  const unique = [...new Map(candidates.map(checkout => [checkout.github.toLowerCase(), checkout])).values()]
+  const unique = [
+    ...new Map(candidates.map(checkout => [
+      checkout.github.toLowerCase(),
+      checkout,
+    ])).values(),
+  ]
   const reads = await Promise.all(unique.map(checkout => options.readRepository(checkout.github)
     .then((repository): UserRepositoryRead => {
       if (repository === undefined)
@@ -237,19 +274,32 @@ export async function discoverUserRepositories(options: UserRepositoryDiscoveryO
       // GitHub answers a renamed repository with its current name. A checkout that
       // still points at the old name says nothing about the repository behind it,
       // so it maps nothing, and the operator is told to update its origin.
-      if (repository.github.toLowerCase() !== checkout.github.toLowerCase())
-        return { _tag: 'Renamed', renamed: { checkout: checkout.checkout, origin: checkout.github, current: repository.github } }
+      if (repository.github.toLowerCase() !== checkout.github.toLowerCase()) {
+        return {
+          _tag: 'Renamed',
+          renamed: { checkout: checkout.checkout, origin: checkout.github, current: repository.github },
+        }
+      }
       if (installed.has(repository.github.toLowerCase()) || repository.archived || repository.fork)
         return { _tag: 'Excluded' }
-      return { _tag: 'Found', repository: { ...repository, authentication: 'user' } }
+      return {
+        _tag: 'Found',
+        repository: { ...repository, authentication: 'user' },
+      }
     })
     // A failed read is not swallowed: it marks the repository unresolved, so
     // nothing downstream reads its absence as a removal.
     .catch((): UserRepositoryRead => ({ _tag: 'Unresolved', github: checkout.github }))))
   return {
-    repositories: reads.flatMap(read => read._tag === 'Found' ? [read.repository] : []),
-    unresolved: reads.flatMap(read => read._tag === 'Unresolved' ? [read.github] : []),
-    renamed: reads.flatMap(read => read._tag === 'Renamed' ? [read.renamed] : []),
+    repositories: reads.flatMap(read => read._tag === 'Found'
+      ? [read.repository]
+      : []),
+    unresolved: reads.flatMap(read => read._tag === 'Unresolved'
+      ? [read.github]
+      : []),
+    renamed: reads.flatMap(read => read._tag === 'Renamed'
+      ? [read.renamed]
+      : []),
   }
 }
 
@@ -281,8 +331,14 @@ export function buildRepositoryMappings(
   allowedOwners: string[],
   releaseDefaults?: PackageReleaseDefaults,
 ): RepositoryMapping[] {
-  const checkoutByRepository = new Map(checkouts.map(checkout => [checkout.github.toLowerCase(), checkout.checkout]))
-  const overrideByRepository = new Map(overrides.map(mapping => [mapping.github.toLowerCase(), mapping]))
+  const checkoutByRepository = new Map(checkouts.map(checkout => [
+    checkout.github.toLowerCase(),
+    checkout.checkout,
+  ]))
+  const overrideByRepository = new Map(overrides.map(mapping => [
+    mapping.github.toLowerCase(),
+    mapping,
+  ]))
 
   return repositories.flatMap((repository) => {
     if (repository.fork)
@@ -294,16 +350,20 @@ export function buildRepositoryMappings(
       return []
     const defaults = defaultMapping(repository, checkout, releaseDefaults)
     const override = overrideByRepository.get(repository.github.toLowerCase())
-    return [{
-      ...defaults,
-      ...override,
-      github: repository.github,
-      checkout,
-      // Discover App access unless the owner selects a dedicated automation account.
-      // Configuration alone cannot establish an App installation.
-      authentication: override?.githubAccount === undefined ? repository.authentication : 'user',
-      defaultBranch: repository.defaultBranch,
-      enabled: !repository.archived && (override?.enabled ?? true),
-    }]
+    return [
+      {
+        ...defaults,
+        ...override,
+        github: repository.github,
+        checkout,
+        // Discover App access unless the owner selects a dedicated automation account.
+        // Configuration alone cannot establish an App installation.
+        authentication: override?.githubAccount === undefined
+          ? repository.authentication
+          : 'user',
+        defaultBranch: repository.defaultBranch,
+        enabled: !repository.archived && (override?.enabled ?? true),
+      },
+    ]
   }).sort((left, right) => left.github.localeCompare(right.github))
 }

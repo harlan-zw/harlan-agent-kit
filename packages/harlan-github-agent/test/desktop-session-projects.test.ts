@@ -29,8 +29,18 @@ it('discovers immediate repositories and excludes worktrees and symlinks', async
   await writeFile(join(home, 'pkg', 'app.task', '.git'), 'gitdir: ../app/.git/worktrees/task')
   await symlink(repo, join(home, 'sites', 'alias'))
   await mkdir(join(home, 'pkg', 'nested'))
-  await exec('git', ['init', join(home, 'pkg', 'nested', 'hidden')])
-  expect(await discoverDesktopSessionProjects(home)).toEqual([{ id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' }])
+  await exec('git', [
+    'init',
+    join(home, 'pkg', 'nested', 'hidden'),
+  ])
+  expect(await discoverDesktopSessionProjects(home)).toEqual([
+    {
+      id: 'pkg/app',
+      name: 'app',
+      path: repo,
+      kind: 'pkg',
+    },
+  ])
 })
 it('rejects traversal and symlink escapes when resolving a selected project', async () => {
   const home = await fixture()
@@ -48,7 +58,14 @@ it('skips malformed Git directories without hiding valid projects', async () => 
   await writeFile(join(corrupt, '.git', 'config'), 'invalid configuration\n')
   const diagnostic = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    expect(await discoverDesktopSessionProjects(home)).toEqual([{ id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' }])
+    expect(await discoverDesktopSessionProjects(home)).toEqual([
+      {
+        id: 'pkg/app',
+        name: 'app',
+        path: repo,
+        kind: 'pkg',
+      },
+    ])
     expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining('sites/broken'))
     expect(diagnostic).toHaveBeenCalledWith(expect.stringContaining('sites/corrupt'))
     await expect(resolveDesktopSessionProject(home, 'sites/broken')).rejects.toThrow('Git control checkout')
@@ -58,7 +75,10 @@ it('skips malformed Git directories without hiding valid projects', async () => 
 })
 it('propagates infrastructure failures during project discovery', async () => {
   const home = await fixture()
-  await exec('git', ['init', join(home, 'pkg', 'app')])
+  await exec('git', [
+    'init',
+    join(home, 'pkg', 'app'),
+  ])
   vi.stubEnv('PATH', '')
   try {
     await expect(discoverDesktopSessionProjects(home)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -69,7 +89,13 @@ it('preserves session edits across turns and rejects a substituted Worktree', as
   const home = await fixture()
   const repo = join(home, 'pkg', 'app')
   await exec('git', ['init', '-b', 'main', repo])
-  const git = (args: string[]) => exec('git', ['-c', 'core.hooksPath=/dev/null', '-C', repo, ...args])
+  const git = (args: string[]) => exec('git', [
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    repo,
+    ...args,
+  ])
   await git(['config', 'user.name', 'Agent test'])
   await git(['config', 'user.email', 'agent@example.invalid'])
   await writeFile(join(repo, 'file.txt'), 'original')
@@ -99,7 +125,12 @@ it('preserves session edits across turns and rejects a substituted Worktree', as
     sessionId: id,
     turnId: id,
     leaseToken: 'test',
-    project: { id: 'pkg/app', name: 'app', path: repo, kind: 'pkg' },
+    project: {
+      id: 'pkg/app',
+      name: 'app',
+      path: repo,
+      kind: 'pkg',
+    },
     provider: 'codex',
     model: 'test',
     reasoningEffort: 'high',
@@ -111,7 +142,10 @@ it('preserves session edits across turns and rejects a substituted Worktree', as
     turn,
     home,
     signal,
-    provider: { name: 'codex', async* runTurn() { yield { _tag: 'Message', text: 'Partial response' } } },
+    provider: {
+      name: 'codex',
+      async* runTurn() { yield { _tag: 'Message', text: 'Partial response' } },
+    },
     prepared: async () => {},
     emit: async () => {},
   })).rejects.toThrow('complete')
@@ -119,17 +153,20 @@ it('preserves session edits across turns and rejects a substituted Worktree', as
     turn,
     home,
     signal,
-    provider: { name: 'codex', async* runTurn(request) {
-      expect(request.sessionId).toBe('saved-native-session')
-      expect(request.workspace).toBe(workspace)
-      expect(request.outputSchema).toBeUndefined()
-      expect(request.prompt).toContain(`Claim owner: ${id}`)
-      expect(request.prompt).toContain(`Workspace: ${workspace}`)
-      expect(request.prompt).toMatch(/User request:\nContinue$/)
-      yield { _tag: 'SessionStarted', sessionId: 'saved-native-session' }
-      yield { _tag: 'Message', text: 'Done. {This is plain text.}' }
-      yield { _tag: 'TurnCompleted' }
-    } },
+    provider: {
+      name: 'codex',
+      async* runTurn(request) {
+        expect(request.sessionId).toBe('saved-native-session')
+        expect(request.workspace).toBe(workspace)
+        expect(request.outputSchema).toBeUndefined()
+        expect(request.prompt).toContain(`Claim owner: ${id}`)
+        expect(request.prompt).toContain(`Workspace: ${workspace}`)
+        expect(request.prompt).toMatch(/User request:\nContinue$/)
+        yield { _tag: 'SessionStarted', sessionId: 'saved-native-session' }
+        yield { _tag: 'Message', text: 'Done. {This is plain text.}' }
+        yield { _tag: 'TurnCompleted' }
+      },
+    },
     prepared: async () => {},
     emit: async (event) => { events.push(event) },
   })

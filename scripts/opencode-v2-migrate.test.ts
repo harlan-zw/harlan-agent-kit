@@ -14,7 +14,13 @@ it.each(['host', 'worker'])('keeps migrated %s credentials private even when the
   try {
     const configuration = join(home, '.config/opencode')
     await mkdir(configuration, { recursive: true })
-    await writeFile(join(configuration, 'opencode.json'), JSON.stringify({ providers: { 'zai-coding-plan': { settings: { apiKey: 'fixture-key' } } } }))
+    await writeFile(join(configuration, 'opencode.json'), JSON.stringify({
+      providers: {
+        'zai-coding-plan': {
+          settings: { apiKey: 'fixture-key' },
+        },
+      },
+    }))
     const worker = join(home, 'worker')
     if (target === 'worker') {
       await mkdir(join(home, '.config/harlan-github-agent'), { recursive: true })
@@ -32,9 +38,19 @@ it.each(['host', 'worker'])('keeps migrated %s credentials private even when the
       await mkdir(join(home, '.codex'))
       await writeFile(join(home, '.codex/AGENTS.md'), 'Fixture instructions.')
     }
-    const path = join(target === 'host' ? home : worker, '.config/opencode/opencode.json')
+    const path = join(target === 'host'
+      ? home
+      : worker, '.config/opencode/opencode.json')
     await chmod(path, 0o664)
-    await execute(process.execPath, ['--experimental-strip-types', script, ...(target === 'host' ? [home] : ['--worker'])], { env: { ...process.env, HOME: home } })
+    await execute(process.execPath, [
+      '--experimental-strip-types',
+      script,
+      ...(target === 'host'
+        ? [home]
+        : ['--worker']),
+    ], {
+      env: { ...process.env, HOME: home },
+    })
     expect((await stat(path)).mode & 0o777).toBe(0o600)
   }
   finally {

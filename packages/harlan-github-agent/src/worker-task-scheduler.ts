@@ -89,7 +89,9 @@ export function createWorkerTaskScheduler<Task extends LeasedWork, Success exten
         .catch((error: unknown) => {
           if (!executionController.signal.aborted)
             options.onError(error)
-          return err(error instanceof Error ? error.message : 'The agent failed unexpectedly.')
+          return err(error instanceof Error
+            ? error.message
+            : 'The agent failed unexpectedly.')
         })
         .finally(() => clearInterval(heartbeat))
       if (executionController.signal.aborted)
@@ -102,9 +104,13 @@ export function createWorkerTaskScheduler<Task extends LeasedWork, Success exten
           workerId: options.workerId,
           fence: task.state.fence,
           at: options.now().toISOString(),
-        })).then(completed => completed ? ok(undefined) : err('The Task lease changed before completion.')).catch((error: unknown) => {
+        })).then(completed => completed
+          ? ok(undefined)
+          : err('The Task lease changed before completion.')).catch((error: unknown) => {
           options.onError(error)
-          return err(error instanceof Error ? error.message : 'Task completion failed unexpectedly.')
+          return err(error instanceof Error
+            ? error.message
+            : 'Task completion failed unexpectedly.')
         })
         if (completion._tag === 'Ok')
           return

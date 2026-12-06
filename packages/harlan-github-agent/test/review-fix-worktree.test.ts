@@ -16,9 +16,22 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+    },
   }).trim()
 }
 
@@ -27,10 +40,38 @@ function signingProfile(directory: string): { allowedSigners: string, config: st
   const key = join(directory, 'signing-key')
   const config = join(directory, 'gitconfig')
   const allowedSigners = join(directory, 'allowed-signers')
-  execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'harlan@harlanzw.com', '-f', key])
-  execFileSync('git', ['config', '--file', config, 'user.signingkey', key])
-  execFileSync('git', ['config', '--file', config, 'commit.gpgsign', 'true'])
-  execFileSync('git', ['config', '--file', config, 'gpg.format', 'ssh'])
+  execFileSync('ssh-keygen', [
+    '-q',
+    '-t',
+    'ed25519',
+    '-N',
+    '',
+    '-C',
+    'harlan@harlanzw.com',
+    '-f',
+    key,
+  ])
+  execFileSync('git', [
+    'config',
+    '--file',
+    config,
+    'user.signingkey',
+    key,
+  ])
+  execFileSync('git', [
+    'config',
+    '--file',
+    config,
+    'commit.gpgsign',
+    'true',
+  ])
+  execFileSync('git', [
+    'config',
+    '--file',
+    config,
+    'gpg.format',
+    'ssh',
+  ])
   writeFileSync(allowedSigners, `harlan@harlanzw.com ${readFileSync(`${key}.pub`, 'utf8')}`)
   return { allowedSigners, config }
 }
@@ -68,16 +109,37 @@ function fixture(): { remote: string, root: string, task: ClaimedReviewFixTask }
       pullRequestNumber: 1,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
-      pullRequest: pullRequestItem({ number: 1, baseSha, headSha, headRef: 'fix/review', mergeState: 'clean' }),
+      pullRequest: pullRequestItem({
+        number: 1,
+        baseSha,
+        headSha,
+        headRef: 'fix/review',
+        mergeState: 'clean',
+      }),
       rounds: { number: 1, limit: 3, prior: [] },
     },
   }
 }
 
 describe('review fix worktree', () => {
-  it.each(['Reuse', 'Port', 'wrong-ref', 'merge', 'empty', 'conflict', 'checks-fail', 'patch-change', 'evidence-missing'])('checks a retained Repair on the current base: %s', async (mode) => {
+  it.each([
+    'Reuse',
+    'Port',
+    'wrong-ref',
+    'merge',
+    'empty',
+    'conflict',
+    'checks-fail',
+    'patch-change',
+    'evidence-missing',
+  ])('checks a retained Repair on the current base: %s', async (mode) => {
     const { remote, root, task } = fixture()
     const checkout = task.repositoryMapping.checkout
     git(checkout, 'checkout', 'main')
@@ -88,7 +150,20 @@ describe('review fix worktree', () => {
     git(checkout, 'commit', '-m', 'prepare checks')
     const parentSha = git(checkout, 'rev-parse', 'HEAD')
     task.id = `logged-finding:${'a'.repeat(64)}`
-    task.pickup = { _tag: 'LoggedFinding', finding: { _tag: 'Logged', impact: 40, summary: 'Keep input', details: { fingerprint: 'f'.repeat(64), identity: 'parser', proof: 'Loses input', location: { path: 'file.ts', line: 1 } } } }
+    task.pickup = {
+      _tag: 'LoggedFinding',
+      finding: {
+        _tag: 'Logged',
+        impact: 40,
+        summary: 'Keep input',
+        details: {
+          fingerprint: 'f'.repeat(64),
+          identity: 'parser',
+          proof: 'Loses input',
+          location: { path: 'file.ts', line: 1 },
+        },
+      },
+    }
     task.pullRequest = { ...task.pullRequest, state: 'closed', mergedAt: '2026-10-06' }
     const branch = agentWorktreeBranch('fix-1-ffffffffffff', { taskId: task.id, fence: 1 })
     git(checkout, 'checkout', '-b', branch)
@@ -113,23 +188,53 @@ describe('review fix worktree', () => {
     }
     const expectedBase = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main')
-    const target: RepairRecoveryTarget = { stateTag: 'Failed', task, fence: 1, proof: { _tag: 'RepairRecovery', commitSha, originalFence: 1, originalFailure: 'saved pin' }, report: { summary: 'Keep input', checks: ['prior checks'] } }
+    const target: RepairRecoveryTarget = {
+      stateTag: 'Failed',
+      task,
+      fence: 1,
+      proof: {
+        _tag: 'RepairRecovery',
+        commitSha,
+        originalFence: 1,
+        originalFailure: 'saved pin',
+      },
+      report: {
+        summary: 'Keep input',
+        checks: ['prior checks'],
+      },
+    }
     if (mode === 'wrong-ref')
       git(checkout, 'branch', '-f', branch, parentSha)
     task.state = { ...task.state, fence: 2 }
     let red = 0
     let green = 0
-    const manager = createRepairRecoveryWorktreeManager({ root, remoteUrl: () => remote, gitIdentity: { name: 'Test Author', email: 'author@example.com' }, tokens: { getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined }, confirmRegression: async (path) => {
-      red += 1
-      expect(readFileSync(join(path, 'file.ts'), 'utf8')).toContain('value = 1')
-      return mode === 'evidence-missing' ? err('No current assertion failure.') : ok(undefined)
-    }, runChecks: async (path) => {
-      green += 1
-      expect(readFileSync(join(path, 'file.ts'), 'utf8')).toContain('value = 3')
-      if (mode === 'patch-change')
-        writeFileSync(join(path, 'other.ts'), 'unexpected check output\n')
-      return mode === 'checks-fail' ? err('Fresh checks failed.') : ok(['check passed'])
-    }, runCommand: async () => ({ exitCode: 0 }), recordChecks: () => true })
+    const manager = createRepairRecoveryWorktreeManager({
+      root,
+      remoteUrl: () => remote,
+      gitIdentity: { name: 'Test Author', email: 'author@example.com' },
+      tokens: {
+        getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }),
+        invalidate: () => undefined,
+      },
+      confirmRegression: async (path) => {
+        red += 1
+        expect(readFileSync(join(path, 'file.ts'), 'utf8')).toContain('value = 1')
+        return mode === 'evidence-missing'
+          ? err('No current assertion failure.')
+          : ok(undefined)
+      },
+      runChecks: async (path) => {
+        green += 1
+        expect(readFileSync(join(path, 'file.ts'), 'utf8')).toContain('value = 3')
+        if (mode === 'patch-change')
+          writeFileSync(join(path, 'other.ts'), 'unexpected check output\n')
+        return mode === 'checks-fail'
+          ? err('Fresh checks failed.')
+          : ok(['check passed'])
+      },
+      runCommand: async () => ({ exitCode: 0 }),
+      recordChecks: () => true,
+    })
     const signal = new AbortController().signal
     const artifact = await manager.inspectRecovery(target, signal)
     if (mode === 'wrong-ref' || mode === 'merge') {
@@ -138,14 +243,29 @@ describe('review fix worktree', () => {
     }
     if (artifact._tag === 'Err')
       throw new Error(artifact.error)
-    const result = await manager.recover(task, target, { ...artifact.value, _tag: 'Plan', taskId: task.id, repository: task.repository, pullRequestNumber: 1, commitSha, expectedBase, operation: expectedBase === parentSha ? 'Reuse' : 'Port', checks: [] }, signal)
+    const result = await manager.recover(task, target, {
+      ...artifact.value,
+      _tag: 'Plan',
+      taskId: task.id,
+      repository: task.repository,
+      pullRequestNumber: 1,
+      commitSha,
+      expectedBase,
+      operation: expectedBase === parentSha
+        ? 'Reuse'
+        : 'Port',
+      checks: [],
+    }, signal)
     if (!['Reuse', 'Port'].includes(mode)) {
       expect(result._tag).toBe('Err')
       expect(git(checkout, 'rev-parse', `refs/heads/${branch}`)).toBe(commitSha)
       return
     }
-    if (result._tag === 'Err')
-      throw new Error(typeof result.error === 'string' ? result.error : result.error.reason)
+    if (result._tag === 'Err') {
+      throw new Error(typeof result.error === 'string'
+        ? result.error
+        : result.error.reason)
+    }
     expect(result.value.baseSha).toBe(expectedBase)
     expect(red).toBe(1)
     expect(green).toBe(1)
@@ -157,7 +277,10 @@ describe('review fix worktree', () => {
       gitIdentity: { name: 'Test Author', email: 'author@example.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
+      tokens: {
+        getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }),
+        invalidate: () => undefined,
+      },
     })
     const signal = new AbortController().signal
     const prepared = await manager.prepare(task, signal)
@@ -177,7 +300,10 @@ describe('review fix worktree', () => {
     const manager = createAgentWorkspaceManager({
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepareReview(reviewTask, new AbortController().signal)
     if (prepared._tag === 'Err')
@@ -203,7 +329,13 @@ describe('review fix worktree', () => {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepare(task, new AbortController().signal)
     if (prepared._tag === 'Err')
@@ -239,19 +371,33 @@ describe('review fix worktree', () => {
       task.pullRequest = { ...task.pullRequest, state: 'closed', mergedAt: '2026-08-13T01:00:00.000Z' }
     }
     if (pickup) {
-      task.pickup = { _tag: 'LoggedFinding', finding: {
-        _tag: 'Logged',
-        impact: 40,
-        summary: 'Buffered bytes disappear.',
-        details: { fingerprint: 'f'.repeat(64), identity: 'buffered bytes', location: { path: 'file.ts', line: 1 }, proof: 'The parser loses bytes.' },
-      } }
+      task.pickup = {
+        _tag: 'LoggedFinding',
+        finding: {
+          _tag: 'Logged',
+          impact: 40,
+          summary: 'Buffered bytes disappear.',
+          details: {
+            fingerprint: 'f'.repeat(64),
+            identity: 'buffered bytes',
+            location: { path: 'file.ts', line: 1 },
+            proof: 'The parser loses bytes.',
+          },
+        },
+      }
     }
     const profile = signingProfile(root)
     const manager = createReviewFixWorktreeManager({
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepare(task, new AbortController().signal)
     if (prepared._tag === 'Err')
@@ -278,7 +424,10 @@ describe('review fix worktree', () => {
           process.env.GIT_CONFIG_GLOBAL = previousGlobalConfig
       })
 
-    expect(committed).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ changedFiles: 2 }) }))
+    expect(committed).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ changedFiles: 2 }),
+    }))
     if (committed._tag === 'Err')
       throw new Error(committed.error)
     expect(git(join(root, 'repositories', 'harlan-zw__example.git'), 'rev-parse', committed.value.artifactRef)).toBe(committed.value.commitSha)
@@ -303,10 +452,15 @@ describe('review fix worktree', () => {
       },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const command = {
-      ...(merged ? { _tag: 'OpenPullRequest' as const, pullRequestTitle: 'fix: preserve bytes', pullRequestBody: 'Fix findings after merge.' } : { _tag: 'UpdatePullRequest' as const }),
+      ...(merged
+        ? { _tag: 'OpenPullRequest' as const, pullRequestTitle: 'fix: preserve bytes', pullRequestBody: 'Fix findings after merge.' }
+        : { _tag: 'UpdatePullRequest' as const }),
       id: 'publication-1',
       taskId: task.id,
       taskKind: 'review_fix' as const,

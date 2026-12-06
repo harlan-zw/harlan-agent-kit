@@ -128,8 +128,13 @@ export function createCircuitProtectedProvider(options: CircuitProtectedProvider
         if (canary !== null) {
           renewalTimer = setInterval(() => {
             try {
-              if (options.store.renewProviderStart({ ...canary, at: options.now().toISOString(), leaseMilliseconds }))
+              if (options.store.renewProviderStart({
+                ...canary,
+                at: options.now().toISOString(),
+                leaseMilliseconds,
+              })) {
                 return
+              }
               throw new Error('The provider canary reservation was lost.')
             }
             catch (error) {
@@ -201,7 +206,9 @@ export function createCircuitProtectedProvider(options: CircuitProtectedProvider
         if (turnSignal.aborted)
           return
         failed = true
-        const detail = error instanceof Error ? error.message : 'The Agent provider failed unexpectedly.'
+        const detail = error instanceof Error
+          ? error.message
+          : 'The Agent provider failed unexpectedly.'
         options.store.recordProviderFailure({
           provider: options.provider.name,
           credential: options.credential,
@@ -215,12 +222,19 @@ export function createCircuitProtectedProvider(options: CircuitProtectedProvider
           at: options.now().toISOString(),
         })
         healthRecorded = true
-        yield { _tag: 'Failed', reason: agentProviderFailureReason(options.provider.name, detail) }
+        yield {
+          _tag: 'Failed',
+          reason: agentProviderFailureReason(options.provider.name, detail),
+        }
       }
       finally {
         stopRenewal()
-        if (reservation.canary !== null && !healthRecorded)
-          options.store.releaseProviderStart({ ...reservation.canary, at: options.now().toISOString() })
+        if (reservation.canary !== null && !healthRecorded) {
+          options.store.releaseProviderStart({
+            ...reservation.canary,
+            at: options.now().toISOString(),
+          })
+        }
       }
     })()),
   }

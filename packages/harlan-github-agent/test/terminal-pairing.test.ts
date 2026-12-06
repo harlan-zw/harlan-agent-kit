@@ -74,11 +74,17 @@ it('pairs automatically after discovery completes and detaches without another r
   secret = 'b'.repeat(72)
   await discovery.observe()
   await discovery.observe()
-  expect(requests).toEqual([undefined, 'b'.repeat(72)])
+  expect(requests).toEqual([
+    undefined,
+    'b'.repeat(72),
+  ])
   discovery.dispose()
   secret = 'c'.repeat(72)
   await discovery.observe()
-  expect(requests).toEqual([undefined, 'b'.repeat(72)])
+  expect(requests).toEqual([
+    undefined,
+    'b'.repeat(72),
+  ])
 })
 
 it('does not replay an attempted pairing code after a refused authentication request', async () => {

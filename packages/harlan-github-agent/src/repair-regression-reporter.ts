@@ -47,8 +47,14 @@ export default function repairRegressionReporter() {
       const setupFailed = context === undefined || context.state.getFiles().some(failedHook)
       const outputFile = context?.config.outputFile
       if (typeof outputFile !== 'string')
-        throw new Error('The regression reporter requires an evidence file.')
-      writeFileSync(outputFile, JSON.stringify({ _tag: 'RegressionEvidence', assertions, otherFailures, setupFailed, interrupted: reason === 'interrupted' }))
+        throw new TypeError('The regression reporter requires an evidence file.')
+      writeFileSync(outputFile, JSON.stringify({
+        _tag: 'RegressionEvidence',
+        assertions,
+        otherFailures,
+        setupFailed,
+        interrupted: reason === 'interrupted',
+      }))
     },
   }
 }

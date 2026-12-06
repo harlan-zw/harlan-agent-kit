@@ -10,7 +10,13 @@ import { fileURLToPath } from 'node:url'
 const hitLogFile = 'hook-hits.jsonl'
 
 const decisions = ['deny', 'rewrite'] as const
-const surfaces = ['claude', 'codex', 'opencode', 'antigravity', 'unknown'] as const
+const surfaces = [
+  'claude',
+  'codex',
+  'opencode',
+  'antigravity',
+  'unknown',
+] as const
 const utcTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
 export interface Hit {
@@ -56,7 +62,18 @@ function readLine(text: string): LineRead {
     return { _tag: 'Err', problem: 'unknown decision' }
   if (!isOneOf(surfaces, surface))
     return { _tag: 'Err', problem: 'unknown surface' }
-  return { _tag: 'Ok', hit: { time: new Date(time), hook, decision, surface, reason: typeof reason === 'string' ? reason : '' } }
+  return {
+    _tag: 'Ok',
+    hit: {
+      time: new Date(time),
+      hook,
+      decision,
+      surface,
+      reason: typeof reason === 'string'
+        ? reason
+        : '',
+    },
+  }
 }
 
 /** Parses the log once. Blank lines are skipped; every other unreadable line is reported. */
@@ -91,19 +108,36 @@ export function summariseHits(hits: readonly Hit[]): SummaryRow[] {
   for (const hit of hits) {
     const week = isoWeek(hit.time)
     const key = `${week}\0${hit.hook}\0${hit.surface}`
-    const row = counts.get(key) ?? { week, hook: hit.hook, surface: hit.surface, hits: 0 }
+    const row = counts.get(key) ?? {
+      week,
+      hook: hit.hook,
+      surface: hit.surface,
+      hits: 0,
+    }
     row.hits++
     counts.set(key, row)
   }
-  return [...counts.values()].sort((a, b) =>
+  return [
+    ...counts.values(),
+  ].sort((a, b) =>
     a.week.localeCompare(b.week) || b.hits - a.hits || a.hook.localeCompare(b.hook) || a.surface.localeCompare(b.surface))
 }
 
 function formatTable(rows: readonly SummaryRow[]): string {
-  const table = [['week', 'hook', 'surface', 'hits'], ...rows.map(row => [row.week, row.hook, row.surface, String(row.hits)])]
+  const table = [
+    ['week', 'hook', 'surface', 'hits'],
+    ...rows.map(row => [
+      row.week,
+      row.hook,
+      row.surface,
+      String(row.hits),
+    ]),
+  ]
   const widths = table[0]!.map((_, column) => Math.max(...table.map(cells => cells[column]!.length)))
   return table
-    .map(cells => cells.map((cell, column) => column === 3 ? cell.padStart(widths[column]!) : cell.padEnd(widths[column]!)).join('  '))
+    .map(cells => cells.map((cell, column) => column === 3
+      ? cell.padStart(widths[column]!)
+      : cell.padEnd(widths[column]!)).join('  '))
     .join('\n')
 }
 
@@ -137,7 +171,9 @@ function main(): number {
   const { hits, malformed } = parseHitLog(text)
   process.stdout.write(`${formatTable(summariseHits(hits))}\n`)
   if (malformed.length > 0) {
-    const noun = malformed.length === 1 ? 'line' : 'lines'
+    const noun = malformed.length === 1
+      ? 'line'
+      : 'lines'
     const where = malformed.map(entry => entry.line).join(', ')
     process.stderr.write(`Skipped ${malformed.length} malformed ${noun} in ${path}: ${noun} ${where}.\n`)
   }

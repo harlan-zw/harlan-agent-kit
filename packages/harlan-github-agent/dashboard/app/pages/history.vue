@@ -51,7 +51,9 @@ const slideoverOpen = computed({
 const emptyLine = computed(() => {
   if (allRows.value.length === 0)
     return 'Nothing has finished yet.'
-  return outcomeFilter.value === 'all' && range.value._tag === 'All' ? 'Nothing has finished yet.' : 'Nothing matches the filter.'
+  return outcomeFilter.value === 'all' && range.value._tag === 'All'
+    ? 'Nothing has finished yet.'
+    : 'Nothing matches the filter.'
 })
 
 function rowName(row: HistoryRow): string {
@@ -73,17 +75,27 @@ function rowDuration(row: HistoryRow): string | undefined {
 }
 
 function rowRerunKey(row: HistoryRow): string | undefined {
-  return row._tag === 'Review' ? itemKey(row.agent.repository, row.agent.pullRequestNumber, row.agent.revisionId) : undefined
+  return row._tag === 'Review'
+    ? itemKey(row.agent.repository, row.agent.pullRequestNumber, row.agent.revisionId)
+    : undefined
 }
 
 function rowRerunError(row: HistoryRow): string | undefined {
   const key = rowRerunKey(row)
-  return key === undefined ? undefined : rerunErrors.value[key]
+  return key === undefined
+    ? undefined
+    : rerunErrors.value[key]
 }
 
 function menuItems(row: HistoryRow): DropdownMenuItem[][] {
   const items: DropdownMenuItem[] = [
-    { label: 'Open on GitHub', icon: 'i-octicon-link-external-16', to: historyRowUrl(row, snapshot.value), target: '_blank', rel: 'noreferrer' },
+    {
+      label: 'Open on GitHub',
+      icon: 'i-octicon-link-external-16',
+      to: historyRowUrl(row, snapshot.value),
+      target: '_blank',
+      rel: 'noreferrer',
+    },
   ]
   if (row._tag === 'Review' && canRerunReview(row.agent, snapshot.value)) {
     const { agent } = row
@@ -101,7 +113,9 @@ function menuItems(row: HistoryRow): DropdownMenuItem[][] {
 
 usePageTitle('History')
 useHead({
-  meta: [{ name: 'description', content: 'Finished reviews, tasks, and Routine runs, newest first.' }],
+  meta: [
+    { name: 'description', content: 'Finished reviews, tasks, and Routine runs, newest first.' },
+  ],
 })
 </script>
 

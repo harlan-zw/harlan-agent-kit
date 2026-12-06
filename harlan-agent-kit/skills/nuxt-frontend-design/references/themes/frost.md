@@ -165,9 +165,15 @@ export default defineAppConfig({
     },
     tabs: {
       slots: { list: 'bg-white/5 backdrop-blur-md border border-white/8' },
-      variants: { variant: { pill: { indicator: 'bg-white/10 backdrop-blur-sm' } } }
+      variants: {
+        variant: {
+          pill: { indicator: 'bg-white/10 backdrop-blur-sm' }
+        }
+      }
     },
-    input: { slots: { root: 'backdrop-blur-md bg-white/5 border-white/10' } }
+    input: {
+      slots: { root: 'backdrop-blur-md bg-white/5 border-white/10' }
+    }
   }
 })
 ```

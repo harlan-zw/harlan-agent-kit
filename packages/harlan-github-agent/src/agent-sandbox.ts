@@ -29,7 +29,21 @@ const execute = promisify(execFile)
 const workerHome = '/home/agent'
 const workerStateHome = `${workerHome}/.local/state`
 
-const mutableGitFiles = ['HEAD', 'index', 'ORIG_HEAD', 'MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE', 'FETCH_HEAD', 'AUTO_MERGE', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'SQUASH_MSG', 'logs/HEAD'] as const
+const mutableGitFiles = [
+  'HEAD',
+  'index',
+  'ORIG_HEAD',
+  'MERGE_HEAD',
+  'MERGE_MSG',
+  'MERGE_MODE',
+  'FETCH_HEAD',
+  'AUTO_MERGE',
+  'CHERRY_PICK_HEAD',
+  'REVERT_HEAD',
+  'REBASE_HEAD',
+  'SQUASH_MSG',
+  'logs/HEAD',
+] as const
 
 /** Read an ordinary Git data file without following an untrusted file or directory alias. */
 async function gitData(root: string, name: string): Promise<Buffer | null> {
@@ -44,7 +58,9 @@ async function gitData(root: string, name: string): Promise<Buffer | null> {
     const canonicalRoot = await realpath(root)
     const path = await realpath(`/proc/self/fd/${file.fd}`)
     const metadata = await file.stat()
-    const limit = name === 'index' ? 128 * 1024 * 1024 : 16 * 1024 * 1024
+    const limit = name === 'index'
+      ? 128 * 1024 * 1024
+      : 16 * 1024 * 1024
     if (!path.startsWith(`${canonicalRoot}/`) || !metadata.isFile() || metadata.size > limit)
       throw new Error('The Agent Git data must use bounded regular files inside its task directory.')
     const buffer = Buffer.alloc(Math.min(metadata.size + 1, limit + 1))
@@ -73,27 +89,30 @@ async function privateGitData(scratch: string, taskDirectory: string): Promise<{
     if (data !== null)
       await writeFile(join(directory, name), data, { mode: 0o600 })
   }
-  return { directory, save: async () => {
+  return {
+    directory,
+    save: async () => {
     // Parse every source before changing trusted task data.
-    const data = await Promise.all(mutableGitFiles.map(async name => ({ name, value: await gitData(directory, name) })))
-    const staging = await mkdtemp(join(taskDirectory, '.agent-data-'))
-    try {
-      for (const { name, value } of data) {
-        if (value === null) {
-          await rm(join(taskDirectory, name), { force: true })
-        }
-        else {
-          await mkdir(dirname(join(staging, name)), { recursive: true, mode: 0o700 })
-          await writeFile(join(staging, name), value, { mode: 0o600 })
-          await mkdir(dirname(join(taskDirectory, name)), { recursive: true, mode: 0o700 })
-          await rename(join(staging, name), join(taskDirectory, name))
+      const data = await Promise.all(mutableGitFiles.map(async name => ({ name, value: await gitData(directory, name) })))
+      const staging = await mkdtemp(join(taskDirectory, '.agent-data-'))
+      try {
+        for (const { name, value } of data) {
+          if (value === null) {
+            await rm(join(taskDirectory, name), { force: true })
+          }
+          else {
+            await mkdir(dirname(join(staging, name)), { recursive: true, mode: 0o700 })
+            await writeFile(join(staging, name), value, { mode: 0o600 })
+            await mkdir(dirname(join(taskDirectory, name)), { recursive: true, mode: 0o700 })
+            await rename(join(staging, name), join(taskDirectory, name))
+          }
         }
       }
-    }
-    finally {
-      await rm(staging, { recursive: true, force: true })
-    }
-  } }
+      finally {
+        await rm(staging, { recursive: true, force: true })
+      }
+    },
+  }
 }
 
 /** Copy bounded trusted refs. The worker can mutate only this disposable copy. */
@@ -195,13 +214,24 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
     }
     profile[provider] = current
   }
-  profile.tools = [...new Set([
-    ...profile.tools.filter(path => !obsoleteProviderDirectories.includes(path)),
-    ...(['codex', 'opencode', 'agy'] as const).flatMap(provider => hostTools[provider] === undefined ? [] : [dirname(hostTools[provider])]),
-  ])]
+  profile.tools = [
+    ...new Set([
+      ...profile.tools.filter(path => !obsoleteProviderDirectories.includes(path)),
+      ...(['codex', 'opencode', 'agy'] as const).flatMap(provider => hostTools[provider] === undefined
+        ? []
+        : [
+            dirname(hostTools[provider]),
+          ]),
+    ]),
+  ]
   const pnpmPackage = await resolvePnpmPackage(home, profile.tools)
-  if (pnpmPackage !== undefined)
-    profile.readOnlyPaths = [...new Set(profile.readOnlyPaths.map(path => isPnpmPackagePath(path) ? pnpmPackage : path))]
+  if (pnpmPackage !== undefined) {
+    profile.readOnlyPaths = [
+      ...new Set(profile.readOnlyPaths.map(path => isPnpmPackagePath(path)
+        ? pnpmPackage
+        : path)),
+    ]
+  }
   // A pnpm upgrade can move the runtime that a mounted pnpm shim runs. Find it again for each turn.
   const runtimePackages = await resolvePnpmRuntimePackages(profile.tools)
   return { profile, hostTools, runtimePackages }
@@ -214,18 +244,39 @@ function within(path: string, root: string): boolean {
 /** Refuse broad mounts and the controller's credential stores, including symlink aliases. */
 async function permittedPath(path: string, controllerHome: string): Promise<string> {
   const canonical = await realpath(path)
-  const forbidden = ['.ssh', '.config', '.git-credentials', '.gitconfig', '.netrc', '.local/share/harlan-github-agent', '.codex/auth.json', '.local/share/opencode/auth.json', '.gemini/antigravity-cli/antigravity-oauth-token', '.config/antigravity/plugin-secrets.json']
-  if (['/', '/home', '/root', '/tmp', '/run', '/proc', '/sys', '/etc', '/var'].includes(canonical)
-    || within(controllerHome, canonical)
-    || forbidden.some((suffix) => {
-      const protectedPath = join(controllerHome, suffix)
-      // These are tracked plugin instructions, not the adjacent Service state.
-      if (suffix === '.local/share/harlan-github-agent'
-        && within(canonical, join(protectedPath, 'service/harlan-agent-kit'))) {
-        return false
-      }
-      return within(canonical, protectedPath) || within(protectedPath, canonical)
-    })) {
+  const forbidden = [
+    '.ssh',
+    '.config',
+    '.git-credentials',
+    '.gitconfig',
+    '.netrc',
+    '.local/share/harlan-github-agent',
+    '.codex/auth.json',
+    '.local/share/opencode/auth.json',
+    '.gemini/antigravity-cli/antigravity-oauth-token',
+    '.config/antigravity/plugin-secrets.json',
+  ]
+  if ([
+    '/',
+    '/home',
+    '/root',
+    '/tmp',
+    '/run',
+    '/proc',
+    '/sys',
+    '/etc',
+    '/var',
+  ].includes(canonical)
+  || within(controllerHome, canonical)
+  || forbidden.some((suffix) => {
+    const protectedPath = join(controllerHome, suffix)
+    // These are tracked plugin instructions, not the adjacent Service state.
+    if (suffix === '.local/share/harlan-github-agent'
+      && within(canonical, join(protectedPath, 'service/harlan-agent-kit'))) {
+      return false
+    }
+    return within(canonical, protectedPath) || within(protectedPath, canonical)
+  })) {
     throw new Error(`The Agent worker mount exposes controller credentials: ${path}`)
   }
   return canonical
@@ -236,7 +287,10 @@ export function opencodeSandboxPaths(environment: NodeJS.ProcessEnv): string[] {
   if (environment.OPENCODE_CONFIG_CONTENT === undefined)
     return []
   const value = JSON.parse(environment.OPENCODE_CONFIG_CONTENT) as { instructions?: string[], skills?: { paths?: string[] } }
-  return [...(value.instructions ?? []), ...(value.skills?.paths ?? [])]
+  return [
+    ...(value.instructions ?? []),
+    ...(value.skills?.paths ?? []),
+  ]
 }
 
 /**
@@ -258,15 +312,55 @@ export async function checkAgentWorker(environment: NodeJS.ProcessEnv, profilePa
 } = {}): Promise<void> {
   const controllerHome = resolve(environment.HOME ?? '/home/harlan')
   const { profile, runtimePackages } = await currentWorkerConfiguration(controllerHome, profilePath ?? join(controllerHome, '.config/harlan-github-agent/worker.json'))
-  const providerBinaries = [profile.codex, profile.opencode, ...(profile.agy === undefined ? [] : [profile.agy])]
-  for (const path of [profile.home, ...profile.tools, ...profile.readOnlyPaths, ...runtimePackages, ...providerBinaries])
+  const providerBinaries = [
+    profile.codex,
+    profile.opencode,
+    ...(profile.agy === undefined
+      ? []
+      : [profile.agy]),
+  ]
+  for (const path of [
+    profile.home,
+    ...profile.tools,
+    ...profile.readOnlyPaths,
+    ...runtimePackages,
+    ...providerBinaries,
+  ])
     await permittedPath(path, controllerHome)
   for (const path of providerBinaries) {
     const metadata = await stat(path)
     if (!metadata.isFile() || (metadata.mode & 0o111) === 0)
       throw new Error(`The Agent provider binary must be executable: ${path}`)
   }
-  await execute('/usr/bin/bwrap', ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup', '--unshare-net', '--cap-drop', 'ALL', '--ro-bind', '/usr', '/usr', '--ro-bind', '/lib', '/lib', '--ro-bind', '/lib64', '/lib64', '--proc', '/proc', '--dev', '/dev', '/usr/bin/true'], { timeout: 10_000, env: { PATH: '/usr/bin:/bin' } })
+  await execute('/usr/bin/bwrap', [
+    '--die-with-parent',
+    '--new-session',
+    '--unshare-user',
+    '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
+    '--unshare-cgroup',
+    '--unshare-net',
+    '--cap-drop',
+    'ALL',
+    '--ro-bind',
+    '/usr',
+    '/usr',
+    '--ro-bind',
+    '/lib',
+    '/lib',
+    '--ro-bind',
+    '/lib64',
+    '/lib64',
+    '--proc',
+    '/proc',
+    '--dev',
+    '/dev',
+    '/usr/bin/true',
+  ], {
+    timeout: 10_000,
+    env: { PATH: '/usr/bin:/bin' },
+  })
   const overlay = options.homeOverlay ?? await homeOverlaySupport(controllerHome)
   if (overlay._tag === 'Unsupported')
     throw new Error(overlay.reason)
@@ -318,15 +412,41 @@ export async function prepareAgentSandbox(input: {
   const egress = await createAgentEgress(join(egressDirectory, 'proxy.sock'))
   let homeLayer: HomeLayer | undefined
   try {
-    const args = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup', '--unshare-net', '--cap-drop', 'ALL']
-    for (const path of ['/usr', '/lib', '/lib64', '/bin', '/sbin']) {
-      if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT' ? false : Promise.reject(error)))
+    const args = [
+      '--die-with-parent',
+      '--new-session',
+      '--unshare-user',
+      '--unshare-pid',
+      '--unshare-ipc',
+      '--unshare-uts',
+      '--unshare-cgroup',
+      '--unshare-net',
+      '--cap-drop',
+      'ALL',
+    ]
+    for (const path of [
+      '/usr',
+      '/lib',
+      '/lib64',
+      '/bin',
+      '/sbin',
+    ]) {
+      if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT'
+        ? false
+        : Promise.reject(error))) {
         args.push('--ro-bind', path, path)
+      }
     }
     args.push('--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp', '--tmpfs', '/run', '--dir', '/etc')
-    const runtime = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './agent-sandbox-runtime.ts' : '../agent-sandbox-runtime.mjs', import.meta.url))
-    const adapterSource = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './agent-sandbox-cli.ts' : '../agent-sandbox-cli.mjs', import.meta.url))
-    const adapterPath = join(scratch, import.meta.url.endsWith('.ts') ? 'codex-adapter.ts' : 'codex-adapter.mjs')
+    const runtime = fileURLToPath(new URL(import.meta.url.endsWith('.ts')
+      ? './agent-sandbox-runtime.ts'
+      : '../agent-sandbox-runtime.mjs', import.meta.url))
+    const adapterSource = fileURLToPath(new URL(import.meta.url.endsWith('.ts')
+      ? './agent-sandbox-cli.ts'
+      : '../agent-sandbox-cli.mjs', import.meta.url))
+    const adapterPath = join(scratch, import.meta.url.endsWith('.ts')
+      ? 'codex-adapter.ts'
+      : 'codex-adapter.mjs')
     await writeFile(adapterPath, `#!${process.execPath} --experimental-strip-types\n${(await readFile(adapterSource, 'utf8')).replace(/^#![^\n]*\n/, '')}`, { mode: 0o700 })
     // Git export runs system Git alone. It omits every mount between these marks and the tool marks below,
     // because an upgrade can prune a mounted executable during the turn. A missing source must not block the export.
@@ -335,9 +455,19 @@ export async function prepareAgentSandbox(input: {
     if (input.transportDirectory !== undefined)
       args.push('--bind', input.transportDirectory, '/run/agent/transport')
     const serviceMountsTo = args.length
-    for (const path of ['/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl/certs', '/etc/ca-certificates', '/etc/ld.so.cache']) {
-      if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT' ? false : Promise.reject(error)))
+    for (const path of [
+      '/etc/resolv.conf',
+      '/etc/hosts',
+      '/etc/nsswitch.conf',
+      '/etc/ssl/certs',
+      '/etc/ca-certificates',
+      '/etc/ld.so.cache',
+    ]) {
+      if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT'
+        ? false
+        : Promise.reject(error))) {
         args.push('--ro-bind', path, path)
+      }
     }
     // Git export needs no home. Omitting it also keeps the export from mounting this turn's layer a second time.
     const homeMountsFrom = args.length
@@ -357,9 +487,15 @@ export async function prepareAgentSandbox(input: {
       homeLayer = await prepareHomeLayer({
         controllerHome,
         sharedHome: isolatedHome,
-        ...(input.taskId === undefined ? {} : { taskId: input.taskId }),
-        ...(codexKit === undefined ? {} : { codexKit }),
-        ...(workerInstructionsPath === undefined ? {} : { instructionsPath: workerInstructionsPath }),
+        ...(input.taskId === undefined
+          ? {}
+          : { taskId: input.taskId }),
+        ...(codexKit === undefined
+          ? {}
+          : { codexKit }),
+        ...(workerInstructionsPath === undefined
+          ? {}
+          : { instructionsPath: workerInstructionsPath }),
       })
       args.push(...homeLayer.args)
     }
@@ -397,7 +533,12 @@ export async function prepareAgentSandbox(input: {
       packageTools.push({ ...cli, command: 'nuxtseo' as const })
       skillRoots.push({ path: cli.skills, agentPath: cli.skills })
       if (workerNuxtseoRoutine(input)?.routineName === 'vitals-review') {
-        const lighthouse = await resolveWorkerPackage(controllerHome, { name: 'lighthouse', package: 'lighthouse', label: 'Lighthouse', maximumPackages: 256 })
+        const lighthouse = await resolveWorkerPackage(controllerHome, {
+          name: 'lighthouse',
+          package: 'lighthouse',
+          label: 'Lighthouse',
+          maximumPackages: 256,
+        })
         if (lighthouse !== undefined) {
           packageTools.push({ ...lighthouse, command: 'lighthouse' })
           await mountAwk()
@@ -408,7 +549,12 @@ export async function prepareAgentSandbox(input: {
       const browser = await resolveWorkerPackage(controllerHome, { name: 'dev-browser', package: 'dev-browser', label: 'browser' })
       if (browser !== undefined)
         packageTools.push({ ...browser, command: 'dev-browser' as const })
-      const npm = await resolveWorkerPackage(controllerHome, { name: 'npm', package: 'npm', label: 'npm', maximumPackages: 256 })
+      const npm = await resolveWorkerPackage(controllerHome, {
+        name: 'npm',
+        package: 'npm',
+        label: 'npm',
+        maximumPackages: 256,
+      })
       if (npm !== undefined)
         packageTools.push({ ...npm, command: 'npm' as const })
     }
@@ -434,12 +580,32 @@ export async function prepareAgentSandbox(input: {
       if (cli.command === 'dev-browser') {
         const setup = await (input.resolveBrowserRuntime ?? resolveBrowserSetupRuntime)(controllerHome)
         const npm = packageTools.find((tool): tool is WorkerPackage & { command: 'npm' } => 'root' in tool && tool.command === 'npm')
-        const runtime = npm === undefined ? { _tag: 'Unavailable' as const, reason: 'Browser setup needs the installed npm command.' } : setup
-        const bootstrap = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker-browser-bootstrap.ts' : '../worker-browser-bootstrap.mjs', import.meta.url))
+        const runtime = npm === undefined
+          ? { _tag: 'Unavailable' as const, reason: 'Browser setup needs the installed npm command.' }
+          : setup
+        const bootstrap = fileURLToPath(new URL(import.meta.url.endsWith('.ts')
+          ? './worker-browser-bootstrap.ts'
+          : '../worker-browser-bootstrap.mjs', import.meta.url))
         const configuration = join(scratch, 'browser-bootstrap.json')
-        const manifests = [await readFile(join(cli.root, 'package.json'), 'utf8'), npm === undefined ? null : await readFile(join(npm.root, 'package.json'), 'utf8')]
-        const fingerprint = createHash('sha256').update(JSON.stringify({ manifests, runtime: setup._tag === 'Available' ? { version: setup.version, digest: setup.digest } : setup })).digest('hex')
-        await writeFile(configuration, JSON.stringify({ entry: cli.entry, fingerprint, runtime: runtime._tag === 'Available' ? { _tag: 'Available' } : runtime }), { mode: 0o600 })
+        const manifests = [
+          await readFile(join(cli.root, 'package.json'), 'utf8'),
+          npm === undefined
+            ? null
+            : await readFile(join(npm.root, 'package.json'), 'utf8'),
+        ]
+        const fingerprint = createHash('sha256').update(JSON.stringify({
+          manifests,
+          runtime: setup._tag === 'Available'
+            ? { version: setup.version, digest: setup.digest }
+            : setup,
+        })).digest('hex')
+        await writeFile(configuration, JSON.stringify({
+          entry: cli.entry,
+          fingerprint,
+          runtime: runtime._tag === 'Available'
+            ? { _tag: 'Available' }
+            : runtime,
+        }), { mode: 0o600 })
         args.push('--ro-bind', bootstrap, '/run/agent/browser-bootstrap.ts', '--ro-bind', configuration, '/run/agent/browser-bootstrap.json')
         if (setup._tag === 'Available' && npm !== undefined) {
           const node = await permittedPath(setup.path, controllerHome)
@@ -454,11 +620,18 @@ export async function prepareAgentSandbox(input: {
       }
       args.push('--ro-bind', launcher, `/run/agent/host-tools/${cli.command}`)
     }
-    for (const path of [...profile.tools, ...profile.readOnlyPaths]) {
+    for (const path of [
+      ...profile.tools,
+      ...profile.readOnlyPaths,
+    ]) {
       const canonical = await permittedPath(path, controllerHome)
       args.push('--ro-bind', canonical, path)
-      if (profile.readOnlyPaths.includes(path))
-        skillRoots.push({ path: join(canonical, 'skills'), agentPath: join(path, 'skills') })
+      if (profile.readOnlyPaths.includes(path)) {
+        skillRoots.push({
+          path: join(canonical, 'skills'),
+          agentPath: join(path, 'skills'),
+        })
+      }
     }
     // A tool directory inside the shared home is also reachable through the
     // home mount. Without this, one turn could replace a command that every
@@ -477,7 +650,10 @@ export async function prepareAgentSandbox(input: {
       : undefined
     if (skillCatalogPath !== undefined) {
       const relativeRoots = ['.local/share/harlan-agent-kit/skilld/skills', '.agents/skills']
-      skillRoots.push(...relativeRoots.map(path => ({ path: join(isolatedHome, path), agentPath: join(workerHome, path) })))
+      skillRoots.push(...relativeRoots.map(path => ({
+        path: join(isolatedHome, path),
+        agentPath: join(workerHome, path),
+      })))
       const catalog = join(scratch, 'SKILLS.md')
       await writeFile(catalog, await loadAgentSkillCatalog(skillRoots), { mode: 0o600 })
       args.push('--ro-bind', catalog, skillCatalogPath)
@@ -526,7 +702,14 @@ export async function prepareAgentSandbox(input: {
       // A private root omits configuration paths without following their aliases or assuming their file type.
       // Keep ordinary symlinks intact, so hiding a config alias never masks its repository target.
       args.push('--tmpfs', workspace)
-      const projectConfiguration = new Set(['.codex', '.opencode', 'opencode.json', 'opencode.jsonc', '.gemini', '.agents'])
+      const projectConfiguration = new Set([
+        '.codex',
+        '.opencode',
+        'opencode.json',
+        'opencode.jsonc',
+        '.gemini',
+        '.agents',
+      ])
       for (const entry of await readdir(workspace, { withFileTypes: true })) {
         if (projectConfiguration.has(entry.name))
           continue
@@ -539,13 +722,27 @@ export async function prepareAgentSandbox(input: {
       args.push('--remount-ro', workspace)
     }
     if (input.reviewHome !== undefined) {
-      for (const name of ['.codex/config.toml', '.config/opencode/opencode.json', '.gemini/config/mcp_config.json', '.gemini/antigravity-cli/settings.json']) {
+      for (const name of [
+        '.codex/config.toml',
+        '.config/opencode/opencode.json',
+        '.gemini/config/mcp_config.json',
+        '.gemini/antigravity-cli/settings.json',
+      ]) {
         const path = join(isolatedHome, name)
-        if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT' ? false : Promise.reject(error)))
+        if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT'
+          ? false
+          : Promise.reject(error))) {
           args.push('--ro-bind', path, join(workerHome, name))
+        }
       }
     }
-    const { stdout } = await execute('git', ['-C', workspace, 'rev-parse', '--path-format=absolute', '--git-common-dir'])
+    const { stdout } = await execute('git', [
+      '-C',
+      workspace,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-common-dir',
+    ])
     const common = await realpath(stdout.trim())
     const objects = join(common, 'objects')
     if (await realpath(objects) !== objects || !(await stat(objects)).isDirectory())
@@ -555,7 +752,13 @@ export async function prepareAgentSandbox(input: {
     args.push(repositoryBind, privateCommon, common)
     args.push('--ro-bind', objects, '/run/agent/base-objects')
     args.push('--ro-bind', join(privateCommon, 'objects/info/alternates'), join(common, 'objects/info/alternates'))
-    const taskDirectory = await execute('git', ['-C', workspace, 'rev-parse', '--path-format=absolute', '--git-dir']).then(result => realpath(result.stdout.trim()))
+    const taskDirectory = await execute('git', [
+      '-C',
+      workspace,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-dir',
+    ]).then(result => realpath(result.stdout.trim()))
     if (!within(taskDirectory, join(common, 'worktrees')) || taskDirectory === join(common, 'worktrees'))
       throw new Error('The Agent worker needs a prepared linked worktree.')
     await mkdir(join(privateCommon, taskDirectory.slice(common.length + 1)), { recursive: true, mode: 0o700 })
@@ -564,14 +767,26 @@ export async function prepareAgentSandbox(input: {
     if (originalHead === null || !/^ref: refs\/heads\/[^\r\n]+\n?$/.test(originalHead.toString('utf8')))
       throw new Error('The Agent worker needs an approved local Git branch.')
     const branch = originalHead.toString('utf8').trim().slice('ref: '.length)
-    const originalSha = (await execute('git', ['-C', workspace, 'rev-parse', '--verify', 'HEAD'])).stdout.trim()
+    const originalSha = (await execute('git', [
+      '-C',
+      workspace,
+      'rev-parse',
+      '--verify',
+      'HEAD',
+    ])).stdout.trim()
     args.push(repositoryBind, privateGit.directory, taskDirectory)
     // Administrative pointers remain immutable. Only explicit Git data returns to the host.
     for (const name of ['commondir', 'gitdir'])
       args.push('--ro-bind', join(privateGit.directory, name), join(taskDirectory, name))
     args.push('--ro-bind', join(workspace, '.git'), join(workspace, '.git'))
     const gitConfig = join(scratch, 'gitconfig')
-    const origin = await execute('git', ['-C', workspace, 'remote', 'get-url', 'origin']).then(result => result.stdout.trim()).catch(() => '')
+    const origin = await execute('git', [
+      '-C',
+      workspace,
+      'remote',
+      'get-url',
+      'origin',
+    ]).then(result => result.stdout.trim()).catch(() => '')
     const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(origin)
     if (origin !== '' && match === null)
       throw new Error('The Agent worker origin must use a GitHub URL without credentials.')
@@ -579,35 +794,65 @@ export async function prepareAgentSandbox(input: {
       ? await checkinEnvironment({ controllerHome, repository: match?.[1], taskId: input.taskId })
       : {}
     const nuxtseoValues = input.reviewHome === undefined && input.networkMode !== 'opencode-client'
-      ? await workerNuxtseoEnvironment({ configurationPath: join(controllerHome, '.config/harlan-github-agent/nuxtseo-worker.json'), repository: match?.[1], taskId: input.taskId, ...(input.routineContext === undefined ? {} : { routineContext: input.routineContext }) })
+      ? await workerNuxtseoEnvironment({
+          configurationPath: join(controllerHome, '.config/harlan-github-agent/nuxtseo-worker.json'),
+          repository: match?.[1],
+          taskId: input.taskId,
+          ...(input.routineContext === undefined
+            ? {}
+            : { routineContext: input.routineContext }),
+        })
       : {}
-    await writeFile(gitConfig, `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${match ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n` : ''}`, { mode: 0o600 })
+    await writeFile(gitConfig, `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${match
+      ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n`
+      : ''}`, { mode: 0o600 })
     await writeFile(join(privateCommon, 'config'), '', { mode: 0o600 })
     await writeFile(join(privateGit.directory, 'config.worktree'), '', { mode: 0o600 })
     args.push('--ro-bind', gitConfig, join(common, 'config'))
     args.push('--ro-bind', gitConfig, join(taskDirectory, 'config.worktree'))
-    const omittedFromExport = [[serviceMountsFrom, serviceMountsTo], [homeMountsFrom, homeMountsTo], [toolMountsFrom, toolMountsTo]] as const
-    const exportArgs = [...args.filter((_, index) => !omittedFromExport.some(([from, to]) => index >= from && index < to)), '--chdir', workspace, '--']
+    const omittedFromExport = [
+      [serviceMountsFrom, serviceMountsTo],
+      [homeMountsFrom, homeMountsTo],
+      [toolMountsFrom, toolMountsTo],
+    ] as const
+    const exportArgs = [
+      ...args.filter((_, index) => !omittedFromExport.some(([from, to]) => index >= from && index < to)),
+      '--chdir',
+      workspace,
+      '--',
+    ]
     args.push('--chdir', workspace, '--', '/run/agent/node', '--experimental-strip-types', '/run/agent/runtime.ts', input.networkMode ?? 'command')
     const baseEnvironment: NodeJS.ProcessEnv = {
       HOME: workerHome,
       PATH: `${workerHome}/.local/share/harlan-agent-kit/github-bin:/run/agent/host-tools:${profile.tools.join(':')}:/usr/local/bin:/usr/bin:/bin`,
       LANG: input.environment.LANG ?? 'C.UTF-8',
-      ...(input.environment.CI === undefined ? {} : { CI: input.environment.CI }),
+      ...(input.environment.CI === undefined
+        ? {}
+        : { CI: input.environment.CI }),
       XDG_CONFIG_HOME: `${workerHome}/.config`,
       XDG_DATA_HOME: `${workerHome}/.local/share`,
       XDG_STATE_HOME: workerStateHome,
       CODEX_HOME: `${workerHome}/.codex`,
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
-      ...(input.reviewHome === undefined ? {} : { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' }),
-      ...(input.environment.OPENCODE_CONFIG_CONTENT === undefined ? {} : { OPENCODE_CONFIG_CONTENT: input.environment.OPENCODE_CONFIG_CONTENT }),
-      ...(input.environment.OPENCODE_SERVER_USERNAME === undefined ? {} : { OPENCODE_SERVER_USERNAME: input.environment.OPENCODE_SERVER_USERNAME }),
-      ...(input.environment.OPENCODE_SERVER_PASSWORD === undefined ? {} : { OPENCODE_SERVER_PASSWORD: input.environment.OPENCODE_SERVER_PASSWORD }),
+      ...(input.reviewHome === undefined
+        ? {}
+        : { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' }),
+      ...(input.environment.OPENCODE_CONFIG_CONTENT === undefined
+        ? {}
+        : { OPENCODE_CONFIG_CONTENT: input.environment.OPENCODE_CONFIG_CONTENT }),
+      ...(input.environment.OPENCODE_SERVER_USERNAME === undefined
+        ? {}
+        : { OPENCODE_SERVER_USERNAME: input.environment.OPENCODE_SERVER_USERNAME }),
+      ...(input.environment.OPENCODE_SERVER_PASSWORD === undefined
+        ? {}
+        : { OPENCODE_SERVER_PASSWORD: input.environment.OPENCODE_SERVER_PASSWORD }),
     }
     // Review tools use only controller configuration. Repository loader variables can restore execution.
     const environment = {
-      ...(input.reviewHome === undefined ? workspaceEnvironment(baseEnvironment, workspace, input.taskId) : baseEnvironment),
+      ...(input.reviewHome === undefined
+        ? workspaceEnvironment(baseEnvironment, workspace, input.taskId)
+        : baseEnvironment),
       ...checkinValues,
       ...nuxtseoValues,
       // Bind mounts prevent hardlinks to HOME. Keep pnpm's copy fallback outside the repository.
@@ -616,67 +861,145 @@ export async function prepareAgentSandbox(input: {
       PNPM_CONFIG_WORKSPACE_CONCURRENCY: '1',
       VITEST_MAX_WORKERS: '2',
       // Native watcher startup can block OpenCode's event loop. Controller turns use tools to read current files.
-      ...(input.provider === 'opencode' ? { OPENCODE_FILEWATCHER_DISABLE: 'true', OPENCODE_DB: '/run/agent/opencode-database/opencode.db' } : {}),
+      ...(input.provider === 'opencode'
+        ? { OPENCODE_FILEWATCHER_DISABLE: 'true', OPENCODE_DB: '/run/agent/opencode-database/opencode.db' }
+        : {}),
     }
     // Keep secrets out of launcher arguments and files. Decode the opaque
     // environment only inside the guest, after host loaders have started.
-    const guestEnvironment = { PATH: '/usr/bin:/bin', HARLAN_AGENT_SANDBOX_ENVIRONMENT: JSON.stringify(environment) }
+    const guestEnvironment = {
+      PATH: '/usr/bin:/bin',
+      HARLAN_AGENT_SANDBOX_ENVIRONMENT: JSON.stringify(environment),
+    }
     let released: Promise<void> | undefined
     const saveGit = async () => {
       const finalHead = await gitData(privateGit.directory, 'HEAD')
       if (finalHead === null || !finalHead.equals(originalHead))
         throw new Error('The Agent changed its approved Git branch.')
-      const safeGit = ['/usr/bin/git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'credential.helper=', '-C', workspace]
+      const safeGit = [
+        '/usr/bin/git',
+        '-c',
+        'core.hooksPath=/dev/null',
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'credential.helper=',
+        '-C',
+        workspace,
+      ]
       // Export Git reads neither worker configuration nor the worker environment and its secrets.
       const gitEnvironment = { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' }
-      const guest = [...exportArgs, ...safeGit]
-      const newSha = (await execute('/usr/bin/bwrap', [...guest, 'rev-parse', '--verify', 'HEAD'], { env: gitEnvironment, timeout: 30_000 })).stdout.trim()
+      const guest = [
+        ...exportArgs,
+        ...safeGit,
+      ]
+      const newSha = (await execute('/usr/bin/bwrap', [
+        ...guest,
+        'rev-parse',
+        '--verify',
+        'HEAD',
+      ], { env: gitEnvironment, timeout: 30_000 })).stdout.trim()
       if (!/^[a-f0-9]{40}$/.test(newSha) || !/^[a-f0-9]{40}$/.test(originalSha))
         throw new Error('The Agent Git head must use a complete commit SHA.')
       if (newSha !== originalSha) {
-        const exporting = execute('/usr/bin/bwrap', [...guest, 'pack-objects', '--stdout', '--revs', '--thin'], { env: gitEnvironment, encoding: 'buffer', maxBuffer: 128 * 1024 * 1024, timeout: 30_000 })
+        const exporting = execute('/usr/bin/bwrap', [
+          ...guest,
+          'pack-objects',
+          '--stdout',
+          '--revs',
+          '--thin',
+        ], {
+          env: gitEnvironment,
+          encoding: 'buffer',
+          maxBuffer: 128 * 1024 * 1024,
+          timeout: 30_000,
+        })
         exporting.child.stdin!.end(`${newSha}\n^${originalSha}\n`)
         const pack = (await exporting).stdout
         // Host Git reads only a pack stream. It never reads worker configuration or aliases.
-        const importing = execute('/usr/bin/git', [...safeGit.slice(1), 'index-pack', '--stdin', '--fix-thin'], { env: gitEnvironment, encoding: 'buffer', maxBuffer: 1024 * 1024, timeout: 30_000 })
+        const importing = execute('/usr/bin/git', [
+          ...safeGit.slice(1),
+          'index-pack',
+          '--stdin',
+          '--fix-thin',
+        ], {
+          env: gitEnvironment,
+          encoding: 'buffer',
+          maxBuffer: 1024 * 1024,
+          timeout: 30_000,
+        })
         importing.child.stdin!.end(pack)
         await importing
       }
-      await execute('/usr/bin/git', [...safeGit.slice(1), 'update-ref', branch, newSha, originalSha], { env: gitEnvironment, timeout: 30_000 })
+      await execute('/usr/bin/git', [
+        ...safeGit.slice(1),
+        'update-ref',
+        branch,
+        newSha,
+        originalSha,
+      ], { env: gitEnvironment, timeout: 30_000 })
       await privateGit.save()
     }
-    const memory = input.memoryPerAgentGiB === undefined ? undefined : await workerMemoryCommand({ binary: '/usr/bin/bwrap', args, memoryGiB: input.memoryPerAgentGiB, ...(input.taskId === undefined ? {} : { taskId: input.taskId }) })
-    const launchEnvironment = { ...guestEnvironment, ...(memory === undefined ? {} : { XDG_RUNTIME_DIR: input.environment.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: input.environment.DBUS_SESSION_BUS_ADDRESS }) }
+    const memory = input.memoryPerAgentGiB === undefined
+      ? undefined
+      : await workerMemoryCommand({
+          binary: '/usr/bin/bwrap',
+          args,
+          memoryGiB: input.memoryPerAgentGiB,
+          ...(input.taskId === undefined
+            ? {}
+            : { taskId: input.taskId }),
+        })
+    const launchEnvironment = {
+      ...guestEnvironment,
+      ...(memory === undefined
+        ? {}
+        : { XDG_RUNTIME_DIR: input.environment.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: input.environment.DBUS_SESSION_BUS_ADDRESS }),
+    }
     const configuredProviderBinary = profile[input.provider]
     if (configuredProviderBinary === undefined && hostTools[input.provider] === undefined)
       throw new Error(`The Agent worker configuration needs a ${input.provider} executable.`)
-    return { binary: memory?.binary ?? '/usr/bin/bwrap', args: memory?.args ?? args, environment: launchEnvironment, workerStateHome, adapterPath, ...(skillCatalogPath === undefined ? {} : { skillCatalogPath }), providerBinary: hostTools[input.provider] === undefined ? configuredProviderBinary! : `/run/agent/host-tools/${input.provider}`, memoryExceeded: memory?.memoryExceeded ?? (async () => false), release: () => {
-      released ??= (async () => {
-        try {
-          if (!readOnly)
-            await saveGit()
-        }
-        finally {
+    return {
+      binary: memory?.binary ?? '/usr/bin/bwrap',
+      args: memory?.args ?? args,
+      environment: launchEnvironment,
+      workerStateHome,
+      adapterPath,
+      ...(skillCatalogPath === undefined
+        ? {}
+        : { skillCatalogPath }),
+      providerBinary: hostTools[input.provider] === undefined
+        ? configuredProviderBinary!
+        : `/run/agent/host-tools/${input.provider}`,
+      memoryExceeded: memory?.memoryExceeded ?? (async () => false),
+      release: () => {
+        released ??= (async () => {
           try {
-            await egress.close()
+            if (!readOnly)
+              await saveGit()
           }
           finally {
             try {
-              await rm(scratch, { recursive: true, force: true })
+              await egress.close()
             }
             finally {
               try {
-                await memory?.release()
+                await rm(scratch, { recursive: true, force: true })
               }
               finally {
-                await homeLayer?.release()
+                try {
+                  await memory?.release()
+                }
+                finally {
+                  await homeLayer?.release()
+                }
               }
             }
           }
-        }
-      })()
-      return released
-    } }
+        })()
+        return released
+      },
+    }
   }
   catch (error) {
     await egress.close()
@@ -699,7 +1022,11 @@ export async function runAgentSandboxCommand(input: {
 }): Promise<{ exitCode: number, stdout: string, stderr: string }> {
   const sandbox = await prepareAgentSandbox({ ...input, provider: 'codex' })
   try {
-    return await execute(sandbox.binary, [...sandbox.args, input.command, ...input.args], {
+    return await execute(sandbox.binary, [
+      ...sandbox.args,
+      input.command,
+      ...input.args,
+    ], {
       cwd: input.workspace,
       env: sandbox.environment,
       signal: input.signal,

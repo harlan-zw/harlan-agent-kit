@@ -45,7 +45,9 @@ async function main(argv: string[]): Promise<void> {
   }
   const stateDir = resolve(process.env.PULLD_KIT_STATE_DIR ?? join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local/state'), 'pulld-kit'))
   const socketPath = join(stateDir, 'control.sock')
-  const operation = parsed.value._tag === 'Serve' ? null : kitOperation(parsed.value)
+  const operation = parsed.value._tag === 'Serve'
+    ? null
+    : kitOperation(parsed.value)
   if (operation?._tag === 'Err') {
     print(operation)
     return
@@ -80,7 +82,10 @@ async function main(argv: string[]): Promise<void> {
     process.once('SIGTERM', stop)
     try {
       await service.start()
-      process.stdout.write(`${JSON.stringify({ _tag: 'Ok', value: { serving: true, repository: 'harlan-zw/harlan-agent-kit', stateDir } })}\n`)
+      process.stdout.write(`${JSON.stringify({
+        _tag: 'Ok',
+        value: { serving: true, repository: 'harlan-zw/harlan-agent-kit', stateDir },
+      })}\n`)
       await new Promise<void>((complete) => {
         if (abort.signal.aborted)
           complete()

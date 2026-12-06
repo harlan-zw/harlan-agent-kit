@@ -42,10 +42,18 @@ Use helper functions for DRY ISR/caching config:
 ```ts
 // Common pattern for ISR routes
 const routeRules = {
-  '/api/badge/**': { cache: { maxAge: 60 } },
-  '/api/downloads/**': { cache: { maxAge: 60 } },
-  '/_content/**': { cache: { maxAge: 86400 } }, // 1 day
-  '/icons/**': { cache: { maxAge: 604800 } }, // 7 days
+  '/api/badge/**': {
+    cache: { maxAge: 60 }
+  },
+  '/api/downloads/**': {
+    cache: { maxAge: 60 }
+  },
+  '/_content/**': {
+    cache: { maxAge: 86400 }
+  }, // 1 day
+  '/icons/**': {
+    cache: { maxAge: 604800 }
+  }, // 7 days
 }
 ```
 

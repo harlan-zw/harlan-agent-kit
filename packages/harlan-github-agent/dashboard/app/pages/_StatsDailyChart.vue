@@ -18,7 +18,9 @@ const dates = computed(() => days.map(day => day.date))
 const { tickPlan, firstTickYear } = useChartTickPlan({ dates })
 const ticks = computed(() => tickPlan.value.indices.map((index, position) => ({
   index,
-  left: days.length <= 1 ? 0 : (index / (days.length - 1)) * 100,
+  left: days.length <= 1
+    ? 0
+    : (index / (days.length - 1)) * 100,
   label: tickPlan.value.format(new Date(`${days[index]?.date}T00:00:00.000Z`), position, firstTickYear.value),
 })))
 const summary = computed(() => days.map(dayTitle).join('. '))

@@ -83,7 +83,12 @@ const postToolUse = 'PostToolUse'
 
 /** Claude Code tool names, as the manifest matchers spell them. */
 const claudeShellTool = 'Bash'
-const claudeFileTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const claudeFileTools = new Set([
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+])
 
 /** The time a hook may take when the manifest sets no timeout. */
 const defaultTimeoutMilliseconds = 5000
@@ -98,7 +103,13 @@ const shellTools = new Set(['shell'])
  * opencode file writers. `write`, `edit` and `apply_patch` are the shipped
  * ids. `patch` and `multiedit` cover builds that name them differently.
  */
-const fileTools = new Set(['write', 'edit', 'apply_patch', 'patch', 'multiedit'])
+const fileTools = new Set([
+  'write',
+  'edit',
+  'apply_patch',
+  'patch',
+  'multiedit',
+])
 
 const defaultHooksDirectory = join(homedir(), '.local', 'share', 'harlan-agent-kit', 'hooks')
 
@@ -138,7 +149,9 @@ function readEntry(hook: unknown): HookEntry | undefined {
   // The manifest uses Claude Code's unit, seconds.
   return {
     file,
-    timeoutMilliseconds: typeof timeout === 'number' && timeout > 0 ? timeout * 1000 : defaultTimeoutMilliseconds,
+    timeoutMilliseconds: typeof timeout === 'number' && timeout > 0
+      ? timeout * 1000
+      : defaultTimeoutMilliseconds,
   }
 }
 
@@ -221,7 +234,9 @@ async function runHook(
         ...process.env,
         // The hit log reads this. opencode inherits its parent's variables, so it names itself.
         HARLAN_AGENT_HOOK_SURFACE: 'opencode',
-        ...(options.sessionId === undefined ? {} : { CLAUDE_SESSION_ID: options.sessionId }),
+        ...(options.sessionId === undefined
+          ? {}
+          : { CLAUDE_SESSION_ID: options.sessionId }),
       },
     })
     let stdout = ''
@@ -326,7 +341,9 @@ function readAdditionalContext(stdout: string): string {
   if (typeof specific !== 'object' || specific === null)
     return ''
   const context = (specific as { additionalContext?: unknown }).additionalContext
-  return typeof context === 'string' ? context : ''
+  return typeof context === 'string'
+    ? context
+    : ''
 }
 
 /**
@@ -343,7 +360,9 @@ async function decideCommand(
   for (const entry of options.chains.command) {
     const run = await runHook(
       join(options.hooksDirectory, entry.file),
-      { tool_input: { command: current } },
+      {
+        tool_input: { command: current },
+      },
       entry,
       options,
     )
@@ -365,7 +384,9 @@ async function lintWrittenFile(filePath: string, options: HarlanHookOptions): Pr
   for (const entry of options.chains.file) {
     const run = await runHook(
       join(options.hooksDirectory, entry.file),
-      { tool_input: { file_path: filePath } },
+      {
+        tool_input: { file_path: filePath },
+      },
       entry,
       options,
     )
@@ -379,7 +400,10 @@ async function suggestForShellOutput(command: string, toolOutput: string, option
   for (const entry of options.chains.shellPost) {
     const run = await runHook(
       join(options.hooksDirectory, entry.file),
-      { tool_input: { command }, tool_output: toolOutput },
+      {
+        tool_input: { command },
+        tool_output: toolOutput,
+      },
       entry,
       options,
     )
@@ -404,13 +428,17 @@ export default {
     const options: HarlanHookOptions = {
       hooksDirectory,
       workingDirectory: ctx.location.directory,
-      chains: read._tag === 'Ok' ? read.chains : emptyChains,
+      chains: read._tag === 'Ok'
+        ? read.chains
+        : emptyChains,
     }
     await ctx.tool.hook('execute.before', async (event) => {
       if (!shellTools.has(event.tool))
         return
       const args = event.input as Record<string, unknown>
-      const command = typeof args?.command === 'string' ? args.command : ''
+      const command = typeof args?.command === 'string'
+        ? args.command
+        : ''
       if (command === '')
         return
       const verdict = await decideCommand(command, { ...options, sessionId: event.sessionID })
@@ -423,21 +451,37 @@ export default {
         return
       const args = (event.input ?? {}) as Record<string, unknown>
       if (shellTools.has(event.tool)) {
-        const command = typeof args.command === 'string' ? args.command : ''
+        const command = typeof args.command === 'string'
+          ? args.command
+          : ''
         const content = typeof event.result.content === 'string'
-          ? [{ type: 'text' as const, text: event.result.content }]
+          ? [
+              { type: 'text' as const, text: event.result.content },
+            ]
           : event.result.content ?? []
         const toolOutput = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
         if (command === '' || toolOutput === '')
           return
         const message = await suggestForShellOutput(command, toolOutput, { ...options, sessionId: event.sessionID })
-        if (message !== '')
-          event.result = { ...event.result, content: [...content, { type: 'text', text: message }] }
+        if (message !== '') {
+          event.result = {
+            ...event.result,
+            content: [
+              ...content,
+              { type: 'text', text: message },
+            ],
+          }
+        }
         return
       }
       if (!fileTools.has(event.tool))
         return
-      const filePath = firstString(args, ['filePath', 'file_path', 'path', 'file'])
+      const filePath = firstString(args, [
+        'filePath',
+        'file_path',
+        'path',
+        'file',
+      ])
       if (filePath !== '')
         await lintWrittenFile(filePath, options)
     })

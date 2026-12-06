@@ -3,7 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { terminalDashboardAccess } from '../src/terminal-controller.ts'
 
 function request(credentials: string, publicIngress = false) {
-  return { headers: { authorization: `Basic ${Buffer.from(credentials).toString('base64')}`, ...(publicIngress ? { 'x-harlan-agent-ingress': 'public' } : {}) } } as IncomingMessage
+  return {
+    headers: {
+      authorization: `Basic ${Buffer.from(credentials).toString('base64')}`,
+      ...(publicIngress
+        ? { 'x-harlan-agent-ingress': 'public' }
+        : {}),
+    },
+  } as IncomingMessage
 }
 
 describe('terminal controller authorization', () => {

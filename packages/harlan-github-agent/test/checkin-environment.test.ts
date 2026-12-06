@@ -28,7 +28,10 @@ it('runs collection without a TTY even when the private file is missing', async 
 })
 
 it('rejects credentials for another repository', async () => {
-  await expect(checkinEnvironment({ ...await fixture(), repository: 'other/site' })).rejects.toThrow('repository')
+  await expect(checkinEnvironment({
+    ...await fixture(),
+    repository: 'other/site',
+  })).rejects.toThrow('repository')
 })
 
 it('rejects a credential file readable by other accounts', async () => {

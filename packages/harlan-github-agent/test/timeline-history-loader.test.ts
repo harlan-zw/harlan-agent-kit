@@ -11,7 +11,11 @@ const viewport = { from: now - 6 * 3_600_000, to: now + 2 * 3_600_000 }
 function history(): TimelineHistory {
   return {
     generatedAt: new Date(now).toISOString(),
-    deliveries: { start: new Date(now).toISOString(), bucketSeconds: 60, counts: [] },
+    deliveries: {
+      start: new Date(now).toISOString(),
+      bucketSeconds: 60,
+      counts: [],
+    },
     tasks: [],
     routineRuns: [],
     upcoming: [],
@@ -48,10 +52,22 @@ describe('timeline viewport history', () => {
     const loader = createTimelineHistoryLoader(async () => fixture, (value) => {
       result = value
     })
-    await loader.load(windows === 1 ? viewport : { from: now - 31 * day, to: now })
-    const sections = timelineSections({ snapshot: dashboardSnapshot(), history: result, now, ...viewport })
-    const spans = sections.flatMap(section => [...section.rows, ...section.folded])
-      .flatMap(row => row._tag === 'Item' && row.item.title === 'Rerun issue triage' ? row.marks : [])
+    await loader.load(windows === 1
+      ? viewport
+      : { from: now - 31 * day, to: now })
+    const sections = timelineSections({
+      snapshot: dashboardSnapshot(),
+      history: result,
+      now,
+      ...viewport,
+    })
+    const spans = sections.flatMap(section => [
+      ...section.rows,
+      ...section.folded,
+    ])
+      .flatMap(row => row._tag === 'Item' && row.item.title === 'Rerun issue triage'
+        ? row.marks
+        : [])
       .filter(mark => mark._tag === 'Span')
     expect(spans).toEqual(fixture.tasks.map(task => ({
       _tag: 'Span',
@@ -83,15 +99,25 @@ describe('timeline viewport history', () => {
       if (parsed._tag === 'Err')
         throw new Error('Invalid request window')
       requests.push(parsed.value)
-      return parsed.value.from <= ended && ended < parsed.value.to ? fixture : history()
+      return parsed.value.from <= ended && ended < parsed.value.to
+        ? fixture
+        : history()
     }, (value) => { result = value })
     await loader.load(viewport)
     const panned = { from: ended - day, to: ended + day }
     loader.invalidate(panned)
     await loader.load(panned)
     expect(requests.some(window => window.from <= ended && window.to > ended)).toBe(true)
-    const sections = timelineSections({ snapshot: dashboardSnapshot(), history: result, now, ...panned })
-    expect(sections.flatMap(section => [...section.rows, ...section.folded]).some(row =>
+    const sections = timelineSections({
+      snapshot: dashboardSnapshot(),
+      history: result,
+      now,
+      ...panned,
+    })
+    expect(sections.flatMap(section => [
+      ...section.rows,
+      ...section.folded,
+    ]).some(row =>
       row._tag === 'Item' && row.item.title === 'Task eight days ago' && row.marks.some(mark => mark._tag === 'Span'),
     )).toBe(true)
   })
@@ -119,7 +145,19 @@ describe('timeline viewport history', () => {
         throw new Error('Invalid request window')
       requests.push(parsed.value)
       const fixture = history()
-      fixture.tasks = [{ id: query.from, repository: 'harlan-zw/harlan-agent-kit', number: 736, kind: 'pull_request', title: 'Task', work: 'adversarial_review', startedAt: query.from, endedAt: query.to, outcome: 'READY' }]
+      fixture.tasks = [
+        {
+          id: query.from,
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 736,
+          kind: 'pull_request',
+          title: 'Task',
+          work: 'adversarial_review',
+          startedAt: query.from,
+          endedAt: query.to,
+          outcome: 'READY',
+        },
+      ]
       return fixture
     }, publish)
     await loader.load({ from: now - 65 * day, to: now })

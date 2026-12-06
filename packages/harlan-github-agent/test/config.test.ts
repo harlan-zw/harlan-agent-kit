@@ -56,7 +56,11 @@ describe('configuration boundary', () => {
     const configured = configText.replace('server:', 'server:\n  public_terminal_sessions: true\n  agent_sessions: true\n  browser_origins: [https://agent.example.com]')
     const valid = parseConfigText(configured)
     expect(valid._tag === 'Ok' && valid.value.server.publicTerminalSessions).toBe(true)
-    for (const text of [configured.replace('agent_sessions: true', 'agent_sessions: false'), configured.replace('  browser_origins: [https://agent.example.com]', ''), configured.replace(`path: ${homedir()}/.local/share/harlan-github-agent/state.sqlite`, 'path: ":memory:"')]) {
+    for (const text of [
+      configured.replace('agent_sessions: true', 'agent_sessions: false'),
+      configured.replace('  browser_origins: [https://agent.example.com]', ''),
+      configured.replace(`path: ${homedir()}/.local/share/harlan-github-agent/state.sqlite`, 'path: ":memory:"'),
+    ]) {
       const result = parseConfigText(text)
       expect(result._tag === 'Err' && result.error.map(issue => issue.path)).toContain('$.server.public_terminal_sessions')
     }
@@ -72,7 +76,12 @@ describe('configuration boundary', () => {
     const configured = (origins: string) => parseConfigText(configText.replace('server:', `server:\n  browser_origins: ${origins}`))
     const valid = configured('[https://agent.example.com]')
     expect(valid._tag === 'Ok' && valid.value.server.browserOrigins).toEqual(['https://agent.example.com'])
-    for (const origins of ['[https://one.example, https://two.example]', '[http://agent.example.com]', '[https://agent.example.com/path]', '[https://harlan-github-agent.localhost]']) {
+    for (const origins of [
+      '[https://one.example, https://two.example]',
+      '[http://agent.example.com]',
+      '[https://agent.example.com/path]',
+      '[https://harlan-github-agent.localhost]',
+    ]) {
       const result = configured(origins)
       expect(result._tag === 'Err' && result.error.map(issue => issue.path)).toContain('$.server.browser_origins')
     }
@@ -124,7 +133,14 @@ describe('configuration boundary', () => {
     expect(parsed._tag === 'Ok' && parsed.value.releaseDefaults).toEqual({
       owner: 'harlan-zw',
       checkoutRoot: `${homedir()}/pkg`,
-      policy: { manifest: 'package.json', versionFiles: ['package.json'], tagPrefix: 'v', workflow: 'release.yml', checks: 'all', credential: { _tag: 'Repository' } },
+      policy: {
+        manifest: 'package.json',
+        versionFiles: ['package.json'],
+        tagPrefix: 'v',
+        workflow: 'release.yml',
+        checks: 'all',
+        credential: { _tag: 'Repository' },
+      },
     })
     const outside = parseConfigText(`${block.replace(`${homedir()}/pkg`, '/tmp')}${configText}`)
     expect(outside._tag === 'Err' && outside.error.map(issue => issue.path)).toContain('$.release_defaults.checkout_root')
@@ -142,7 +158,9 @@ describe('configuration boundary', () => {
       opencode:
         adversarial_review: medium`))
 
-    expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.reasoningEffort).toEqual({ opencode: { adversarial_review: 'medium' } })
+    expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.reasoningEffort).toEqual({
+      opencode: { adversarial_review: 'medium' },
+    })
     expect(parsed._tag === 'Ok' && parsed.value.agent.reasoningEffort).toEqual({})
   })
 
@@ -164,7 +182,12 @@ describe('configuration boundary', () => {
     expect(parsed._tag === 'Ok' && parsed.value.repositories[0]?.pollIntervalSeconds).toBe(15)
   })
 
-  it.each(['priority: -1', 'priority: 1.5', 'priority: high', 'poll_interval_seconds: 1'])('refuses invalid repository scheduling: %s', (setting) => {
+  it.each([
+    'priority: -1',
+    'priority: 1.5',
+    'priority: high',
+    'poll_interval_seconds: 1',
+  ])('refuses invalid repository scheduling: %s', (setting) => {
     const parsed = parseConfigText(configText.replace('    enabled: true', `    enabled: true\n    ${setting}`))
     expect(parsed._tag).toBe('Err')
   })
@@ -212,13 +235,26 @@ describe('configuration boundary', () => {
 ${lines}`)
     const discussion = (lines: string) => {
       const parsed = classified(lines)
-      return parsed._tag === 'Ok' && parsed.value.classification._tag === 'Enabled' ? parsed.value.classification : parsed
+      return parsed._tag === 'Ok' && parsed.value.classification._tag === 'Enabled'
+        ? parsed.value.classification
+        : parsed
     }
 
-    expect(discussion('')).toMatchObject({ issueTriageBand: null, issueDiscussion: { _tag: 'Off' } })
-    expect(discussion('  issue_discussion_band: 0.9\n')).toMatchObject({ issueTriageBand: null, issueDiscussion: { _tag: 'Shadow', band: 0.9 } })
-    expect(discussion('  issue_discussion_band: 0.95\n  issue_discussion_mode: live\n')).toMatchObject({ issueDiscussion: { _tag: 'Live', band: 0.95 } })
-    expect(discussion('  issue_triage_band: 0.8\n  issue_discussion_band: 0.9\n  issue_discussion_mode: shadow\n')).toMatchObject({ issueTriageBand: 0.8, issueDiscussion: { _tag: 'Shadow', band: 0.9 } })
+    expect(discussion('')).toMatchObject({
+      issueTriageBand: null,
+      issueDiscussion: { _tag: 'Off' },
+    })
+    expect(discussion('  issue_discussion_band: 0.9\n')).toMatchObject({
+      issueTriageBand: null,
+      issueDiscussion: { _tag: 'Shadow', band: 0.9 },
+    })
+    expect(discussion('  issue_discussion_band: 0.95\n  issue_discussion_mode: live\n')).toMatchObject({
+      issueDiscussion: { _tag: 'Live', band: 0.95 },
+    })
+    expect(discussion('  issue_triage_band: 0.8\n  issue_discussion_band: 0.9\n  issue_discussion_mode: shadow\n')).toMatchObject({
+      issueTriageBand: 0.8,
+      issueDiscussion: { _tag: 'Shadow', band: 0.9 },
+    })
     for (const [lines, path] of [
       ['  issue_discussion_mode: live\n', '$.classification.issue_discussion_mode'],
       ['  issue_discussion_band: 0.9\n  issue_discussion_mode: on\n', '$.classification.issue_discussion_mode'],
@@ -385,11 +421,18 @@ agent:
         },
         pollIntervalSeconds: 60,
         issueCutoff: '2026-07-14',
-        externalRepositories: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
-        repositories: [expect.objectContaining({
-          github: 'harlan-zw/example',
-          takeOwnership: { _tag: 'Disabled' },
-        })],
+        externalRepositories: [
+          {
+            github: 'nuxt-modules/sitemap',
+            issues: [658],
+          },
+        ],
+        repositories: [
+          expect.objectContaining({
+            github: 'harlan-zw/example',
+            takeOwnership: { _tag: 'Disabled' },
+          }),
+        ],
       }),
     })
   })
@@ -589,7 +632,9 @@ agent:
     const parsed = parseConfigText(`agent:\n  provider: gemini\n${configText}`)
     expect(parsed).toEqual({
       _tag: 'Err',
-      error: expect.arrayContaining([{ path: '$.agent.provider', message: 'Expected codex, opencode, or agy.' }]),
+      error: expect.arrayContaining([
+        { path: '$.agent.provider', message: 'Expected codex, opencode, or agy.' },
+      ]),
     })
   })
 
@@ -611,9 +656,11 @@ agent:
     expect(result).toEqual({
       _tag: 'Ok',
       value: expect.objectContaining({
-        repositories: [expect.objectContaining({
-          writablePullRequestAuthors: ['harlan-zw', 'harlan-github-agent[bot]'],
-        })],
+        repositories: [
+          expect.objectContaining({
+            writablePullRequestAuthors: ['harlan-zw', 'harlan-github-agent[bot]'],
+          }),
+        ],
       }),
     })
   })
@@ -671,19 +718,44 @@ agent:
   it('reads a daily service update time on its own clock', () => {
     const result = parseConfigText(configText.replace('issue_cutoff: 2026-07-14', 'issue_cutoff: 2026-07-14\nservice_update:\n  at: "03:00"\n  time_zone: Australia/Melbourne'))
 
-    expect(result).toMatchObject({ _tag: 'Ok', value: { serviceUpdate: { minuteOfDay: 180, timeZone: 'Australia/Melbourne' } } })
+    expect(result).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        serviceUpdate: { minuteOfDay: 180, timeZone: 'Australia/Melbourne' },
+      },
+    })
     const absent = parseConfigText(configText)
     expect(absent._tag === 'Ok' && absent.value.serviceUpdate).toBeUndefined()
   })
 
   it.each([
-    ['3am', 'Australia/Melbourne', '$.service_update.at', 'Expected a 24 hour HH:MM time.'],
-    ['24:00', 'Australia/Melbourne', '$.service_update.at', 'Expected a 24 hour HH:MM time.'],
-    ['03:00', 'Melbourne', '$.service_update.time_zone', 'Expected an IANA time zone, such as Australia/Melbourne.'],
+    [
+      '3am',
+      'Australia/Melbourne',
+      '$.service_update.at',
+      'Expected a 24 hour HH:MM time.',
+    ],
+    [
+      '24:00',
+      'Australia/Melbourne',
+      '$.service_update.at',
+      'Expected a 24 hour HH:MM time.',
+    ],
+    [
+      '03:00',
+      'Melbourne',
+      '$.service_update.time_zone',
+      'Expected an IANA time zone, such as Australia/Melbourne.',
+    ],
   ])('rejects service update time %s in %s', (at, timeZone, path, message) => {
     const result = parseConfigText(configText.replace('issue_cutoff: 2026-07-14', `issue_cutoff: 2026-07-14\nservice_update:\n  at: "${at}"\n  time_zone: ${timeZone}`))
 
-    expect(result).toEqual({ _tag: 'Err', error: expect.arrayContaining([{ path, message }]) })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: expect.arrayContaining([
+        { path, message },
+      ]),
+    })
   })
 
   it('loads only a private GitHub App PEM file', async () => {
@@ -700,7 +772,9 @@ agent:
     chmodSync(path, 0o644)
     expect(await loadGitHubAppPrivateKey(path)).toEqual({
       _tag: 'Err',
-      error: [{ path: '$.github.private_key_path', message: 'GitHub App private key must use mode 0600.' }],
+      error: [
+        { path: '$.github.private_key_path', message: 'GitHub App private key must use mode 0600.' },
+      ],
     })
   })
 
@@ -716,10 +790,15 @@ agent:
           body_contains: Find a guide`))
     expect(result._tag === 'Ok' && result.value.repositories[0]?.takeOwnership).toMatchObject({
       smokePaths: ['/health'],
-      smokeChecks: [{ path: '/guides', assertions: [
-        { _tag: 'Revision', header: 'x-release-sha' },
-        { _tag: 'BodyText', text: 'Find a guide' },
-      ] }],
+      smokeChecks: [
+        {
+          path: '/guides',
+          assertions: [
+            { _tag: 'Revision', header: 'x-release-sha' },
+            { _tag: 'BodyText', text: 'Find a guide' },
+          ],
+        },
+      ],
     })
   })
 
@@ -825,7 +904,14 @@ payback:
 `)
 
     expect(parsed._tag === 'Ok' && parsed.value.payback).toEqual({
-      rates: { 'gpt-6.1-sol': { input: 2, cachedInput: 0.1, cacheWrite: 2, output: 10 } },
+      rates: {
+        'gpt-6.1-sol': {
+          input: 2,
+          cachedInput: 0.1,
+          cacheWrite: 2,
+          output: 10,
+        },
+      },
       ratesCheckedOn: '2026-11-17',
       hourlyValue: 150,
     })
@@ -838,7 +924,12 @@ payback:
     gpt-6.1-sol: { input: 2, cached_input: 0.1, output: 10 }
 `)
 
-    expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' }] })
+    expect(parsed).toEqual({
+      _tag: 'Err',
+      error: [
+        { path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' },
+      ],
+    })
   })
 })
 

@@ -25,7 +25,9 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 /** Keep CLI inspection cheap and distinguish the install command from a browser named install. */
 export function browserInvocation(args: readonly string[]): 'Inspect' | 'Install' | 'Run' {
   const separator = args.indexOf('--')
-  const options = separator === -1 ? args : args.slice(0, separator)
+  const options = separator === -1
+    ? args
+    : args.slice(0, separator)
   if (options.some(arg => arg === '--help' || arg === '-h' || arg === '--version'))
     return 'Inspect'
   for (let index = 0; index < args.length; index++) {
@@ -40,8 +42,11 @@ export function browserInvocation(args: readonly string[]): 'Inspect' | 'Install
       index++
       continue
     }
-    if (!arg.startsWith('-'))
-      return arg === 'install' ? 'Install' : 'Run'
+    if (!arg.startsWith('-')) {
+      return arg === 'install'
+        ? 'Install'
+        : 'Run'
+    }
   }
   return 'Run'
 }
@@ -155,12 +160,39 @@ async function currentReceipt(path: string, config: BrowserConfiguration, home: 
 }
 
 function setupEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const names = ['HOME', 'PATH', 'LANG', 'CI', 'HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'NO_PROXY', 'no_proxy', 'NODE_USE_ENV_PROXY', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME']
-  return { ...Object.fromEntries(names.flatMap(name => environment[name] === undefined ? [] : [[name, environment[name]]])), PATH: `/run/agent/browser-setup:${environment.PATH ?? '/usr/bin:/bin'}` }
+  const names = [
+    'HOME',
+    'PATH',
+    'LANG',
+    'CI',
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'http_proxy',
+    'https_proxy',
+    'NO_PROXY',
+    'no_proxy',
+    'NODE_USE_ENV_PROXY',
+    'XDG_CONFIG_HOME',
+    'XDG_DATA_HOME',
+    'XDG_STATE_HOME',
+  ]
+  return {
+    ...Object.fromEntries(names.flatMap(name => environment[name] === undefined
+      ? []
+      : [
+          [name, environment[name]],
+        ])),
+    PATH: `/run/agent/browser-setup:${environment.PATH ?? '/usr/bin:/bin'}`,
+  }
 }
 
 async function child(binary: string, args: string[], environment: NodeJS.ProcessEnv, mode: 'Command' | 'Setup'): Promise<number> {
-  const running = spawn(binary, args, { env: environment, stdio: mode === 'Setup' ? ['ignore', process.stderr, process.stderr] : 'inherit' })
+  const running = spawn(binary, args, {
+    env: environment,
+    stdio: mode === 'Setup'
+      ? ['ignore', process.stderr, process.stderr]
+      : 'inherit',
+  })
   const terminate = () => running.kill('SIGTERM')
   const interrupt = () => running.kill('SIGINT')
   process.once('SIGTERM', terminate)
@@ -178,7 +210,13 @@ async function child(binary: string, args: string[], environment: NodeJS.Process
 }
 
 async function prepare(config: BrowserConfiguration, home: string, receiptPath: string): Promise<number> {
-  for (const path of ['.dev-browser', '.dev-browser/daemon.mjs', '.dev-browser/package.json', '.cache', '.cache/ms-playwright'])
+  for (const path of [
+    '.dev-browser',
+    '.dev-browser/daemon.mjs',
+    '.dev-browser/package.json',
+    '.cache',
+    '.cache/ms-playwright',
+  ])
     await ordinaryPath(join(home, path))
   if (await currentReceipt(receiptPath, config, home))
     return 0
@@ -210,7 +248,12 @@ async function prepare(config: BrowserConfiguration, home: string, receiptPath: 
   const installedDigest = await runtimeDigest(home)
   if (installedDigest === undefined)
     throw new Error('Browser setup needs complete private runtime packages.')
-  const receipt: BrowserReceipt = { fingerprint: config.fingerprint, daemonDigest: digest(await readBounded(join(home, '.dev-browser/daemon.mjs'))), runtimeDigest: installedDigest, executables }
+  const receipt: BrowserReceipt = {
+    fingerprint: config.fingerprint,
+    daemonDigest: digest(await readBounded(join(home, '.dev-browser/daemon.mjs'))),
+    runtimeDigest: installedDigest,
+    executables,
+  }
   const staged = `${receiptPath}.${randomUUID()}`
   try {
     await writeFile(staged, JSON.stringify(receipt), { mode: 0o600, flag: 'wx' })
@@ -242,7 +285,11 @@ async function main(): Promise<number> {
   if (home !== '/home/agent')
     throw new Error('Browser setup requires the isolated Agent home.')
   const state = join(home, '.local/state/harlan-agent-kit')
-  for (const path of [join(home, '.local'), join(home, '.local/state'), state])
+  for (const path of [
+    join(home, '.local'),
+    join(home, '.local/state'),
+    state,
+  ])
     await ordinaryPath(path)
   await mkdir(state, { recursive: true, mode: 0o700 })
   const receipt = join(state, 'browser-bootstrap.json')
@@ -250,7 +297,16 @@ async function main(): Promise<number> {
     return prepare(config, home, receipt)
   const lock = join(state, 'browser-bootstrap.lock')
   await ordinaryPath(lock)
-  const code = await child('/usr/bin/flock', ['--wait', '300', lock, '/run/agent/browser-node', '--experimental-strip-types', fileURLToPath(import.meta.url), configPath, 'prepare'], setupEnvironment(process.env), 'Setup')
+  const code = await child('/usr/bin/flock', [
+    '--wait',
+    '300',
+    lock,
+    '/run/agent/browser-node',
+    '--experimental-strip-types',
+    fileURLToPath(import.meta.url),
+    configPath,
+    'prepare',
+  ], setupEnvironment(process.env), 'Setup')
   if (code !== 0 || browserInvocation(args) === 'Install')
     return code
   return child('/run/agent/node', [config.entry, ...args], process.env, 'Command')
@@ -260,7 +316,9 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   void main().then((code) => {
     process.exitCode = code
   }).catch((error: unknown) => {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`)
+    process.stderr.write(`${error instanceof Error
+      ? error.message
+      : String(error)}\n`)
     process.exitCode = 1
   })
 }

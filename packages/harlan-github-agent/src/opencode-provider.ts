@@ -88,7 +88,9 @@ export function spawnOpencodeServer(readOnly?: boolean, review?: ReviewRuntime, 
   return async (workspace, environment, readOnlyPaths = [], taskId, routineContext, vitalsComparison) => {
     if (vitalsComparison !== undefined && (routineContext?.routineName !== 'vitals-review' || taskId !== vitalsComparison.taskId || review !== undefined))
       return err({ _tag: 'SandboxSetupFailed', reason: 'The performance evidence request has no trusted vitals Task.' })
-    const vitalsEvidenceDirectory = vitalsComparison === undefined ? undefined : await createVitalsEvidenceDirectory(environment.HOME ?? '/home/harlan', vitalsComparison)
+    const vitalsEvidenceDirectory = vitalsComparison === undefined
+      ? undefined
+      : await createVitalsEvidenceDirectory(environment.HOME ?? '/home/harlan', vitalsComparison)
     const password = randomBytes(24).toString('hex')
     const transportDirectory = await mkdtemp(join(tmpdir(), 'agent-transport-'))
     const transport = await createAgentTransport(join(transportDirectory, 'opencode.sock'))
@@ -96,16 +98,58 @@ export function spawnOpencodeServer(readOnly?: boolean, review?: ReviewRuntime, 
       await transport.close()
       await rm(transportDirectory, { recursive: true, force: true })
     }
-    const prepared = await prepareAgentSandbox({ workspace, environment: { ...environment, ...serverCredentials(password) }, provider: 'opencode', ...(memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB }), readOnlyPaths: [...opencodeSandboxPaths(environment), ...readOnlyPaths, ...(review?.readOnlyPaths ?? [])], ...(vitalsEvidenceDirectory === undefined ? {} : { vitalsEvidenceDirectory }), networkMode: 'opencode-server', transportDirectory, ...(review === undefined ? {} : { reviewHome: review.home }), ...(taskId === undefined ? {} : { taskId }), ...(routineContext === undefined ? {} : { routineContext }), ...(readOnly === undefined ? {} : { readOnly }) })
+    const prepared = await prepareAgentSandbox({
+      workspace,
+      environment: {
+        ...environment,
+        ...serverCredentials(password),
+      },
+      provider: 'opencode',
+      ...(memoryPerAgentGiB === undefined
+        ? {}
+        : { memoryPerAgentGiB }),
+      readOnlyPaths: [
+        ...opencodeSandboxPaths(environment),
+        ...readOnlyPaths,
+        ...(review?.readOnlyPaths ?? []),
+      ],
+      ...(vitalsEvidenceDirectory === undefined
+        ? {}
+        : { vitalsEvidenceDirectory }),
+      networkMode: 'opencode-server',
+      transportDirectory,
+      ...(review === undefined
+        ? {}
+        : { reviewHome: review.home }),
+      ...(taskId === undefined
+        ? {}
+        : { taskId }),
+      ...(routineContext === undefined
+        ? {}
+        : { routineContext }),
+      ...(readOnly === undefined
+        ? {}
+        : { readOnly }),
+    })
       .then(ok)
-      .catch((error: unknown) => err({ _tag: 'SandboxSetupFailed' as const, reason: `The Agent worker isolation failed: ${error instanceof Error ? error.message : String(error)}` }))
+      .catch((error: unknown) => err({ _tag: 'SandboxSetupFailed' as const, reason: `The Agent worker isolation failed: ${error instanceof Error
+        ? error.message
+        : String(error)}` }))
     if (prepared._tag === 'Err') {
       await releaseTransport()
       return prepared
     }
     const sandbox = prepared.value
     return new Promise((resolve) => {
-      const child = spawn(sandbox.binary, [...sandbox.args, sandbox.providerBinary, 'serve', '--hostname', '127.0.0.1', '--port', '4097'], {
+      const child = spawn(sandbox.binary, [
+        ...sandbox.args,
+        sandbox.providerBinary,
+        'serve',
+        '--hostname',
+        '127.0.0.1',
+        '--port',
+        '4097',
+      ], {
         cwd: workspace,
         env: sandbox.environment,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -142,19 +186,37 @@ export function spawnOpencodeServer(readOnly?: boolean, review?: ReviewRuntime, 
         if (url !== undefined) {
           const stateDirectory = dailyCheckinDirectory({ XDG_STATE_HOME: sandbox.workerStateHome }, taskId)
           const session = review === undefined
-            ? (stateDirectory === undefined ? {} : { stateDirectory })
+            ? (stateDirectory === undefined
+                ? {}
+                : { stateDirectory })
             : { reviewTools: REVIEW_TOOL_NAMES }
-          settle(ok({ ...opencodeServer(transport.url, password, workspace, child, session), transportDirectory, ...(sandbox.skillCatalogPath === undefined ? {} : { skillCatalogPath: sandbox.skillCatalogPath }), ...(vitalsComparison === undefined || vitalsEvidenceDirectory === undefined ? {} : { performanceEvidence: { directory: vitalsEvidenceDirectory, inspect: (signal: AbortSignal) => inspectVitalsComparison(sandbox, vitalsComparison, signal) } }), memoryExceeded: sandbox.memoryExceeded, close: async (signal) => {
-            child.kill(signal)
-            const stop = setTimeout(() => child.kill('SIGKILL'), 5_000)
-            stop.unref()
-            try {
-              await release()
-            }
-            finally {
-              clearTimeout(stop)
-            }
-          } }))
+          settle(ok({
+            ...opencodeServer(transport.url, password, workspace, child, session),
+            transportDirectory,
+            ...(sandbox.skillCatalogPath === undefined
+              ? {}
+              : { skillCatalogPath: sandbox.skillCatalogPath }),
+            ...(vitalsComparison === undefined || vitalsEvidenceDirectory === undefined
+              ? {}
+              : {
+                  performanceEvidence: {
+                    directory: vitalsEvidenceDirectory,
+                    inspect: (signal: AbortSignal) => inspectVitalsComparison(sandbox, vitalsComparison, signal),
+                  },
+                }),
+            memoryExceeded: sandbox.memoryExceeded,
+            close: async (signal) => {
+              child.kill(signal)
+              const stop = setTimeout(() => child.kill('SIGKILL'), 5_000)
+              stop.unref()
+              try {
+                await release()
+              }
+              finally {
+                clearTimeout(stop)
+              }
+            },
+          }))
         }
       }
       child.stdout.setEncoding('utf8')
@@ -167,7 +229,9 @@ export function spawnOpencodeServer(readOnly?: boolean, review?: ReviewRuntime, 
       child.once('exit', (code, signal) => {
         void sandbox.memoryExceeded().then(async (limited) => {
           await release()
-          settle(err(limited ? { _tag: 'ResourceLimit', reason: 'The Agent Task exceeded its memory budget.' } : opencodeFailureReason(output, { code, signal })))
+          settle(err(limited
+            ? { _tag: 'ResourceLimit', reason: 'The Agent Task exceeded its memory budget.' }
+            : opencodeFailureReason(output, { code, signal })))
         }).catch((failure: Error) => {
           process.stderr.write(`Agent cleanup failed: ${failure.message}\n`)
           settle(err(`Agent cleanup failed: ${failure.message}`))
@@ -183,21 +247,39 @@ function opencodeServer(url: string, password: string, workspace: string, child:
     url,
     password,
     createSession: async (signal) => {
-      const created = await createOpencodeSession({ url, password, workspace, signal, ...session })
+      const created = await createOpencodeSession({
+        url,
+        password,
+        workspace,
+        signal,
+        ...session,
+      })
       if (created._tag === 'Err' || session.reviewTools === undefined)
         return created
       const ready = await waitOpencodeReviewTools({ url, password, workspace, signal })
-      return ready._tag === 'Err' ? ready : created
+      return ready._tag === 'Err'
+        ? ready
+        : created
     },
-    readMessages: (sessionId, signal) => readOpencodeMessages({ url, password, workspace, sessionId, signal }),
+    readMessages: (sessionId, signal) => readOpencodeMessages({
+      url,
+      password,
+      workspace,
+      sessionId,
+      signal,
+    }),
     steer: (sessionId, text) => fetch(`${url}/api/session/${encodeURIComponent(sessionId)}/prompt`, {
       method: 'POST',
       headers: { 'authorization': authorization, 'content-type': 'application/json' },
       body: JSON.stringify({ text }),
       signal: AbortSignal.timeout(steerMilliseconds),
     })
-      .then((response): Result<void, string> => response.ok ? ok(undefined) : err(`The opencode server answered ${response.status}.`))
-      .catch((error: unknown) => err(`The opencode server did not take the message: ${error instanceof Error ? error.message : String(error)}`)),
+      .then((response): Result<void, string> => response.ok
+        ? ok(undefined)
+        : err(`The opencode server answered ${response.status}.`))
+      .catch((error: unknown) => err(`The opencode server did not take the message: ${error instanceof Error
+        ? error.message
+        : String(error)}`)),
     close: (signal) => { child.kill(signal) },
   }
 }
@@ -238,7 +320,9 @@ interface OpencodeLine {
 }
 
 function text(value: unknown): string {
-  return typeof value === 'string' ? value : ''
+  return typeof value === 'string'
+    ? value
+    : ''
 }
 
 function toolCommand(part: OpencodeToolPart): string {
@@ -247,7 +331,9 @@ function toolCommand(part: OpencodeToolPart): string {
     return text(input.command)
   // Every other tool reads as a command line, so activity stays one shape.
   const argument = text(input.pattern) || text(input.filePath) || text(input.path) || text(input.query) || text(input.description)
-  return argument === '' ? part.tool : `${part.tool} ${argument}`
+  return argument === ''
+    ? part.tool
+    : `${part.tool} ${argument}`
 }
 
 function toolPath(part: OpencodeToolPart): string {
@@ -276,7 +362,9 @@ export function opencodeCachedTokensRead(line: OpencodeLine): number {
 }
 
 function tokenCount(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : 0
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : 0
 }
 
 export function opencodeAgentUsage(line: OpencodeLine): Extract<AgentTokenUsage, { _tag: 'Available' }> | undefined {
@@ -298,14 +386,25 @@ export function opencodeAgentUsage(line: OpencodeLine): Extract<AgentTokenUsage,
 
 /** Maps one `opencode run --format json` line to the provider-neutral event. */
 export function opencodeAgentEvent(line: OpencodeLine): AgentEvent | undefined {
-  if (line.type === 'error')
-    return { _tag: 'Failed', reason: agentProviderFailureReason('opencode', errorMessage(line.error)) }
-  if (line.type === 'reasoning')
-    return { _tag: 'Reasoning', text: text(line.part?.text) }
+  if (line.type === 'error') {
+    return {
+      _tag: 'Failed',
+      reason: agentProviderFailureReason('opencode', errorMessage(line.error)),
+    }
+  }
+  if (line.type === 'reasoning') {
+    return {
+      _tag: 'Reasoning',
+      text: text(line.part?.text),
+    }
+  }
   if (line.type === 'text') {
     const event = agentTextEvent(text(line.part?.text))
     return event._tag === 'Message'
-      ? { ...event, text: extractJsonObject(event.text) }
+      ? {
+          ...event,
+          text: extractJsonObject(event.text),
+        }
       : event
   }
   if (line.type === 'step_finish' && text(line.part?.reason) === 'stop')
@@ -318,7 +417,17 @@ export function opencodeAgentEvent(line: OpencodeLine): AgentEvent | undefined {
       const path = toolPath(part)
       return path === ''
         ? undefined
-        : { _tag: 'FileChanged', changes: [{ path, kind: part.tool === 'write' ? 'add' : 'update' }] }
+        : {
+            _tag: 'FileChanged',
+            changes: [
+              {
+                path,
+                kind: part.tool === 'write'
+                  ? 'add'
+                  : 'update',
+              },
+            ],
+          }
     }
     if (part.state.status === 'error') {
       return {
@@ -350,13 +459,17 @@ export function opencodeArguments(request: AgentTurnRequest, serverUrl: string, 
     'run',
     '--server',
     serverUrl,
-    ...(freshSessionId === undefined ? [] : ['--session', freshSessionId]),
+    ...(freshSessionId === undefined
+      ? []
+      : ['--session', freshSessionId]),
     ...mediaPaths.flatMap(path => ['--file', path]),
     '--format',
     'json',
     '--auto',
     '--model',
-    `${request.model}${request.reasoningEffort === undefined ? '' : `#${request.reasoningEffort}`}`,
+    `${request.model}${request.reasoningEffort === undefined
+      ? ''
+      : `#${request.reasoningEffort}`}`,
   ]
 }
 
@@ -368,8 +481,33 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
   const spawnOpencode = options.spawnOpencode ?? (async (args: string[], workspace: string, environment: NodeJS.ProcessEnv, mediaPaths: readonly string[], taskId?: string, transportDirectory?: string, review?: ReviewRuntime) => {
     if (transportDirectory === undefined)
       throw new Error('The OpenCode client needs its isolated turn transport.')
-    const sandbox = await prepareAgentSandbox({ workspace, environment, provider: 'opencode', ...(options.memoryPerAgentGiB === undefined ? {} : { memoryPerAgentGiB: options.memoryPerAgentGiB }), readOnlyPaths: [...opencodeSandboxPaths(environment), ...mediaPaths, ...(review?.readOnlyPaths ?? [])], networkMode: 'opencode-client', transportDirectory, ...(review === undefined ? {} : { reviewHome: review.home }), ...(taskId === undefined ? {} : { taskId }), readOnly: true })
-    const child = spawn(sandbox.binary, [...sandbox.args, sandbox.providerBinary, ...args], {
+    const sandbox = await prepareAgentSandbox({
+      workspace,
+      environment,
+      provider: 'opencode',
+      ...(options.memoryPerAgentGiB === undefined
+        ? {}
+        : { memoryPerAgentGiB: options.memoryPerAgentGiB }),
+      readOnlyPaths: [
+        ...opencodeSandboxPaths(environment),
+        ...mediaPaths,
+        ...(review?.readOnlyPaths ?? []),
+      ],
+      networkMode: 'opencode-client',
+      transportDirectory,
+      ...(review === undefined
+        ? {}
+        : { reviewHome: review.home }),
+      ...(taskId === undefined
+        ? {}
+        : { taskId }),
+      readOnly: true,
+    })
+    const child = spawn(sandbox.binary, [
+      ...sandbox.args,
+      sandbox.providerBinary,
+      ...args,
+    ], {
       cwd: workspace,
       env: sandbox.environment,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -391,19 +529,36 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
     // Profile selection and instruction mounts use only controller inputs.
     // The sandbox loads repository tooling variables after selecting the boundary.
     const turnEnvironment = opencodeTurnEnvironment({
-      environment: review === undefined ? environment : { ...environment, OPENCODE_CONFIG_CONTENT: review.opencodeConfiguration },
+      environment: review === undefined
+        ? environment
+        : { ...environment, OPENCODE_CONFIG_CONTENT: review.opencodeConfiguration },
       instructionPaths: request.instructionPaths ?? [],
     })
     if (turnEnvironment._tag === 'Err') {
       yield { _tag: 'Failed', reason: turnEnvironment.error }
       return
     }
-    const start = review === undefined || options.startOpencodeServer !== undefined ? startOpencodeServer : spawnOpencodeServer(true, review, options.memoryPerAgentGiB)
-    const started = await start(request.workspace, turnEnvironment.value, mediaPaths, taskId, review === undefined ? request.routineContext : undefined, request.vitalsComparison)
+    const start = review === undefined || options.startOpencodeServer !== undefined
+      ? startOpencodeServer
+      : spawnOpencodeServer(true, review, options.memoryPerAgentGiB)
+    const started = await start(request.workspace, turnEnvironment.value, mediaPaths, taskId, review === undefined
+      ? request.routineContext
+      : undefined, request.vitalsComparison)
     if (started._tag === 'Err') {
       yield typeof started.error === 'string'
-        ? { _tag: 'Failed', reason: agentProviderFailureReason('opencode', started.error) }
-        : { _tag: 'Failed', reason: started.error._tag === 'ResourceLimit' ? started.error.reason : agentProviderFailureReason('opencode', started.error.reason), cause: started.error._tag === 'ResourceLimit' ? 'resource-limit' : 'sandbox-setup' }
+        ? {
+            _tag: 'Failed',
+            reason: agentProviderFailureReason('opencode', started.error),
+          }
+        : {
+            _tag: 'Failed',
+            reason: started.error._tag === 'ResourceLimit'
+              ? started.error.reason
+              : agentProviderFailureReason('opencode', started.error.reason),
+            cause: started.error._tag === 'ResourceLimit'
+              ? 'resource-limit'
+              : 'sandbox-setup',
+          }
       return
     }
     const server = started.value
@@ -411,18 +566,30 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
     if (created._tag === 'Err' || request.signal.aborted) {
       const limited = await server.memoryExceeded?.() ?? false
       await server.close('SIGTERM')
-      yield limited ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' } : { _tag: 'Failed', reason: created._tag === 'Err' ? created.error : 'The OpenCode turn was cancelled.' }
+      yield limited
+        ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
+        : {
+            _tag: 'Failed',
+            reason: created._tag === 'Err'
+              ? created.error
+              : 'The OpenCode turn was cancelled.',
+          }
       return
     }
     const launched = await Promise.resolve().then(() => spawnOpencode(
       opencodeArguments(request, server.url, mediaPaths, created.value),
       request.workspace,
-      { ...turnEnvironment.value, ...serverCredentials(server.password) },
+      {
+        ...turnEnvironment.value,
+        ...serverCredentials(server.password),
+      },
       mediaPaths,
       taskId,
       server.transportDirectory,
       review,
-    )).then(ok).catch((error: unknown) => err(`The OpenCode client isolation failed: ${error instanceof Error ? error.message : String(error)}`))
+    )).then(ok).catch((error: unknown) => err(`The OpenCode client isolation failed: ${error instanceof Error
+      ? error.message
+      : String(error)}`))
     if (launched._tag === 'Err') {
       await server.close('SIGTERM')
       yield { _tag: 'Failed', reason: launched.error, cause: 'sandbox-setup' }
@@ -452,7 +619,11 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
       inputError = error
       stop('SIGKILL')
     })
-    child.stdin?.end(agentSkillCatalogPrompt(`${prompt}${request.vitalsComparison === undefined ? '' : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, review === undefined ? server.skillCatalogPath : undefined))
+    child.stdin?.end(agentSkillCatalogPrompt(`${prompt}${request.vitalsComparison === undefined
+      ? ''
+      : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, review === undefined
+      ? server.skillCatalogPath
+      : undefined))
 
     // A silent run means a wedged agent, and its Task holds its lease until the
     // process ends. Stop it so the Task can fail and retry.
@@ -472,7 +643,14 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
     const deliveredParts = new Set<string>()
     let failed = false
     let cachedTokensRead = 0
-    let usage: Extract<AgentTokenUsage, { _tag: 'Available' }> = { _tag: 'Available', input: 0, cachedInput: 0, cacheWrite: 0, output: 0, reasoning: 0 }
+    let usage: Extract<AgentTokenUsage, { _tag: 'Available' }> = {
+      _tag: 'Available',
+      input: 0,
+      cachedInput: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+    }
     let usageAvailable = false
     let budget: ContextBudgetPhase = { _tag: 'Normal' }
     let completed = false
@@ -525,7 +703,9 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
             completed = true
           }
           else {
-            yield event._tag === 'Failed' && await server.memoryExceeded?.() ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' } : event
+            yield event._tag === 'Failed' && await server.memoryExceeded?.()
+              ? { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
+              : event
           }
         }
         if (completed)
@@ -548,7 +728,9 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
           yield {
             _tag: 'ContextBudgetWarned',
             cachedTokensRead,
-            delivery: delivered._tag === 'Ok' ? { _tag: 'Sent' } : { _tag: 'Failed', reason: delivered.error },
+            delivery: delivered._tag === 'Ok'
+              ? { _tag: 'Sent' }
+              : { _tag: 'Failed', reason: delivered.error },
           }
         }
       }
@@ -561,7 +743,10 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
         return
       }
       if (exit._tag === 'SpawnFailed') {
-        yield { _tag: 'Failed', reason: agentProviderFailureReason('opencode', exit.error.message) }
+        yield {
+          _tag: 'Failed',
+          reason: agentProviderFailureReason('opencode', exit.error.message),
+        }
         return
       }
       if (budget._tag === 'Exhausted') {
@@ -584,7 +769,10 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
         yield { _tag: 'TurnCompleted' }
       }
       else if (exit.code !== 0 && !failed) {
-        yield { _tag: 'Failed', reason: opencodeFailureReason(standardError, exit) }
+        yield {
+          _tag: 'Failed',
+          reason: opencodeFailureReason(standardError, exit),
+        }
       }
       else if (exit.code === 0 && !failed && !completed) {
         if (request.signal.aborted) {
@@ -594,7 +782,9 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
         if (!sessionReported)
           yield { _tag: 'SessionStarted', sessionId }
         const read = await server.readMessages(sessionId, request.signal).catch(() => err('The OpenCode result read failed.'))
-        const recovered = read._tag === 'Err' ? read : recoverOpencodeResult(read.value, sessionId, assistantId, deliveredParts)
+        const recovered = read._tag === 'Err'
+          ? read
+          : recoverOpencodeResult(read.value, sessionId, assistantId, deliveredParts)
         if (recovered._tag === 'Err') {
           yield { _tag: 'Failed', reason: recovered.error }
           return
@@ -608,7 +798,14 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
           const stepUsage = opencodeAgentUsage(line)
           if (stepUsage !== undefined) {
             usageAvailable = true
-            usage = { _tag: 'Available', input: usage.input + stepUsage.input, cachedInput: usage.cachedInput + stepUsage.cachedInput, cacheWrite: usage.cacheWrite + stepUsage.cacheWrite, output: usage.output + stepUsage.output, reasoning: usage.reasoning + stepUsage.reasoning }
+            usage = {
+              _tag: 'Available',
+              input: usage.input + stepUsage.input,
+              cachedInput: usage.cachedInput + stepUsage.cachedInput,
+              cacheWrite: usage.cacheWrite + stepUsage.cacheWrite,
+              output: usage.output + stepUsage.output,
+              reasoning: usage.reasoning + stepUsage.reasoning,
+            }
           }
           const event = opencodeAgentEvent(line)
           if (event?._tag !== 'TurnCompleted' && event !== undefined)
@@ -651,7 +848,14 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
             yield { _tag: 'Failed', reason: 'The Review requires its controller proof authority.' }
             return
           }
-          const prepared = await createReviewRuntime({ request, provider: 'opencode', environment, authority: options.reviewProofAuthority }).then(ok).catch((error: unknown) => err(`The Review tools failed to start: ${error instanceof Error ? error.message : String(error)}`))
+          const prepared = await createReviewRuntime({
+            request,
+            provider: 'opencode',
+            environment,
+            authority: options.reviewProofAuthority,
+          }).then(ok).catch((error: unknown) => err(`The Review tools failed to start: ${error instanceof Error
+            ? error.message
+            : String(error)}`))
           if (prepared._tag === 'Err') {
             yield { _tag: 'Failed', reason: prepared.error }
             return

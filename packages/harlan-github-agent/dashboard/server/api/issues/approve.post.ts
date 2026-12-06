@@ -46,8 +46,16 @@ export default defineEventHandler(async (event): Promise<IssueApprovalResult> =>
     }
     updateMock(state => ({
       ...state,
-      tasks: triage === undefined ? [...state.tasks, task] : state.tasks,
-      queue: state.queue.map(candidate => candidate === entry ? { ...candidate, state: { _tag: 'Queued', work: 'issue_triage' }, updatedAt: now } : candidate),
+      tasks: triage === undefined
+        ? [...state.tasks, task]
+        : state.tasks,
+      queue: state.queue.map(candidate => candidate === entry
+        ? {
+            ...candidate,
+            state: { _tag: 'Queued', work: 'issue_triage' },
+            updatedAt: now,
+          }
+        : candidate),
     }))
     return { _tag: 'Approved', work: 'issue_triage', taskId: task.id }
   }
@@ -68,7 +76,13 @@ export default defineEventHandler(async (event): Promise<IssueApprovalResult> =>
   updateMock(state => ({
     ...state,
     tasks: [...state.tasks, task],
-    queue: state.queue.map(candidate => candidate === entry ? { ...candidate, state: { _tag: 'Queued', work: 'issue_work' }, updatedAt: now } : candidate),
+    queue: state.queue.map(candidate => candidate === entry
+      ? {
+          ...candidate,
+          state: { _tag: 'Queued', work: 'issue_work' },
+          updatedAt: now,
+        }
+      : candidate),
   }))
   return { _tag: 'Approved', work: 'issue_work', taskId: task.id }
 })

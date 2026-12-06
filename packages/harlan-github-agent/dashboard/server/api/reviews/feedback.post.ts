@@ -10,10 +10,20 @@ function parseFeedback(value: unknown): AgentFeedbackInput | undefined {
   if (typeof value !== 'object' || value === null)
     return undefined
   const { _tag, reason } = value as { _tag?: unknown, reason?: unknown }
-  if (_tag === 'Useful')
-    return typeof reason === 'string' && reason.trim().length > 0 ? { _tag, reason: reason.trim() } : { _tag, reason: null }
-  if ((_tag === 'Noisy' || _tag === 'Wrong' || _tag === 'WrongDirection') && typeof reason === 'string' && reason.trim().length > 0)
-    return { _tag, reason: reason.trim() }
+  if (_tag === 'Useful') {
+    return typeof reason === 'string' && reason.trim().length > 0
+      ? {
+          _tag,
+          reason: reason.trim(),
+        }
+      : { _tag, reason: null }
+  }
+  if ((_tag === 'Noisy' || _tag === 'Wrong' || _tag === 'WrongDirection') && typeof reason === 'string' && reason.trim().length > 0) {
+    return {
+      _tag,
+      reason: reason.trim(),
+    }
+  }
   return undefined
 }
 
@@ -30,10 +40,15 @@ export default defineEventHandler(async (event): Promise<RecordAgentFeedbackResu
   if (!exists)
     throw createError({ statusCode: 404, statusMessage: 'Feedback refused: the Review run was not found.' })
 
-  const recorded: AgentFeedback = { ...feedback, updatedAt: new Date().toISOString() }
+  const recorded: AgentFeedback = {
+    ...feedback,
+    updatedAt: new Date().toISOString(),
+  }
   updateMock(state => ({
     ...state,
-    agents: state.agents.map(agent => agent._tag === 'ReviewAgent' && agent.id === reviewRunId ? { ...agent, feedback: recorded } : agent),
+    agents: state.agents.map(agent => agent._tag === 'ReviewAgent' && agent.id === reviewRunId
+      ? { ...agent, feedback: recorded }
+      : agent),
   }))
   return { _tag: 'Recorded', feedback: recorded }
 })

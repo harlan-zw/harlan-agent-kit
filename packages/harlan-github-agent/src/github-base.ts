@@ -12,7 +12,11 @@ export async function currentBaseSha(
     owner,
     repo,
     branch,
-    ...(signal === undefined ? {} : { request: { signal } }),
+    ...(signal === undefined
+      ? {}
+      : {
+          request: { signal },
+        }),
   })
   return response.data.commit.sha
 }

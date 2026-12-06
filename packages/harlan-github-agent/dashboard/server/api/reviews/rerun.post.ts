@@ -64,7 +64,9 @@ export default defineEventHandler(async (event): Promise<ReviewRerunResult> => {
   updateMock(state => ({
     ...state,
     tasks: [...state.tasks, task],
-    queue: onBoard ? state.queue : [...state.queue, entry],
+    queue: onBoard
+      ? state.queue
+      : [...state.queue, entry],
   }))
   return { _tag: 'Queued', taskId: task.id }
 })

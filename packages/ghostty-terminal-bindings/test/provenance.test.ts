@@ -12,7 +12,11 @@ function fixture(): string {
   mkdirSync(scratch, { recursive: true })
   const directory = mkdtempSync(resolve(scratch, 'ghostty-provenance-test-'))
   fixtures.push(directory)
-  for (const file of [...Object.keys(provenance(root).sources), ...Object.keys(artifactDigests).map(name => `.generated/${name}`), '.generated/build-manifest.json']) {
+  for (const file of [
+    ...Object.keys(provenance(root).sources),
+    ...Object.keys(artifactDigests).map(name => `.generated/${name}`),
+    '.generated/build-manifest.json',
+  ]) {
     mkdirSync(dirname(resolve(directory, file)), { recursive: true })
     copyFileSync(resolve(root, file), resolve(directory, file))
   }

@@ -6,7 +6,10 @@ export default defineEventHandler((event) => {
   assertDevMock(event)
   const stream = createEventStream(event)
   const push = (): void => {
-    void stream.push({ event: 'state', data: JSON.stringify(currentMockSnapshot()) })
+    void stream.push({
+      event: 'state',
+      data: JSON.stringify(currentMockSnapshot()),
+    })
   }
   const timer = setInterval(push, 3_000)
   push()

@@ -6,19 +6,25 @@ import { COMMENT_DELIVERY_PROOF_DAYS } from '../src/webhook-controls.ts'
 
 describe('repository checkbox coverage', () => {
   it('does not offer a checkbox on any repository without comment deliveries', () => {
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     expect(controls.available('nuxt/scripts')).toBe(false)
     expect(controls.available('harlan-zw/example')).toBe(false)
   })
 
   it('requires the running listener even after a verified delivery', () => {
-    const controls = createWebhookControls({ ready: () => false })
+    const controls = createWebhookControls({
+      ready: () => false,
+    })
     controls.observe('harlan-zw/example', 'issue_comment')
     expect(controls.available('harlan-zw/example')).toBe(false)
   })
 
   it('requires a comment event, not a check or push delivery', () => {
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     controls.observe('nuxt/scripts', 'check_run')
     expect(controls.available('nuxt/scripts')).toBe(false)
     controls.observe('nuxt/scripts', 'issue_comment')
@@ -28,14 +34,20 @@ describe('repository checkbox coverage', () => {
 
   it.each([true, false])('enables controls only after a verified comment delivery: signed=%s', async (signed) => {
     const secret = 'test-webhook-secret'
-    const controls = createWebhookControls({ ready: () => true })
+    const controls = createWebhookControls({
+      ready: () => true,
+    })
     const app = createWebhookApp({
       secret,
       allowedOwners: ['nuxt'],
-      logger: { info: () => undefined },
+      logger: {
+        info: () => undefined,
+      },
       onHint: controls.observe,
     })
-    const body = JSON.stringify({ repository: { full_name: 'nuxt/scripts' } })
+    const body = JSON.stringify({
+      repository: { full_name: 'nuxt/scripts' },
+    })
     const response = await app.fetch(new Request('http://localhost/webhook', {
       method: 'POST',
       body,
@@ -55,8 +67,20 @@ describe('repository checkbox coverage across a restart', () => {
   const day = 24 * 60 * 60_000
 
   async function deliverComment(store: ReturnType<typeof openJournalStore>, at: number) {
-    const app = createWebhookApp({ secret, allowedOwners: ['harlan-zw'], logger: { info: () => undefined }, onHint: () => undefined, now: () => at, recordDelivery: delivery => store.recordDelivery(delivery) })
-    const body = JSON.stringify({ action: 'edited', repository: { full_name: 'harlan-zw/example' } })
+    const app = createWebhookApp({
+      secret,
+      allowedOwners: ['harlan-zw'],
+      logger: {
+        info: () => undefined,
+      },
+      onHint: () => undefined,
+      now: () => at,
+      recordDelivery: delivery => store.recordDelivery(delivery),
+    })
+    const body = JSON.stringify({
+      action: 'edited',
+      repository: { full_name: 'harlan-zw/example' },
+    })
     const response = await app.fetch(new Request('http://localhost/webhook', {
       method: 'POST',
       body,
@@ -77,7 +101,10 @@ describe('repository checkbox coverage across a restart', () => {
     const restartedAt = Date.parse('2026-11-24T08:13:00.000Z')
     await deliverComment(store, restartedAt - milliseconds)
 
-    const controls = createWebhookControls({ ready: () => true, covered: store.recentDeliveryRepositories('issue_comment', restartedAt - COMMENT_DELIVERY_PROOF_DAYS * day) })
+    const controls = createWebhookControls({
+      ready: () => true,
+      covered: store.recentDeliveryRepositories('issue_comment', restartedAt - COMMENT_DELIVERY_PROOF_DAYS * day),
+    })
     expect(controls.available('harlan-zw/example')).toBe(covered)
     store.close()
   })

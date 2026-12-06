@@ -21,7 +21,11 @@ const groups = computed(() => [
 ].filter(group => group.length > 0))
 
 /** Needs you shows on the two pages that hold it. */
-const needsYou = (to: string): number => to === '/' || to === '/timeline' ? decisions.value.length : 0
+function needsYou(to: string): number {
+  return to === '/' || to === '/timeline'
+    ? decisions.value.length
+    : 0
+}
 </script>
 
 <template>

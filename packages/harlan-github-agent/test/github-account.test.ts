@@ -21,14 +21,22 @@ const repository = 'harlan-zw/brundlefly'
 const now = () => new Date('2026-10-12T00:00:00Z')
 
 function provider(readLogin: () => Promise<string>, readToken = async () => 'account-token') {
-  const fallback: GitHubTokenProvider = { getToken: vi.fn(async () => ok({ token: 'fallback-token', expiresAt: '2126-01-01T00:00:00Z' })), invalidate: vi.fn() }
-  return { fallback, tokens: createGitHubAccountTokenProvider({
+  const fallback: GitHubTokenProvider = {
+    getToken: vi.fn(async () => ok({ token: 'fallback-token', expiresAt: '2126-01-01T00:00:00Z' })),
+    invalidate: vi.fn(),
+  }
+  return {
     fallback,
-    account: name => name.toLowerCase() === repository ? account : undefined,
-    readToken,
-    readLogin,
-    now,
-  }) }
+    tokens: createGitHubAccountTokenProvider({
+      fallback,
+      account: name => name.toLowerCase() === repository
+        ? account
+        : undefined,
+      readToken,
+      readLogin,
+      now,
+    }),
+  }
 }
 
 it('uses the verified account for its repository and the existing route elsewhere', async () => {
@@ -86,17 +94,39 @@ it('names the account in a run log entry footer', () => {
 })
 
 it('recognises both original and branded Routine logs for the configured repository', () => {
-  const input = { repository, title: 'ci-review: run log for harlan-zw/brundlefly', labels: ['routine:ci-review'] }
-  expect(isRoutineTrackingIssue({ ...input, body: trackingIssueBody('ci-review'), account })).toBe(true)
-  expect(isRoutineTrackingIssue({ ...input, body: githubAccountBody(trackingIssueBody('ci-review'), account), account })).toBe(true)
+  const input = {
+    repository,
+    title: 'ci-review: run log for harlan-zw/brundlefly',
+    labels: ['routine:ci-review'],
+  }
+  expect(isRoutineTrackingIssue({
+    ...input,
+    body: trackingIssueBody('ci-review'),
+    account,
+  })).toBe(true)
+  expect(isRoutineTrackingIssue({
+    ...input,
+    body: githubAccountBody(trackingIssueBody('ci-review'), account),
+    account,
+  })).toBe(true)
   expect(isRoutineTrackingIssue({ ...input, body: 'Unrelated content', account })).toBe(false)
 })
 
 it('creates an account-owned issue comment after migration and updates it on the next run', async () => {
-  const old = { id: 1, user: { login: 'harlan-github-agent[bot]' }, body: AUTOMATED_ISSUE_TRIAGE_MARKER, html_url: 'https://github.com/old' }
+  const old = {
+    id: 1,
+    user: { login: 'harlan-github-agent[bot]' },
+    body: AUTOMATED_ISSUE_TRIAGE_MARKER,
+    html_url: 'https://github.com/old',
+  }
   const comments = [old]
   const createComment = vi.fn(async (input: { body: string }) => {
-    const comment = { id: 2, user: { login: account.login }, body: input.body, html_url: 'https://github.com/new' }
+    const comment = {
+      id: 2,
+      user: { login: account.login },
+      body: input.body,
+      html_url: 'https://github.com/new',
+    }
     comments.push(comment)
     return { data: comment }
   })
@@ -109,34 +139,58 @@ it('creates an account-owned issue comment after migration and updates it on the
     publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
-    tokens: { getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
-    createClient: () => ({ paginate: async () => comments, rest: { issues: {
-      listComments: () => undefined,
-      createComment,
-      updateComment,
-      getComment: async (input: { comment_id: number }) => ({ data: comments.find(comment => comment.id === input.comment_id)! }),
-    } } } as unknown as Octokit),
+    tokens: {
+      getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }),
+      invalidate: () => undefined,
+    },
+    createClient: () => ({
+      paginate: async () => comments,
+      rest: {
+        issues: {
+          listComments: () => undefined,
+          createComment,
+          updateComment,
+          getComment: async (input: { comment_id: number }) => ({
+            data: comments.find(comment => comment.id === input.comment_id)!,
+          }),
+        },
+      },
+    } as unknown as Octokit),
   })
   const mapping = repositoryMapping({ github: repository, authentication: 'user', githubAccount: account })
   const signal = new AbortController().signal
   const body = `${AUTOMATED_ISSUE_TRIAGE_MARKER}\n${automatedDisclosure({ kind: 'triage' })}`
   expect(await source.upsertIssueTriageComment(mapping, 44, 1, body, signal)).toEqual(ok({ commentId: 2, url: 'https://github.com/new' }))
-  expect(createComment).toHaveBeenCalledWith(expect.objectContaining({ body: githubAccountBody(body, account) }))
+  expect(createComment).toHaveBeenCalledWith(expect.objectContaining({
+    body: githubAccountBody(body, account),
+  }))
   expect(updateComment).not.toHaveBeenCalled()
   const updated = `${body}\nNext action: inspect the failing job.`
   expect(await source.upsertIssueTriageComment(mapping, 44, 2, updated, signal)).toEqual(ok({ commentId: 2, url: 'https://github.com/new' }))
-  expect(updateComment).toHaveBeenCalledWith(expect.objectContaining({ comment_id: 2, body: githubAccountBody(updated, account) }))
+  expect(updateComment).toHaveBeenCalledWith(expect.objectContaining({
+    comment_id: 2,
+    body: githubAccountBody(updated, account),
+  }))
   expect(old.body).toBe(AUTOMATED_ISSUE_TRIAGE_MARKER)
 })
 
 it('uses the account attribution for inline review findings', async () => {
-  const createReviewComment = vi.fn(async () => ({ data: { id: 3 } }))
+  const createReviewComment = vi.fn(async () => ({
+    data: { id: 3 },
+  }))
   const source = createGitHubAgentSource({
     publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
-    tokens: { getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
-    createClient: () => ({ rest: { pulls: { createReviewComment } } } as unknown as Octokit),
+    tokens: {
+      getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }),
+      invalidate: () => undefined,
+    },
+    createClient: () => ({
+      rest: {
+        pulls: { createReviewComment },
+      },
+    } as unknown as Octokit),
   })
   const mapping = repositoryMapping({ github: repository, authentication: 'user', githubAccount: account })
   const body = `Inspect the failing condition.\n${automatedDisclosure({ kind: 'review' })}`
@@ -146,7 +200,9 @@ it('uses the account attribution for inline review findings', async () => {
     line: 10,
     body,
   }, new AbortController().signal, () => ok(undefined))).toEqual(ok({ _tag: 'Posted' }))
-  expect(createReviewComment).toHaveBeenCalledWith(expect.objectContaining({ body: githubAccountBody(body, account) }))
+  expect(createReviewComment).toHaveBeenCalledWith(expect.objectContaining({
+    body: githubAccountBody(body, account),
+  }))
 })
 
 it('refuses owner credentials when a dedicated account edits a legacy review', async () => {
@@ -160,12 +216,26 @@ it('refuses owner credentials when a dedicated account edits a legacy review', a
     publicText: testPublicText,
     actorLogin: () => account.login,
     ownAppId: 123,
-    tokens: { getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
+    tokens: {
+      getToken: async () => ok({ token: 'account-token', expiresAt: '2126-01-01T00:00:00Z' }),
+      invalidate: () => undefined,
+    },
     legacyActor: { login: 'harlan-zw', tokens: legacyTokens },
-    createClient: () => ({ rest: { issues: {
-      getComment: async () => ({ data: { id: 1, user: { login: 'harlan-zw' }, body, html_url: 'https://github.com/old' } }),
-      updateComment,
-    } } } as unknown as Octokit),
+    createClient: () => ({
+      rest: {
+        issues: {
+          getComment: async () => ({
+            data: {
+              id: 1,
+              user: { login: 'harlan-zw' },
+              body,
+              html_url: 'https://github.com/old',
+            },
+          }),
+          updateComment,
+        },
+      },
+    } as unknown as Octokit),
   })
   const mapping = repositoryMapping({ github: repository, authentication: 'user', githubAccount: account })
   expect(await source.editReviewStatus(mapping, 44, 1, body, `${body}\nComplete.`, new AbortController().signal, () => ok(undefined))).toEqual(ok({

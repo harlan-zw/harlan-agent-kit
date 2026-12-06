@@ -49,21 +49,51 @@ describe('worker workspace', () => {
       git(checkout, 'update-ref', '-d', 'refs/remotes/origin/main')
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([repositoryMapping({ checkout })], '2026-08-13T00:00:00.000Z')
-      store.recordObservation({ externalId: 'stacked-policy', observedAt: '2026-08-13T01:00:00.000Z', source: 'poll', subject: pullRequestItem({ baseSha, headSha: baseSha, baseRef: 'fix/parent', mergeState: 'clean' }) })
+      store.syncRepositories([
+        repositoryMapping({ checkout }),
+      ], '2026-08-13T00:00:00.000Z')
+      store.recordObservation({
+        externalId: 'stacked-policy',
+        observedAt: '2026-08-13T01:00:00.000Z',
+        source: 'poll',
+        subject: pullRequestItem({
+          baseSha,
+          headSha: baseSha,
+          baseRef: 'fix/parent',
+          mergeState: 'clean',
+        }),
+      })
       const task = store.claimNextAdversarialReviewTask('worker', '2026-08-13T01:01:00.000Z', 10_000)
       if (task === null)
         throw new Error('Expected a Review Task.')
-      const manager = createAgentWorkspaceManager({ remoteUrl: () => remote, root: join(root, 'worktrees'), tokens: { getToken: async () => ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' }), invalidate: () => undefined } })
+      const manager = createAgentWorkspaceManager({
+        remoteUrl: () => remote,
+        root: join(root, 'worktrees'),
+        tokens: {
+          getToken: async () => ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' }),
+          invalidate: () => undefined,
+        },
+      })
       const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))
       if (prepared._tag === 'Err')
         throw new Error(prepared.error)
       // Exercise policy loading at the same boundary as the Review worker.
       const policy = await loadTrustedPulldGateContextFromGit(prepared.value.path, prepared.value.trustedPolicySha ?? 'refs/remotes/origin/main')
-      if (configured)
-        expect(policy).toMatchObject({ _tag: 'Ok', value: { repoContext: { config: { gate: { enabled: true } } } } })
-      else
+      if (configured) {
+        expect(policy).toMatchObject({
+          _tag: 'Ok',
+          value: {
+            repoContext: {
+              config: {
+                gate: { enabled: true },
+              },
+            },
+          },
+        })
+      }
+      else {
         expect(policy).toEqual(ok(null))
+      }
       expect(prepared.value.trustedPolicySha).toBe(policySha)
     }
     finally {
@@ -80,13 +110,17 @@ describe('worker workspace', () => {
     execFileSync('git', ['clone', remote, checkout])
     git(checkout, 'config', 'user.email', 'agent@example.com')
     git(checkout, 'config', 'user.name', 'Agent Test')
-    execFileSync('touch', [join(checkout, 'routine-source')])
+    execFileSync('touch', [
+      join(checkout, 'routine-source'),
+    ])
     git(checkout, 'add', 'routine-source')
     git(checkout, 'commit', '-m', 'routine source')
     git(checkout, 'branch', '-M', 'main')
     const sourceSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main')
-    execFileSync('touch', [join(checkout, 'new-source')])
+    execFileSync('touch', [
+      join(checkout, 'new-source'),
+    ])
     git(checkout, 'add', 'new-source')
     git(checkout, 'commit', '-m', 'advance main')
     git(checkout, 'push', 'origin', 'main')
@@ -94,7 +128,10 @@ describe('worker workspace', () => {
     const manager = createAgentWorkspaceManager({
       remoteUrl: () => remote,
       root: join(root, 'worktrees'),
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepareRoutine({
       id: 'routine-run',
@@ -106,10 +143,22 @@ describe('worker workspace', () => {
       scheduledFor: '2026-08-13T09:00:00.000Z',
       specSha: sourceSha,
       attempts: 1,
-      state: { _tag: 'Running', fence: 1, workerId: 'routine-1', leaseExpiresAt: '2026-08-13T10:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        fence: 1,
+        workerId: 'routine-1',
+        leaseExpiresAt: '2026-08-13T10:00:00.000Z',
+      },
     }, AbortSignal.timeout(10_000))
 
-    expect(prepared).toMatchObject({ _tag: 'Ok', value: { baseSha: sourceSha, headSha: sourceSha, defaultBranchSha: git(checkout, 'rev-parse', 'main') } })
+    expect(prepared).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        baseSha: sourceSha,
+        headSha: sourceSha,
+        defaultBranchSha: git(checkout, 'rev-parse', 'main'),
+      },
+    })
   })
 
   it('checks out a published release and resolves an annotated previous tag to its commit', async () => {
@@ -121,17 +170,23 @@ describe('worker workspace', () => {
     execFileSync('git', ['clone', remote, checkout])
     git(checkout, 'config', 'user.email', 'agent@example.com')
     git(checkout, 'config', 'user.name', 'Agent Test')
-    execFileSync('touch', [join(checkout, 'first')])
+    execFileSync('touch', [
+      join(checkout, 'first'),
+    ])
     git(checkout, 'add', 'first')
     git(checkout, 'commit', '-m', 'first release')
     git(checkout, 'branch', '-M', 'main')
     const previousSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'tag', '-a', 'v1.0.0', '-m', 'v1.0.0')
-    execFileSync('touch', [join(checkout, 'second')])
+    execFileSync('touch', [
+      join(checkout, 'second'),
+    ])
     git(checkout, 'add', 'second')
     git(checkout, 'commit', '-m', 'fix: handle input (#2)')
     const releaseSha = git(checkout, 'rev-parse', 'HEAD')
-    execFileSync('touch', [join(checkout, 'later')])
+    execFileSync('touch', [
+      join(checkout, 'later'),
+    ])
     git(checkout, 'add', 'later')
     git(checkout, 'commit', '-m', 'later work')
     git(checkout, 'push', '--follow-tags', 'origin', 'main')
@@ -139,7 +194,10 @@ describe('worker workspace', () => {
     const manager = createAgentWorkspaceManager({
       remoteUrl: () => remote,
       root: join(root, 'worktrees'),
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const prepared = await manager.prepareReleaseNote({
       id: 'a'.repeat(64),
@@ -153,10 +211,18 @@ describe('worker workspace', () => {
       sha: releaseSha,
       pullRequests: { _tag: 'Available', entries: [] },
       attempts: 1,
-      state: { _tag: 'Running', fence: 1, workerId: 'release-note-1', leaseExpiresAt: '2026-08-13T10:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        fence: 1,
+        workerId: 'release-note-1',
+        leaseExpiresAt: '2026-08-13T10:00:00.000Z',
+      },
     }, AbortSignal.timeout(10_000))
 
-    expect(prepared).toMatchObject({ _tag: 'Ok', value: { baseSha: previousSha, headSha: releaseSha } })
+    expect(prepared).toMatchObject({
+      _tag: 'Ok',
+      value: { baseSha: previousSha, headSha: releaseSha },
+    })
     if (prepared._tag === 'Ok')
       expect(git(prepared.value.path, 'log', '--format=%s', `${prepared.value.baseSha}..HEAD`)).toBe('fix: handle input (#2)')
   })
@@ -170,26 +236,34 @@ describe('worker workspace', () => {
     execFileSync('git', ['clone', remote, checkout])
     git(checkout, 'config', 'user.email', 'agent@example.com')
     git(checkout, 'config', 'user.name', 'Agent Test')
-    execFileSync('touch', [join(checkout, 'base')])
+    execFileSync('touch', [
+      join(checkout, 'base'),
+    ])
     git(checkout, 'add', 'base')
     git(checkout, 'commit', '-m', 'base')
     git(checkout, 'branch', '-M', 'main')
     const baseSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'switch', '-c', 'fix/review')
-    execFileSync('touch', [join(checkout, 'head')])
+    execFileSync('touch', [
+      join(checkout, 'head'),
+    ])
     git(checkout, 'add', 'head')
     git(checkout, 'commit', '-m', 'head')
     const headSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main', 'fix/review')
     git(remote, 'update-ref', 'refs/pull/24/head', headSha)
     git(checkout, 'switch', 'main')
-    execFileSync('touch', [join(checkout, 'new-base')])
+    execFileSync('touch', [
+      join(checkout, 'new-base'),
+    ])
     git(checkout, 'add', 'new-base')
     git(checkout, 'commit', '-m', 'advance main')
     git(checkout, 'push', 'origin', 'main')
 
     const store = openJournalStore(':memory:')
-    store.syncRepositories([repositoryMapping({ checkout })], '2026-08-13T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ checkout }),
+    ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
       externalId: 'advanced-base',
       observedAt: '2026-08-13T01:00:00.000Z',
@@ -202,7 +276,10 @@ describe('worker workspace', () => {
     const manager = createAgentWorkspaceManager({
       remoteUrl: () => remote,
       root: join(root, 'worktrees'),
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))

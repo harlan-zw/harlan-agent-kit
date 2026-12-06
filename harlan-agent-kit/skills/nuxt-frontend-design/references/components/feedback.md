@@ -17,7 +17,12 @@ toast.success('Saved')
 // Full form
 toast.error({ title: 'Failed to save', description: error.message })
 toast.warning({ title: 'Unsaved changes', description: 'Save before leaving.' })
-toast.info({ title: 'New version available', actions: [{ label: 'Reload', click: reload }] })
+toast.info({
+  title: 'New version available',
+  actions: [
+    { label: 'Reload', click: reload }
+  ]
+})
 ```
 
 Why the wrapper: direct `useToast().add({ color, icon, ... })` calls scatter status semantics across the codebase. A typed `.success / .info / .warning / .error` API keeps status meaning in one place, matches call-sites to intent, and makes find-all-errors-in-the-app a single grep.
@@ -32,10 +37,12 @@ function deleteItem(id: string) {
 
   toast.info({
     title: 'Deleted',
-    actions: [{
-      label: 'Undo',
-      click: () => { items.value.push(backup!) },
-    }],
+    actions: [
+      {
+        label: 'Undo',
+        click: () => { items.value.push(backup!) },
+      }
+    ],
   })
 
   setTimeout(() => api.delete(id), 5000)

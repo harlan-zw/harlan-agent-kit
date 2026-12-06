@@ -12,7 +12,9 @@ export interface ReviewCancellation {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {}
 }
 
 export function normalizeReviewControl(body: string): string {
@@ -45,5 +47,12 @@ export function reviewCancellation(event: string, payload: unknown): ReviewCance
     || typeof requestedBy !== 'string' || typeof commentAuthor !== 'string') {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, headSha, commentId: comment.id, requestedBy, commentAuthor }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    headSha,
+    commentId: comment.id,
+    requestedBy,
+    commentAuthor,
+  }
 }

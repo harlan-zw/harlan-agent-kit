@@ -20,7 +20,9 @@ export interface ReviewApproval {
 }
 
 function object(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {}
 }
 
 /** Reads one isolated checkbox click from a signed GitHub delivery. */
@@ -63,7 +65,16 @@ export function reviewApproval(event: string, payload: unknown): ReviewApproval 
     || typeof requestedBy !== 'string' || typeof commentAuthor !== 'string') {
     return null
   }
-  return { repository, pullRequestNumber: issue.number, headSha, baseRef, commentId: comment.id, beforeBody: before, requestedBy, commentAuthor }
+  return {
+    repository,
+    pullRequestNumber: issue.number,
+    headSha,
+    baseRef,
+    commentId: comment.id,
+    beforeBody: before,
+    requestedBy,
+    commentAuthor,
+  }
 }
 
 /** Uses the same label path as manual Approval after checking the current prompt and GitHub head. */

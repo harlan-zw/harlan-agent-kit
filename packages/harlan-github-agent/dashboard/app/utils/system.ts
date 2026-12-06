@@ -109,14 +109,34 @@ export function systemChipState(snapshot: DashboardSnapshot, now: Date, freshnes
 
 /** Connection alone cannot confirm that the desktop can accept this Service's work. */
 export function desktopPresentation(desktop: DashboardSnapshot['desktop'], fresh: boolean) {
-  if (!fresh)
-    return { label: 'Unavailable', tone: 'warning' as const, detail: 'Reload Service data before changing desktop settings.', report: null }
-  if (!desktop?.connected || desktop.report === null)
-    return { label: 'Disconnected', tone: 'warning' as const, detail: 'Desktop takes no new work until it reconnects.', report: null }
-  if (!desktop.current)
-    return { label: 'Update required', tone: 'warning' as const, detail: 'Desktop takes no new work until its protocol matches the Service.', report: null }
+  if (!fresh) {
+    return {
+      label: 'Unavailable',
+      tone: 'warning' as const,
+      detail: 'Reload Service data before changing desktop settings.',
+      report: null,
+    }
+  }
+  if (!desktop?.connected || desktop.report === null) {
+    return {
+      label: 'Disconnected',
+      tone: 'warning' as const,
+      detail: 'Desktop takes no new work until it reconnects.',
+      report: null,
+    }
+  }
+  if (!desktop.current) {
+    return {
+      label: 'Update required',
+      tone: 'warning' as const,
+      detail: 'Desktop takes no new work until its protocol matches the Service.',
+      report: null,
+    }
+  }
   return {
-    label: desktop.report.agents + desktop.report.actions > 0 ? 'Helping Hogwild' : 'Idle',
+    label: desktop.report.agents + desktop.report.actions > 0
+      ? 'Helping Hogwild'
+      : 'Idle',
     tone: 'neutral' as const,
     detail: `Connected. Protocol ${desktop.report.protocol} matches the Service.`,
     report: desktop.report,
@@ -134,13 +154,25 @@ export function githubRateLimitRow(hold: GitHubRateLimitHold, now: Date) {
   const seconds = Math.max(0, Math.ceil((Date.parse(hold.retryAt) - now.getTime()) / 1000))
   const minutes = Math.floor(seconds / 60)
   return {
-    owner: hold.quota._tag === 'Installation' ? hold.quota.owner : hold.quota.login,
-    credential: hold.quota._tag === 'Installation' ? 'GitHub App installation' : 'GitHub account',
-    limit: hold.kind === 'Primary' ? 'Primary rate limit' : 'Secondary rate limit',
+    owner: hold.quota._tag === 'Installation'
+      ? hold.quota.owner
+      : hold.quota.login,
+    credential: hold.quota._tag === 'Installation'
+      ? 'GitHub App installation'
+      : 'GitHub account',
+    limit: hold.kind === 'Primary'
+      ? 'Primary rate limit'
+      : 'Secondary rate limit',
     retryAt: hold.retryAt,
     deadline: new Date(hold.retryAt).toUTCString(),
-    retry: seconds === 0 ? 'Retry due' : `Retry in ${minutes > 0 ? `${minutes}m ` : ''}${seconds % 60}s`,
-    detail: seconds === 0 ? 'The next GitHub request will check whether the rate limit still applies.' : 'Requests using this credential are paused.',
+    retry: seconds === 0
+      ? 'Retry due'
+      : `Retry in ${minutes > 0
+        ? `${minutes}m `
+        : ''}${seconds % 60}s`,
+    detail: seconds === 0
+      ? 'The next GitHub request will check whether the rate limit still applies.'
+      : 'Requests using this credential are paused.',
   }
 }
 
@@ -158,10 +190,30 @@ export interface CapacityRow {
 
 export function capacityRow(entry: ProviderCapacityStatus): CapacityRow {
   const name = providerLabels[entry.provider]
-  if (entry.capacity._tag === 'Unavailable')
-    return { provider: entry.provider, name, value: 'Unavailable', detail: entry.capacity.reason, resetsAt: null, tone: 'warning', remainingPercent: null, reservePercent: entry.reservePercent }
-  if (entry.capacity._tag === 'Unpublished')
-    return { provider: entry.provider, name, value: 'Not published', detail: 'No Reserve applies', resetsAt: null, tone: 'neutral', remainingPercent: null, reservePercent: entry.reservePercent }
+  if (entry.capacity._tag === 'Unavailable') {
+    return {
+      provider: entry.provider,
+      name,
+      value: 'Unavailable',
+      detail: entry.capacity.reason,
+      resetsAt: null,
+      tone: 'warning',
+      remainingPercent: null,
+      reservePercent: entry.reservePercent,
+    }
+  }
+  if (entry.capacity._tag === 'Unpublished') {
+    return {
+      provider: entry.provider,
+      name,
+      value: 'Not published',
+      detail: 'No Reserve applies',
+      resetsAt: null,
+      tone: 'neutral',
+      remainingPercent: null,
+      reservePercent: entry.reservePercent,
+    }
+  }
   const remaining = Math.max(0, Math.round((100 - entry.capacity.usedPercent) * 10) / 10)
   const reserveReached = !hasSpendableCapacity(entry.capacity, entry.reservePercent)
   return {
@@ -188,7 +240,9 @@ export function formatElapsed(startedAt: number, now: Date): string {
 }
 
 export function memoryUtilizationTone(reserved: number, budget: number): 'neutral' | 'warning' {
-  return budget > 0 && reserved / budget >= 0.85 ? 'warning' : 'neutral'
+  return budget > 0 && reserved / budget >= 0.85
+    ? 'warning'
+    : 'neutral'
 }
 
 export function hostPauseScalingNote(input: {
@@ -221,7 +275,9 @@ export type CircuitNotice
 export function circuitNotice(circuit: ProviderCircuit): CircuitNotice | undefined {
   const name = providerLabels[circuit.provider]
   if (circuit.state._tag === 'Open') {
-    const failures = circuit.failures === 1 ? '1 failure' : `${circuit.failures} failures`
+    const failures = circuit.failures === 1
+      ? '1 failure'
+      : `${circuit.failures} failures`
     return { _tag: 'Open', text: `${name} circuit is open after ${failures} (${circuit.failureClass}).`, retryAt: circuit.state.retryAt }
   }
   if (circuit.state._tag === 'HalfOpen')
@@ -239,10 +295,22 @@ export function restartNotice(request: RestartRequest | null): RestartNotice | u
   if (request === null || request._tag === 'Completed')
     return undefined
   const updating = request.operation._tag === 'Update'
-  if (request._tag === 'Requested')
-    return { _tag: 'Requested', text: updating ? `${request.source === 'schedule' ? 'Scheduled update' : 'Update'} requested. Active work finishes first.` : 'Restart requested. Active work finishes first.' }
-  if (request._tag === 'Restarting')
-    return { _tag: 'Restarting', text: updating ? 'Starting the updated service.' : 'Restarting.' }
+  if (request._tag === 'Requested') {
+    return {
+      _tag: 'Requested',
+      text: updating
+        ? `${request.source === 'schedule'
+          ? 'Scheduled update'
+          : 'Update'} requested. Active work finishes first.`
+        : 'Restart requested. Active work finishes first.',
+    }
+  }
+  if (request._tag === 'Restarting') {
+    return {
+      _tag: 'Restarting',
+      text: updating ? 'Starting the updated service.' : 'Restarting.',
+    }
+  }
   return { _tag: 'ActionRequired', text: `${updating ? 'Update' : 'Restart'} did not complete: ${request.reason}` }
 }
 
@@ -257,8 +325,14 @@ export interface ServiceUpdatePresentation {
 
 export function serviceUpdatePresentation(status: ServiceUpdateStatus): ServiceUpdatePresentation {
   const deployedCommit = status.deployedCommit.slice(0, 7)
-  if (status._tag === 'Checking')
-    return { label: 'Checking', tone: 'neutral', deployedCommit, checkedAt: null }
+  if (status._tag === 'Checking') {
+    return {
+      label: 'Checking',
+      tone: 'neutral',
+      deployedCommit,
+      checkedAt: null,
+    }
+  }
   if (status._tag === 'Unavailable') {
     return {
       label: 'Check failed',
@@ -269,8 +343,12 @@ export function serviceUpdatePresentation(status: ServiceUpdateStatus): ServiceU
     }
   }
   return {
-    label: status._tag === 'Available' ? 'Update available' : 'Current',
-    tone: status._tag === 'Available' ? 'warning' : 'neutral',
+    label: status._tag === 'Available'
+      ? 'Update available'
+      : 'Current',
+    tone: status._tag === 'Available'
+      ? 'warning'
+      : 'neutral',
     deployedCommit,
     latestCommit: status.latestCommit.slice(0, 7),
     checkedAt: status.checkedAt,
@@ -299,7 +377,9 @@ export function nextRoutineInstant(routine: Pick<Routine, 'crons' | 'timeZone' |
   const start = (Math.floor(from.getTime() / MINUTE) + 1) * MINUTE
   const expressions = routine.crons.flatMap((text) => {
     const parsed = parseCron(text)
-    return parsed._tag === 'Ok' ? [parsed.value] : []
+    return parsed._tag === 'Ok'
+      ? [parsed.value]
+      : []
   })
   const firstMatch = (expression: CronExpression): Date | undefined => {
     const hours = [...expression.hours].sort((a, b) => a - b)
@@ -363,9 +443,15 @@ export function batchRow(batch: Batch): BatchRow {
   const byId = new Map(units.map(unit => [unit.id, unit]))
   const state = batch.state
   const label = state._tag === 'Running'
-    ? (batch.units === null ? 'Planning' : 'Running')
+    ? (batch.units === null
+        ? 'Planning'
+        : 'Running')
     : state._tag
-  const tone: BatchRow['tone'] = state._tag === 'Failed' ? 'error' : state._tag === 'Completed' ? 'success' : 'neutral'
+  const tone: BatchRow['tone'] = state._tag === 'Failed'
+    ? 'error'
+    : state._tag === 'Completed'
+      ? 'success'
+      : 'neutral'
   return {
     id: batch.id,
     repository: batch.repository,
@@ -373,19 +459,27 @@ export function batchRow(batch: Batch): BatchRow {
     tone,
     issues: batch.issues.map(issue => `#${issue.issueNumber}`).join(', '),
     createdAt: batch.createdAt,
-    reason: state._tag === 'Failed' ? state.reason : null,
+    reason: state._tag === 'Failed'
+      ? state.reason
+      : null,
     units: units.map((unit) => {
-      const base = unit.dependsOnUnitId === null ? undefined : byId.get(unit.dependsOnUnitId)
+      const base = unit.dependsOnUnitId === null
+        ? undefined
+        : byId.get(unit.dependsOnUnitId)
       const stack = base === undefined
         ? null
-        : base.state._tag === 'Published' ? `on #${base.state.pullRequestNumber}` : `on unit ${base.position + 1}`
+        : base.state._tag === 'Published'
+          ? `on #${base.state.pullRequestNumber}`
+          : `on unit ${base.position + 1}`
       return {
         id: unit.id,
         issues: unit.issueNumbers.map(number => `#${number}`).join(', '),
         ...unitLabel(unit),
         stack,
         rationale: unit.rationale,
-        pullRequestNumber: unit.state._tag === 'Published' ? unit.state.pullRequestNumber : null,
+        pullRequestNumber: unit.state._tag === 'Published'
+          ? unit.state.pullRequestNumber
+          : null,
       }
     }),
   }
@@ -488,11 +582,17 @@ export function faviconTone(snapshot: DashboardSnapshot, decisions: number): Fav
   const unhealthy = snapshot.repositories.some(repository => repository.lastError !== null)
   if (blocking || unhealthy)
     return 'error'
-  return decisions > 0 || snapshot.incidents.length > 0 ? 'warning' : 'success'
+  return decisions > 0 || snapshot.incidents.length > 0
+    ? 'warning'
+    : 'success'
 }
 
 /** `(n) Page · Harlan GitHub Agent`. The count leads on every page, so the tab reads the same everywhere. */
 export function documentTitle(decisions: number, page?: string): string {
-  const name = page === undefined ? 'Harlan GitHub Agent' : `${page} · Harlan GitHub Agent`
-  return decisions > 0 ? `(${decisions}) ${name}` : name
+  const name = page === undefined
+    ? 'Harlan GitHub Agent'
+    : `${page} · Harlan GitHub Agent`
+  return decisions > 0
+    ? `(${decisions}) ${name}`
+    : name
 }

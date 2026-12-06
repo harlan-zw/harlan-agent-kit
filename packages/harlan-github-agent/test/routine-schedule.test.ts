@@ -28,11 +28,15 @@ describe('parsing a cron expression', () => {
   })
 
   it('reads a step across the whole field', () => {
-    expect([...cron('*/15 * * * *').minutes]).toEqual([0, 15, 30, 45])
+    expect([
+      ...cron('*/15 * * * *').minutes,
+    ]).toEqual([0, 15, 30, 45])
   })
 
   it('folds Sunday written as 7 onto 0, so a match never checks both', () => {
-    expect([...cron('0 7 * * 7').daysOfWeek]).toEqual([0])
+    expect([
+      ...cron('0 7 * * 7').daysOfWeek,
+    ]).toEqual([0])
   })
 
   it('refuses an expression that is not five fields', () => {
@@ -93,7 +97,10 @@ describe('deciding whether a Routine owes a run', () => {
       timeZone,
     })
 
-    expect(due).toEqual({ _tag: 'Due', scheduledFor: new Date('2026-08-27T07:00:00.000Z') })
+    expect(due).toEqual({
+      _tag: 'Due',
+      scheduledFor: new Date('2026-08-27T07:00:00.000Z'),
+    })
   })
 
   it('owes nothing when the newest instant already ran, however long ago', () => {
@@ -126,7 +133,10 @@ describe('deciding whether a Routine owes a run', () => {
       timeZone,
     })
 
-    expect(due).toEqual({ _tag: 'Due', scheduledFor: new Date('2026-08-27T07:00:00.000Z') })
+    expect(due).toEqual({
+      _tag: 'Due',
+      scheduledFor: new Date('2026-08-27T07:00:00.000Z'),
+    })
   })
 
   it('names a missed instant outside the window instead of running it', () => {
@@ -152,7 +162,10 @@ describe('deciding whether a Routine owes a run', () => {
       timeZone,
     })
 
-    expect(due).toEqual({ _tag: 'Due', scheduledFor: new Date('2026-08-27T07:00:00.000Z') })
+    expect(due).toEqual({
+      _tag: 'Due',
+      scheduledFor: new Date('2026-08-27T07:00:00.000Z'),
+    })
   })
 
   it('owes nothing between instants', () => {
@@ -174,7 +187,10 @@ describe('deciding whether a Routine owes a run', () => {
       timeZone,
     })
 
-    expect(due).toEqual({ _tag: 'Due', scheduledFor: new Date('2026-08-27T07:00:00.000Z') })
+    expect(due).toEqual({
+      _tag: 'Due',
+      scheduledFor: new Date('2026-08-27T07:00:00.000Z'),
+    })
   })
 
   it('honours a shorter catch-up window', () => {
@@ -220,8 +236,14 @@ describe('listing the instants a schedule matches', () => {
   it('lists each schedule in its own time zone, oldest first, up to the limit', () => {
     const [weekly, halfHourly] = cronInstants({
       schedules: [
-        { expression: cron('0 9 * * 2'), timeZone: 'Australia/Melbourne' },
-        { expression: cron('*/30 * * * *'), timeZone: 'UTC' },
+        {
+          expression: cron('0 9 * * 2'),
+          timeZone: 'Australia/Melbourne',
+        },
+        {
+          expression: cron('*/30 * * * *'),
+          timeZone: 'UTC',
+        },
       ],
       from: Date.parse('2026-10-12T00:00:00.000Z'),
       to: Date.parse('2026-10-21T00:00:00.000Z'),
@@ -235,8 +257,14 @@ describe('listing the instants a schedule matches', () => {
   it('follows daylight saving time and quarter hour offsets', () => {
     const [melbourne, kathmandu] = cronInstants({
       schedules: [
-        { expression: cron('0 9 * * *'), timeZone: 'Australia/Melbourne' },
-        { expression: cron('50 9 * * *'), timeZone: 'Asia/Kathmandu' },
+        {
+          expression: cron('0 9 * * *'),
+          timeZone: 'Australia/Melbourne',
+        },
+        {
+          expression: cron('50 9 * * *'),
+          timeZone: 'Asia/Kathmandu',
+        },
       ],
       from: Date.parse('2026-10-02T12:00:00.000Z'),
       to: Date.parse('2026-10-04T12:00:00.000Z'),
@@ -249,7 +277,12 @@ describe('listing the instants a schedule matches', () => {
 
   it('leaves out an instant before the window start inside the same quarter hour', () => {
     const [instants] = cronInstants({
-      schedules: [{ expression: cron('5 10 * * *'), timeZone: 'UTC' }],
+      schedules: [
+        {
+          expression: cron('5 10 * * *'),
+          timeZone: 'UTC',
+        },
+      ],
       from: Date.parse('2026-10-12T10:06:00.000Z'),
       to: Date.parse('2026-10-13T10:06:00.000Z'),
       limit: 5,

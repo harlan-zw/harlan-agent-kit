@@ -77,8 +77,14 @@ function parseSvg(svg: string): void {
   parser.on('opentag', (tag) => {
     const name = tag.local.toLowerCase()
     elements.push(name)
-    if (['image', 'feimage', 'foreignobject', 'script'].includes(name))
+    if ([
+      'image',
+      'feimage',
+      'foreignobject',
+      'script',
+    ].includes(name)) {
       reject()
+    }
     for (const attribute of Object.values(tag.attributes)) {
       if (attribute.local.toLowerCase() === 'href' && name !== 'a' && !attribute.value.startsWith('#'))
         reject()
@@ -122,7 +128,10 @@ async function main(): Promise<void> {
   const svg = bytes.toString('utf8')
   // Parse before native rendering: Resvg's default image resolver reads local files.
   parseSvg(svg)
-  const image = new Resvg(svg, { font: { loadSystemFonts: false, fontFiles, defaultFontFamily: 'Noto Emoji' }, logLevel: 'off' })
+  const image = new Resvg(svg, {
+    font: { loadSystemFonts: false, fontFiles, defaultFontFamily: 'Noto Emoji' },
+    logLevel: 'off',
+  })
   if (image.imagesToResolve().length > 0 || image.width < 1 || image.height < 1 || image.width > MEDIA_LIMITS.dimension || image.height > MEDIA_LIMITS.dimension || image.width * image.height > MEDIA_LIMITS.pixels)
     throw new Error('SVG exceeds the pixel limit or references external images.')
   const png = image.render().asPng()
@@ -131,7 +140,15 @@ async function main(): Promise<void> {
   process.stdout.write(png)
 }
 main().catch((error: unknown) => {
-  const known = ['SVG text contains characters unavailable in the bundled fonts.', 'SVG contains unsupported external resources.', 'SVG exceeds the pixel limit or references external images.', 'Rendered image exceeds the byte limit.', 'Image exceeds the byte limit.']
-  process.stderr.write(error instanceof Error && known.includes(error.message) ? error.message : 'SVG rendering failed.')
+  const known = [
+    'SVG text contains characters unavailable in the bundled fonts.',
+    'SVG contains unsupported external resources.',
+    'SVG exceeds the pixel limit or references external images.',
+    'Rendered image exceeds the byte limit.',
+    'Image exceeds the byte limit.',
+  ]
+  process.stderr.write(error instanceof Error && known.includes(error.message)
+    ? error.message
+    : 'SVG rendering failed.')
   process.exitCode = 1
 })

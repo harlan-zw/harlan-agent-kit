@@ -12,7 +12,9 @@ describe('pull request status controller', () => {
     const controller = createPullRequestStatusController({
       github: { getPullRequest },
       now: () => new Date('2026-08-13T12:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
     })
     const review = {
       _tag: 'ReviewAgent' as const,
@@ -49,7 +51,9 @@ describe('pull request status controller', () => {
       updatedAt: '2026-08-13T10:30:00.000Z',
       pullRequestStatus: { _tag: 'Unknown' as const },
     }
-    const snapshot = dashboardSnapshot({ agents: [review] })
+    const snapshot = dashboardSnapshot({
+      agents: [review],
+    })
 
     expect(await controller.sync(snapshot)).toEqual({ checked: 1, errors: [] })
     expect(controller.apply(snapshot).agents[0]).toEqual(expect.objectContaining({

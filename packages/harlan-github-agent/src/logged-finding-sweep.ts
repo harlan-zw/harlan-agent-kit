@@ -34,11 +34,25 @@ export async function publishFollowUpIssues(options: {
       if (signal.aborted)
         return
       if (result._tag === 'Ok') {
-        options.store.completeFollowUpIssue({ id: command.id, workerId: command.workerId, fence: command.fence, at: options.now().toISOString(), issueNumber: result.value.number, url: result.value.url })
+        options.store.completeFollowUpIssue({
+          id: command.id,
+          workerId: command.workerId,
+          fence: command.fence,
+          at: options.now().toISOString(),
+          issueNumber: result.value.number,
+          url: result.value.url,
+        })
         results.push(ok({ repository: command.repository, issueNumber: result.value.number }))
         return
       }
-      options.store.failFollowUpIssue({ id: command.id, workerId: command.workerId, fence: command.fence, at: options.now().toISOString(), reason: result.error.message, status: result.error.status })
+      options.store.failFollowUpIssue({
+        id: command.id,
+        workerId: command.workerId,
+        fence: command.fence,
+        at: options.now().toISOString(),
+        reason: result.error.message,
+        status: result.error.status,
+      })
       results.push(err(`${command.repository}#${command.pullRequestNumber}: ${result.error.message}`))
     }
     const marked = await options.github.findFollowUpIssues({ repository: command.repositoryMapping, marker: command.marker }, signal)
@@ -62,7 +76,12 @@ export async function publishFollowUpIssues(options: {
     // Keep revoked work leased so a later pass can recover it.
     if (authorize()._tag === 'Err')
       continue
-    const result = await options.github.createIssue({ repository: command.repositoryMapping, title: command.title, body: command.body, labels: [FOLLOW_UP_ISSUE_LABEL] }, signal, authorize)
+    const result = await options.github.createIssue({
+      repository: command.repositoryMapping,
+      title: command.title,
+      body: command.body,
+      labels: [FOLLOW_UP_ISSUE_LABEL],
+    }, signal, authorize)
     if (result._tag === 'Err' && authorize()._tag === 'Err')
       continue
     settle(result)
@@ -98,7 +117,9 @@ export async function applyLoggedFindingPickup(options: {
   return ok(options.store.requestLoggedFindingPickup({
     ...request,
     at: options.now().toISOString(),
-    ...(threads === null ? {} : { threads: threads.value }),
+    ...(threads === null
+      ? {}
+      : { threads: threads.value }),
   }))
 }
 
@@ -166,7 +187,9 @@ export async function publishLoggedFindingPickups(options: {
       continue
     }
     const result = await options.github.editReviewStatus(mapping, command.pullRequestNumber, command.commentId, command.expectedBody, command.body, signal, authorize)
-      .catch((error: unknown) => err(error instanceof Error ? error.message : 'The finding status update failed.'))
+      .catch((error: unknown) => err(error instanceof Error
+        ? error.message
+        : 'The finding status update failed.'))
     if (result._tag === 'Err') {
       errors.push(`${command.repository}#${command.pullRequestNumber}: ${result.error}`)
       retryLater(command, RETRY_AFTER.Failed)

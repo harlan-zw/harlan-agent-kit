@@ -33,5 +33,8 @@ export function forwardLeadingOptions(
   const firstPositional = rawArgs[index]
   if (leading.length === 0 || firstPositional === undefined || !subCommandNames.includes(firstPositional))
     return [...rawArgs]
-  return [...rawArgs.slice(index), ...leading]
+  return [
+    ...rawArgs.slice(index),
+    ...leading,
+  ]
 }

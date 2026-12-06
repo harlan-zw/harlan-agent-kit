@@ -120,10 +120,14 @@ export function repoProfileLabel(preset: PresetBucket): RepoProfileLabel {
 export function resolveRepositoryProfile(repository?: RepositoryWithPolicy | null): RepoProfilePresentation {
   const hint = repository?.reviewPolicy ?? undefined
   const rawPreset = hint?.preset ?? repository?.preset ?? undefined
-  const preset: PresetBucket = rawPreset !== undefined && isPresetBucket(rawPreset) ? rawPreset : 'balanced'
+  const preset: PresetBucket = rawPreset !== undefined && isPresetBucket(rawPreset)
+    ? rawPreset
+    : 'balanced'
   const base = BUILTIN_REVIEW_POLICIES[preset]
   const configured = rawPreset !== undefined && isPresetBucket(rawPreset)
-  const customName = hint?.name !== undefined && hint.name !== preset ? hint.name : undefined
+  const customName = hint?.name !== undefined && hint.name !== preset
+    ? hint.name
+    : undefined
   const fleetPriority = hint?.fleetPriority !== undefined && Number.isFinite(hint.fleetPriority)
     ? hint.fleetPriority
     : base.fleetPriority
@@ -133,7 +137,9 @@ export function resolveRepositoryProfile(repository?: RepositoryWithPolicy | nul
   return {
     preset,
     label: repoProfileLabel(preset),
-    ...(customName === undefined ? {} : { customName }),
+    ...(customName === undefined
+      ? {}
+      : { customName }),
     fleetPriority,
     triangle,
     multiAgentPool,
@@ -159,7 +165,9 @@ export function formatTriangleWeights(triangle: RiskTriangle): string {
 
 /** Maps a verdict to canonical Service copy (`Reject` -> `Dismissal recommended`). */
 export function verdictServiceLabel(verdict: ScoringVerdict): string {
-  return verdict === 'Reject' ? 'Dismissal recommended' : verdict
+  return verdict === 'Reject'
+    ? 'Dismissal recommended'
+    : verdict
 }
 
 /** Maps a verdict onto the 3-state semantic palette plus neutral. */
@@ -185,11 +193,25 @@ export function verdictTone(verdict: ScoringVerdict): ScoringTone {
 
 /** Subtle semantic tone for W / C / E values inside detail slideovers (only weak axes carry colour). */
 export function scoringAxisTone(axis: 'worth' | 'confidence' | 'ease', value: number): ScoringTone {
-  if (axis === 'worth')
-    return value >= 3 ? 'neutral' : value >= 2 ? 'warning' : 'error'
-  if (axis === 'confidence')
-    return value >= 80 ? 'neutral' : value >= 65 ? 'warning' : 'error'
-  return value >= 4 ? 'neutral' : value >= 3 ? 'warning' : 'error'
+  if (axis === 'worth') {
+    return value >= 3
+      ? 'neutral'
+      : value >= 2
+        ? 'warning'
+        : 'error'
+  }
+  if (axis === 'confidence') {
+    return value >= 80
+      ? 'neutral'
+      : value >= 65
+        ? 'warning'
+        : 'error'
+  }
+  return value >= 4
+    ? 'neutral'
+    : value >= 3
+      ? 'warning'
+      : 'error'
 }
 
 function clampWorth(value: number): WorthTier {
@@ -389,7 +411,9 @@ export function derivePullRequestScoringFace(
     ease = 1
   }
   else if (review.mergeRisk?.combined._tag === 'Contained') {
-    ease = review.mergeRisk.floor._tag === 'Contained' ? 5 : 4
+    ease = review.mergeRisk.floor._tag === 'Contained'
+      ? 5
+      : 4
   }
   else if (review.mergeRisk?.combined._tag === 'Sensitive') {
     ease = 2
@@ -399,14 +423,20 @@ export function derivePullRequestScoringFace(
   }
 
   let confidence: number
-  if (review.outcome._tag === 'Ready' && review.outcome.confidence !== undefined)
+  if (review.outcome._tag === 'Ready' && review.outcome.confidence !== undefined) {
     confidence = sanitizeConfidence(review.outcome.confidence)
-  else if (review.outcome._tag === 'Blocked')
-    confidence = openFindings.length > 0 ? 40 : 50
-  else if (review.outcome._tag === 'Pending')
+  }
+  else if (review.outcome._tag === 'Blocked') {
+    confidence = openFindings.length > 0
+      ? 40
+      : 50
+  }
+  else if (review.outcome._tag === 'Pending') {
     confidence = 65
-  else
+  }
+  else {
     confidence = 75
+  }
 
   const delicateMaxEase = repoRecord?.reviewPolicy?.delicateMaxEase ?? policy.delicateMaxEase
   const fastMinEase = repoRecord?.reviewPolicy?.fastMerge?.minEase ?? policy.fastMerge.minEase
@@ -422,7 +452,9 @@ export function derivePullRequestScoringFace(
   else if (review.outcome._tag === 'Blocked' || openFindings.length > 0) {
     verdict = 'Blocked'
     reason = openFindings.length > 0
-      ? `${openFindings.length} open review ${openFindings.length === 1 ? 'finding requires' : 'findings require'} repair.`
+      ? `${openFindings.length} open review ${openFindings.length === 1
+        ? 'finding requires'
+        : 'findings require'} repair.`
       : 'Review gates blocked merge.'
   }
   else if (review.gates.ci._tag === 'Failed') {
@@ -431,7 +463,9 @@ export function derivePullRequestScoringFace(
   }
   else if (review.outcome._tag === 'Pending' || review.gates.ci._tag === 'Pending') {
     verdict = 'Pending'
-    reason = review.gates.ci._tag === 'Pending' ? review.gates.ci.reason : 'Required checks are still running.'
+    reason = review.gates.ci._tag === 'Pending'
+      ? review.gates.ci.reason
+      : 'Required checks are still running.'
   }
   else if (visionFit === 'Reconsider') {
     verdict = 'Review'
@@ -459,7 +493,9 @@ export function derivePullRequestScoringFace(
     reason = 'Proven pull request ready for human review.'
   }
 
-  const value = verdict === 'Reject' ? 0 : snapToValueGrid(worthToValue(worth, visionFit))
+  const value = verdict === 'Reject'
+    ? 0
+    : snapToValueGrid(worthToValue(worth, visionFit))
   return buildScoringFace({
     verdict,
     value,
@@ -469,7 +505,9 @@ export function derivePullRequestScoringFace(
       confidence,
       ease,
       visionFit,
-      ...(hasDismissal ? { scopeFit: 'WrongPremise' as const } : {}),
+      ...(hasDismissal
+        ? { scopeFit: 'WrongPremise' as const }
+        : {}),
       reason,
       source: 'derived',
     },
@@ -521,7 +559,9 @@ export function deriveIssueScoringFace(
     return undefined
 
   const isLowValueReject = triage._tag === 'WAIT_TO_IMPLEMENT' && triage.impact <= 1 && triage.duplicateIssue === null
-  const worth: WorthTier = isLowValueReject ? 0 : clampWorth(triage.impact)
+  const worth: WorthTier = isLowValueReject
+    ? 0
+    : clampWorth(triage.impact)
   const ease: EaseTier = clampEase(6 - Math.max(1, Math.min(5, Math.round(triage.difficulty))))
 
   let verdict: ScoringVerdict
@@ -545,7 +585,9 @@ export function deriveIssueScoringFace(
       break
   }
 
-  const value = verdict === 'Reject' ? 0 : snapToValueGrid(worthToValue(worth))
+  const value = verdict === 'Reject'
+    ? 0
+    : snapToValueGrid(worthToValue(worth))
   return buildScoringFace({
     verdict,
     value,
@@ -667,10 +709,16 @@ export function sortByScoringKey<T>(
   getKey: (item: T) => ScoringSortKey | undefined,
 ): T[] {
   return items
-    .map((item, index) => ({ item, index, key: getKey(item) }))
+    .map((item, index) => ({
+      item,
+      index,
+      key: getKey(item),
+    }))
     .sort((left, right) => {
       const delta = compareScoringSortKeys(left.key, right.key)
-      return delta !== 0 ? delta : left.index - right.index
+      return delta !== 0
+        ? delta
+        : left.index - right.index
     })
     .map(entry => entry.item)
 }

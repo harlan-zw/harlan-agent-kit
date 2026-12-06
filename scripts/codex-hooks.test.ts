@@ -34,15 +34,37 @@ it('detects a missing Codex Hook when Claude Code matches Bash or Edit', () => {
   const claude = {
     hooks: {
       PreToolUse: [
-        { matcher: 'Bash', hooks: [{ command: 'check-package-manager' }] },
-        { matcher: 'Bash|Edit', hooks: [{ command: 'check-changes' }] },
-        { matcher: 'Edit', hooks: [{ command: 'check-edits' }] },
+        {
+          matcher: 'Bash',
+          hooks: [
+            { command: 'check-package-manager' },
+          ],
+        },
+        {
+          matcher: 'Bash|Edit',
+          hooks: [
+            { command: 'check-changes' },
+          ],
+        },
+        {
+          matcher: 'Edit',
+          hooks: [
+            { command: 'check-edits' },
+          ],
+        },
       ],
     },
   }
   const codex = {
     hooks: {
-      PreToolUse: [{ matcher: '^Bash$', hooks: [{ command: 'check-package-manager' }] }],
+      PreToolUse: [
+        {
+          matcher: '^Bash$',
+          hooks: [
+            { command: 'check-package-manager' },
+          ],
+        },
+      ],
     },
   }
 

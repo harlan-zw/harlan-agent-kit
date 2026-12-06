@@ -77,7 +77,12 @@ describe('the queued review history line', () => {
   it('puts the history into the comment a waiting pull request carries', () => {
     const body = queuePositionComment(queuedRepair({
       taskKind: 'adversarial_review',
-      history: { _tag: 'AfterRepair', priorHeadSha: 'eb2933b2d12adbdc25a9600668450b395bc55ff8', priorOutcome: 'Blocked', findings: 4 },
+      history: {
+        _tag: 'AfterRepair',
+        priorHeadSha: 'eb2933b2d12adbdc25a9600668450b395bc55ff8',
+        priorOutcome: 'Blocked',
+        findings: 4,
+      },
     }))
 
     expect(body).toContain('<sub>Last review of `eb2933b`: Blocked, 4 issues. Repair pushed this commit.</sub>')
@@ -92,7 +97,12 @@ describe('a comment for a failed attempt', () => {
   it('says when the retry starts, and the public cause of the last attempt', () => {
     const body = queuePositionComment(queuedRepair({
       taskKind: 'adversarial_review',
-      attempt: { _tag: 'Retrying', reason, retry: { spent: 3, limit: 12 }, nextAttemptAt: '2026-10-21T02:37:00.000Z' },
+      attempt: {
+        _tag: 'Retrying',
+        reason,
+        retry: { spent: 3, limit: 12 },
+        nextAttemptAt: '2026-10-21T02:37:00.000Z',
+      },
     }))
 
     expect(body).toContain('⚪ **Queued** · retry 3 of 12 at 02:37 UTC')
@@ -121,7 +131,12 @@ describe('a comment for a failed attempt', () => {
 
   it('keeps a long reason to one readable line', () => {
     const body = queuePositionComment(queuedRepair({
-      attempt: { _tag: 'Retrying', reason: `line one\n${'x'.repeat(400)}`, retry: null, nextAttemptAt: null },
+      attempt: {
+        _tag: 'Retrying',
+        reason: `line one\n${'x'.repeat(400)}`,
+        retry: null,
+        nextAttemptAt: null,
+      },
     }))
     const line = body.split('\n').find(entry => entry.startsWith('<sub>Last attempt:'))
 
@@ -141,12 +156,17 @@ describe('queuePositionComment', () => {
   })
 
   it('says an agent is the only thing left to wait for at the head of the Queue', () => {
-    expect(queuePositionComment(queuedRepair({ queue: { _tag: 'Waiting', position: 1, total: 4 } })))
+    expect(queuePositionComment(queuedRepair({
+      queue: { _tag: 'Waiting', position: 1, total: 4 },
+    })))
       .toContain('repair of [`abc123`](https://github.com/harlan-zw/example/commit/abc123) starts when an agent is free')
   })
 
   it('names the work the Queue is holding', () => {
-    expect(queuePositionComment(queuedRepair({ taskKind: 'adversarial_review', queue: { _tag: 'Waiting', position: 2, total: 2 } })))
+    expect(queuePositionComment(queuedRepair({
+      taskKind: 'adversarial_review',
+      queue: { _tag: 'Waiting', position: 2, total: 2 },
+    })))
       .toContain('review of [`abc123`]')
     expect(queuePositionComment(queuedRepair()).split('\n').at(-1)).toContain('automated repair, not Harlan\'s')
   })
@@ -156,14 +176,20 @@ describe('queuePositionComment', () => {
   })
 
   it('ignores Queue movement, so a Task finishing rewrites nothing', () => {
-    const before = queuePositionComment(queuedRepair({ queue: { _tag: 'Waiting', position: 3, total: 7 } }))
-    const after = queuePositionComment(queuedRepair({ queue: { _tag: 'Waiting', position: 1, total: 40 } }))
+    const before = queuePositionComment(queuedRepair({
+      queue: { _tag: 'Waiting', position: 3, total: 7 },
+    }))
+    const after = queuePositionComment(queuedRepair({
+      queue: { _tag: 'Waiting', position: 1, total: 40 },
+    }))
 
     expect(after).toBe(before)
   })
 
   it('names the pause, because a position on a paused repository never moves', () => {
-    const body = queuePositionComment(queuedRepair({ queue: { _tag: 'Paused' } }))
+    const body = queuePositionComment(queuedRepair({
+      queue: { _tag: 'Paused' },
+    }))
 
     expect(body).toContain('⚪ **Queued** · this repository is paused')
   })
@@ -191,7 +217,9 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
         listQueuedReviewStatuses: () => statuses,
@@ -216,10 +244,14 @@ describe('publishQueuePositions', () => {
         },
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: (input) => {
           recorded = { taskId: input.taskId, body: input.body }
@@ -228,7 +260,14 @@ describe('publishQueuePositions', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24, queue: { _tag: 'Waiting', position: 3, total: 7 } })])
+    expect(results).toEqual([
+      ok({
+        _tag: 'Published',
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 24,
+        queue: { _tag: 'Waiting', position: 3, total: 7 },
+      }),
+    ])
     expect(edited?.commentId).toBe(42)
     expect(edited?.body).toContain('⚪ **Queued**')
     expect(recorded?.taskId).toBe('repair-task')
@@ -248,10 +287,17 @@ describe('publishQueuePositions', () => {
         },
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [{ ...unchanged, publishedBody: queuePositionComment(unchanged) }],
+        listQueuedReviewStatuses: () => [
+          {
+            ...unchanged,
+            publishedBody: queuePositionComment(unchanged),
+          },
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => true,
       },
@@ -273,11 +319,17 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         isQueuedReviewStatus: () => true,
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair({ verdict: { _tag: 'Unanswered' } })],
+        listQueuedReviewStatuses: () => [
+          queuedRepair({
+            verdict: { _tag: 'Unanswered' },
+          }),
+        ],
         recordQueuedReviewStatus: () => true,
       },
     }, new AbortController().signal)
@@ -297,11 +349,17 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Edited', commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         isQueuedReviewStatus: () => true,
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair({ verdict: { _tag: 'Answered' } })],
+        listQueuedReviewStatuses: () => [
+          queuedRepair({
+            verdict: { _tag: 'Answered' },
+          }),
+        ],
         recordQueuedReviewStatus: () => true,
       },
     }, new AbortController().signal)
@@ -319,13 +377,17 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Missing' })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: (input) => {
           retired.push(input.commentId)
           return true
         },
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => {
           recorded += 1
@@ -334,7 +396,9 @@ describe('publishQueuePositions', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'CommentGone', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'CommentGone', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
     expect(recorded).toBe(0)
     expect(retired).toEqual([42])
   })
@@ -350,13 +414,17 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Foreign', reason })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: (input) => {
           retired.push({ commentId: input.commentId, reason: input.reason })
           return true
         },
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => {
           recorded += 1
@@ -365,9 +433,18 @@ describe('publishQueuePositions', () => {
       },
     }, new AbortController().signal)
 
-    expect(results).toEqual([ok({ _tag: 'Retired', repository: 'harlan-zw/example', pullRequestNumber: 24, reason })])
+    expect(results).toEqual([
+      ok({
+        _tag: 'Retired',
+        repository: 'harlan-zw/example',
+        pullRequestNumber: 24,
+        reason,
+      }),
+    ])
     expect(recorded).toBe(0)
-    expect(retired).toEqual([{ commentId: 42, reason }])
+    expect(retired).toEqual([
+      { commentId: 42, reason },
+    ])
   })
   it('leaves the comment alone once the head commit moves', async () => {
     let writes = 0
@@ -381,20 +458,26 @@ describe('publishQueuePositions', () => {
         },
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => true,
       },
     }, new AbortController().signal)
 
     expect(writes).toBe(0)
-    expect(results).toEqual([{
-      _tag: 'Err',
-      error: 'harlan-zw/example#24: the pull request changed before the Queue position comment.',
-    }])
+    expect(results).toEqual([
+      {
+        _tag: 'Err',
+        error: 'harlan-zw/example#24: the pull request changed before the Queue position comment.',
+      },
+    ])
   })
 
   it('skips the edit once an agent claimed the Task before the comment was written', async () => {
@@ -409,10 +492,14 @@ describe('publishQueuePositions', () => {
         },
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         // An agent claimed the Task between the Queue read and the write.
         isQueuedReviewStatus: () => false,
         recordQueuedReviewStatus: () => false,
@@ -420,7 +507,9 @@ describe('publishQueuePositions', () => {
     }, new AbortController().signal)
 
     expect(writes).toBe(0)
-    expect(results).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
   })
 
   it('offers the body it read as the compare and swap, so a claimed agent cannot be overwritten', async () => {
@@ -435,10 +524,14 @@ describe('publishQueuePositions', () => {
         },
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => true,
       },
@@ -458,10 +551,14 @@ describe('publishQueuePositions', () => {
         editReviewStatus: () => Promise.resolve(ok({ _tag: 'Changed' })),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => true,
         recordQueuedReviewStatus: () => {
           recorded += 1
@@ -471,7 +568,9 @@ describe('publishQueuePositions', () => {
     }, new AbortController().signal)
 
     expect(recorded).toBe(0)
-    expect(results).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
   })
 
   it('reports the lost claim as Superseded instead of an unsaved comment once an agent claims the Task mid-edit', async () => {
@@ -488,10 +587,14 @@ describe('publishQueuePositions', () => {
         }),
       },
       now: () => new Date('2026-08-15T04:00:00.000Z'),
-      repositories: [repositoryMapping()],
+      repositories: [
+        repositoryMapping(),
+      ],
       store: {
         recordDeletedReviewComment: () => true,
-        listQueuedReviewStatuses: () => [queuedRepair()],
+        listQueuedReviewStatuses: () => [
+          queuedRepair(),
+        ],
         isQueuedReviewStatus: () => !claimed,
         recordQueuedReviewStatus: () => {
           recorded += 1
@@ -501,6 +604,8 @@ describe('publishQueuePositions', () => {
     }, new AbortController().signal)
 
     expect(recorded).toBe(1)
-    expect(results).toEqual([ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 })])
+    expect(results).toEqual([
+      ok({ _tag: 'Superseded', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
+    ])
   })
 })

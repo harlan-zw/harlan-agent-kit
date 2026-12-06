@@ -24,8 +24,18 @@ const taskId = 'a'.repeat(64)
 const issue = { _tag: 'Issue', number: 42 } as const
 
 function clientFor(store: ReturnType<typeof openJournalStore>, passwordOverride = password, ingress?: 'public', declareBodySize = false) {
-  const handoffs = createHandoffController({ store, repositories: [repository, other], now: () => at })
-  const app = createAgentApp({ store, handoffs, allowedOrigin: origin, dashboardPassword: password, now: () => at })
+  const handoffs = createHandoffController({
+    store,
+    repositories: [repository, other],
+    now: () => at,
+  })
+  const app = createAgentApp({
+    store,
+    handoffs,
+    allowedOrigin: origin,
+    dashboardPassword: password,
+    now: () => at,
+  })
   const client = createControlClient({
     baseUrl: origin,
     authentication: { _tag: 'Basic', password: passwordOverride },
@@ -47,7 +57,13 @@ function clientFor(store: ReturnType<typeof openJournalStore>, passwordOverride 
 it('keeps addressed Handoffs after restart and gives a retry the same receipt', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'repo-handoffs-'))
   const path = join(directory, 'journal.sqlite')
-  const root = { repository, agent: 'agent-a', message: 'Code is still running.', requestId: 'message-a', item: issue }
+  const root = {
+    repository,
+    agent: 'agent-a',
+    message: 'Code is still running.',
+    requestId: 'message-a',
+    item: issue,
+  }
   let store = openJournalStore(path, false)
   try {
     const first = await clientFor(store).client.postHandoff(root)
@@ -57,12 +73,37 @@ it('keeps addressed Handoffs after restart and gives a retry the same receipt', 
     store = openJournalStore(path, false)
     const { client } = clientFor(store)
     await expect(client.postHandoff(root)).resolves.toEqual(first)
-    await expect(client.postHandoff({ ...root, message: 'Different message.' })).resolves.toMatchObject({ _tag: 'Err', error: { status: 409 } })
-    const reply = { repository, agent: 'agent-b', message: 'I will watch the deploy.', requestId: 'message-b', replyTo: first.value.id }
-    await expect(client.postHandoff({ ...reply, repository: other })).resolves.toMatchObject({ _tag: 'Err', error: { status: 404 } })
-    await expect(client.postHandoff(reply)).resolves.toMatchObject({ _tag: 'Ok', value: { item: issue, replyTo: first.value.id } })
-    await expect(client.handoffs({ repository, after: first.value.id })).resolves.toMatchObject({ _tag: 'Ok', value: { handoffs: [{ message: reply.message }] } })
-    await expect(client.handoffs({ repository: other })).resolves.toMatchObject({ _tag: 'Ok', value: { handoffs: [] } })
+    await expect(client.postHandoff({ ...root, message: 'Different message.' })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 409 },
+    })
+    const reply = {
+      repository,
+      agent: 'agent-b',
+      message: 'I will watch the deploy.',
+      requestId: 'message-b',
+      replyTo: first.value.id,
+    }
+    await expect(client.postHandoff({ ...reply, repository: other })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 404 },
+    })
+    await expect(client.postHandoff(reply)).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: { item: issue, replyTo: first.value.id },
+    })
+    await expect(client.handoffs({ repository, after: first.value.id })).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: {
+        handoffs: [
+          { message: reply.message },
+        ],
+      },
+    })
+    await expect(client.handoffs({ repository: other })).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: { handoffs: [] },
+    })
   }
   finally {
     store.close()
@@ -78,7 +119,10 @@ it.each([false, true])('rejects an oversized Handoff before parsing its message,
       agent: 'fixture',
       requestId: 'size',
       message: 'x'.repeat(13_000),
-    })).resolves.toMatchObject({ _tag: 'Err', error: { status: 413 } })
+    })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 413 },
+    })
   }
   finally {
     store.close()
@@ -89,10 +133,19 @@ it('requires a Control credential and restricts access to enabled repositories',
   const store = openJournalStore(':memory:', false)
   try {
     const unauthenticated = clientFor(store, 'wrong').client
-    await expect(unauthenticated.handoffs({ repository })).resolves.toMatchObject({ _tag: 'Err', error: { status: 401 } })
-    await expect(clientFor(store, password, 'public').client.handoffs({ repository })).resolves.toMatchObject({ _tag: 'Err', error: { status: 401 } })
+    await expect(unauthenticated.handoffs({ repository })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 401 },
+    })
+    await expect(clientFor(store, password, 'public').client.handoffs({ repository })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 401 },
+    })
     const { client } = clientFor(store)
-    await expect(client.handoffs({ repository: 'example/outside' })).resolves.toMatchObject({ _tag: 'Err', error: { status: 404 } })
+    await expect(client.handoffs({ repository: 'example/outside' })).resolves.toMatchObject({
+      _tag: 'Err',
+      error: { status: 404 },
+    })
   }
   finally {
     store.close()
@@ -110,8 +163,20 @@ it('returns a new Handoff to an Agent waiting with a cursor', async () => {
     })
     await setImmediate()
     expect(finished).toBe(false)
-    await expect(client.postHandoff({ repository, agent: 'second-agent', requestId: 'is-ready', message: 'Ready to review.' })).resolves.toMatchObject({ _tag: 'Ok' })
-    await expect(waiting).resolves.toMatchObject({ _tag: 'Ok', value: { handoffs: [{ message: 'Ready to review.' }] } })
+    await expect(client.postHandoff({
+      repository,
+      agent: 'second-agent',
+      requestId: 'is-ready',
+      message: 'Ready to review.',
+    })).resolves.toMatchObject({ _tag: 'Ok' })
+    await expect(waiting).resolves.toMatchObject({
+      _tag: 'Ok',
+      value: {
+        handoffs: [
+          { message: 'Ready to review.' },
+        ],
+      },
+    })
   }
   finally {
     store.close()
@@ -126,7 +191,13 @@ it.each([
   const store = openJournalStore(':memory:', false)
   try {
     const { client, handoffs } = clientFor(store)
-    await client.postHandoff({ repository, agent: 'first-agent', requestId: 'first', message: 'The migration has shipped.', item: issue })
+    await client.postHandoff({
+      repository,
+      agent: 'first-agent',
+      requestId: 'first',
+      message: 'The migration has shipped.',
+      item: issue,
+    })
     const captured: AgentTurnRequest[] = []
     let fence = 2
     const provider: AgentProvider = {
@@ -134,7 +205,13 @@ it.each([
       async* runTurn(request): AsyncGenerator<AgentEvent> {
         captured.push(request)
         yield { _tag: 'SessionStarted', sessionId: 'agent-handoff-fixture' }
-        yield { _tag: 'Message', text: JSON.stringify({ outcome: result, agentHandoff: { message: 'Integration tests passed.', replyTo: 1 } }) }
+        yield {
+          _tag: 'Message',
+          text: JSON.stringify({
+            outcome: result,
+            agentHandoff: { message: 'Integration tests passed.', replyTo: 1 },
+          }),
+        }
         if (!stillOwnsTask)
           ++fence
         yield { _tag: 'TurnCompleted' }
@@ -147,29 +224,65 @@ it.each([
       kind: 'issue_work',
       revisionId: 'revision',
       updatedAt: at.toISOString(),
-      state: { _tag: 'Running', workerId: 'worker', fence, leaseExpiresAt: '2026-11-25T04:46:00Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker',
+        fence,
+        leaseExpiresAt: '2026-11-25T04:46:00Z',
+      },
       progress: { percent: 0, label: 'Starting' },
     })
-    const wrapped = withRepositoryHandoffs(provider, { handoffs, readTask, now: () => at, log: logger })
+    const wrapped = withRepositoryHandoffs(provider, {
+      handoffs,
+      readTask,
+      now: () => at,
+      log: logger,
+    })
     const run = await runParsedAgentTurn({
       now: () => at,
       runtime: agentRuntime(CODEX_AGENT_PROFILE, wrapped),
-      store: { getWorkerSession: () => null, saveWorkerSession: () => undefined, ...agentTurnLedger },
-      parse: response => response === '{"outcome":"implemented"}' ? ok('implemented') : err('The Agent result was rejected.'),
+      store: {
+        getWorkerSession: () => null,
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+      },
+      parse: response => response === '{"outcome":"implemented"}'
+        ? ok('implemented')
+        : err('The Agent result was rejected.'),
     }, {
       repository,
       role: 'issue_work',
       number: 42,
       taskId,
-      schema: { type: 'object', properties: { outcome: { type: 'string' } }, required: ['outcome'] },
+      schema: {
+        type: 'object',
+        properties: {
+          outcome: { type: 'string' },
+        },
+        required: ['outcome'],
+      },
       prompt: 'Implement the change.',
       workspace: '/tmp/fixture',
     }, new AbortController().signal)
     expect(captured[0]?.prompt).not.toContain('The migration has shipped.')
     expect(captured[0]?.prompt).toContain('return agentHandoff')
-    expect(run._tag).toBe(result === 'implemented' ? 'Ok' : 'Err')
+    expect(run._tag).toBe(result === 'implemented'
+      ? 'Ok'
+      : 'Err')
     const records = await client.handoffs({ repository, after: 1 })
-    expect(records).toMatchObject({ _tag: 'Ok', value: { handoffs: shouldPost ? [{ message: 'Integration tests passed.', sender: { _tag: 'Task', taskId } }] : [] } })
+    expect(records).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        handoffs: shouldPost
+          ? [
+              {
+                message: 'Integration tests passed.',
+                sender: { _tag: 'Task', taskId },
+              },
+            ]
+          : [],
+      },
+    })
   }
   finally {
     store.close()

@@ -56,7 +56,9 @@ export type FollowUpRoute = 'Repair' | 'Issue'
  * included, becomes an issue.
  */
 export function followUpRoute(finding: LoggedReviewFinding, repairOnHead: boolean): FollowUpRoute {
-  return finding.details.scope === 'change' && repairOnHead ? 'Repair' : 'Issue'
+  return finding.details.scope === 'change' && repairOnHead
+    ? 'Repair'
+    : 'Issue'
 }
 
 /**
@@ -134,7 +136,9 @@ export function normalizeLoggedFindingControls(body: string): string {
 
 /** The checkbox that sends one follow-up where its route goes. */
 export function loggedFindingControl(fingerprint: string, route: FollowUpRoute = 'Repair'): string {
-  return `- [ ] ${route === 'Repair' ? REPAIR_CONTROL : ISSUE_CONTROL} <!-- logged-finding: ${fingerprint} -->`
+  return `- [ ] ${route === 'Repair'
+    ? REPAIR_CONTROL
+    : ISSUE_CONTROL} <!-- logged-finding: ${fingerprint} -->`
 }
 
 /** The one checkbox on a Merged comment that files every unfixed follow-up as one issue. */
@@ -159,7 +163,11 @@ function dismissalControl(fingerprint: string): string {
  * owns nothing.
  */
 export function followUpOwners(statuses: readonly LoggedFindingStatus[]): Map<string, 'Repair' | 'Issue'> {
-  return new Map(statuses.flatMap(status => status._tag === 'IssueRefused' ? [] : [[status.fingerprint, status._tag] as const]))
+  return new Map(statuses.flatMap(status => status._tag === 'IssueRefused'
+    ? []
+    : [
+        [status.fingerprint, status._tag] as const,
+      ]))
 }
 
 /**
@@ -207,7 +215,9 @@ function loggedFindingRow(line: string, finding: LoggedReviewFinding): boolean {
  */
 function statusText(status: string): string {
   const line = status.replace(/\s+/g, ' ').trim()
-  return line.length <= FOLLOW_UP_STATUS_LIMIT ? line : `${line.slice(0, FOLLOW_UP_STATUS_LIMIT - 1).trimEnd()}…`
+  return line.length <= FOLLOW_UP_STATUS_LIMIT
+    ? line
+    : `${line.slice(0, FOLLOW_UP_STATUS_LIMIT - 1).trimEnd()}…`
 }
 
 /** Puts one block above the footer, which stays last. */
@@ -246,7 +256,9 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
   // has none, so its rows still match by score and title.
   const marked = lines.some(line => FOLLOW_UP_ROW_MARKER.test(line))
   const rendered = new Set<string>()
-  const open = options.controls?._tag === 'Open' ? options.controls : undefined
+  const open = options.controls?._tag === 'Open'
+    ? options.controls
+    : undefined
   const groupRoutes = new Map<number, FollowUpRoute>()
   let group: number | null = null
   let offered = false
@@ -261,7 +273,9 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
     const finding = findings.find((finding): finding is LoggedReviewFinding => finding._tag === 'Logged'
       && /^[a-f\d]{64}$/.test(finding.details.fingerprint)
       && !rendered.has(finding.details.fingerprint)
-      && (marked ? rowFingerprint === finding.details.fingerprint : loggedFindingRow(line, finding)))
+      && (marked
+        ? rowFingerprint === finding.details.fingerprint
+        : loggedFindingRow(line, finding)))
     if (finding === undefined) {
       decorated.push(line)
       continue
@@ -271,10 +285,14 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
     // The thread beside the code shows the proof and fix, and carries its own control.
     const thread = options.inline?.get(fingerprint)
     const next = lines[index + 1]
-    const detail = next !== undefined && FOLLOW_UP_DETAIL_LINE.exec(next)?.[1] === fingerprint ? next : undefined
+    const detail = next !== undefined && FOLLOW_UP_DETAIL_LINE.exec(next)?.[1] === fingerprint
+      ? next
+      : undefined
     if (detail !== undefined)
       index++
-    decorated.push(line, ...(detail === undefined || thread !== undefined ? [] : [detail]))
+    decorated.push(line, ...(detail === undefined || thread !== undefined
+      ? []
+      : [detail]))
     const status = statuses.find(status => status.fingerprint === fingerprint)
     if (status !== undefined) {
       decorated.push(status._tag === 'Repair'
@@ -291,7 +309,11 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
     if (open === undefined)
       continue
     const route = followUpRoute(finding, open.repairOnHead)
-    decorated.push(`  ${loggedFindingControl(fingerprint, route)}`, ...(route === 'Repair' ? [dismissalControl(fingerprint)] : []))
+    decorated.push(`  ${loggedFindingControl(fingerprint, route)}`, ...(route === 'Repair'
+      ? [
+          dismissalControl(fingerprint),
+        ]
+      : []))
     offered = true
     if (group !== null)
       groupRoutes.set(group, route)
@@ -300,11 +322,19 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
     decorated[index] = `${decorated[index]} ${tickSentence[route]}`
   const settled = decorated.join('\n').replace(/<details><summary><b>\d+ follow-ups?<\/b> · none block merge<\/summary>\n([\s\S]*?)<\/details>/g, (_block, content: string) => {
     // A row moved to its inline thread leaves the fold, so the count follows.
-    const count = [...content.matchAll(/^- `\d+` /gm)].length
-    return count === 0 ? '' : `<details><summary><b>${plural(count, 'follow-up')}</b> · none block merge</summary>\n${content}</details>`
+    const count = [
+      ...content.matchAll(/^- `\d+` /gm),
+    ].length
+    return count === 0
+      ? ''
+      : `<details><summary><b>${plural(count, 'follow-up')}</b> · none block merge</summary>\n${content}</details>`
   }).replace(/<details>\n<summary>Logged findings \(\d+\)<\/summary>\n([\s\S]*?)<\/details>/g, (_block, content: string) => {
-    const count = [...content.matchAll(/^- \*\*Logged \(/gm)].length
-    return count === 0 ? '' : `<details>\n<summary>Logged findings (${count})</summary>\n${content}</details>`
+    const count = [
+      ...content.matchAll(/^- \*\*Logged \(/gm),
+    ].length
+    return count === 0
+      ? ''
+      : `<details>\n<summary>Logged findings (${count})</summary>\n${content}</details>`
   }).replace(/\n{3,}/g, '\n\n').trimEnd()
   if (options.controls?._tag === 'Merged') {
     const { headSha } = options.controls
@@ -316,17 +346,25 @@ export function withLoggedFindingControls(body: string, findings: readonly Revie
       : settled
   }
   // The base marker binds the issued controls to the target branch they answer.
-  return offered && options.baseRef !== undefined ? aboveFooter(settled, loggedFindingBaseMarker(options.baseRef)) : settled
+  return offered && options.baseRef !== undefined
+    ? aboveFooter(settled, loggedFindingBaseMarker(options.baseRef))
+    : settled
 }
 
 function object(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  return typeof value === 'object' && value !== null
+    ? value as Record<string, unknown>
+    : {}
 }
 
 function checkedFindings(before: string, after: string, pattern: RegExp, checkGroup: number, fingerprintGroup: number): string[] | null {
-  const edited = [...after.matchAll(pattern)]
+  const edited = [
+    ...after.matchAll(pattern),
+  ]
   const checked = new Set<string>()
-  for (const [index, match] of [...before.matchAll(pattern)].entries()) {
+  for (const [index, match] of [
+    ...before.matchAll(pattern),
+  ].entries()) {
     const next = edited[index]
     const fingerprint = match[fingerprintGroup]
     if (next === undefined || fingerprint === undefined || match[checkGroup] === next[checkGroup])
@@ -372,14 +410,32 @@ export function loggedFindingPickup(event: string, payload: unknown): LoggedFind
     || typeof requestedBy !== 'string' || typeof commentAuthor !== 'string') {
     return null
   }
-  const source = { repository, pullRequestNumber: issue.number, headSha, commentId: comment.id, requestedBy, commentAuthor, before, ...(inline ? { inline: true as const } : {}) }
-  if (merged.length > 0)
-    return merged.length === 1 && merged[0] === headSha ? { ...source, _tag: 'MergedFollowUps' } : null
+  const source = {
+    repository,
+    pullRequestNumber: issue.number,
+    headSha,
+    commentId: comment.id,
+    requestedBy,
+    commentAuthor,
+    before,
+    ...(inline
+      ? { inline: true as const }
+      : {}),
+  }
+  if (merged.length > 0) {
+    return merged.length === 1 && merged[0] === headSha
+      ? { ...source, _tag: 'MergedFollowUps' }
+      : null
+  }
   return {
     ...source,
     _tag: 'Findings',
     fingerprints,
-    ...(issueFingerprints.length === 0 ? {} : { issueFingerprints }),
-    ...(dismissed.length === 0 ? {} : { dismissedFingerprints: dismissed }),
+    ...(issueFingerprints.length === 0
+      ? {}
+      : { issueFingerprints }),
+    ...(dismissed.length === 0
+      ? {}
+      : { dismissedFingerprints: dismissed }),
   }
 }

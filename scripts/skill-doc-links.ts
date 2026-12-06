@@ -12,7 +12,9 @@ export function missingMarkdownLinks(markdown: string, source: string, repoRoot:
   })
 
   return [...destinations].filter((target) => {
-    const base = target.startsWith('/') ? repoRoot : dirname(source)
+    const base = target.startsWith('/')
+      ? repoRoot
+      : dirname(source)
     return !fileExists(join(base, decodeURIComponent(target)))
   })
 }

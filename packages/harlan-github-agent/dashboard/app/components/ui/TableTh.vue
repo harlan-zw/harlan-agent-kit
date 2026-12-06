@@ -22,14 +22,22 @@ const {
 const emit = defineEmits<{ sort: [event: MouseEvent] }>()
 
 const resolvedAlign = computed(() => numeric ? 'right' : align)
-const justify = computed(() => resolvedAlign.value === 'right' ? 'justify-end' : resolvedAlign.value === 'center' ? 'justify-center' : 'justify-start')
+const justify = computed(() => resolvedAlign.value === 'right'
+  ? 'justify-end'
+  : resolvedAlign.value === 'center'
+    ? 'justify-center'
+    : 'justify-start')
 // Vertical padding lives here, not on the consumer's <tr>. This primitive
 // exists for hand-rolled tables where there is no sized header row — without
 // `py-*` the label's line box is the entire header height and the text sits
 // jammed against the bottom border.
-const padClass = computed(() => noPadding || sortable ? '' : 'px-3 py-2.5')
+const padClass = computed(() => noPadding || sortable
+  ? ''
+  : 'px-3 py-2.5')
 const sortIcon = computed(() => sortDirection ? 'collapse' : 'sort')
-const sortIconClass = computed(() => sortDirection === 'desc' ? 'rotate-180' : '')
+const sortIconClass = computed(() => sortDirection === 'desc'
+  ? 'rotate-180'
+  : '')
 </script>
 
 <template>

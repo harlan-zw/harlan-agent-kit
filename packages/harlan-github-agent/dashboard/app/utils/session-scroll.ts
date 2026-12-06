@@ -23,7 +23,9 @@ export function sessionFollowOnScroll(input: { geometry: SessionScrollGeometry, 
     return input.following
   if (input.geometry.scrollTop < input.previousTop - 1)
     return false
-  return sessionDistanceFromBottom(input.geometry) <= 2 ? true : input.following
+  return sessionDistanceFromBottom(input.geometry) <= 2
+    ? true
+    : input.following
 }
 
 /** Check live geometry before a resize callback can beat the scroll event. */

@@ -25,7 +25,15 @@ export interface RoutineRow {
   trackingUrl: string | undefined
 }
 
-const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const dayNames = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+]
 
 function clock(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
@@ -75,12 +83,18 @@ export function routineRows(routines: readonly Routine[], runs: readonly Dashboa
       return {
         ...record,
         resultLabel: result.label,
-        resultTone: result.tone === 'primary' ? 'neutral' as const : result.tone,
-        resultDetail: record.resultRun?.state._tag === 'Completed' && record.resultRun.report?.verdict?.coverage !== 'incomplete' ? undefined : result.detail,
+        resultTone: result.tone === 'primary'
+          ? 'neutral' as const
+          : result.tone,
+        resultDetail: record.resultRun?.state._tag === 'Completed' && record.resultRun.report?.verdict?.coverage !== 'incomplete'
+          ? undefined
+          : result.detail,
         next: nextRoutineInstant(record.routine, now)?.toISOString() ?? null,
         schedule: routineSchedule(record.routine),
         label: presentation.label,
-        tone: presentation.tone === 'primary' ? 'neutral' as const : presentation.tone,
+        tone: presentation.tone === 'primary'
+          ? 'neutral' as const
+          : presentation.tone,
         detail: record.latestRun?.state._tag === 'Completed' && record.latestRun.report?.verdict?.coverage !== 'incomplete'
           ? undefined
           : presentation.detail,
@@ -88,8 +102,13 @@ export function routineRows(routines: readonly Routine[], runs: readonly Dashboa
       }
     })
     .sort((left, right) => {
-      if (left.next === null || right.next === null)
-        return left.next === right.next ? left.routine.id.localeCompare(right.routine.id) : left.next === null ? 1 : -1
+      if (left.next === null || right.next === null) {
+        return left.next === right.next
+          ? left.routine.id.localeCompare(right.routine.id)
+          : left.next === null
+            ? 1
+            : -1
+      }
       return left.next.localeCompare(right.next)
     })
 }
@@ -104,7 +123,9 @@ export function routineRunDetail(run: Pick<DashboardRoutineRun, 'name' | 'reposi
   if (detail === undefined)
     return undefined
   const prefix = `${run.name} on ${run.repository}`
-  const trimmed = detail.startsWith(prefix) ? detail.slice(prefix.length).replace(/^\s*\|\s*/, '') : detail
+  const trimmed = detail.startsWith(prefix)
+    ? detail.slice(prefix.length).replace(/^\s*\|\s*/, '')
+    : detail
   return trimmed.split(/\s*\|\s*/).filter(part => part.length > 0).join(' · ')
 }
 
@@ -153,18 +174,36 @@ export function routineQueueBlocks(snapshot: DashboardSnapshot, runs: readonly D
       reason = 'Restarting after current work'
     }
     else if (!hasSpendableCapacity(capacity, reserve)) {
-      reason = capacity._tag === 'Unavailable' ? capacity.reason : capacity._tag === 'Available' && capacity.usedPercent >= 100 ? 'Usage limit reached.' : 'Reserve reached.'
-      retryAt = capacity._tag === 'Available' && capacity.resetsAt !== '' ? capacity.resetsAt : undefined
+      reason = capacity._tag === 'Unavailable'
+        ? capacity.reason
+        : capacity._tag === 'Available' && capacity.usedPercent >= 100
+          ? 'Usage limit reached.'
+          : 'Reserve reached.'
+      retryAt = capacity._tag === 'Available' && capacity.resetsAt !== ''
+        ? capacity.resetsAt
+        : undefined
     }
     else if (circuit !== undefined) {
       reason = circuit.lastDetail
-      retryAt = circuit.state._tag === 'Open' ? circuit.state.retryAt : circuit.state._tag === 'HalfOpen' ? circuit.state.leaseExpiresAt : undefined
+      retryAt = circuit.state._tag === 'Open'
+        ? circuit.state.retryAt
+        : circuit.state._tag === 'HalfOpen'
+          ? circuit.state.leaseExpiresAt
+          : undefined
     }
     if (reason === undefined)
       continue
     const key = `${provider}:${model}:${reason}`
     const current = groups.get(key)
-    groups.set(key, { provider, model, reason, retryAt, count: (current?.count ?? 0) + 1 })
+    groups.set(key, {
+      provider,
+      model,
+      reason,
+      retryAt,
+      count: (current?.count ?? 0) + 1,
+    })
   }
-  return [...groups.values()]
+  return [
+    ...groups.values(),
+  ]
 }

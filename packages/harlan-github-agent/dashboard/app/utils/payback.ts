@@ -24,7 +24,9 @@ export interface PaybackRow {
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
 
 function workKey(work: PaybackWork): WorkKey {
-  return work._tag === 'Role' ? work.role : 'routine_scan'
+  return work._tag === 'Role'
+    ? work.role
+    : 'routine_scan'
 }
 
 function rowKey(work: PaybackWork): string {
@@ -46,9 +48,14 @@ function costText(kind: PaybackKind): string {
 /** A Routine counts its Quiet runs too, so the cell reads merged runs out of every finished run. */
 function usefulText(kind: PaybackKind): string {
   const settled = kind.outcomes.useful + kind.outcomes.wasted + kind.outcomes.actionRequired + kind.outcomes.quiet
-  if (settled === 0)
-    return kind.outcomes.open > 0 ? `${kind.outcomes.open} open` : 'Not recorded'
-  return kind.work._tag === 'Role' ? `${kind.outcomes.useful} of ${settled}` : `${kind.outcomes.useful} of ${settled} runs`
+  if (settled === 0) {
+    return kind.outcomes.open > 0
+      ? `${kind.outcomes.open} open`
+      : 'Not recorded'
+  }
+  return kind.work._tag === 'Role'
+    ? `${kind.outcomes.useful} of ${settled}`
+    : `${kind.outcomes.useful} of ${settled} runs`
 }
 
 function perUsefulText(kind: PaybackKind): string {
@@ -57,7 +64,9 @@ function perUsefulText(kind: PaybackKind): string {
   const perUseful = dollars.format(kind.costPerUseful)
   if (kind.breakEvenMinutes === null)
     return perUseful
-  return kind.breakEvenMinutes < 1 ? `${perUseful}, <1 min` : `${perUseful}, ${Math.round(kind.breakEvenMinutes)} min`
+  return kind.breakEvenMinutes < 1
+    ? `${perUseful}, <1 min`
+    : `${perUseful}, ${Math.round(kind.breakEvenMinutes)} min`
 }
 
 /** Keep is the normal case, so its cell stays empty and the exceptions stand out. */
@@ -80,15 +89,21 @@ export function paybackRows(report: PaybackReport): PaybackRow[] {
   return report.kinds.map(kind => ({
     key: rowKey(kind.work),
     work: workKey(kind.work),
-    routine: kind.work._tag === 'Routine' ? kind.work.name : null,
+    routine: kind.work._tag === 'Routine'
+      ? kind.work.name
+      : null,
     agentTurns: kind.agentTurns,
     cost: costText(kind),
     useful: usefulText(kind),
-    wasted: kind.wastedShare === null ? '' : `${Math.round(kind.wastedShare * 100)}%`,
+    wasted: kind.wastedShare === null
+      ? ''
+      : `${Math.round(kind.wastedShare * 100)}%`,
     perUseful: perUsefulText(kind),
     verdict: verdictLabels[kind.verdict._tag],
     verdictTone: verdictTone(kind.verdict),
-    reason: kind.verdict._tag === 'Keep' ? null : kind.verdict.reason,
+    reason: kind.verdict._tag === 'Keep'
+      ? null
+      : kind.verdict.reason,
   }))
 }
 
@@ -96,6 +111,8 @@ export function paybackRows(report: PaybackReport): PaybackRow[] {
 export function paybackRatesText(report: PaybackReport): string {
   if (report.ratesCheckedOn === null)
     return 'No rates configured. Costs stay unpriced.'
-  const hourly = report.hourlyValue === null ? ' Set an hourly value to see break-even minutes.' : ''
+  const hourly = report.hourlyValue === null
+    ? ' Set an hourly value to see break-even minutes.'
+    : ''
   return `Rates checked ${report.ratesCheckedOn}.${hourly}`
 }

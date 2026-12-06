@@ -32,10 +32,14 @@ function parseYaml(text: string): Result<unknown, ConfigIssue[]> {
     return ok(parse(text))
   }
   catch (error) {
-    return err([{
-      path: '$',
-      message: error instanceof Error ? error.message : 'YAML parsing failed.',
-    }])
+    return err([
+      {
+        path: '$',
+        message: error instanceof Error
+          ? error.message
+          : 'YAML parsing failed.',
+      },
+    ])
   }
 }
 
@@ -114,17 +118,23 @@ function autoMergePolicy(source: UnknownRecord, issues: ConfigIssue[]): AutoMerg
   if (minimumConfidence === undefined)
     issues.push({ path: '$.auto_merge.minimum_confidence', message: 'Expected an integer from 0 to 100.' })
   const methodValue = value.method ?? 'squash'
-  const method = methodValue === 'merge' || methodValue === 'rebase' || methodValue === 'squash' ? methodValue : undefined
+  const method = methodValue === 'merge' || methodValue === 'rebase' || methodValue === 'squash'
+    ? methodValue
+    : undefined
   if (method === undefined)
     issues.push({ path: '$.auto_merge.method', message: 'Expected merge, rebase, or squash.' })
 
   if (enabled === undefined || minimumConfidence === undefined || method === undefined)
     return undefined
-  return enabled ? { _tag: 'Enabled', minimumConfidence, method } : { _tag: 'Disabled' }
+  return enabled
+    ? { _tag: 'Enabled', minimumConfidence, method }
+    : { _tag: 'Disabled' }
 }
 
 function nonNegativeNumber(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? value
+    : undefined
 }
 
 /** Payback prices Agent turns from dated rates. Absent leaves every cost unpriced. */
@@ -137,11 +147,17 @@ function paybackPricing(source: UnknownRecord, issues: ConfigIssue[]): PaybackPr
     return undefined
   }
   const before = issues.length
-  const hourlyValue = value.hourly_value === undefined ? null : nonNegativeNumber(value.hourly_value) ?? undefined
+  const hourlyValue = value.hourly_value === undefined
+    ? null
+    : nonNegativeNumber(value.hourly_value) ?? undefined
   if (hourlyValue === undefined)
     issues.push({ path: '$.payback.hourly_value', message: 'Expected a number of US dollars, zero or more.' })
   const checked = value.rates_checked_on
-  const ratesCheckedOn = checked === undefined ? null : typeof checked === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(checked) ? checked : undefined
+  const ratesCheckedOn = checked === undefined
+    ? null
+    : typeof checked === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(checked)
+      ? checked
+      : undefined
   if (ratesCheckedOn === undefined)
     issues.push({ path: '$.payback.rates_checked_on', message: 'Expected a date such as 2026-11-17.' })
   const rateSource = value.rates ?? {}
@@ -152,14 +168,29 @@ function paybackPricing(source: UnknownRecord, issues: ConfigIssue[]): PaybackPr
   else {
     for (const [model, rate] of Object.entries(rateSource)) {
       const path = `$.payback.rates.${model}`
-      const input = isRecord(rate) ? nonNegativeNumber(rate.input) : undefined
-      const cachedInput = isRecord(rate) ? nonNegativeNumber(rate.cached_input) : undefined
-      const cacheWrite = isRecord(rate) ? nonNegativeNumber(rate.cache_write ?? rate.input) : undefined
-      const output = isRecord(rate) ? nonNegativeNumber(rate.output) : undefined
-      if (input === undefined || cachedInput === undefined || cacheWrite === undefined || output === undefined)
+      const input = isRecord(rate)
+        ? nonNegativeNumber(rate.input)
+        : undefined
+      const cachedInput = isRecord(rate)
+        ? nonNegativeNumber(rate.cached_input)
+        : undefined
+      const cacheWrite = isRecord(rate)
+        ? nonNegativeNumber(rate.cache_write ?? rate.input)
+        : undefined
+      const output = isRecord(rate)
+        ? nonNegativeNumber(rate.output)
+        : undefined
+      if (input === undefined || cachedInput === undefined || cacheWrite === undefined || output === undefined) {
         issues.push({ path, message: 'Expected input, cached_input, and output in US dollars per million tokens. cache_write is optional.' })
-      else
-        rates[model] = { input, cachedInput, cacheWrite, output }
+      }
+      else {
+        rates[model] = {
+          input,
+          cachedInput,
+          cacheWrite,
+          output,
+        }
+      }
     }
     if (Object.keys(rateSource).length > 0 && ratesCheckedOn === null)
       issues.push({ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' })
@@ -180,10 +211,14 @@ function serviceUpdateSchedule(source: UnknownRecord, issues: ConfigIssue[]): Se
     issues.push({ path: '$.service_update', message: 'Expected an object.' })
     return undefined
   }
-  const time = typeof value.at === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value.at) : null
+  const time = typeof value.at === 'string'
+    ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value.at)
+    : null
   if (time === null)
     issues.push({ path: '$.service_update.at', message: 'Expected a 24 hour HH:MM time.' })
-  const timeZone = typeof value.time_zone === 'string' && TIME_ZONES.has(value.time_zone) ? value.time_zone : undefined
+  const timeZone = typeof value.time_zone === 'string' && TIME_ZONES.has(value.time_zone)
+    ? value.time_zone
+    : undefined
   if (timeZone === undefined)
     issues.push({ path: '$.service_update.time_zone', message: 'Expected an IANA time zone, such as Australia/Melbourne.' })
   if (time === null || timeZone === undefined)
@@ -216,9 +251,19 @@ function wholeNumber(source: UnknownRecord, key: string, fallback: number, path:
   return undefined
 }
 
-const SPECIALIST_ROLES: readonly SpecialistRole[] = ['correctness', 'security', 'regression', 'perf']
+const SPECIALIST_ROLES: readonly SpecialistRole[] = [
+  'correctness',
+  'security',
+  'regression',
+  'perf',
+]
 const REVIEW_MODEL_TIERS: readonly ReviewModelTier[] = ['flagship', 'standard', 'fast']
-const VERIFY_AFTER_MERGE_MODES: readonly VerifyAfterMergePolicy['mode'][] = ['release-and-smoke', 'deploy-and-smoke', 'ci-only', 'light-smoke']
+const VERIFY_AFTER_MERGE_MODES: readonly VerifyAfterMergePolicy['mode'][] = [
+  'release-and-smoke',
+  'deploy-and-smoke',
+  'ci-only',
+  'light-smoke',
+]
 const FORBIDDEN_PRESET_NAMES = new Set(['__proto__', 'constructor', 'prototype'])
 
 interface ResolvedPresetSelection {
@@ -232,7 +277,12 @@ function parseRiskTriangle(value: unknown, path: string, issues: ConfigIssue[]):
     return undefined
   }
   const before = issues.length
-  const allowedKeys = new Set(['speed', 'must_work', 'mustWork', 'budget'])
+  const allowedKeys = new Set([
+    'speed',
+    'must_work',
+    'mustWork',
+    'budget',
+  ])
   for (const key of Object.keys(value)) {
     if (!allowedKeys.has(key))
       issues.push({ path: `${path}.${key}`, message: 'Expected speed, must_work, or budget.' })
@@ -243,7 +293,9 @@ function parseRiskTriangle(value: unknown, path: string, issues: ConfigIssue[]):
   const speed = nonNegativeNumber(value.speed)
   if (speed === undefined)
     issues.push({ path: `${path}.speed`, message: 'Expected a non-negative finite number.' })
-  const rawMustWork = value.must_work !== undefined ? value.must_work : value.mustWork
+  const rawMustWork = value.must_work !== undefined
+    ? value.must_work
+    : value.mustWork
   const mustWork = nonNegativeNumber(rawMustWork)
   if (mustWork === undefined)
     issues.push({ path: `${path}.must_work`, message: 'Expected a non-negative finite number.' })
@@ -396,14 +448,22 @@ function parseCustomPresetEntry(value: unknown, path: string, issues: ConfigIssu
       issues.push({ path: `${path}.issue_spec_max_ease`, message: 'Expected 1, 2, or 3.' })
   }
 
-  const sensitivePathsKey = value.sensitive_paths_add !== undefined ? 'sensitive_paths_add' : value.sensitivePathsAdd !== undefined ? 'sensitivePathsAdd' : undefined
+  const sensitivePathsKey = value.sensitive_paths_add !== undefined
+    ? 'sensitive_paths_add'
+    : value.sensitivePathsAdd !== undefined
+      ? 'sensitivePathsAdd'
+      : undefined
   if (sensitivePathsKey !== undefined) {
     const patterns = globList(value, sensitivePathsKey, path, issues)
     if (patterns !== undefined)
       result.sensitivePathsAdd = patterns
   }
 
-  const containedPathsKey = value.contained_paths !== undefined ? 'contained_paths' : value.containedPaths !== undefined ? 'containedPaths' : undefined
+  const containedPathsKey = value.contained_paths !== undefined
+    ? 'contained_paths'
+    : value.containedPaths !== undefined
+      ? 'containedPaths'
+      : undefined
   if (containedPathsKey !== undefined) {
     const patterns = globList(value, containedPathsKey, path, issues)
     if (patterns !== undefined)
@@ -483,7 +543,9 @@ function parseCustomPresetEntry(value: unknown, path: string, issues: ConfigIssu
     }
   }
 
-  return issues.length > before ? undefined : result
+  return issues.length > before
+    ? undefined
+    : result
 }
 
 function parseCustomPresetsMap(source: UnknownRecord, issues: ConfigIssue[]): Record<string, CustomPresetConfig> | null | undefined {
@@ -506,7 +568,9 @@ function parseCustomPresetsMap(source: UnknownRecord, issues: ConfigIssue[]): Re
     if (parsed !== undefined)
       presets[name] = parsed
   }
-  return issues.length > before ? undefined : presets
+  return issues.length > before
+    ? undefined
+    : presets
 }
 
 function resolveScopeReviewPolicy(
@@ -526,12 +590,23 @@ function resolveScopeReviewPolicy(
     return fallback
 
   const resolved = resolveReviewPolicy({
-    ...(preset === null ? {} : { preset }),
-    ...(triangle === null ? {} : { triangle }),
-    ...(presets === null || presets === undefined ? {} : { presets }),
+    ...(preset === null
+      ? {}
+      : { preset }),
+    ...(triangle === null
+      ? {}
+      : { triangle }),
+    ...(presets === null || presets === undefined
+      ? {}
+      : { presets }),
   })
   if (resolved._tag === 'Err') {
-    issues.push({ path: preset !== null ? `${path}.preset` : `${path}.triangle`, message: resolved.error })
+    issues.push({
+      path: preset !== null
+        ? `${path}.preset`
+        : `${path}.triangle`,
+      message: resolved.error,
+    })
     return undefined
   }
   return { policy: resolved.value, explicit: true }
@@ -566,7 +641,9 @@ function containedAutoMergeScope(
   if (pullRequestReview !== true)
     issues.push({ path: `${scopePath}.pull_requests`, message: 'Auto merge for a Contained pull request requires pull request review.' })
 
-  const riskValue = value.merge_risk === undefined ? {} : value.merge_risk
+  const riskValue = value.merge_risk === undefined
+    ? {}
+    : value.merge_risk
   if (!isRecord(riskValue)) {
     issues.push({ path: `${scopePath}.merge_risk`, message: 'Expected an object.' })
     return undefined
@@ -587,11 +664,15 @@ function containedAutoMergeScope(
     ? [...defaultContainedPaths]
     : globList(riskValue, 'contained_paths', riskPath, issues)
   const requireTestChangeValue = riskValue.require_test_change
-  const requireTestChange = requireTestChangeValue === undefined ? defaultRequireTestChange : requireTestChangeValue
+  const requireTestChange = requireTestChangeValue === undefined
+    ? defaultRequireTestChange
+    : requireTestChangeValue
   if (typeof requireTestChange !== 'boolean')
     issues.push({ path: `${riskPath}.require_test_change`, message: 'Expected true or false.' })
   const labelOverridesRiskValue = riskValue.label_overrides_risk
-  const labelOverridesRisk = labelOverridesRiskValue === undefined ? true : labelOverridesRiskValue
+  const labelOverridesRisk = labelOverridesRiskValue === undefined
+    ? true
+    : labelOverridesRiskValue
   if (typeof labelOverridesRisk !== 'boolean')
     issues.push({ path: `${riskPath}.label_overrides_risk`, message: 'Expected true or false.' })
 
@@ -605,7 +686,13 @@ function containedAutoMergeScope(
     _tag: 'Contained',
     labelOverridesRisk,
     minimumConfidence,
-    policy: { containedPaths, maximumChangedFiles, maximumChangedLines, requireTestChange, sensitivePaths },
+    policy: {
+      containedPaths,
+      maximumChangedFiles,
+      maximumChangedLines,
+      requireTestChange,
+      sensitivePaths,
+    },
   }
 }
 
@@ -685,7 +772,9 @@ function completionSmokeChecks(value: unknown, productionUrl: string, path: stri
       return []
     }
     const configuredPath = requiredString(entry, 'path', itemPath, issues)
-    const url = configuredPath === undefined ? null : URL.parse(configuredPath, productionUrl)
+    const url = configuredPath === undefined
+      ? null
+      : URL.parse(configuredPath, productionUrl)
     if (configuredPath === undefined || !configuredPath.startsWith('/') || url === null || url.origin !== origin || url.username || url.password || url.hash) {
       if (configuredPath !== undefined)
         issues.push({ path: `${itemPath}.path`, message: 'Use a path on the production origin without credentials or a fragment.' })
@@ -700,10 +789,15 @@ function completionSmokeChecks(value: unknown, productionUrl: string, path: stri
     const text = optionalString(entry, 'body_contains', itemPath, issues, { preserveWhitespace: true })
     const assertions: CompletionSmokeAssertion[] = []
     if (header) {
-      if (/^[!#$%&'*+.^\w`|~-]{1,100}$/.test(header))
-        assertions.push({ _tag: 'Revision', header: header.toLowerCase() })
-      else
+      if (/^[!#$%&'*+.^\w`|~-]{1,100}$/.test(header)) {
+        assertions.push({
+          _tag: 'Revision',
+          header: header.toLowerCase(),
+        })
+      }
+      else {
         issues.push({ path: `${itemPath}.revision_header`, message: 'Use a valid HTTP header name.' })
+      }
     }
     if (text) {
       if (text.length <= 512)
@@ -712,8 +806,14 @@ function completionSmokeChecks(value: unknown, productionUrl: string, path: stri
         issues.push({ path: `${itemPath}.body_contains`, message: 'Use at most 512 characters.' })
     }
     const [first, ...rest] = assertions
-    if (first !== undefined)
-      return [{ path: configuredPath, assertions: [first, ...rest] }]
+    if (first !== undefined) {
+      return [
+        {
+          path: configuredPath,
+          assertions: [first, ...rest],
+        },
+      ]
+    }
     if (header === null && text === null)
       issues.push({ path: itemPath, message: 'Set revision_header, body_contains, or both.' })
     return []
@@ -836,7 +936,9 @@ function roleReasoningEfforts(value: unknown, path: string, issues: ConfigIssue[
 }
 
 function providerName(value: unknown): AgentProviderName | undefined {
-  return value === 'codex' || value === 'opencode' || value === 'agy' ? value : undefined
+  return value === 'codex' || value === 'opencode' || value === 'agy'
+    ? value
+    : undefined
 }
 
 /** Keeps the control UI on the local proxy or one private Tailscale HTTPS name. */
@@ -859,7 +961,10 @@ function isFrameAncestorOrigin(value: string): boolean {
  * spelling, because an Agent writes `~/pkg` even when `~/pkg` is a link.
  */
 export function configuredCheckoutRoots(home: string): string[] {
-  return [join(home, 'pkg'), join(home, 'sites')]
+  return [
+    join(home, 'pkg'),
+    join(home, 'sites'),
+  ]
 }
 
 function isDashboardOrigin(value: string): boolean {
@@ -891,14 +996,25 @@ function wholeGiB(value: unknown, fallback: number, minimum: number, path: strin
 /** Defaults to Codex, so an existing configuration keeps its current agent. */
 function agentSettings(source: UnknownRecord, issues: ConfigIssue[]): AgentConfig['agent'] | undefined {
   const agent = source.agent
-  if (agent === undefined)
-    return { provider: 'codex', reservePercent: DEFAULT_RESERVE_PERCENT, order: DEFAULT_PROVIDER_ORDER, maximumActiveAgents: null, memoryPerAgentGiB: DEFAULT_MEMORY_PER_AGENT_GIB, hostReserveGiB: DEFAULT_HOST_RESERVE_GIB, reasoningEffort: {} }
+  if (agent === undefined) {
+    return {
+      provider: 'codex',
+      reservePercent: DEFAULT_RESERVE_PERCENT,
+      order: DEFAULT_PROVIDER_ORDER,
+      maximumActiveAgents: null,
+      memoryPerAgentGiB: DEFAULT_MEMORY_PER_AGENT_GIB,
+      hostReserveGiB: DEFAULT_HOST_RESERVE_GIB,
+      reasoningEffort: {},
+    }
+  }
   if (!isRecord(agent)) {
     issues.push({ path: '$.agent', message: 'Expected an object.' })
     return undefined
   }
 
-  const provider = agent.provider === undefined ? 'codex' : providerName(agent.provider)
+  const provider = agent.provider === undefined
+    ? 'codex'
+    : providerName(agent.provider)
   if (provider === undefined)
     issues.push({ path: '$.agent.provider', message: 'Expected codex, opencode, or agy.' })
 
@@ -937,7 +1053,15 @@ function agentSettings(source: UnknownRecord, issues: ConfigIssue[]): AgentConfi
     return undefined
   if (memoryPerAgentGiB === undefined || hostReserveGiB === undefined)
     return undefined
-  return { provider, reservePercent: reserve, order, maximumActiveAgents, memoryPerAgentGiB, hostReserveGiB, reasoningEffort }
+  return {
+    provider,
+    reservePercent: reserve,
+    order,
+    maximumActiveAgents,
+    memoryPerAgentGiB,
+    hostReserveGiB,
+    reasoningEffort,
+  }
 }
 
 /** The webhook listener is off unless the configuration turns it on. */
@@ -970,7 +1094,12 @@ function webhookConfig(source: UnknownRecord, issues: ConfigIssue[]): WebhookCon
 
   if (port === undefined || secretPath === undefined)
     return undefined
-  return { _tag: 'Enabled', host, port, secretPath }
+  return {
+    _tag: 'Enabled',
+    host,
+    port,
+    secretPath,
+  }
 }
 
 /**
@@ -983,24 +1112,43 @@ export async function loadWebhookSecret(path: string): Promise<Result<string, Co
   const issuePath = '$.webhook.secret_path'
   return lstat(path)
     .then(async (linkMetadata) => {
-      if (linkMetadata.isSymbolicLink())
-        return err([{ path: issuePath, message: 'Webhook secret path must not be a symbolic link.' }])
+      if (linkMetadata.isSymbolicLink()) {
+        return err([
+          { path: issuePath, message: 'Webhook secret path must not be a symbolic link.' },
+        ])
+      }
       const metadata = await stat(path)
-      if (!metadata.isFile())
-        return err([{ path: issuePath, message: 'Webhook secret path is not a file.' }])
-      if (process.getuid !== undefined && metadata.uid !== process.getuid())
-        return err([{ path: issuePath, message: 'Webhook secret has the wrong owner.' }])
-      if ((metadata.mode & 0o077) !== 0)
-        return err([{ path: issuePath, message: 'Webhook secret must use mode 0600.' }])
+      if (!metadata.isFile()) {
+        return err([
+          { path: issuePath, message: 'Webhook secret path is not a file.' },
+        ])
+      }
+      if (process.getuid !== undefined && metadata.uid !== process.getuid()) {
+        return err([
+          { path: issuePath, message: 'Webhook secret has the wrong owner.' },
+        ])
+      }
+      if ((metadata.mode & 0o077) !== 0) {
+        return err([
+          { path: issuePath, message: 'Webhook secret must use mode 0600.' },
+        ])
+      }
       const secret = (await readFile(path, 'utf8')).trim()
-      if (secret.length < 32)
-        return err([{ path: issuePath, message: 'Webhook secret must be at least 32 characters.' }])
+      if (secret.length < 32) {
+        return err([
+          { path: issuePath, message: 'Webhook secret must be at least 32 characters.' },
+        ])
+      }
       return ok(secret)
     })
-    .catch((error: unknown) => err([{
-      path: issuePath,
-      message: error instanceof Error ? error.message : 'Webhook secret could not be read.',
-    }]))
+    .catch((error: unknown) => err([
+      {
+        path: issuePath,
+        message: error instanceof Error
+          ? error.message
+          : 'Webhook secret could not be read.',
+      },
+    ]))
 }
 
 /** The classification service is off unless the configuration turns it on. */
@@ -1022,7 +1170,17 @@ function classificationConfig(source: UnknownRecord, issues: ConfigIssue[]): Cla
   const issueDiscussion = issueDiscussionRoute(value, issues)
   if (accountId === undefined || tokenPath === undefined || model === undefined || gatewayId === undefined || issueTriageBand === undefined || issueDiscussion === undefined)
     return undefined
-  return { _tag: 'Enabled', accountId, tokenPath, ...(gatewayId === null ? {} : { gatewayId }), model, issueTriageBand, issueDiscussion }
+  return {
+    _tag: 'Enabled',
+    accountId,
+    tokenPath,
+    ...(gatewayId === null
+      ? {}
+      : { gatewayId }),
+    model,
+    issueTriageBand,
+    issueDiscussion,
+  }
 }
 
 /** A confidence band from 0.5 to 0.99. Absent is null; anything else is an issue. */
@@ -1052,7 +1210,9 @@ function issueDiscussionRoute(value: UnknownRecord, issues: ConfigIssue[]): Issu
     return undefined
   if (band === null)
     return { _tag: 'Off' }
-  return mode === 'live' ? { _tag: 'Live', band } : { _tag: 'Shadow', band }
+  return mode === 'live'
+    ? { _tag: 'Live', band }
+    : { _tag: 'Shadow', band }
 }
 
 /**
@@ -1063,24 +1223,43 @@ export async function loadClassificationToken(path: string): Promise<Result<stri
   const issuePath = '$.classification.token_path'
   return lstat(path)
     .then(async (linkMetadata) => {
-      if (linkMetadata.isSymbolicLink())
-        return err([{ path: issuePath, message: 'Classification token path must not be a symbolic link.' }])
+      if (linkMetadata.isSymbolicLink()) {
+        return err([
+          { path: issuePath, message: 'Classification token path must not be a symbolic link.' },
+        ])
+      }
       const metadata = await stat(path)
-      if (!metadata.isFile())
-        return err([{ path: issuePath, message: 'Classification token path is not a file.' }])
-      if (process.getuid !== undefined && metadata.uid !== process.getuid())
-        return err([{ path: issuePath, message: 'Classification token has the wrong owner.' }])
-      if ((metadata.mode & 0o077) !== 0)
-        return err([{ path: issuePath, message: 'Classification token must use mode 0600.' }])
+      if (!metadata.isFile()) {
+        return err([
+          { path: issuePath, message: 'Classification token path is not a file.' },
+        ])
+      }
+      if (process.getuid !== undefined && metadata.uid !== process.getuid()) {
+        return err([
+          { path: issuePath, message: 'Classification token has the wrong owner.' },
+        ])
+      }
+      if ((metadata.mode & 0o077) !== 0) {
+        return err([
+          { path: issuePath, message: 'Classification token must use mode 0600.' },
+        ])
+      }
       const token = (await readFile(path, 'utf8')).trim()
-      if (token.length < 32)
-        return err([{ path: issuePath, message: 'Classification token must be at least 32 characters.' }])
+      if (token.length < 32) {
+        return err([
+          { path: issuePath, message: 'Classification token must be at least 32 characters.' },
+        ])
+      }
       return ok(token)
     })
-    .catch((error: unknown) => err([{
-      path: issuePath,
-      message: error instanceof Error ? error.message : 'Classification token could not be read.',
-    }]))
+    .catch((error: unknown) => err([
+      {
+        path: issuePath,
+        message: error instanceof Error
+          ? error.message
+          : 'Classification token could not be read.',
+      },
+    ]))
 }
 
 const SERVICE_TRIGGERS: readonly ServiceTrigger[] = ['github', 'routine']
@@ -1137,7 +1316,13 @@ function githubAccount(value: unknown, path: string, issues: ConfigIssue[]): Git
     issues.push({ path: `${path}.instructions`, message: 'Keep account instructions under 8001 characters.' })
   if (login === undefined || tokenPath === undefined || name === undefined || url === undefined || instructions === undefined)
     return undefined
-  return { login, tokenPath, name, url, instructions }
+  return {
+    login,
+    tokenPath,
+    name,
+    url,
+    instructions,
+  }
 }
 
 function repositoryMapping(
@@ -1153,9 +1338,13 @@ function repositoryMapping(
     return undefined
   }
 
-  const account = value.github_account === undefined ? undefined : githubAccount(value.github_account, `${path}.github_account`, issues)
+  const account = value.github_account === undefined
+    ? undefined
+    : githubAccount(value.github_account, `${path}.github_account`, issues)
   const releaseDisabled = value.release === false
-  const release = value.release === undefined || releaseDisabled ? undefined : parsePackageReleaseConfig(value.release)
+  const release = value.release === undefined || releaseDisabled
+    ? undefined
+    : parsePackageReleaseConfig(value.release)
   if (release?._tag === 'Err')
     issues.push({ path: `${path}.release`, message: release.error })
   const github = requiredString(value, 'github', path, issues)
@@ -1235,13 +1424,25 @@ function repositoryMapping(
 
   return {
     github,
-    ...(account === undefined ? {} : { githubAccount: account }),
-    ...(releaseDisabled ? { release: undefined } : release?._tag === 'Ok' ? { release: release.value } : {}),
+    ...(account === undefined
+      ? {}
+      : { githubAccount: account }),
+    ...(releaseDisabled
+      ? { release: undefined }
+      : release?._tag === 'Ok'
+        ? { release: release.value }
+        : {}),
     checkout,
     enabled,
-    ...(typeof priority === 'number' ? { priority } : {}),
-    ...(typeof pollIntervalSeconds === 'number' ? { pollIntervalSeconds } : {}),
-    ...(value.reasoning_effort === undefined ? {} : { reasoningEffort }),
+    ...(typeof priority === 'number'
+      ? { priority }
+      : {}),
+    ...(typeof pollIntervalSeconds === 'number'
+      ? { pollIntervalSeconds }
+      : {}),
+    ...(value.reasoning_effort === undefined
+      ? {}
+      : { reasoningEffort }),
     authentication: 'app',
     ownership: repositoryOwnership,
     defaultBranch,
@@ -1271,7 +1472,9 @@ function externalRepositoryWatch(value: unknown, index: number, issues: ConfigIs
     : Array.isArray(issueValue)
       && issueValue.length > 0
       && issueValue.every(issue => typeof issue === 'number' && Number.isSafeInteger(issue) && issue > 0)
-      ? [...new Set(issueValue as number[])]
+      ? [
+          ...new Set(issueValue as number[]),
+        ]
       : undefined
   if (issueSelection === undefined)
     issues.push({ path: `${path}.issues`, message: 'Expected all or at least one positive issue number.' })
@@ -1286,8 +1489,11 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   const document = parseYaml(text)
   if (document._tag === 'Err')
     return document
-  if (!isRecord(document.value))
-    return err([{ path: '$', message: 'Expected an object.' }])
+  if (!isRecord(document.value)) {
+    return err([
+      { path: '$', message: 'Expected an object.' },
+    ])
+  }
 
   const issues: ConfigIssue[] = []
   const agent = agentSettings(document.value, issues)
@@ -1304,7 +1510,9 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     : undefined
   if (appId === undefined)
     issues.push({ path: '$.github.app_id', message: 'Expected a positive safe integer.' })
-  const privateKeyPath = github === undefined ? undefined : requiredString(github, 'private_key_path', '$.github', issues)
+  const privateKeyPath = github === undefined
+    ? undefined
+    : requiredString(github, 'private_key_path', '$.github', issues)
   if (privateKeyPath !== undefined && !isAbsolute(privateKeyPath))
     issues.push({ path: '$.github.private_key_path', message: 'Expected an absolute path.' })
   const allowedOwnersValue = github?.allowed_owners
@@ -1328,18 +1536,28 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     issues.push({ path: '$.contributor_analysis_repository', message: 'Expected one GitHub repository as owner/name.' })
   }
 
-  const host = server === undefined ? undefined : requiredString(server, 'host', '$.server', issues)
+  const host = server === undefined
+    ? undefined
+    : requiredString(server, 'host', '$.server', issues)
   const portValue = server?.port
   const port = typeof portValue === 'number' && Number.isInteger(portValue) && portValue > 0 && portValue <= 65_535
     ? portValue
     : undefined
   if (port === undefined)
     issues.push({ path: '$.server.port', message: 'Expected an integer from 1 to 65535.' })
-  const allowedOrigin = server === undefined ? undefined : requiredString(server, 'allowed_origin', '$.server', issues)
-  const browserOrigins = server === undefined || server.browser_origins === undefined ? [] : stringArray(server, 'browser_origins', '$.server', issues)
+  const allowedOrigin = server === undefined
+    ? undefined
+    : requiredString(server, 'allowed_origin', '$.server', issues)
+  const browserOrigins = server === undefined || server.browser_origins === undefined
+    ? []
+    : stringArray(server, 'browser_origins', '$.server', issues)
   // Browser sign-in is Passkey-only. A stale public_browser_password_login key is ignored, because the previous revision required it with public terminals.
-  const publicTerminalSessions = server?.public_terminal_sessions === undefined ? false : requiredBoolean(server, 'public_terminal_sessions', '$.server', issues)
-  const agentSessions = server?.agent_sessions === undefined ? false : requiredBoolean(server, 'agent_sessions', '$.server', issues)
+  const publicTerminalSessions = server?.public_terminal_sessions === undefined
+    ? false
+    : requiredBoolean(server, 'public_terminal_sessions', '$.server', issues)
+  const agentSessions = server?.agent_sessions === undefined
+    ? false
+    : requiredBoolean(server, 'agent_sessions', '$.server', issues)
   const codexModeValue = server?.agent_sessions_codex_mode
   const agentSessionsCodexMode: AgentSessionsCodexMode | undefined = codexModeValue === undefined
     ? 'restricted'
@@ -1354,8 +1572,12 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     issues.push({ path: '$.server.desktop_sessions', message: 'Replace desktop_sessions with agent_sessions.' })
   const frameAncestors = server === undefined
     ? undefined
-    : server.frame_ancestors === undefined ? [] : stringArray(server, 'frame_ancestors', '$.server', issues)
-  const storagePath = storage === undefined ? undefined : requiredString(storage, 'path', '$.storage', issues)
+    : server.frame_ancestors === undefined
+      ? []
+      : stringArray(server, 'frame_ancestors', '$.server', issues)
+  const storagePath = storage === undefined
+    ? undefined
+    : requiredString(storage, 'path', '$.storage', issues)
 
   const pollValue = document.value.poll_interval_seconds
   const pollIntervalSeconds = typeof pollValue === 'number' && Number.isInteger(pollValue) && pollValue >= 15 && pollValue <= 3_600
@@ -1378,11 +1600,15 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     issues.push({ path: '$.max_open_pull_requests', message: 'Expected an integer from 1 to 100.' })
   const issueCutoff = fixedDate(document.value, 'issue_cutoff', '$', issues)
   const issueBatchesValue = document.value.issue_batches ?? true
-  const issueBatches = typeof issueBatchesValue === 'boolean' ? issueBatchesValue : undefined
+  const issueBatches = typeof issueBatchesValue === 'boolean'
+    ? issueBatchesValue
+    : undefined
   if (issueBatches === undefined)
     issues.push({ path: '$.issue_batches', message: 'Expected a boolean.' })
   const pathRuleShadowValue = document.value.path_rule_shadow ?? false
-  const pathRuleShadow = typeof pathRuleShadowValue === 'boolean' ? pathRuleShadowValue : undefined
+  const pathRuleShadow = typeof pathRuleShadowValue === 'boolean'
+    ? pathRuleShadowValue
+    : undefined
   if (pathRuleShadow === undefined)
     issues.push({ path: '$.path_rule_shadow', message: 'Expected a boolean.' })
   const serviceUpdate = serviceUpdateSchedule(document.value, issues)
@@ -1401,7 +1627,11 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   const trustedCheckoutRoots = configuredCheckoutRoots(homedir())
 
   const releaseDefaultsValue = document.value.release_defaults
-  const releaseDefaultsRecord = releaseDefaultsValue === undefined ? undefined : isRecord(releaseDefaultsValue) ? releaseDefaultsValue : null
+  const releaseDefaultsRecord = releaseDefaultsValue === undefined
+    ? undefined
+    : isRecord(releaseDefaultsValue)
+      ? releaseDefaultsValue
+      : null
   if (releaseDefaultsRecord === null)
     issues.push({ path: '$.release_defaults', message: 'Expected an object.' })
   const releaseDefaultsOwner = releaseDefaultsRecord === undefined || releaseDefaultsRecord === null
@@ -1454,7 +1684,9 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   if (allowedOrigin !== undefined && !isDashboardOrigin(allowedOrigin))
     issues.push({ path: '$.server.allowed_origin', message: 'Expected the local dashboard or an HTTPS Tailscale origin.' })
   if (browserOrigins === undefined || browserOrigins.length > 1 || browserOrigins.some((value) => {
-    const origin = URL.canParse(value) ? new URL(value) : null
+    const origin = URL.canParse(value)
+      ? new URL(value)
+      : null
     return !origin || origin.protocol !== 'https:' || origin.origin !== value || value === allowedOrigin
   })) {
     issues.push({ path: '$.server.browser_origins', message: 'Expected one distinct HTTPS browser origin without a path.' })
@@ -1506,10 +1738,21 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
   return ok({
     agent,
     github: { appId, privateKeyPath, allowedOwners },
-    server: { host, port, allowedOrigin, frameAncestors, agentSessions, agentSessionsCodexMode, browserOrigins: browserOrigins ?? [], publicTerminalSessions },
+    server: {
+      host,
+      port,
+      allowedOrigin,
+      frameAncestors,
+      agentSessions,
+      agentSessionsCodexMode,
+      browserOrigins: browserOrigins ?? [],
+      publicTerminalSessions,
+    },
     webhook,
     classification,
-    ...(typeof contributorAnalysisRepository === 'string' ? { contributorAnalysisRepository } : {}),
+    ...(typeof contributorAnalysisRepository === 'string'
+      ? { contributorAnalysisRepository }
+      : {}),
     triggers,
     storage: { path: storagePath },
     trustedCheckoutRoots,
@@ -1519,13 +1762,21 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     maxOpenPullRequests,
     issueBatches,
     pathRuleShadow,
-    ...(serviceUpdate === null ? {} : { serviceUpdate }),
+    ...(serviceUpdate === null
+      ? {}
+      : { serviceUpdate }),
     pollIntervalSeconds,
     issueCutoff,
     externalRepositories,
-    ...(releaseDefaults === undefined ? {} : { releaseDefaults }),
-    ...(presets === null ? {} : { presets }),
-    ...(defaultPreset.explicit ? { reviewPolicy: defaultPreset.policy } : {}),
+    ...(releaseDefaults === undefined
+      ? {}
+      : { releaseDefaults }),
+    ...(presets === null
+      ? {}
+      : { presets }),
+    ...(defaultPreset.explicit
+      ? { reviewPolicy: defaultPreset.policy }
+      : {}),
     repositories,
   })
 }
@@ -1540,7 +1791,15 @@ export interface RepositoryValidationDependencies {
 
 function runGit(checkout: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], { encoding: 'utf8' }, (error, stdout) => {
+    execFile('git', [
+      '-c',
+      'credential.helper=',
+      '-c',
+      'core.hooksPath=/dev/null',
+      '-C',
+      checkout,
+      ...args,
+    ], { encoding: 'utf8' }, (error, stdout) => {
       if (error !== null) {
         reject(error)
         return
@@ -1584,14 +1843,20 @@ export async function validateRepositoryMappings(config: AgentConfig, dependenci
   const resolvedRootsResult = await Promise.all(config.trustedCheckoutRoots.map(root =>
     dependencies.resolvePath(root)
       .then(path => ok(path))
-      .catch(error => err(error instanceof Error ? error.message : 'Path resolution failed.')),
+      .catch(error => err(error instanceof Error
+        ? error.message
+        : 'Path resolution failed.')),
   ))
   const issues: ConfigIssue[] = resolvedRootsResult.flatMap((result, index) =>
     result._tag === 'Err'
-      ? [{ path: `$.trusted_checkout_roots[${index}]`, message: result.error }]
+      ? [
+          { path: `$.trusted_checkout_roots[${index}]`, message: result.error },
+        ]
       : [],
   )
-  const resolvedRoots = resolvedRootsResult.flatMap(result => result._tag === 'Ok' ? [result.value] : [])
+  const resolvedRoots = resolvedRootsResult.flatMap(result => result._tag === 'Ok'
+    ? [result.value]
+    : [])
   const rootOwners = await Promise.all(resolvedRoots.map(root => dependencies.getOwnerId(root)))
   rootOwners.forEach((ownerId, index) => {
     if (ownerId !== dependencies.currentUserId)
@@ -1625,7 +1890,9 @@ export async function validateRepositoryMappings(config: AgentConfig, dependenci
       })
       .catch(error => err<ConfigIssue>({
         path: `$.repositories[${index}].checkout`,
-        message: error instanceof Error ? error.message : 'Repository validation failed.',
+        message: error instanceof Error
+          ? error.message
+          : 'Repository validation failed.',
       }))
   }))
 
@@ -1639,21 +1906,35 @@ export async function validateRepositoryMappings(config: AgentConfig, dependenci
   return ok({
     ...config,
     trustedCheckoutRoots: resolvedRoots,
-    repositories: mappings.flatMap(result => result._tag === 'Ok' ? [result.value] : []),
+    repositories: mappings.flatMap(result => result._tag === 'Ok'
+      ? [result.value]
+      : []),
   })
 }
 
 export async function loadConfig(path: string): Promise<Result<AgentConfig, ConfigIssue[]>> {
   const linkMetadata = await lstat(path)
-  if (linkMetadata.isSymbolicLink())
-    return err([{ path: '$', message: 'Configuration path must not be a symbolic link.' }])
+  if (linkMetadata.isSymbolicLink()) {
+    return err([
+      { path: '$', message: 'Configuration path must not be a symbolic link.' },
+    ])
+  }
   const metadata = await stat(path)
-  if (!metadata.isFile())
-    return err([{ path: '$', message: 'Configuration path is not a file.' }])
-  if (process.getuid !== undefined && metadata.uid !== process.getuid())
-    return err([{ path: '$', message: 'Configuration file has the wrong owner.' }])
-  if ((metadata.mode & 0o077) !== 0)
-    return err([{ path: '$', message: 'Configuration file must use mode 0600.' }])
+  if (!metadata.isFile()) {
+    return err([
+      { path: '$', message: 'Configuration path is not a file.' },
+    ])
+  }
+  if (process.getuid !== undefined && metadata.uid !== process.getuid()) {
+    return err([
+      { path: '$', message: 'Configuration file has the wrong owner.' },
+    ])
+  }
+  if ((metadata.mode & 0o077) !== 0) {
+    return err([
+      { path: '$', message: 'Configuration file must use mode 0600.' },
+    ])
+  }
 
   return parseConfigText(await readFile(path, 'utf8'))
 }
@@ -1662,22 +1943,41 @@ export async function loadGitHubAppPrivateKey(path: string): Promise<Result<stri
   const issuePath = '$.github.private_key_path'
   return lstat(path)
     .then(async (linkMetadata) => {
-      if (linkMetadata.isSymbolicLink())
-        return err([{ path: issuePath, message: 'GitHub App private key path must not be a symbolic link.' }])
+      if (linkMetadata.isSymbolicLink()) {
+        return err([
+          { path: issuePath, message: 'GitHub App private key path must not be a symbolic link.' },
+        ])
+      }
       const metadata = await stat(path)
-      if (!metadata.isFile())
-        return err([{ path: issuePath, message: 'GitHub App private key path is not a file.' }])
-      if (process.getuid !== undefined && metadata.uid !== process.getuid())
-        return err([{ path: issuePath, message: 'GitHub App private key has the wrong owner.' }])
-      if ((metadata.mode & 0o077) !== 0)
-        return err([{ path: issuePath, message: 'GitHub App private key must use mode 0600.' }])
+      if (!metadata.isFile()) {
+        return err([
+          { path: issuePath, message: 'GitHub App private key path is not a file.' },
+        ])
+      }
+      if (process.getuid !== undefined && metadata.uid !== process.getuid()) {
+        return err([
+          { path: issuePath, message: 'GitHub App private key has the wrong owner.' },
+        ])
+      }
+      if ((metadata.mode & 0o077) !== 0) {
+        return err([
+          { path: issuePath, message: 'GitHub App private key must use mode 0600.' },
+        ])
+      }
       const privateKey = await readFile(path, 'utf8')
-      if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(privateKey))
-        return err([{ path: issuePath, message: 'GitHub App private key is not a PEM private key.' }])
+      if (!/-----BEGIN (?:RSA )?PRIVATE KEY-----/.test(privateKey)) {
+        return err([
+          { path: issuePath, message: 'GitHub App private key is not a PEM private key.' },
+        ])
+      }
       return ok(privateKey)
     })
-    .catch((error: unknown) => err([{
-      path: issuePath,
-      message: error instanceof Error ? error.message : 'GitHub App private key could not be read.',
-    }]))
+    .catch((error: unknown) => err([
+      {
+        path: issuePath,
+        message: error instanceof Error
+          ? error.message
+          : 'GitHub App private key could not be read.',
+      },
+    ]))
 }

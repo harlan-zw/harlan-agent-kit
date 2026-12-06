@@ -35,7 +35,12 @@ async function inspectProject(home: string, id: string): Promise<ProjectResult> 
     }
     throw error
   })
-  return top === path ? { _tag: 'Ok', project: { id, name, path, kind } } : { _tag: 'Err', reason: checkoutReason }
+  return top === path
+    ? {
+        _tag: 'Ok',
+        project: { id, name, path, kind },
+      }
+    : { _tag: 'Err', reason: checkoutReason }
 }
 /** Only immediate, ordinary Git control checkouts may start sessions. */
 export async function resolveDesktopSessionProject(home: string, id: string): Promise<DesktopSessionProject> {
@@ -71,7 +76,12 @@ export async function prepareDesktopSessionWorkspace(home: string, projectId: st
   const project = await resolveDesktopSessionProject(home, projectId)
   const branch = `agent/session-${sessionId}`
   const list = async () => {
-    const parsed = parseWtWorktrees(await desktopCommand('wt', ['--config-set', 'list.json-schema=2', 'list', '--format=json'], project.path, signal))
+    const parsed = parseWtWorktrees(await desktopCommand('wt', [
+      '--config-set',
+      'list.json-schema=2',
+      'list',
+      '--format=json',
+    ], project.path, signal))
     if (parsed._tag === 'Err')
       throw new Error(parsed.error)
     return parsed.value
@@ -80,7 +90,13 @@ export async function prepareDesktopSessionWorkspace(home: string, projectId: st
   if (saved !== null && (current === undefined || current.path !== saved))
     throw new Error('The saved session Worktree is unavailable.')
   if (current === undefined) {
-    await desktopCommand('wt', ['switch', '--create', branch, '--base', 'origin/main'], project.path, signal)
+    await desktopCommand('wt', [
+      'switch',
+      '--create',
+      branch,
+      '--base',
+      'origin/main',
+    ], project.path, signal)
     current = (await list()).find(item => item.branch === branch)
   }
   if (current === undefined || current.path === project.path || await realpath(current.path) !== current.path)

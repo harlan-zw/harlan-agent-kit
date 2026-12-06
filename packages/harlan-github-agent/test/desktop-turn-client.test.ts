@@ -5,7 +5,11 @@ afterEach(() => vi.useRealTimers())
 
 it('ends a rejected event request even while heartbeats succeed', async () => {
   vi.useFakeTimers()
-  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop: vi.fn(), now: Date.now })
+  const lease = createDesktopTurnLease({
+    signal: new AbortController().signal,
+    stop: vi.fn(),
+    now: Date.now,
+  })
   const send = vi.fn(() => readDesktopControllerResponse(
     Response.json({ message: 'Desktop event is unsupported.' }, { status: 400 }),
     '/api/desktop/events',
@@ -51,7 +55,11 @@ it('stops the Agent when the Controller rejects its heartbeat', async () => {
 
 it.each([408, 425, 429, 502])('retries HTTP %s within the lease', async (status) => {
   vi.useFakeTimers()
-  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop: vi.fn(), now: Date.now })
+  const lease = createDesktopTurnLease({
+    signal: new AbortController().signal,
+    stop: vi.fn(),
+    now: Date.now,
+  })
   const send = vi.fn<() => Promise<{ accepted: boolean } | null>>()
     .mockImplementationOnce(() => readDesktopControllerResponse(new Response(null, { status }), '/api/desktop/events'))
     .mockResolvedValueOnce({ accepted: true })
@@ -114,8 +122,17 @@ it('honours explicit cancellation immediately and never retries its result', asy
 it('retries the same event after an acknowledgement disappears', async () => {
   vi.useFakeTimers()
   const sent: unknown[] = []
-  const event = { sequence: 0, events: [{ _tag: 'Message', text: 'one' }] }
-  const lease = createDesktopTurnLease({ signal: new AbortController().signal, stop: vi.fn(), now: Date.now })
+  const event = {
+    sequence: 0,
+    events: [
+      { _tag: 'Message', text: 'one' },
+    ],
+  }
+  const lease = createDesktopTurnLease({
+    signal: new AbortController().signal,
+    stop: vi.fn(),
+    now: Date.now,
+  })
   const response = lease.request(async () => {
     sent.push(event)
     if (sent.length === 1)

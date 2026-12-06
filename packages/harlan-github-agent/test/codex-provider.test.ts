@@ -40,7 +40,13 @@ it('attributes missing worker configuration to sandbox setup before the model st
   vi.stubEnv('HOME', '/missing/codex-worker-test')
   try {
     expect(await collect(createCodexProvider().runTurn(request())))
-      .toEqual([{ _tag: 'Failed', reason: expect.stringContaining('The Codex Agent worker isolation failed:'), cause: 'sandbox-setup' }])
+      .toEqual([
+        {
+          _tag: 'Failed',
+          reason: expect.stringContaining('The Codex Agent worker isolation failed:'),
+          cause: 'sandbox-setup',
+        },
+      ])
   }
   finally {
     vi.unstubAllEnvs()
@@ -49,19 +55,55 @@ it('attributes missing worker configuration to sandbox setup before the model st
 
 const messageEvents = [
   { type: 'thread.started', thread_id: 'session-1' },
-  { type: 'item.completed', item: { id: 'message-1', type: 'agent_message', text: '{"outcome":"resolved"}' } },
-  { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 1, reasoning_output_tokens: 0 } },
+  {
+    type: 'item.completed',
+    item: { id: 'message-1', type: 'agent_message', text: '{"outcome":"resolved"}' },
+  },
+  {
+    type: 'turn.completed',
+    usage: {
+      input_tokens: 1,
+      cached_input_tokens: 0,
+      cache_write_input_tokens: 0,
+      output_tokens: 1,
+      reasoning_output_tokens: 0,
+    },
+  },
 ] as ThreadEvent[]
 
 it('does not accept model-written comparison evidence without the isolated reader', async () => {
   const home = await mkdtemp(join(tmpdir(), 'codex-evidence-controller-'))
   vi.stubEnv('HOME', home)
-  const comparison = { id: '5b7a9978-6b09-4d3e-a978-bebef7e65091', taskId: 'a'.repeat(64), revisionId: 'b'.repeat(64), baseSha: 'c'.repeat(40), issuedAt: new Date().toISOString(), targets: [{ path: '/', strategy: 'mobile' as const, metric: 'lcp' as const }] }
+  const comparison = {
+    id: '5b7a9978-6b09-4d3e-a978-bebef7e65091',
+    taskId: 'a'.repeat(64),
+    revisionId: 'b'.repeat(64),
+    baseSha: 'c'.repeat(40),
+    issuedAt: new Date().toISOString(),
+    targets: [
+      { path: '/', strategy: 'mobile' as const, metric: 'lcp' as const },
+    ],
+  }
   try {
-    const client = { startThread: () => thread(messageEvents), resumeThread: () => thread(messageEvents) }
-    const events = await collect(createCodexProvider({ createCodex: () => client }).runTurn(request({ taskId: comparison.taskId, routineContext: { repository: 'harlan-zw/example', routineName: 'vitals-review' }, vitalsComparison: comparison })))
+    const client = {
+      startThread: () => thread(messageEvents),
+      resumeThread: () => thread(messageEvents),
+    }
+    const events = await collect(createCodexProvider({
+      createCodex: () => client,
+    }).runTurn(request({
+      taskId: comparison.taskId,
+      routineContext: { repository: 'harlan-zw/example', routineName: 'vitals-review' },
+      vitalsComparison: comparison,
+    })))
     const retained = join(home, 'scratch/vitals-review', comparison.taskId, comparison.id)
-    expect(events.filter(event => event._tag === 'VitalsComparison')).toEqual([{ _tag: 'VitalsComparison', result: { _tag: 'Unavailable', requestId: comparison.id, reason: 'The performance evidence reader requires an isolated Agent.' }, retainedDirectory: retained }])
+    expect(events.filter(event => event._tag === 'VitalsComparison')).toEqual([
+      {
+        _tag: 'VitalsComparison',
+        result: { _tag: 'Unavailable', requestId: comparison.id, reason: 'The performance evidence reader requires an isolated Agent.' },
+        retainedDirectory: retained,
+      },
+    ])
     expect((await stat(retained)).mode & 0o777).toBe(0o700)
   }
   finally {
@@ -74,12 +116,27 @@ describe('codexAgentEvent', () => {
   it('maps a finished command to its output and exit code', () => {
     expect(codexAgentEvent({
       type: 'item.completed',
-      item: { id: 'command-1', type: 'command_execution', command: 'pnpm test', aggregated_output: 'ok', status: 'completed', exit_code: 0 },
-    } as ThreadEvent)).toEqual({ _tag: 'CommandCompleted', command: 'pnpm test', output: 'ok', exitCode: 0 })
+      item: {
+        id: 'command-1',
+        type: 'command_execution',
+        command: 'pnpm test',
+        aggregated_output: 'ok',
+        status: 'completed',
+        exit_code: 0,
+      },
+    } as ThreadEvent)).toEqual({
+      _tag: 'CommandCompleted',
+      command: 'pnpm test',
+      output: 'ok',
+      exitCode: 0,
+    })
   })
 
   it('maps a failed turn to a turn failure', () => {
-    expect(codexAgentEvent({ type: 'turn.failed', error: { message: 'Usage limit reached.' } } as ThreadEvent))
+    expect(codexAgentEvent({
+      type: 'turn.failed',
+      error: { message: 'Usage limit reached.' },
+    } as ThreadEvent))
       .toEqual({ _tag: 'Failed', reason: 'The codex session failed: Usage limit reached.' })
   })
 
@@ -102,31 +159,54 @@ describe('createCodexProvider', () => {
       starts.push(options)
       return thread(messageEvents)
     }
-    const provider = createCodexProvider({ createCodex: () => ({ startThread: start, resumeThread: (_id, options) => start(options) }) })
+    const provider = createCodexProvider({
+      createCodex: () => ({
+        startThread: start,
+        resumeThread: (_id, options) => start(options),
+      }),
+    })
     await collect(provider.runTurn(request({ sessionId })))
-    expect(starts).toEqual([expect.objectContaining({ sandboxMode: 'danger-full-access', approvalPolicy: 'never' })])
+    expect(starts).toEqual([
+      expect.objectContaining({ sandboxMode: 'danger-full-access', approvalPolicy: 'never' }),
+    ])
   })
 
   it.each(['complete', 'cancel', 'fail'])('attaches pixels outside the Worktree and cleans them after %s', async (outcome) => {
     let path = ''
-    const image = { mime: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=', label: 'Before: diagram', source: 'https://github.com/user-attachments/assets/a' }
-    const provider = createCodexProvider({ createCodex: () => ({ startThread: () => ({ runStreamed: async (input) => {
-      if (typeof input === 'string')
-        throw new Error('Pixel attachment missing.')
-      const attachment = input.find(part => part.type === 'local_image')
-      if (attachment?.type !== 'local_image')
-        throw new Error('Pixel attachment missing.')
-      path = attachment.path
-      expect(path.startsWith('/tmp/worktree')).toBe(false)
-      expect(await readFile(path)).toEqual(Buffer.from(image.data, 'base64'))
-      return { events: (async function* () {
-        yield messageEvents[0]!
-        if (outcome === 'fail')
-          throw new Error('Fixture failure.')
-        yield* messageEvents.slice(1)
-      })() }
-    } }), resumeThread: () => { throw new Error('Unexpected resume.') } }) })
-    const events = provider.runTurn(request({ media: [image] }))
+    const image = {
+      mime: 'image/png' as const,
+      data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=',
+      label: 'Before: diagram',
+      source: 'https://github.com/user-attachments/assets/a',
+    }
+    const provider = createCodexProvider({
+      createCodex: () => ({
+        startThread: () => ({
+          runStreamed: async (input) => {
+            if (typeof input === 'string')
+              throw new TypeError('Pixel attachment missing.')
+            const attachment = input.find(part => part.type === 'local_image')
+            if (attachment?.type !== 'local_image')
+              throw new Error('Pixel attachment missing.')
+            path = attachment.path
+            expect(path.startsWith('/tmp/worktree')).toBe(false)
+            expect(await readFile(path)).toEqual(Buffer.from(image.data, 'base64'))
+            return {
+              events: (async function* () {
+                yield messageEvents[0]!
+                if (outcome === 'fail')
+                  throw new Error('Fixture failure.')
+                yield* messageEvents.slice(1)
+              })(),
+            }
+          },
+        }),
+        resumeThread: () => { throw new Error('Unexpected resume.') },
+      }),
+    })
+    const events = provider.runTurn(request({
+      media: [image],
+    }))
     if (outcome === 'cancel') {
       const iterator = events[Symbol.asyncIterator]()
       await iterator.next()
@@ -175,7 +255,9 @@ describe('createCodexProvider', () => {
 
     await collect(provider.runTurn(request()))
 
-    expect(codexOptions?.config).toEqual({ features: { plugins: false, remote_plugin: false } })
+    expect(codexOptions?.config).toEqual({
+      features: { plugins: false, remote_plugin: false },
+    })
   })
 
   it('pins the model, reasoning effort, and worktree on a new thread', async () => {
@@ -193,7 +275,18 @@ describe('createCodexProvider', () => {
     expect(await collect(provider.runTurn(request()))).toEqual([
       { _tag: 'SessionStarted', sessionId: 'session-1' },
       { _tag: 'Message', text: '{"outcome":"resolved"}' },
-      { _tag: 'Usage', scope: 'Session', usage: { _tag: 'Available', input: 1, cachedInput: 0, cacheWrite: 0, output: 1, reasoning: 0 } },
+      {
+        _tag: 'Usage',
+        scope: 'Session',
+        usage: {
+          _tag: 'Available',
+          input: 1,
+          cachedInput: 0,
+          cacheWrite: 0,
+          output: 1,
+          reasoning: 0,
+        },
+      },
       { _tag: 'TurnCompleted' },
     ])
     expect(threadOptions).toEqual(expect.objectContaining({

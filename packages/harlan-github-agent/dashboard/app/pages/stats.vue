@@ -31,11 +31,17 @@ const activePreset = computed(() => currentDate.value === undefined
   ? undefined
   : activeStatsPreset({ from: from.value, to: to.value }, currentDate.value))
 const hasResults = computed(() => snapshot.value !== undefined && hasStatsResults(snapshot.value))
-const coverageLine = computed(() => snapshot.value === undefined ? undefined : coverageText(snapshot.value.coverage.pullRequestTriage))
-const strip = computed(() => snapshot.value === undefined ? [] : outcomeStats(snapshot.value.summary, snapshot.value.days))
+const coverageLine = computed(() => snapshot.value === undefined
+  ? undefined
+  : coverageText(snapshot.value.coverage.pullRequestTriage))
+const strip = computed(() => snapshot.value === undefined
+  ? []
+  : outcomeStats(snapshot.value.summary, snapshot.value.days))
 
 function queryDate(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
+  return typeof value === 'string'
+    ? value
+    : undefined
 }
 
 async function loadStats(): Promise<void> {
@@ -61,7 +67,9 @@ async function loadStats(): Promise<void> {
       snapshot.value = value
     }).catch((cause: unknown) => {
       snapshot.value = undefined
-      loadMessage.value = cause instanceof Error ? cause.message : 'Stats did not load.'
+      loadMessage.value = cause instanceof Error
+        ? cause.message
+        : 'Stats did not load.'
     }),
     $fetch<PaybackReport>(terminalHost.controllerPath('/api/stats/payback'), { query }).then((value) => {
       payback.value = value
@@ -83,10 +91,15 @@ async function setRouteRange(nextFrom: string, nextTo: string): Promise<void> {
   rangeMessage.value = undefined
   from.value = nextFrom
   to.value = nextTo
-  if (route.query.from === nextFrom && route.query.to === nextTo)
+  if (route.query.from === nextFrom && route.query.to === nextTo) {
     await loadStats()
-  else
-    await navigateTo({ path: '/stats', query: { ...route.query, from: nextFrom, to: nextTo } })
+  }
+  else {
+    await navigateTo({
+      path: '/stats',
+      query: { ...route.query, from: nextFrom, to: nextTo },
+    })
+  }
 }
 
 async function applyRange(): Promise<void> {
@@ -107,7 +120,14 @@ async function initializeStats(): Promise<void> {
     const range = statsDateRange(30, currentDate.value)
     from.value = range.from
     to.value = range.to
-    await navigateTo({ path: '/stats', query: { ...route.query, ...range }, replace: true })
+    await navigateTo({
+      path: '/stats',
+      query: {
+        ...route.query,
+        ...range,
+      },
+      replace: true,
+    })
   }
   else {
     from.value = routeFrom
@@ -135,7 +155,9 @@ watch(() => [route.query.from, route.query.to], async ([nextFrom, nextTo]) => {
 
 usePageTitle('Stats')
 useHead({
-  meta: [{ name: 'description', content: 'What the agents produced over one date range.' }],
+  meta: [
+    { name: 'description', content: 'What the agents produced over one date range.' },
+  ],
 })
 </script>
 

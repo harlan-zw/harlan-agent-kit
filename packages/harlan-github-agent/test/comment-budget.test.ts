@@ -30,14 +30,30 @@ function followUp(index: number, proof: string, scope: 'change' | 'existing' = '
 }
 
 /** Twelve follow-ups whose titles and fixes fit easily, and whose proofs together run past the limit. */
-const longProofs = Array.from({ length: 12 }, (_, index) => followUp(index, `Proof ${index}. ${'The boundary input reaches the unguarded branch. '.repeat(160)}`, index % 2 === 0 ? 'change' : 'existing'))
+const longProofs = Array.from({ length: 12 }, (_, index) => followUp(index, `Proof ${index}. ${'The boundary input reaches the unguarded branch. '.repeat(160)}`, index % 2 === 0
+  ? 'change'
+  : 'existing'))
 
 function verdict(findings: ReviewFinding[]): string {
-  return terminalComment({ headSha, baseSha: 'c'.repeat(40), gates, findings, confidence: 90, reportedChecks: [], repository, baseRef: 'main', reviewedAt: '2026-11-23T15:03:00.000Z', commands: ['Rerun'] })
+  return terminalComment({
+    headSha,
+    baseSha: 'c'.repeat(40),
+    gates,
+    findings,
+    confidence: 90,
+    reportedChecks: [],
+    repository,
+    baseRef: 'main',
+    reviewedAt: '2026-11-23T15:03:00.000Z',
+    commands: ['Rerun'],
+  })
 }
 
 function decorated(findings: ReviewFinding[]): string {
-  return withLoggedFindingControls(verdict(findings), findings, [], { controls: { _tag: 'Open', repairOnHead: true }, baseRef: 'main' })
+  return withLoggedFindingControls(verdict(findings), findings, [], {
+    controls: { _tag: 'Open', repairOnHead: true },
+    baseRef: 'main',
+  })
 }
 
 describe('a verdict whose follow-up proofs run past GitHub\'s limit', () => {
@@ -61,8 +77,16 @@ describe('a verdict whose follow-up proofs run past GitHub\'s limit', () => {
   it('cuts a long Repair status under every row, and strips back to the source', () => {
     const source = verdict(longProofs)
     // A completed Repair's evidence can be a whole Agent summary.
-    const statuses = longProofs.map(finding => ({ _tag: 'Repair' as const, fingerprint: finding.details.fingerprint, status: `Repair finished. ${'The summary goes on. '.repeat(100)}`, cancellable: true }))
-    const body = withLoggedFindingControls(source, longProofs, statuses, { controls: { _tag: 'Open', repairOnHead: true }, baseRef: 'main' })
+    const statuses = longProofs.map(finding => ({
+      _tag: 'Repair' as const,
+      fingerprint: finding.details.fingerprint,
+      status: `Repair finished. ${'The summary goes on. '.repeat(100)}`,
+      cancellable: true,
+    }))
+    const body = withLoggedFindingControls(source, longProofs, statuses, {
+      controls: { _tag: 'Open', repairOnHead: true },
+      baseRef: 'main',
+    })
 
     expect(body.length).toBeLessThanOrEqual(limit)
     expect(body.match(/Dismiss this finding/g)).toHaveLength(longProofs.length)
@@ -101,8 +125,15 @@ describe('a verdict whose follow-up proofs run past GitHub\'s limit', () => {
       publishedBody: '',
       findings: longProofs,
     }
-    const merged = withLoggedFindingControls(stoppedReviewComment(stopped, '2026-11-23T15:03:00.000Z', { _tag: 'Merged' }), longProofs, [], { controls: { _tag: 'Merged', headSha } })
-    const issue = mergedFollowUpsIssue({ repository, pullRequestNumber: 24, headSha, findings: longProofs })
+    const merged = withLoggedFindingControls(stoppedReviewComment(stopped, '2026-11-23T15:03:00.000Z', { _tag: 'Merged' }), longProofs, [], {
+      controls: { _tag: 'Merged', headSha },
+    })
+    const issue = mergedFollowUpsIssue({
+      repository,
+      pullRequestNumber: 24,
+      headSha,
+      findings: longProofs,
+    })
 
     for (const body of [merged, issue.body]) {
       expect(body.length).toBeLessThanOrEqual(limit)

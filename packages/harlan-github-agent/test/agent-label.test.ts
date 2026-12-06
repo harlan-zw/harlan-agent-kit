@@ -92,12 +92,19 @@ describe('planAgentLabels', () => {
     expect(planAgentLabels('ADVERSARIAL_REVIEW_SKIPPED', [
       'harlan-agent-review',
       'harlan-agent-review-skipped',
-    ])).toEqual({ add: null, remove: ['harlan-agent-review-skipped'] })
+    ])).toEqual({
+      add: null,
+      remove: ['harlan-agent-review-skipped'],
+    })
   })
 
   it('treats the Discussion label as one Issue triage route', () => {
     expect(planAgentLabels('DISCUSSION', ['harlan-agent-needs-info', 'question'])).toEqual({
-      add: { name: 'harlan-agent-discussion', color: expect.any(String), description: expect.any(String) },
+      add: {
+        name: 'harlan-agent-discussion',
+        color: expect.any(String),
+        description: expect.any(String),
+      },
       remove: ['harlan-agent-needs-info'],
     })
     expect(planAgentLabels('READY_TO_IMPLEMENT', ['harlan-agent-discussion']).remove).toEqual(['harlan-agent-discussion'])
@@ -136,7 +143,10 @@ describe('agentLabelItem', () => {
   })
 
   it('names no Item for a Routine run, so a clock writes no label', () => {
-    expect(agentLabelItem({ id: 'routine-run', state: { fence: 1 } })).toBeUndefined()
+    expect(agentLabelItem({
+      id: 'routine-run',
+      state: { fence: 1 },
+    })).toBeUndefined()
   })
 
   it.each(['adversarial_review', 'review_fix'])('names no Item for a %s Task, which the canonical comment reports', (kind) => {
@@ -151,8 +161,16 @@ describe('agentLabelItem', () => {
 
 describe('no verdict', () => {
   it('takes off verdict and route labels, and keeps the Running label and other labels', () => {
-    const current = ['harlan-agent-ready', 'harlan-agent-review-required', 'harlan-agent-running', 'bug']
-    expect(planAgentLabels('NO_VERDICT', current)).toEqual({ add: null, remove: ['harlan-agent-ready', 'harlan-agent-review-required'] })
+    const current = [
+      'harlan-agent-ready',
+      'harlan-agent-review-required',
+      'harlan-agent-running',
+      'bug',
+    ]
+    expect(planAgentLabels('NO_VERDICT', current)).toEqual({
+      add: null,
+      remove: ['harlan-agent-ready', 'harlan-agent-review-required'],
+    })
   })
 
   it('writes nothing on a pull request without a verdict', () => {

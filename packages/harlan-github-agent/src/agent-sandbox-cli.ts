@@ -39,7 +39,10 @@ if (schemaIndex !== -1) {
     throw new Error('The Codex sandbox command separator is missing.')
   value.splice(separator, 0, '--ro-bind', realpathSync(schemaPath), schemaPath)
 }
-const child = spawn(binary, [...value, ...commandArguments], { env: environment, stdio: 'inherit' })
+const child = spawn(binary, [
+  ...value,
+  ...commandArguments,
+], { env: environment, stdio: 'inherit' })
 child.once('error', (error) => {
   process.stderr.write(`${error.message}\n`)
   process.exitCode = 1

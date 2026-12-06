@@ -42,7 +42,9 @@ describe('incident log', () => {
         kind: 'network',
         operation: 'probe',
         message: `Failure ${index}`,
-        severity: index === 0 ? 'error' : 'warning',
+        severity: index === 0
+          ? 'error'
+          : 'warning',
         recovery: { _tag: 'ActionRequired' },
         at: new Date(Date.parse('2026-10-11T00:00:00Z') + index * 1000).toISOString(),
       })
@@ -55,29 +57,62 @@ describe('incident log', () => {
   it.each(['review', 'conflict'] as const)('keeps memory recovery bounded during %s observations', (kind) => {
     const store = createStore()
     const at = (second: number) => new Date(Date.parse('2026-08-18T00:00:00Z') + second * 1000).toISOString()
-    store.syncRepositories([repositoryMapping()], at(0))
-    const subject = pullRequestItem({ mergeState: kind === 'review' ? 'clean' : 'conflicting' })
-    const observe = (second: number) => store.recordObservation({ externalId: `memory-${second}`, observedAt: at(second), source: 'poll', subject })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], at(0))
+    const subject = pullRequestItem({
+      mergeState: kind === 'review'
+        ? 'clean'
+        : 'conflicting',
+    })
+    const observe = (second: number) => store.recordObservation({
+      externalId: `memory-${second}`,
+      observedAt: at(second),
+      source: 'poll',
+      subject,
+    })
     const claim = (second: number) => kind === 'review'
       ? store.claimNextAdversarialReviewTask('worker', at(second), 600_000)
       : store.claimNextConflictTask('worker', at(second), 600_000)
     observe(1)
     const task = claim(2)!
-    const fail = kind === 'review' ? store.failWorkerTask : store.failTask
-    expect(fail({ taskId: task.id, workerId: 'worker', fence: task.state.fence, at: at(3), reason: MEMORY_BUDGET_EXHAUSTED })).toBe('Failed')
+    const fail = kind === 'review'
+      ? store.failWorkerTask
+      : store.failTask
+    expect(fail({
+      taskId: task.id,
+      workerId: 'worker',
+      fence: task.state.fence,
+      at: at(3),
+      reason: MEMORY_BUDGET_EXHAUSTED,
+    })).toBe('Failed')
     observe(4)
     expect(claim(5)).toBeNull()
     observe(63)
     const retry = claim(64)!
-    expect(retry).toMatchObject({ id: task.id, state: { fence: task.state.fence + 1 } })
-    expect(fail({ taskId: retry.id, workerId: 'worker', fence: retry.state.fence, at: at(65), reason: MEMORY_BUDGET_EXHAUSTED })).toBe('Failed')
+    expect(retry).toMatchObject({
+      id: task.id,
+      state: { fence: task.state.fence + 1 },
+    })
+    expect(fail({
+      taskId: retry.id,
+      workerId: 'worker',
+      fence: retry.state.fence,
+      at: at(65),
+      reason: MEMORY_BUDGET_EXHAUSTED,
+    })).toBe('Failed')
     observe(1000)
     store.recordPollFailure(subject.repository, at(1001), 'fetch failed')
     store.recordPollSuccess(subject.repository, at(1002))
     expect(store.restoreOutageRecoveryBudget(at(1003))).toBe(0)
     expect(store.retryRecoverableWorkerFailures(at(1004))).toBe(0)
     expect(claim(1005)).toBeNull()
-    expect(store.listIncidents()).toMatchObject([{ kind: 'resource_limit', recovery: { _tag: 'Exhausted' } }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        kind: 'resource_limit',
+        recovery: { _tag: 'Exhausted' },
+      },
+    ])
     store.close()
   })
 
@@ -93,7 +128,9 @@ describe('incident log', () => {
 
   it('folds a repeated failure into one incident instead of one row per poll', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
 
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:01:00.000Z', 'Resource not accessible by integration')
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:02:00.000Z', 'Resource not accessible by integration')
@@ -148,7 +185,9 @@ describe('incident log', () => {
 
   it('separates two different failures on the same repository', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
 
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:01:00.000Z', 'Resource not accessible by integration')
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:02:00.000Z', 'Request quota exhausted')
@@ -207,15 +246,19 @@ describe('incident log', () => {
       ['current failure'],
     )
 
-    expect(store.listIncidents()).toMatchObject([{
-      message: 'current failure',
-      occurrences: 2,
-    }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        message: 'current failure',
+        occurrences: 2,
+      },
+    ])
   })
 
   it('clears a repository incident once the repository polls cleanly', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
 
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:01:00.000Z', 'fetch failed')
     expect(store.listIncidents()).toHaveLength(1)
@@ -226,7 +269,9 @@ describe('incident log', () => {
 
   it('names a failed task and says the controller will retry it', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'incident-pr',
       observedAt: '2026-08-18T00:01:00.000Z',
@@ -261,7 +306,9 @@ describe('incident log', () => {
 
   it('reports an unrecognised task failure as needing attention', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'attention-pr',
       observedAt: '2026-08-18T00:01:00.000Z',
@@ -292,7 +339,9 @@ describe('incident log', () => {
 
   it('names the pull request whose review spent its whole Context budget', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'runaway-pr',
       observedAt: '2026-08-18T00:01:00.000Z',
@@ -331,7 +380,9 @@ describe('incident log', () => {
 
   it('clears a task incident once the task completes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'recovering-pr',
       observedAt: '2026-08-18T00:01:00.000Z',
@@ -370,7 +421,9 @@ describe('incident log', () => {
 
   it('publishes open incidents on the dashboard snapshot', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:01:00.000Z', 'fetch failed')
 
     const snapshot = store.getDashboardSnapshot('2026-08-18T00:02:00.000Z')
@@ -394,7 +447,12 @@ describe('recoverable failure budget', () => {
     const store = createStore()
     const at = (second: number) => new Date(Date.parse('2026-11-13T00:00:00Z') + second * 1000).toISOString()
     const subject = pullRequestItem({ mergeState: 'clean' })
-    const observe = (second: number) => store.recordObservation({ externalId: `recovery-${second}`, observedAt: at(second), source: 'poll', subject })
+    const observe = (second: number) => store.recordObservation({
+      externalId: `recovery-${second}`,
+      observedAt: at(second),
+      source: 'poll',
+      subject,
+    })
     const claim = (second: number) => store.claimNextAdversarialReviewTask('worker', at(second), 60_000)
     const exhaustAttempts = (second: number) => {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -406,11 +464,15 @@ describe('recoverable failure budget', () => {
           fence: task.state.fence,
           at: at(second + attempt),
           reason,
-        })).toBe(attempt === 2 ? 'Failed' : 'Retrying')
+        })).toBe(attempt === 2
+          ? 'Failed'
+          : 'Retrying')
       }
     }
     try {
-      store.syncRepositories([repositoryMapping()], at(0))
+      store.syncRepositories([
+        repositoryMapping(),
+      ], at(0))
       observe(0)
       exhaustAttempts(1)
       let failedAt = 3
@@ -423,7 +485,10 @@ describe('recoverable failure budget', () => {
             observe(early)
             expect(claim(early)).toBeNull()
           }
-          expect(store.listIncidents()[0]?.recovery).toMatchObject({ _tag: 'Retrying', nextAttemptAt: at(deadline) })
+          expect(store.listIncidents()[0]?.recovery).toMatchObject({
+            _tag: 'Retrying',
+            nextAttemptAt: at(deadline),
+          })
         }
         observe(deadline)
         exhaustAttempts(deadline + 1)
@@ -441,7 +506,9 @@ describe('recoverable failure budget', () => {
 
   it('stops requeuing one task after its recovery budget runs out', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'budget-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -474,7 +541,9 @@ describe('recoverable failure budget', () => {
 
   it('never requeues a task whose failure describes a policy, not the world', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'policy-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -507,7 +576,9 @@ describe('task incidents from the mutation journal', () => {
    */
   it('names a failed conflict resolution task', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'conflicting-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -542,7 +613,9 @@ describe('task incidents from the mutation journal', () => {
 
   it('clears a conflict resolution incident once the task completes', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'recovering-conflict',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -603,7 +676,9 @@ describe('recovery budget after a GitHub outage', () => {
 
   function storeWithExhaustedReview(reason: string) {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'outage-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -616,7 +691,9 @@ describe('recovery budget after a GitHub outage', () => {
 
   function storeWithProviderFailureAtRecoveryLimit(recoveries = 5) {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'provider-outage-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -707,19 +784,23 @@ describe('recovery budget after a GitHub outage', () => {
     // minutes for a day, and the pull request only ever showed QUEUED.
     const store = storeWithProviderFailureAtRecoveryLimit(MAXIMUM_PROVIDER_RECOVERY_ATTEMPTS)
 
-    expect(store.listIncidents()).toMatchObject([{
-      scope: { _tag: 'Service' },
-      kind: 'agent_provider',
-      severity: 'error',
-      recovery: { _tag: 'Exhausted' },
-    }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        scope: { _tag: 'Service' },
+        kind: 'agent_provider',
+        severity: 'error',
+        recovery: { _tag: 'Exhausted' },
+      },
+    ])
     expect(store.retryRecoverableWorkerFailures('2026-08-20T00:00:00.000Z')).toBe(0)
     expect(store.getDashboardSnapshot('2026-08-20T00:00:00.000Z').queue.find(entry => entry.number === 24)?.state).toEqual({ _tag: 'ActionRequired', reason: 'The opencode session failed: Unexpected server error.' })
   })
 
   it('reports one shared Incident when one Agent provider fails across Tasks', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     for (const number of [24, 25]) {
       store.recordObservation({
         externalId: `provider-outage-pr-${number}`,
@@ -743,13 +824,15 @@ describe('recovery budget after a GitHub outage', () => {
       })
     }
 
-    expect(store.listIncidents()).toMatchObject([{
-      scope: { _tag: 'Service' },
-      kind: 'agent_provider',
-      operation: 'agent_provider',
-      occurrences: 2,
-      recovery: { _tag: 'Retrying' },
-    }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        scope: { _tag: 'Service' },
+        kind: 'agent_provider',
+        operation: 'agent_provider',
+        occurrences: 2,
+        recovery: { _tag: 'Retrying' },
+      },
+    ])
     expect(store.getDashboardSnapshot('2026-08-18T00:00:07.000Z').queue
       .filter(entry => entry.number === 24 || entry.number === 25)
       .map(entry => entry.state)).toEqual([
@@ -787,7 +870,9 @@ describe('recovery budget after a GitHub outage', () => {
 describe('stale task incidents', () => {
   it('clears an older failure when the Task now needs a different action', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'changed-action-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -798,14 +883,26 @@ describe('stale task incidents', () => {
     if (task === null)
       throw new Error('Expected a conflict Task.')
     const reason = 'The contributor must permit maintainer edits.'
-    store.needsAttentionTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: '2026-08-18T00:00:02.000Z', reason, evidence: 'Current permission check.' })
+    store.needsAttentionTask({
+      taskId: task.id,
+      workerId: task.state.workerId,
+      fence: task.state.fence,
+      at: '2026-08-18T00:00:02.000Z',
+      reason,
+      evidence: 'Current permission check.',
+    })
     for (const [message, at] of [
       ['fetch failed', '2026-08-18T00:00:01.000Z'],
       [reason, '2026-08-18T00:00:03.000Z'],
       ['A new upload failed.', '2026-08-18T00:00:03.000Z'],
     ] as const) {
       store.recordIncident({
-        scope: { _tag: 'Task', taskId: task.id, repository: task.repository, itemNumber: task.pullRequestNumber },
+        scope: {
+          _tag: 'Task',
+          taskId: task.id,
+          repository: task.repository,
+          itemNumber: task.pullRequestNumber,
+        },
         kind: 'unknown',
         severity: 'error',
         operation: 'resolve_conflict',
@@ -816,7 +913,10 @@ describe('stale task incidents', () => {
     }
 
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:04.000Z')).toBe(1)
-    expect(store.listIncidents()).toMatchObject([{ message: reason }, { message: 'A new upload failed.' }])
+    expect(store.listIncidents()).toMatchObject([
+      { message: reason },
+      { message: 'A new upload failed.' },
+    ])
     expect(store.getDashboardSnapshot('2026-08-18T00:00:04.000Z').tasks.find(candidate => candidate.id === task.id)?.state).toEqual({ _tag: 'ActionRequired', reason })
     store.close()
   })
@@ -829,7 +929,12 @@ describe('stale task incidents', () => {
     for (const repository of [retired.github, active.github]) {
       for (const scope of [
         { _tag: 'Repository', repository } as const,
-        { _tag: 'Task', repository, taskId: `retained:${repository}`, itemNumber: 24 } as const,
+        {
+          _tag: 'Task',
+          repository,
+          taskId: `retained:${repository}`,
+          itemNumber: 24,
+        } as const,
       ]) {
         store.recordIncident({
           scope,
@@ -842,13 +947,23 @@ describe('stale task incidents', () => {
         })
       }
     }
-    store.syncRepositories(change === 'removed' ? [active] : [{ ...retired, enabled: false }, active], '2026-08-18T00:00:02.000Z')
+    store.syncRepositories(change === 'removed'
+      ? [active]
+      : [
+          { ...retired, enabled: false },
+          active,
+        ], '2026-08-18T00:00:02.000Z')
     store.setRepositoryPaused(active.github, true)
 
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:03.000Z')).toBe(1)
     expect(store.listIncidents().map(incident => incident.scope)).toEqual([
       { _tag: 'Repository', repository: active.github },
-      { _tag: 'Task', repository: active.github, taskId: `retained:${active.github}`, itemNumber: 24 },
+      {
+        _tag: 'Task',
+        repository: active.github,
+        taskId: `retained:${active.github}`,
+        itemNumber: 24,
+      },
     ])
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:04.000Z')).toBe(0)
     store.close()
@@ -856,7 +971,9 @@ describe('stale task incidents', () => {
 
   it('refreshes a legacy exhausted provider Incident to Retrying', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'legacy-provider-incident-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -879,7 +996,12 @@ describe('stale task incidents', () => {
       })
     }
     store.recordIncident({
-      scope: { _tag: 'Task', taskId, repository: 'harlan-zw/example', itemNumber: 24 },
+      scope: {
+        _tag: 'Task',
+        taskId,
+        repository: 'harlan-zw/example',
+        itemNumber: 24,
+      },
       kind: 'agent_provider',
       severity: 'error',
       operation: 'adversarial_review',
@@ -895,7 +1017,9 @@ describe('stale task incidents', () => {
 
   it('restores a missing incident for the current failed task', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'missing-incident-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -916,20 +1040,29 @@ describe('stale task incidents', () => {
         reason: 'The GitHub App needs Contents write permission.',
       })
     }
-    store.resolveIncidents({ _tag: 'Task', taskId, repository: 'harlan-zw/example', itemNumber: 24 }, '2026-08-18T00:00:04.000Z')
+    store.resolveIncidents({
+      _tag: 'Task',
+      taskId,
+      repository: 'harlan-zw/example',
+      itemNumber: 24,
+    }, '2026-08-18T00:00:04.000Z')
     expect(store.listIncidents()).toEqual([])
 
     store.resolveStaleTaskIncidents('2026-08-18T00:00:05.000Z')
 
-    expect(store.listIncidents()).toMatchObject([{
-      message: 'The GitHub App needs Contents write permission.',
-      scope: { _tag: 'Task', taskId },
-    }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        message: 'The GitHub App needs Contents write permission.',
+        scope: { _tag: 'Task', taskId },
+      },
+    ])
   })
 
   it('closes an incident that no longer matches the task failure', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'old-incident-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -951,7 +1084,12 @@ describe('stale task incidents', () => {
       })
     }
     store.recordIncident({
-      scope: { _tag: 'Task', taskId, repository: 'harlan-zw/example', itemNumber: 24 },
+      scope: {
+        _tag: 'Task',
+        taskId,
+        repository: 'harlan-zw/example',
+        itemNumber: 24,
+      },
       kind: 'policy',
       severity: 'error',
       operation: 'adversarial_review',
@@ -963,12 +1101,16 @@ describe('stale task incidents', () => {
 
     expect(store.resolveStaleTaskIncidents('2026-08-18T00:00:05.000Z')).toBe(1)
 
-    expect(store.listIncidents()).toMatchObject([{ message: 'The current failure.' }])
+    expect(store.listIncidents()).toMatchObject([
+      { message: 'The current failure.' },
+    ])
   })
 
   it('keeps only the current failure for one task', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'changed-failure-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -1001,15 +1143,19 @@ describe('stale task incidents', () => {
       })
     }
 
-    expect(store.listIncidents()).toMatchObject([{
-      kind: 'agent_result',
-      message: 'The agent returned malformed review JSON.',
-    }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        kind: 'agent_result',
+        message: 'The agent returned malformed review JSON.',
+      },
+    ])
   })
 
   it('clears incidents for a repository removed from the service', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordPollFailure('harlan-zw/example', '2026-08-18T00:01:00.000Z', 'fetch failed')
 
     store.syncRepositories([], '2026-08-18T00:02:00.000Z')
@@ -1019,7 +1165,9 @@ describe('stale task incidents', () => {
 
   it('closes an incident once a newer revision supersedes its task', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'superseded-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -1055,7 +1203,9 @@ describe('stale task incidents', () => {
 
   it('sweeps incidents left behind by work that can no longer run', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'stale-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -1084,7 +1234,9 @@ describe('stale task incidents', () => {
 
   it('shows an exhausted transient non-provider review as ActionRequired, not retrying', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'exhausted-result-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -1117,7 +1269,9 @@ describe('stale task incidents', () => {
 
   it('resolves a Service provider Incident once the task that raised it no longer runs', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-08-18T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-18T00:00:00.000Z')
     store.recordObservation({
       externalId: 'service-incident-pr',
       observedAt: '2026-08-18T00:00:00.000Z',
@@ -1138,7 +1292,12 @@ describe('stale task incidents', () => {
         reason,
       })
     }
-    expect(store.listIncidents()).toMatchObject([{ scope: { _tag: 'Service' }, kind: 'agent_provider' }])
+    expect(store.listIncidents()).toMatchObject([
+      {
+        scope: { _tag: 'Service' },
+        kind: 'agent_provider',
+      },
+    ])
 
     // A new head commit moves the failing review off the current revision, so
     // no work still depends on this shared provider Incident.
@@ -1157,18 +1316,54 @@ describe('stale task incidents', () => {
 describe('explicit Incident resolution', () => {
   it('records evidence once and rejects stale or different requests', () => {
     const store = createStore()
-    const input = { scope: { _tag: 'Service' as const }, kind: 'unknown' as const, severity: 'warning' as const, operation: 'probe', message: 'Old warning', recovery: { _tag: 'ActionRequired' as const }, at: '2026-10-12T00:00:00.000Z' }
+    const input = {
+      scope: { _tag: 'Service' as const },
+      kind: 'unknown' as const,
+      severity: 'warning' as const,
+      operation: 'probe',
+      message: 'Old warning',
+      recovery: { _tag: 'ActionRequired' as const },
+      at: '2026-10-12T00:00:00.000Z',
+    }
     const incident = store.recordIncident(input)
-    const request = { incidentId: incident.id, lastSeenAt: incident.lastSeenAt, evidence: 'Verified merged fix abc123.', at: '2026-10-12T01:00:00.000Z' }
-    expect(store.resolveIncident({ ...request, incidentId: 'a'.repeat(64) })).toEqual({ _tag: 'Err', error: { _tag: 'NotFound' } })
-    expect(store.resolveIncident({ ...request, lastSeenAt: '2026-10-11T00:00:00.000Z' })).toEqual({ _tag: 'Err', error: { _tag: 'Changed' } })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'Resolved' } })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'AlreadyResolved' } })
-    expect(store.resolveIncident({ ...request, evidence: 'Different evidence.' })).toEqual({ _tag: 'Err', error: { _tag: 'Changed' } })
+    const request = {
+      incidentId: incident.id,
+      lastSeenAt: incident.lastSeenAt,
+      evidence: 'Verified merged fix abc123.',
+      at: '2026-10-12T01:00:00.000Z',
+    }
+    expect(store.resolveIncident({
+      ...request,
+      incidentId: 'a'.repeat(64),
+    })).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'NotFound' },
+    })
+    expect(store.resolveIncident({ ...request, lastSeenAt: '2026-10-11T00:00:00.000Z' })).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Changed' },
+    })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Resolved' },
+    })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'AlreadyResolved' },
+    })
+    expect(store.resolveIncident({ ...request, evidence: 'Different evidence.' })).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Changed' },
+    })
     expect(store.listIncidents()).toEqual([])
-    expect(store.listWorkflowEvents({ stream: 'incident' })).toMatchObject([{ entityId: incident.id, event: 'resolved', reason: request.evidence }])
+    expect(store.listWorkflowEvents({ stream: 'incident' })).toMatchObject([
+      { entityId: incident.id, event: 'resolved', reason: request.evidence },
+    ])
     store.recordIncident({ ...input, at: '2026-10-12T02:00:00.000Z' })
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Err', error: { _tag: 'Changed' } })
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Changed' },
+    })
     expect(store.listIncidents()[0]?.occurrences).toBe(2)
     store.close()
   })
@@ -1176,14 +1371,42 @@ describe('explicit Incident resolution', () => {
   it('refuses a Running owning Task without changing its history', () => {
     const store = createStore()
     const at = '2026-10-12T00:00:00.000Z'
-    store.syncRepositories([repositoryMapping()], at)
-    store.recordObservation({ externalId: 'resolution-task', observedAt: at, source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], at)
+    store.recordObservation({
+      externalId: 'resolution-task',
+      observedAt: at,
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'clean' }),
+    })
     const task = store.claimNextAdversarialReviewTask('worker', at, 10000)
     if (task === null)
       throw new Error('Expected Review Task.')
-    const incident = store.recordIncident({ scope: { _tag: 'Task', taskId: task.id, repository: 'harlan-zw/example', itemNumber: 24 }, kind: 'unknown', severity: 'error', operation: 'adversarial_review', message: 'Retained failure', recovery: { _tag: 'ActionRequired' }, at })
+    const incident = store.recordIncident({
+      scope: {
+        _tag: 'Task',
+        taskId: task.id,
+        repository: 'harlan-zw/example',
+        itemNumber: 24,
+      },
+      kind: 'unknown',
+      severity: 'error',
+      operation: 'adversarial_review',
+      message: 'Retained failure',
+      recovery: { _tag: 'ActionRequired' },
+      at,
+    })
     const before = store.getDashboardSnapshot(at).tasks
-    expect(store.resolveIncident({ incidentId: incident.id, lastSeenAt: incident.lastSeenAt, evidence: 'Verified fix.', at })).toEqual({ _tag: 'Err', error: { _tag: 'TaskActive' } })
+    expect(store.resolveIncident({
+      incidentId: incident.id,
+      lastSeenAt: incident.lastSeenAt,
+      evidence: 'Verified fix.',
+      at,
+    })).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'TaskActive' },
+    })
     expect(store.getDashboardSnapshot(at).tasks).toEqual(before)
     expect(store.listIncidents()).toEqual([incident])
     store.close()
@@ -1194,20 +1417,41 @@ describe('resolved Incident recovery history', () => {
   it('keeps a verified Failed Task unchanged without recreating its incident', () => {
     const store = createStore()
     const at = '2026-10-12T00:00:00.000Z'
-    store.syncRepositories([repositoryMapping()], at)
-    store.recordObservation({ externalId: 'failed-resolution', observedAt: at, source: 'poll', subject: pullRequestItem({ mergeState: 'clean' }) })
+    store.syncRepositories([
+      repositoryMapping(),
+    ], at)
+    store.recordObservation({
+      externalId: 'failed-resolution',
+      observedAt: at,
+      source: 'poll',
+      subject: pullRequestItem({ mergeState: 'clean' }),
+    })
     for (const attempt of [1, 2, 3]) {
       const task = store.claimNextAdversarialReviewTask(`worker-${attempt}`, at, 10000)
       if (task === null)
         throw new Error('Expected Review Task.')
-      store.failWorkerTask({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at, reason: 'The old repair failed.' })
+      store.failWorkerTask({
+        taskId: task.id,
+        workerId: task.state.workerId,
+        fence: task.state.fence,
+        at,
+        reason: 'The old repair failed.',
+      })
     }
     const incident = store.listIncidents()[0]
     if (incident === undefined)
       throw new Error('Expected failed Task Incident.')
     const before = store.getDashboardSnapshot(at).tasks
-    const request = { incidentId: incident.id, lastSeenAt: incident.lastSeenAt, evidence: 'Verified merged fix.', at: '2026-10-12T01:00:00.000Z' }
-    expect(store.resolveIncident(request)).toEqual({ _tag: 'Ok', value: { _tag: 'Resolved' } })
+    const request = {
+      incidentId: incident.id,
+      lastSeenAt: incident.lastSeenAt,
+      evidence: 'Verified merged fix.',
+      at: '2026-10-12T01:00:00.000Z',
+    }
+    expect(store.resolveIncident(request)).toEqual({
+      _tag: 'Ok',
+      value: { _tag: 'Resolved' },
+    })
     store.resolveStaleTaskIncidents('2026-10-12T02:00:00.000Z')
     expect(store.listIncidents()).toEqual([])
     expect(store.getDashboardSnapshot(at).tasks).toEqual(before)

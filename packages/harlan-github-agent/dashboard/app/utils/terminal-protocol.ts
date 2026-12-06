@@ -14,7 +14,16 @@ import type {
 
 const MAX_FRAME_BYTES = 8 * 1024 * 1024
 const MAX_CELLS = 20_000
-const states: readonly TerminalState[] = ['Queued', 'Starting', 'Running', 'Stopping', 'Exited', 'Interrupted', 'Unknown', 'Cancelled']
+const states: readonly TerminalState[] = [
+  'Queued',
+  'Starting',
+  'Running',
+  'Stopping',
+  'Exited',
+  'Interrupted',
+  'Unknown',
+  'Cancelled',
+]
 const failures: readonly TerminalFailure[] = [
   'InvalidRequest',
   'AuthenticationRequired',
@@ -68,7 +77,14 @@ function exitDetails(value: unknown): TerminalResult<TerminalExit | undefined> {
     || (value.signal !== undefined && !integer(value.signal, 1, 255))) {
     return invalid()
   }
-  return ok({ ...(value.code !== undefined ? { code: value.code as number } : {}), ...(value.signal !== undefined ? { signal: value.signal as number } : {}) })
+  return ok({
+    ...(value.code !== undefined
+      ? { code: value.code as number }
+      : {}),
+    ...(value.signal !== undefined
+      ? { signal: value.signal as number }
+      : {}),
+  })
 }
 function session(value: unknown): TerminalResult<TerminalSession> {
   if (!record(value) || !text(value.id) || !text(value.generation) || !text(value.projectId)
@@ -81,7 +97,20 @@ function session(value: unknown): TerminalResult<TerminalSession> {
   const exit = exitDetails(value.exit)
   if (exit._tag === 'Err')
     return exit
-  return ok({ ...(exit.value ? { exit: exit.value } : {}), id: value.id, generation: value.generation, projectId: value.projectId, provider: value.provider, hostId: value.hostId, bootId: value.bootId, state: value.state, createdAt: value.createdAt, worktree: value.worktree })
+  return ok({
+    ...(exit.value
+      ? { exit: exit.value }
+      : {}),
+    id: value.id,
+    generation: value.generation,
+    projectId: value.projectId,
+    provider: value.provider,
+    hostId: value.hostId,
+    bootId: value.bootId,
+    state: value.state,
+    createdAt: value.createdAt,
+    worktree: value.worktree,
+  })
 }
 function writer(value: unknown): TerminalResult<TerminalWriter> {
   if (value === null)
@@ -96,10 +125,33 @@ export function parseTerminalCapabilities(value: unknown): TerminalResult<Termin
     || typeof value.controllerReadOnly !== 'boolean' || (value.controllerReadOnly && !value.controller)
     || typeof value.providers.codex !== 'boolean' || typeof value.providers.claude !== 'boolean'
     || typeof value.providers.opencode !== 'boolean' || !record(value.supports)
-    || !['terminal', 'stop', 'writer', 'resize', 'mouse', 'focus'].every(key => value.supports && record(value.supports) && value.supports[key] === true)) {
+    || ![
+      'terminal',
+      'stop',
+      'writer',
+      'resize',
+      'mouse',
+      'focus',
+    ].every(key => value.supports && record(value.supports) && value.supports[key] === true)) {
     return invalid()
   }
-  return ok({ protocol: 1, hostId: value.hostId, bootId: value.bootId, hostLabel: value.hostLabel, controller: value.controller, controllerReadOnly: value.controllerReadOnly, providers: { codex: value.providers.codex, claude: value.providers.claude, opencode: value.providers.opencode }, supports: { terminal: true, stop: true, writer: true, resize: true, mouse: true, focus: true } })
+  return ok({
+    protocol: 1,
+    hostId: value.hostId,
+    bootId: value.bootId,
+    hostLabel: value.hostLabel,
+    controller: value.controller,
+    controllerReadOnly: value.controllerReadOnly,
+    providers: { codex: value.providers.codex, claude: value.providers.claude, opencode: value.providers.opencode },
+    supports: {
+      terminal: true,
+      stop: true,
+      writer: true,
+      resize: true,
+      mouse: true,
+      focus: true,
+    },
+  })
 }
 export function parseTerminalProjects(value: unknown): TerminalResult<TerminalProject[]> {
   if (!Array.isArray(value))
@@ -139,16 +191,37 @@ export function parseTerminalSessionResult(value: unknown): TerminalResult<Termi
     return invalid()
   if (value._tag === 'Err' && member(value.reason, failures))
     return { _tag: 'Err', reason: value.reason }
-  return value._tag === 'Ok' ? session(value.value) : invalid()
+  return value._tag === 'Ok'
+    ? session(value.value)
+    : invalid()
 }
 function cell(value: unknown): TerminalResult<TerminalCell> {
   if (!record(value) || !scalar(value.codepoint)
-    || !['fg_r', 'fg_g', 'fg_b', 'bg_r', 'bg_g', 'bg_b'].every(key => integer(value[key], 0, 255))
+    || ![
+      'fg_r',
+      'fg_g',
+      'fg_b',
+      'bg_r',
+      'bg_g',
+      'bg_b',
+    ].every(key => integer(value[key], 0, 255))
     || !integer(value.flags, 0, 255) || !integer(value.width, 0, 2)
     || !integer(value.hyperlink_id, 0, 65535) || !integer(value.grapheme_len, 0, 255)) {
     return invalid()
   }
-  return ok({ codepoint: value.codepoint, fg_r: value.fg_r as number, fg_g: value.fg_g as number, fg_b: value.fg_b as number, bg_r: value.bg_r as number, bg_g: value.bg_g as number, bg_b: value.bg_b as number, flags: value.flags, width: value.width, hyperlink_id: value.hyperlink_id, grapheme_len: value.grapheme_len })
+  return ok({
+    codepoint: value.codepoint,
+    fg_r: value.fg_r as number,
+    fg_g: value.fg_g as number,
+    fg_b: value.fg_b as number,
+    bg_r: value.bg_r as number,
+    bg_g: value.bg_g as number,
+    bg_b: value.bg_b as number,
+    flags: value.flags,
+    width: value.width,
+    hyperlink_id: value.hyperlink_id,
+    grapheme_len: value.grapheme_len,
+  })
 }
 function grid(lines: unknown, graphemes: unknown, dimensions?: { rows: number, cols: number }): TerminalResult<{ lines: TerminalCell[][], graphemes: string[][] }> {
   if (!Array.isArray(lines) || !Array.isArray(graphemes))
@@ -206,7 +279,21 @@ function screen(value: unknown): TerminalResult<TerminalScreen> {
   const parsed = grid(value.lines, value.graphemes, { cols, rows })
   if (parsed._tag === 'Err')
     return parsed
-  return ok({ revision: value.revision, scrollbackLength: value.scrollbackLength, dimensions: { cols, rows }, cursor: { x: value.cursor.x, y: value.cursor.y, visible: value.cursor.visible }, ...parsed.value, wrapped: [...value.wrapped], modes: { alternate: value.modes.alternate as boolean, paste: value.modes.paste as boolean, focus: value.modes.focus as boolean, mouse: value.modes.mouse as boolean, keyboard: value.modes.keyboard } })
+  return ok({
+    revision: value.revision,
+    scrollbackLength: value.scrollbackLength,
+    dimensions: { cols, rows },
+    cursor: { x: value.cursor.x, y: value.cursor.y, visible: value.cursor.visible },
+    ...parsed.value,
+    wrapped: [...value.wrapped],
+    modes: {
+      alternate: value.modes.alternate as boolean,
+      paste: value.modes.paste as boolean,
+      focus: value.modes.focus as boolean,
+      mouse: value.modes.mouse as boolean,
+      keyboard: value.modes.keyboard,
+    },
+  })
 }
 export function parseTerminalServerMessage(value: unknown): TerminalResult<TerminalServerMessage> {
   if (!record(value))
@@ -218,15 +305,29 @@ export function parseTerminalServerMessage(value: unknown): TerminalResult<Termi
     if (parsedSession._tag === 'Err')
       return parsedSession
     const parsedWriter = writer(value.writer)
-    return parsedWriter._tag === 'Err' ? parsedWriter : ok({ type: 'Attached', ...(value.history === true ? { history: true as const } : {}), protocol: 1, session: parsedSession.value, writer: parsedWriter.value })
+    return parsedWriter._tag === 'Err'
+      ? parsedWriter
+      : ok({
+          type: 'Attached',
+          ...(value.history === true
+            ? { history: true as const }
+            : {}),
+          protocol: 1,
+          session: parsedSession.value,
+          writer: parsedWriter.value,
+        })
   }
   if (value.type === 'WriterChanged') {
     const result = writer(value.writer)
-    return result._tag === 'Err' ? result : ok({ type: 'WriterChanged', writer: result.value })
+    return result._tag === 'Err'
+      ? result
+      : ok({ type: 'WriterChanged', writer: result.value })
   }
   if (value.type === 'Screen' && text(value.generation)) {
     const result = screen(value.screen)
-    return result._tag === 'Err' ? result : ok({ type: 'Screen', generation: value.generation, screen: result.value })
+    return result._tag === 'Err'
+      ? result
+      : ok({ type: 'Screen', generation: value.generation, screen: result.value })
   }
   if (value.type === 'Rows' && text(value.generation)) {
     if (!integer(value.baseRevision) || !integer(value.revision, value.baseRevision + 1)
@@ -255,14 +356,40 @@ export function parseTerminalServerMessage(value: unknown): TerminalResult<Termi
       if (cells > MAX_CELLS)
         return limit()
       indices.add(row.index)
-      rows.push({ index: row.index, cells: line, graphemes: result.value.graphemes[0]!, wrapped: row.wrapped })
+      rows.push({
+        index: row.index,
+        cells: line,
+        graphemes: result.value.graphemes[0]!,
+        wrapped: row.wrapped,
+      })
     }
-    return ok({ type: 'Rows', generation: value.generation, baseRevision: value.baseRevision, revision: value.revision, rows, cursor: { x: value.cursor.x, y: value.cursor.y, visible: value.cursor.visible }, modes: { alternate: value.modes.alternate as boolean, paste: value.modes.paste as boolean, focus: value.modes.focus as boolean, mouse: value.modes.mouse as boolean, keyboard: value.modes.keyboard }, scrollbackLength: value.scrollbackLength })
+    return ok({
+      type: 'Rows',
+      generation: value.generation,
+      baseRevision: value.baseRevision,
+      revision: value.revision,
+      rows,
+      cursor: { x: value.cursor.x, y: value.cursor.y, visible: value.cursor.visible },
+      modes: {
+        alternate: value.modes.alternate as boolean,
+        paste: value.modes.paste as boolean,
+        focus: value.modes.focus as boolean,
+        mouse: value.modes.mouse as boolean,
+        keyboard: value.modes.keyboard,
+      },
+      scrollbackLength: value.scrollbackLength,
+    })
   }
   if (value.type === 'History' && text(value.generation) && text(value.requestId) && record(value.result)) {
     const result = value.result
-    if (result._tag === 'Expired')
-      return ok({ type: 'History', generation: value.generation, requestId: value.requestId, result: { _tag: 'Expired' } })
+    if (result._tag === 'Expired') {
+      return ok({
+        type: 'History',
+        generation: value.generation,
+        requestId: value.requestId,
+        result: { _tag: 'Expired' },
+      })
+    }
     if (result._tag !== 'Page' || !text(result.snapshot) || !integer(result.total, 0, 1000)
       || !integer(result.offset, 0, result.total) || !Array.isArray(result.lines)
       || result.offset + result.lines.length > result.total) {
@@ -280,7 +407,18 @@ export function parseTerminalServerMessage(value: unknown): TerminalResult<Termi
         return limit()
       lines.push(line)
     }
-    return ok({ type: 'History', generation: value.generation, requestId: value.requestId, result: { _tag: 'Page', snapshot: result.snapshot, total: result.total, offset: result.offset, lines } })
+    return ok({
+      type: 'History',
+      generation: value.generation,
+      requestId: value.requestId,
+      result: {
+        _tag: 'Page',
+        snapshot: result.snapshot,
+        total: result.total,
+        offset: result.offset,
+        lines,
+      },
+    })
   }
   if (value.type === 'Scrollback' && text(value.generation) && integer(value.total, 0, 1000) && integer(value.offset, 0, value.total)) {
     const result = grid(value.lines, value.graphemes)
@@ -288,13 +426,27 @@ export function parseTerminalServerMessage(value: unknown): TerminalResult<Termi
       return result
     if (value.offset + result.value.lines.length > value.total)
       return invalid()
-    return ok({ type: 'Scrollback', generation: value.generation, total: value.total, offset: value.offset, ...result.value })
+    return ok({
+      type: 'Scrollback',
+      generation: value.generation,
+      total: value.total,
+      offset: value.offset,
+      ...result.value,
+    })
   }
   if (value.type === 'InputReceipt' && integer(value.sequence, 1) && text(value.lease))
     return ok({ type: 'InputReceipt', sequence: value.sequence, lease: value.lease })
   if (value.type === 'Process' && member(value.state, states)) {
     const exit = exitDetails(value.exit)
-    return exit._tag === 'Err' ? exit : ok({ type: 'Process', state: value.state, ...(exit.value ? { exit: exit.value } : {}) })
+    return exit._tag === 'Err'
+      ? exit
+      : ok({
+          type: 'Process',
+          state: value.state,
+          ...(exit.value
+            ? { exit: exit.value }
+            : {}),
+        })
   }
   if (value.type === 'Failure' && member(value.reason, failures))
     return ok({ type: 'Failure', reason: value.reason })

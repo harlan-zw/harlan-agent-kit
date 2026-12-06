@@ -115,7 +115,9 @@ export type PullRequestPathVerdict
  */
 export function classifyPullRequestPaths(changedFiles: readonly string[]): PullRequestPathVerdict {
   const path = changedFiles.find(candidate => !isProsePath(candidate))
-  return path === undefined ? { _tag: 'ProseOnly' } : { _tag: 'ReviewRequired', path }
+  return path === undefined
+    ? { _tag: 'ProseOnly' }
+    : { _tag: 'ReviewRequired', path }
 }
 
 /**
@@ -189,7 +191,9 @@ function reuseStoredDecision(store: PullRequestTriageControllerOptions['store'],
     return { _tag: 'Required', reason: 'rule: this head commit already has a Review.', source: 'reuse' }
   }
   // Rows recorded before the prefix contract were all model decisions.
-  const reason = /^(?:rule|model): /.test(stored.reason) ? stored.reason : `model: ${stored.reason}`
+  const reason = /^(?:rule|model): /.test(stored.reason)
+    ? stored.reason
+    : `model: ${stored.reason}`
   return stored.outcome === 'ReviewSkipped'
     ? { _tag: 'Skipped', reason, source: 'reuse' }
     : { _tag: 'Required', reason, source: 'reuse' }
@@ -233,7 +237,12 @@ export function triageDecider(reason: string): TriageDecider {
   if (reason.startsWith('rule: '))
     return { _tag: 'Rule' }
   const match = /confidence (\d+(?:\.\d+)?)/.exec(reason)
-  return { _tag: 'Model', confidence: match?.[1] === undefined ? null : Number(match[1]) }
+  return {
+    _tag: 'Model',
+    confidence: match?.[1] === undefined
+      ? null
+      : Number(match[1]),
+  }
 }
 
 export function classificationDecision(input: {
@@ -265,8 +274,12 @@ export function classificationDecision(input: {
       }
     }
     return {
-      _tag: answer.choice === 'ADVERSARIAL_REVIEW_SKIPPED' ? 'Skipped' : 'Required',
-      reason: `model: classification chose ${answer.choice === 'ADVERSARIAL_REVIEW_SKIPPED' ? 'skip' : 'review'} with confidence ${confidence}.`,
+      _tag: answer.choice === 'ADVERSARIAL_REVIEW_SKIPPED'
+        ? 'Skipped'
+        : 'Required',
+      reason: `model: classification chose ${answer.choice === 'ADVERSARIAL_REVIEW_SKIPPED'
+        ? 'skip'
+        : 'review'} with confidence ${confidence}.`,
       source: 'model',
     }
   })
@@ -292,15 +305,22 @@ export function createPullRequestTriageController(options: PullRequestTriageCont
       return { files: null }
     const changedFiles = files.value.map(file => file.path)
     return classifyPullRequestPaths(changedFiles)._tag === 'ProseOnly'
-      ? { files: files.value, pathRuleShadow: { verdict: 'ProseOnly', fileCount: changedFiles.length } }
+      ? {
+          files: files.value,
+          pathRuleShadow: { verdict: 'ProseOnly', fileCount: changedFiles.length },
+        }
       : { files: files.value }
   }
   return {
     async verdict(repository, subject, signal) {
       // The manual Review label is late authority. It wins before any other
       // check and its decision consumes it.
-      if (subject.approvalLabels.includes('review'))
-        return { decision: { _tag: 'RequiredOverride' }, ...await overrideShadow(repository, subject, signal) }
+      if (subject.approvalLabels.includes('review')) {
+        return {
+          decision: { _tag: 'RequiredOverride' },
+          ...await overrideShadow(repository, subject, signal),
+        }
+      }
 
       const reused = reuseStoredDecision(options.store, repository, subject)
       if (reused !== null)
@@ -308,25 +328,49 @@ export function createPullRequestTriageController(options: PullRequestTriageCont
       // A completed Review for this exact head outranks a fresh skip too: a
       // rerun or a recovered failure row must never settle a skip over an
       // existing Review verdict.
-      if (options.store.storedReviewForHead(repository.github, subject.number, subject.headSha)._tag === 'Current')
-        return { decision: { _tag: 'Required', reason: 'rule: this head commit already has a Review.', source: 'reuse' }, files: null }
+      if (options.store.storedReviewForHead(repository.github, subject.number, subject.headSha)._tag === 'Current') {
+        return {
+          decision: { _tag: 'Required', reason: 'rule: this head commit already has a Review.', source: 'reuse' },
+          files: null,
+        }
+      }
 
       const files = await options.github.listPullRequestFiles(repository, subject.number, signal)
       if (files._tag === 'Err') {
         // A pull request whose files cannot be read is reviewed, and the
         // failure row lets the next observation try again.
-        return { decision: { _tag: 'Failed', reason: `rule: the changed files could not be read: ${files.error}` }, files: null }
+        return {
+          decision: { _tag: 'Failed', reason: `rule: the changed files could not be read: ${files.error}` },
+          files: null,
+        }
       }
       const changedFiles = files.value.map(file => file.path)
       const verdict = classifyPullRequestPaths(changedFiles)
-      if (verdict._tag === 'ReviewRequired')
-        return { decision: { _tag: 'Required', reason: `rule: ${verdict.path} is outside the prose set.`, source: 'rule' }, files: files.value }
-
-      const shadow = options.pathRuleShadow ? { pathRuleShadow: { verdict: verdict._tag, fileCount: changedFiles.length } } : {}
-      if (options.classification === null) {
-        return { decision: { _tag: 'Required', reason: 'rule: the classification service is not configured, so Review runs.', source: 'rule' }, files: files.value, ...shadow }
+      if (verdict._tag === 'ReviewRequired') {
+        return {
+          decision: { _tag: 'Required', reason: `rule: ${verdict.path} is outside the prose set.`, source: 'rule' },
+          files: files.value,
+        }
       }
-      const decision = await classificationDecision({ classification: options.classification, subject, changedFiles, signal })
+
+      const shadow = options.pathRuleShadow
+        ? {
+            pathRuleShadow: { verdict: verdict._tag, fileCount: changedFiles.length },
+          }
+        : {}
+      if (options.classification === null) {
+        return {
+          decision: { _tag: 'Required', reason: 'rule: the classification service is not configured, so Review runs.', source: 'rule' },
+          files: files.value,
+          ...shadow,
+        }
+      }
+      const decision = await classificationDecision({
+        classification: options.classification,
+        subject,
+        changedFiles,
+        signal,
+      })
       return { decision, files: files.value, ...shadow }
     },
 
@@ -367,7 +411,12 @@ export function createPullRequestTriageController(options: PullRequestTriageCont
       // The Review check run mirrors the skip comment, so a skipped pull
       // request keeps its Review entry beside CI. It gates nothing: its
       // failure reaches a person through the report, and the settle stands.
-      const mirrored = reviewCheckRunUpdate({ taskKind: 'adversarial_review', phase: 'terminal', desiredOutcome: 'SKIPPED', body }, decisionTime)
+      const mirrored = reviewCheckRunUpdate({
+        taskKind: 'adversarial_review',
+        phase: 'terminal',
+        desiredOutcome: 'SKIPPED',
+        body,
+      }, decisionTime)
       if (mirrored !== null)
         await mirrorReviewCheckRun({ publisher: options.github, report: options.reportCheckRun }, repository, subject.headSha, mirrored, signal)
       // Every sink landed, so later polls owe this head no GitHub call. A

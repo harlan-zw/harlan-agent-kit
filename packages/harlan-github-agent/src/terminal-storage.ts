@@ -107,7 +107,7 @@ export async function initializeTerminalStorage(
     authSecret: string
   }
   if (typeof host.hostId !== 'string' || typeof host.authSecret !== 'string')
-    throw new Error('Invalid terminal host storage')
+    throw new TypeError('Invalid terminal host storage')
   return { ...host, bootId }
 }
 export function terminalIdentity(hostId: string, launch: TerminalLaunch) {
@@ -120,7 +120,9 @@ export function terminalIdentity(hostId: string, launch: TerminalLaunch) {
       JSON.stringify({
         projectId: launch.projectId,
         provider: launch.provider,
-        ...(launch.initialPrompt === undefined ? {} : { initialPrompt: launch.initialPrompt }),
+        ...(launch.initialPrompt === undefined
+          ? {}
+          : { initialPrompt: launch.initialPrompt }),
       }),
     )
     .digest('hex')

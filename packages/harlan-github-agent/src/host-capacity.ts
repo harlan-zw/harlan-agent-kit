@@ -53,10 +53,15 @@ export function parseAgentSlots(value: unknown, limits: AgentSlotLimits): { host
   const input = value as { host?: unknown, slots?: unknown }
   if (input.host !== 'hogwild' && input.host !== 'desktop')
     throw new Error('Agent slots must name the host hogwild or desktop.')
-  const ceiling = input.host === 'hogwild' ? limits.hogwildCeiling : limits.desktopCeiling
+  const ceiling = input.host === 'hogwild'
+    ? limits.hogwildCeiling
+    : limits.desktopCeiling
   if (!Number.isSafeInteger(input.slots) || Number(input.slots) < 0 || Number(input.slots) > ceiling)
     throw new Error(`Agent slots must be a whole number from 0 to ${ceiling}.`)
-  return { host: input.host, slots: Number(input.slots) }
+  return {
+    host: input.host,
+    slots: Number(input.slots),
+  }
 }
 
 /** The desktop helps only after Hogwild fills every local Agent slot. */
@@ -80,7 +85,9 @@ export interface HostAgentPool {
 export type HostAgentLimit = number | (() => number)
 
 function hostLimit(limit: HostAgentLimit): number {
-  const value = typeof limit === 'number' ? limit : limit()
+  const value = typeof limit === 'number'
+    ? limit
+    : limit()
   if (!Number.isSafeInteger(value) || value < 0)
     throw new Error('Host Agent limits must be nonnegative integers.')
   return value
@@ -114,14 +121,18 @@ export function createHostAgentPool(options: {
       const key = Symbol(taskId)
       localActive += 1
       tasks.set(key, { taskId, host: 'hogwild' })
-      return { release: () => {
-        if (!tasks.delete(key))
-          return
-        localActive -= 1
-      } }
+      return {
+        release: () => {
+          if (!tasks.delete(key))
+            return
+          localActive -= 1
+        },
+      }
     },
     read,
-    tasks: () => [...tasks.values()],
+    tasks: () => [
+      ...tasks.values(),
+    ],
     provider: (local, desktop) => ({
       name: local.name,
       runTurn: (request: AgentTurnRequest) => (async function* () {
@@ -131,7 +142,9 @@ export function createHostAgentPool(options: {
           ? 'hogwild'
           : request.sessionId?.startsWith('desktop:') === true
             ? 'desktop'
-            : request.sessionId !== null ? 'hogwild' : null
+            : request.sessionId !== null
+              ? 'hogwild'
+              : null
         // A host that cannot carry this Worktree at all, such as a desktop
         // asked for a repository whose history exceeds the turn payload.
         const refused = new Set<AgentHost>()
@@ -140,10 +153,16 @@ export function createHostAgentPool(options: {
           const state = read()
           if (pinned !== null && refused.has(pinned))
             return null
-          if (pinned === 'desktop')
-            return state.desktopAvailable && state.desktopActive < state.desktopMaximum ? 'desktop' : null
-          if (pinned === 'hogwild')
-            return state.localActive < state.localMaximum ? 'hogwild' : null
+          if (pinned === 'desktop') {
+            return state.desktopAvailable && state.desktopActive < state.desktopMaximum
+              ? 'desktop'
+              : null
+          }
+          if (pinned === 'hogwild') {
+            return state.localActive < state.localMaximum
+              ? 'hogwild'
+              : null
+          }
           return agentHost(state, refused)
         }
         while (true) {
@@ -166,8 +185,12 @@ export function createHostAgentPool(options: {
           tasks.set(turn, { taskId: request.taskId ?? null, host })
           let started = false
           try {
-            const target = host === 'hogwild' ? local : desktop
-            const sessionId = host === 'desktop' ? request.sessionId?.replace(/^desktop:/, '') ?? null : request.sessionId
+            const target = host === 'hogwild'
+              ? local
+              : desktop
+            const sessionId = host === 'desktop'
+              ? request.sessionId?.replace(/^desktop:/, '') ?? null
+              : request.sessionId
             for await (const event of target.runTurn({ ...request, sessionId })) {
               started = true
               yield host === 'desktop' && event._tag === 'SessionStarted'

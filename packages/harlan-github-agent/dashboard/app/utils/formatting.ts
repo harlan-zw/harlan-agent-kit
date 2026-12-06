@@ -13,7 +13,12 @@ const DISPLAY_LOCALE = 'en-US'
 const compactNumberFormat = new Intl.NumberFormat(DISPLAY_LOCALE, { notation: 'compact', maximumFractionDigits: 1 })
 const groupedNumberFormat = new Intl.NumberFormat(DISPLAY_LOCALE)
 const relativeTimeFormat = new Intl.RelativeTimeFormat(DISPLAY_LOCALE, { numeric: 'auto', style: 'narrow' })
-const signedPercentFormat = new Intl.NumberFormat(DISPLAY_LOCALE, { style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 1, maximumFractionDigits: 1 })
+const signedPercentFormat = new Intl.NumberFormat(DISPLAY_LOCALE, {
+  style: 'percent',
+  signDisplay: 'exceptZero',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
 
 /**
  * Pure trend percentage between two values.
@@ -24,7 +29,9 @@ export function calcTrendPercent(current: number, prev: number, invert = false):
   if (!prev)
     return 0
   const pct = Math.round(((current - prev) / prev) * 100) || 0
-  return (invert ? -pct : pct) || 0
+  return (invert
+    ? -pct
+    : pct) || 0
 }
 
 /**
@@ -47,7 +54,9 @@ export function formatTimeAgo(timestamp: number | string | Date | null | undefin
   // A raw `number` may be unix SECONDS or unix MILLISECONDS. Disambiguate by
   // magnitude: seconds for any plausible date are < 1e11, ms are ≥ 1e12.
   const date = typeof timestamp === 'number'
-    ? new Date(timestamp < 1e11 ? timestamp * 1000 : timestamp)
+    ? new Date(timestamp < 1e11
+        ? timestamp * 1000
+        : timestamp)
     : new Date(timestamp)
   // Signed distance, so a FUTURE date reads forward ("in 6 days").
   const diff = Date.now() - date.getTime()
@@ -56,7 +65,9 @@ export function formatTimeAgo(timestamp: number | string | Date | null | undefin
   const minutes = Math.floor(distance / 60000)
   const hours = Math.floor(distance / 3600000)
   const days = Math.floor(distance / 86400000)
-  const signed = (n: number): number => ahead ? n : -n
+  const signed = (n: number): number => ahead
+    ? n
+    : -n
   if (minutes < 1)
     return 'just now'
   if (minutes < 60)
@@ -94,7 +105,9 @@ export function formatPercent(n: number): string {
 export function trendColor(change: number | null): string {
   if (!change)
     return semanticColors.neutral.hex
-  return change > 0 ? semanticColors.success.hex : semanticColors.error.hex
+  return change > 0
+    ? semanticColors.success.hex
+    : semanticColors.error.hex
 }
 
 // --- Reporting-day buckets (daily rows keyed "YYYY-MM-DD") ---

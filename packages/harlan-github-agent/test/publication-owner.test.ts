@@ -21,7 +21,10 @@ function openRaw(): { database: DatabaseSync, close: () => void } {
   store.close()
   const database = new DatabaseSync(path)
   database.exec('PRAGMA foreign_keys = ON')
-  return { database, close: () => database.close() }
+  return {
+    database,
+    close: () => database.close(),
+  }
 }
 
 const columns = `
@@ -93,7 +96,15 @@ describe('who owns one Publication command', () => {
     store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({
@@ -129,7 +140,15 @@ describe('who owns one Publication command', () => {
     store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({
@@ -173,7 +192,15 @@ describe('who owns one Publication command', () => {
     store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc123',
-      entries: [{ name: 'pr-triage', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'propose', enabled: true }],
+      entries: [
+        {
+          name: 'pr-triage',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'propose',
+          enabled: true,
+        },
+      ],
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({

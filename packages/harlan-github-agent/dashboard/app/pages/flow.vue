@@ -7,7 +7,9 @@
  */
 usePageTitle('How it works')
 useHead({
-  meta: [{ name: 'description', content: 'How Harlan GitHub Agent handles pull requests, issues, recovery, and GitHub writes.' }],
+  meta: [
+    { name: 'description', content: 'How Harlan GitHub Agent handles pull requests, issues, recovery, and GitHub writes.' },
+  ],
 })
 
 type Marker = 'implemented' | 'decision'
@@ -81,11 +83,36 @@ const issueSteps: Step[] = [
 ]
 
 const recovery = [
-  { icon: 'i-octicon-git-commit-16', title: 'Base branch moved', text: 'Refresh the current base and continue Conflict resolution.', result: 'Requeue' },
-  { icon: 'i-octicon-code-16', title: 'Invalid agent result', text: 'Use the strict response schema, then retry on the next GitHub poll.', result: 'Requeue' },
-  { icon: 'i-octicon-git-merge-16', title: 'Conflicts return', text: 'Restore the Conflict resolution Task for that pull request state.', result: 'Requeue' },
-  { icon: 'i-octicon-git-pull-request-closed-16', title: 'Head changed, closed, or merged', text: 'Stop old work within five seconds and follow the current GitHub state.', result: 'Stop old agent' },
-  { icon: 'i-octicon-x-circle-16', title: 'Task cancelled', text: 'Stop the Agent and keep that Task cancelled for the current commit.', result: 'Cancel' },
+  {
+    icon: 'i-octicon-git-commit-16',
+    title: 'Base branch moved',
+    text: 'Refresh the current base and continue Conflict resolution.',
+    result: 'Requeue',
+  },
+  {
+    icon: 'i-octicon-code-16',
+    title: 'Invalid agent result',
+    text: 'Use the strict response schema, then retry on the next GitHub poll.',
+    result: 'Requeue',
+  },
+  {
+    icon: 'i-octicon-git-merge-16',
+    title: 'Conflicts return',
+    text: 'Restore the Conflict resolution Task for that pull request state.',
+    result: 'Requeue',
+  },
+  {
+    icon: 'i-octicon-git-pull-request-closed-16',
+    title: 'Head changed, closed, or merged',
+    text: 'Stop old work within five seconds and follow the current GitHub state.',
+    result: 'Stop old agent',
+  },
+  {
+    icon: 'i-octicon-x-circle-16',
+    title: 'Task cancelled',
+    text: 'Stop the Agent and keep that Task cancelled for the current commit.',
+    result: 'Cancel',
+  },
 ]
 
 const gaps = [

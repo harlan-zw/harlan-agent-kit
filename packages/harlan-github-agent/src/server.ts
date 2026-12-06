@@ -77,7 +77,9 @@ export async function startAgentServer(options: AgentServerOptions): Promise<Age
         return
       }
       void terminals.handle(request, response).catch((cause: unknown) => {
-        console.error('Terminal request failed.', cause instanceof Error ? cause.message : String(cause))
+        console.error('Terminal request failed.', cause instanceof Error
+          ? cause.message
+          : String(cause))
         if (!response.headersSent)
           response.writeHead(503).end()
         else
@@ -95,7 +97,9 @@ export async function startAgentServer(options: AgentServerOptions): Promise<Age
         return
       }
       void terminals.upgrade(request, socket, head).catch((cause: unknown) => {
-        console.error('Terminal attachment failed.', cause instanceof Error ? cause.message : String(cause))
+        console.error('Terminal attachment failed.', cause instanceof Error
+          ? cause.message
+          : String(cause))
         socket.destroy()
       })
     })

@@ -16,12 +16,23 @@ async function withLoginLock<T>(path: string, effect: () => Promise<T>): Promise
     await file.close()
     throw new Error('The Review login lock requires a regular file.')
   }
-  const child = spawn('/usr/bin/flock', ['--exclusive', '--timeout', '10', '/proc/self/fd/3', '/bin/cat'], { stdio: ['pipe', 'pipe', 'ignore', file.fd], env: { PATH: '/usr/bin:/bin' } })
+  const child = spawn('/usr/bin/flock', [
+    '--exclusive',
+    '--timeout',
+    '10',
+    '/proc/self/fd/3',
+    '/bin/cat',
+  ], {
+    stdio: ['pipe', 'pipe', 'ignore', file.fd],
+    env: { PATH: '/usr/bin:/bin' },
+  })
   const stdin = child.stdin!
   const stdout = child.stdout!
   const closed = new Promise<void>((resolve, reject) => {
     child.once('error', reject)
-    child.once('close', code => code === 0 ? resolve() : reject(new Error('The controller could not lock the Review login.')))
+    child.once('close', code => code === 0
+      ? resolve()
+      : reject(new Error('The controller could not lock the Review login.')))
   })
   // A fixed echo proves flock acquired the lock. No login contents enter this pipe.
   const ready = new Promise<void>((resolve, reject) => {
@@ -64,8 +75,12 @@ async function saveLogin(input: { worker: string, home: string, name: string, or
         throw new Error('The Review login directory changed during refresh.')
       const name = input.name.slice(input.name.lastIndexOf('/') + 1)
       const destination = await namedFile(pinned, name, true)
-      if (destination !== input.original)
-        return { _tag: 'Released', warnings: ['The Review login changed concurrently. The controller preserved the current login.'] }
+      if (destination !== input.original) {
+        return {
+          _tag: 'Released',
+          warnings: ['The Review login changed concurrently. The controller preserved the current login.'],
+        }
+      }
       temporary = join(pinned, `.review-login-${process.pid}-${randomUUID()}`)
       await writeFile(temporary, refreshed, { flag: 'wx', mode: 0o600 })
       // The directory descriptor pins this rename. SDK writers outside the lock can still race this comparison.
@@ -142,9 +157,13 @@ function namedOpencodeLogin(source: string | null): Record<string, unknown> | un
     const settings = named.settings
     if (typeof settings !== 'object' || settings === null || !('apiKey' in settings) || typeof settings.apiKey !== 'string' || settings.apiKey.length === 0)
       continue
-    selected[id] = { settings: { apiKey: settings.apiKey } }
+    selected[id] = {
+      settings: { apiKey: settings.apiKey },
+    }
   }
-  return Object.keys(selected).length === 0 ? undefined : selected
+  return Object.keys(selected).length === 0
+    ? undefined
+    : selected
 }
 
 /** Copies named provider login files. All executable configuration comes from the controller. */
@@ -165,7 +184,13 @@ export async function createReviewProviderHome(input: { profilePath: string, pro
   let original: string | null = null
   const release = async () => {
     try {
-      return await saveLogin({ worker, home, name, original, lock: join(lockDirectory, `review-${input.provider}-login.lock`) })
+      return await saveLogin({
+        worker,
+        home,
+        name,
+        original,
+        lock: join(lockDirectory, `review-${input.provider}-login.lock`),
+      })
     }
     finally {
       await rm(home, { recursive: true, force: true })
@@ -206,7 +231,10 @@ export async function createReviewProviderHome(input: { profilePath: string, pro
       await writeFile(join(home, '.config/opencode/opencode.json'), '{"permissions":[{"action":"*","resource":"*","effect":"deny"}]}', { mode: 0o600 })
     }
     else {
-      await Promise.all([mkdir(join(home, '.local/share/opencode'), { recursive: true, mode: 0o700 }), mkdir(join(home, '.config/opencode'), { recursive: true, mode: 0o700 })])
+      await Promise.all([
+        mkdir(join(home, '.local/share/opencode'), { recursive: true, mode: 0o700 }),
+        mkdir(join(home, '.config/opencode'), { recursive: true, mode: 0o700 }),
+      ])
       const auth = await namedFile(worker, name, true)
       original = auth
       const configured = await namedFile(profile.home, '.config/opencode/opencode.json', true)
@@ -218,7 +246,12 @@ export async function createReviewProviderHome(input: { profilePath: string, pro
       if (auth === null && provider === undefined)
         throw new Error('The Review worker needs a supported named OpenCode login.')
       const configuration = JSON.parse(input.configuration) as Record<string, unknown>
-      await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({ ...configuration, ...(provider === undefined ? {} : { providers: provider }) }), { mode: 0o600 })
+      await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({
+        ...configuration,
+        ...(provider === undefined
+          ? {}
+          : { providers: provider }),
+      }), { mode: 0o600 })
     }
     return { home, release }
   }

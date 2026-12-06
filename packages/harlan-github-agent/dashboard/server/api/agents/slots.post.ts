@@ -14,7 +14,12 @@ export default defineEventHandler(async (event) => {
     request = parseAgentSlots(await readBody(event), limits)
   }
   catch (error) {
-    throw createError({ statusCode: 400, statusMessage: error instanceof Error ? error.message : 'The Agent slot request is invalid.' })
+    throw createError({
+      statusCode: 400,
+      statusMessage: error instanceof Error
+        ? error.message
+        : 'The Agent slot request is invalid.',
+    })
   }
   const next = request.host === 'hogwild'
     ? { ...capacity, localMaximum: request.slots }

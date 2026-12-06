@@ -13,13 +13,48 @@ export interface NavigationItem {
 }
 
 export const navigationItems: readonly NavigationItem[] = [
-  { label: 'Sessions', to: '/sessions', icon: 'i-octicon-terminal-16', group: 'work' },
-  { label: 'Board', to: '/', icon: 'i-octicon-columns-16', group: 'work' },
-  { label: 'Timeline', to: '/timeline', icon: 'i-octicon-clock-16', group: 'work' },
-  { label: 'History', to: '/history', icon: 'i-octicon-history-16', group: 'reference' },
-  { label: 'Watching', to: '/watching', icon: 'i-octicon-broadcast-16', group: 'reference' },
-  { label: 'Routines', to: '/routines', icon: 'i-octicon-calendar-16', group: 'reference' },
-  { label: 'Stats', to: '/stats', icon: 'i-octicon-graph-16', group: 'reference' },
+  {
+    label: 'Sessions',
+    to: '/sessions',
+    icon: 'i-octicon-terminal-16',
+    group: 'work',
+  },
+  {
+    label: 'Board',
+    to: '/',
+    icon: 'i-octicon-columns-16',
+    group: 'work',
+  },
+  {
+    label: 'Timeline',
+    to: '/timeline',
+    icon: 'i-octicon-clock-16',
+    group: 'work',
+  },
+  {
+    label: 'History',
+    to: '/history',
+    icon: 'i-octicon-history-16',
+    group: 'reference',
+  },
+  {
+    label: 'Watching',
+    to: '/watching',
+    icon: 'i-octicon-broadcast-16',
+    group: 'reference',
+  },
+  {
+    label: 'Routines',
+    to: '/routines',
+    icon: 'i-octicon-calendar-16',
+    group: 'reference',
+  },
+  {
+    label: 'Stats',
+    to: '/stats',
+    icon: 'i-octicon-graph-16',
+    group: 'reference',
+  },
 ]
 
 /** Pages that own the whole viewport and scroll inside themselves. */

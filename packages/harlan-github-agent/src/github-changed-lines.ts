@@ -30,8 +30,16 @@ export function createGitHubChangedLines(options: { tokens: GitHubTokenProvider,
       userAgent: options.userAgent ?? 'harlan-github-agent',
       signal,
     })
-    return client.request('GET /repos/{owner}/{repo}/compare/{basehead}', { owner: owner!, repo: repo!, basehead: `${baseSha}...${headSha}`, per_page: 1, request: { signal } })
+    return client.request('GET /repos/{owner}/{repo}/compare/{basehead}', {
+      owner: owner!,
+      repo: repo!,
+      basehead: `${baseSha}...${headSha}`,
+      per_page: 1,
+      request: { signal },
+    })
       .then(response => changedLinesFromComparison(response.data))
-      .catch((error: unknown) => err(error instanceof Error ? error.message : 'GitHub refused the comparison.'))
+      .catch((error: unknown) => err(error instanceof Error
+        ? error.message
+        : 'GitHub refused the comparison.'))
   }
 }

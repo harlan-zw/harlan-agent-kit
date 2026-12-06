@@ -131,12 +131,14 @@ describe('the canonical comment outcome', () => {
 })
 
 describe('the prior review a new head finds', () => {
-  const found = (body: string, authorLogin = 'harlan-github-agent[bot]', authorAssociation = 'NONE') => priorAutomatedReviewForHead([{
-    authorAssociation,
-    authorLogin,
-    body,
-    url: 'https://github.com/harlan-zw/example/pull/1#issuecomment-1',
-  }], head, 'harlan-github-agent[bot]')
+  const found = (body: string, authorLogin = 'harlan-github-agent[bot]', authorAssociation = 'NONE') => priorAutomatedReviewForHead([
+    {
+      authorAssociation,
+      authorLogin,
+      body,
+      url: 'https://github.com/harlan-zw/example/pull/1#issuecomment-1',
+    },
+  ], head, 'harlan-github-agent[bot]')
 
   it.each(pairs)('answers the same for the old and the new $name body', ({ old, next }) => {
     expect(found(next)).toEqual(found(old))
@@ -154,7 +156,12 @@ describe('the prior review a new head finds', () => {
 
 describe('the Review check run title', () => {
   const title = (body: string) => {
-    const update = reviewCheckRunUpdate({ taskKind: 'adversarial_review', phase: 'terminal', desiredOutcome: 'READY', body }, '2026-11-23T15:03:00.000Z')
+    const update = reviewCheckRunUpdate({
+      taskKind: 'adversarial_review',
+      phase: 'terminal',
+      desiredOutcome: 'READY',
+      body,
+    }, '2026-11-23T15:03:00.000Z')
     return update?.title
   }
 
@@ -176,7 +183,9 @@ describe('the Review check run title', () => {
 describe('every canonical comment names its state in a marker', () => {
   const tag = (body: string): string | undefined => {
     const encoded = body.match(/<!-- workflow-state: (\{[^\n]+\}) -->/)?.[1]
-    return encoded === undefined ? undefined : (JSON.parse(encoded) as { _tag: string })._tag
+    return encoded === undefined
+      ? undefined
+      : (JSON.parse(encoded) as { _tag: string })._tag
   }
   const queued = (attempt: QueuedReviewStatus['attempt'], queue: QueuedReviewStatus['queue'] = { _tag: 'Waiting', position: 1, total: 1 }): QueuedReviewStatus => ({
     taskId: 'task',
@@ -212,12 +221,21 @@ describe('every canonical comment names its state in a marker', () => {
 
   it('marks the Queue states', () => {
     expect(tag(queuePositionComment(queued({ _tag: 'FirstAttempt' })))).toBe('Queued')
-    expect(tag(queuePositionComment(queued({ _tag: 'Retrying', reason: 'The network failed.', retry: null, nextAttemptAt: null })))).toBe('Queued')
+    expect(tag(queuePositionComment(queued({
+      _tag: 'Retrying',
+      reason: 'The network failed.',
+      retry: null,
+      nextAttemptAt: null,
+    })))).toBe('Queued')
     expect(tag(queuePositionComment(queued({ _tag: 'Stuck', reason: 'The worktree could not be created.' })))).toBe('Stuck')
   })
 
   it('marks Repair, a stopped Review, and a stopped Repair', () => {
-    expect(tag(repairProgressComment({ repository: 'harlan-zw/example', pullRequest: { headSha: head } as ClaimedReviewFixTask['pullRequest'], rounds: { number: 1, limit: 3 } as ClaimedReviewFixTask['rounds'] }))).toBe('Repair')
+    expect(tag(repairProgressComment({
+      repository: 'harlan-zw/example',
+      pullRequest: { headSha: head } as ClaimedReviewFixTask['pullRequest'],
+      rounds: { number: 1, limit: 3 } as ClaimedReviewFixTask['rounds'],
+    }))).toBe('Repair')
     expect(tag(stoppedReviewComment(stopped, '2026-11-23T15:03:00.000Z'))).toBe('ReviewStopped')
     const repair = stoppedReviewComment({ ...stopped, taskKind: 'review_fix' }, '2026-11-23T15:03:00.000Z')
     expect(tag(repair)).toBe('RepairStopped')
@@ -244,22 +262,82 @@ describe('the readers on the bodies the templates write', () => {
     findings: [],
   }
   const passed = { _tag: 'Passed' as const, evidence: [] }
-  const verdict = (overrides: Partial<Parameters<typeof terminalComment>[0]>) => terminalComment({ headSha: head, baseSha: base, gates: { merge: passed, review: passed, ci: passed }, findings: [], confidence: 90, reportedChecks: [], repository: 'harlan-zw/example', ...overrides })
+  const verdict = (overrides: Partial<Parameters<typeof terminalComment>[0]>) => terminalComment({
+    headSha: head,
+    baseSha: base,
+    gates: { merge: passed, review: passed, ci: passed },
+    findings: [],
+    confidence: 90,
+    reportedChecks: [],
+    repository: 'harlan-zw/example',
+    ...overrides,
+  })
   const read = (body: string) => ({
     outcome: canonicalCommentOutcome(body),
-    prior: priorAutomatedReviewForHead([{ authorAssociation: 'NONE', authorLogin: 'harlan-github-agent[bot]', body, url: 'https://github.com/harlan-zw/example/pull/1#issuecomment-1' }], head, 'harlan-github-agent[bot]')._tag,
+    prior: priorAutomatedReviewForHead([
+      {
+        authorAssociation: 'NONE',
+        authorLogin: 'harlan-github-agent[bot]',
+        body,
+        url: 'https://github.com/harlan-zw/example/pull/1#issuecomment-1',
+      },
+    ], head, 'harlan-github-agent[bot]')._tag,
   })
 
   it.each([
-    ['READY', verdict({}), { outcome: 'READY', prior: 'Found' }],
-    ['PENDING', verdict({ gates: { merge: passed, review: passed, ci: { _tag: 'Pending', reason: 'test is running.', evidence: [] } } }), { outcome: 'PENDING', prior: 'None' }],
-    ['BLOCKED', verdict({ gates: { merge: { _tag: 'Failed', reason: 'conflict', evidence: [] }, review: passed, ci: passed } }), { outcome: 'BLOCKED', prior: 'Found' }],
-    ['Review skipped', reviewSkippedComment(head, base, { _tag: 'ADVERSARIAL_REVIEW_SKIPPED', reason: 'model: classification chose skip with confidence 0.94.', source: 'model' }, '2026-11-23T15:03:00.000Z'), { outcome: 'SKIPPED', prior: 'Found' }],
-    ['Reviewing', progressComment(head, base, { _tag: 'FirstReview' }, 'harlan-zw/example'), { outcome: null, prior: 'None' }],
-    ['a stopped Review', stoppedReviewComment({ ...stoppedReview, reason: 'The agent lost its sign-in.' }, '2026-11-23T15:03:00.000Z'), { outcome: null, prior: 'None' }],
+    [
+      'READY',
+      verdict({}),
+      { outcome: 'READY', prior: 'Found' },
+    ],
+    [
+      'PENDING',
+      verdict({
+        gates: {
+          merge: passed,
+          review: passed,
+          ci: { _tag: 'Pending', reason: 'test is running.', evidence: [] },
+        },
+      }),
+      { outcome: 'PENDING', prior: 'None' },
+    ],
+    [
+      'BLOCKED',
+      verdict({
+        gates: {
+          merge: { _tag: 'Failed', reason: 'conflict', evidence: [] },
+          review: passed,
+          ci: passed,
+        },
+      }),
+      { outcome: 'BLOCKED', prior: 'Found' },
+    ],
+    [
+      'Review skipped',
+      reviewSkippedComment(head, base, { _tag: 'ADVERSARIAL_REVIEW_SKIPPED', reason: 'model: classification chose skip with confidence 0.94.', source: 'model' }, '2026-11-23T15:03:00.000Z'),
+      { outcome: 'SKIPPED', prior: 'Found' },
+    ],
+    [
+      'Reviewing',
+      progressComment(head, base, { _tag: 'FirstReview' }, 'harlan-zw/example'),
+      { outcome: null, prior: 'None' },
+    ],
+    [
+      'a stopped Review',
+      stoppedReviewComment({ ...stoppedReview, reason: 'The agent lost its sign-in.' }, '2026-11-23T15:03:00.000Z'),
+      { outcome: null, prior: 'None' },
+    ],
     // Its visible words say Review skipped, but its marker says the Review stopped, so no reader takes this head as reviewed.
-    ['a not-ready stop', stoppedReviewComment({ ...stoppedReview, reason: 'The pull request is not ready for review.' }, '2026-11-23T15:03:00.000Z'), { outcome: null, prior: 'None' }],
-    ['a stopped Repair', stoppedReviewComment({ ...stoppedReview, taskKind: 'review_fix' }, '2026-11-23T15:03:00.000Z'), { outcome: 'BLOCKED', prior: 'None' }],
+    [
+      'a not-ready stop',
+      stoppedReviewComment({ ...stoppedReview, reason: 'The pull request is not ready for review.' }, '2026-11-23T15:03:00.000Z'),
+      { outcome: null, prior: 'None' },
+    ],
+    [
+      'a stopped Repair',
+      stoppedReviewComment({ ...stoppedReview, taskKind: 'review_fix' }, '2026-11-23T15:03:00.000Z'),
+      { outcome: 'BLOCKED', prior: 'None' },
+    ],
   ])('reads %s the way the workflow needs', (_name, body, expected) => {
     expect(read(body)).toEqual(expected)
   })

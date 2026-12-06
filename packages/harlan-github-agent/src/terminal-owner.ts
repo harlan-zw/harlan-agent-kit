@@ -86,7 +86,11 @@ export function createTerminalOwner(options: {
       const lines: string[] = []
       let characters = 0
       for (let row = total - 1; row >= Math.max(0, total - historyLimit); row--) {
-        const line = (emulator.getScrollbackLine(row) ?? []).map((cell, col) => cell.width === 0 ? '' : cell.grapheme_len ? emulator.getScrollbackGraphemeString(row, col) : String.fromCodePoint(cell.codepoint || 32)).join('').trimEnd()
+        const line = (emulator.getScrollbackLine(row) ?? []).map((cell, col) => cell.width === 0
+          ? ''
+          : cell.grapheme_len
+            ? emulator.getScrollbackGraphemeString(row, col)
+            : String.fromCodePoint(cell.codepoint || 32)).join('').trimEnd()
         if (characters + line.length > 1_000_000)
           break
         lines.push(line)
@@ -94,7 +98,10 @@ export function createTerminalOwner(options: {
       }
       id = options.token()
       while (histories.size >= 4) histories.delete(histories.keys().next().value!)
-      histories.set(id, { lines: lines.reverse(), expiresAt: options.now() + 15 * 60 * 1000 })
+      histories.set(id, {
+        lines: lines.reverse(),
+        expiresAt: options.now() + 15 * 60 * 1000,
+      })
       changed = true
     }
     const copy = histories.get(id)
@@ -109,7 +116,13 @@ export function createTerminalOwner(options: {
     histories.set(id, copy)
     saveHistory()
     const offset = Math.min(message.offset ?? Math.max(0, copy.lines.length - message.limit), copy.lines.length)
-    return { _tag: 'Page', snapshot: id, total: copy.lines.length, offset, lines: copy.lines.slice(offset, offset + message.limit) }
+    return {
+      _tag: 'Page',
+      snapshot: id,
+      total: copy.lines.length,
+      offset,
+      lines: copy.lines.slice(offset, offset + message.limit),
+    }
   }
   let writer: TerminalWriter = null
   let sequence = 0
@@ -140,7 +153,11 @@ export function createTerminalOwner(options: {
       scrollbackLength: Math.min(historyLimit, emulator.getScrollbackLength()),
       dimensions,
       lines,
-      cursor: { x: cursor.x, y: cursor.y, visible: Boolean(cursor.visible) },
+      cursor: {
+        x: cursor.x,
+        y: cursor.y,
+        visible: Boolean(cursor.visible),
+      },
       graphemes: lines.map((line, row) =>
         line.map((cell, col) =>
           cell.grapheme_len
@@ -278,13 +295,22 @@ export function createTerminalOwner(options: {
       return ''
     let button
       = input.button
-        | (input.mods & 1 ? 4 : 0)
-        | (input.mods & 2 ? 8 : 0)
-        | (input.mods & 4 ? 16 : 0)
+        | (input.mods & 1
+          ? 4
+          : 0)
+        | (input.mods & 2
+          ? 8
+          : 0)
+        | (input.mods & 4
+          ? 16
+          : 0)
     if (input.action === 'move')
       button |= 32
-    if (emulator.getMode(1006))
-      return `\x1B[<${button};${input.col};${input.row}${input.action === 'up' ? 'm' : 'M'}`
+    if (emulator.getMode(1006)) {
+      return `\x1B[<${button};${input.col};${input.row}${input.action === 'up'
+        ? 'm'
+        : 'M'}`
+    }
     if (input.action === 'up')
       button = 3
     if (emulator.getMode(1015))
@@ -302,7 +328,9 @@ export function createTerminalOwner(options: {
     },
     get writer() {
       expire()
-      return writer ? { ...writer } : null
+      return writer
+        ? { ...writer }
+        : null
     },
     output(bytes: string | Uint8Array) {
       emulator.write(bytes)
@@ -330,9 +358,15 @@ export function createTerminalOwner(options: {
         history: true,
         protocol: 1,
         session: options.session,
-        writer: writer ? { ...writer } : null,
+        writer: writer
+          ? { ...writer }
+          : null,
       })
-      send({ type: 'Screen', generation, screen: snapshot() })
+      send({
+        type: 'Screen',
+        generation,
+        screen: snapshot(),
+      })
       return { _tag: 'Ok', value: true }
     },
     detach(viewId: string) {
@@ -365,7 +399,12 @@ export function createTerminalOwner(options: {
         return { _tag: 'Ok', value: true }
       }
       if (message.type === 'History') {
-        attachments.get(viewId)?.send({ type: 'History', generation: options.session.generation, requestId: message.requestId, result: history(message) })
+        attachments.get(viewId)?.send({
+          type: 'History',
+          generation: options.session.generation,
+          requestId: message.requestId,
+          result: history(message),
+        })
         return { _tag: 'Ok', value: true }
       }
       if (message.type === 'Scrollback') {
@@ -424,7 +463,10 @@ export function createTerminalOwner(options: {
           }
           sequence = 0
         }
-        broadcast({ type: 'WriterChanged', writer: { ...writer } })
+        broadcast({
+          type: 'WriterChanged',
+          writer: { ...writer },
+        })
         return { _tag: 'Ok', value: true }
       }
       if (message.type === 'ReleaseWriter') {
@@ -460,7 +502,13 @@ export function createTerminalOwner(options: {
       ended = true
       writer = null
       broadcast({ type: 'WriterChanged', writer: null })
-      broadcast({ type: 'Process', state: 'Stopping', ...(exit ? { exit } : {}) })
+      broadcast({
+        type: 'Process',
+        state: 'Stopping',
+        ...(exit
+          ? { exit }
+          : {}),
+      })
     },
     dispose() {
       histories.clear()

@@ -56,7 +56,10 @@ async function proofAnswer(authority: ReviewProofAuthority | undefined, action: 
     return authority.reserve(parseReviewProofReservation(input))
   if (typeof input !== 'object' || input === null || !('reservationId' in input) || typeof input.reservationId !== 'string' || !('receipt' in input))
     throw new Error('The Review proof receipt is invalid.')
-  await authority.finish({ reservationId: input.reservationId, receipt: parseReviewProofReceipt(input.receipt) })
+  await authority.finish({
+    reservationId: input.reservationId,
+    receipt: parseReviewProofReceipt(input.receipt),
+  })
   return { _tag: 'Recorded' }
 }
 
@@ -83,10 +86,23 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
   try {
     const path = join(directory, 'request.json')
     await writeFile(path, JSON.stringify(input), { mode: 0o600 })
-    const extension = fileURLToPath(import.meta.url).endsWith('.ts') ? 'ts' : 'mjs'
+    const extension = fileURLToPath(import.meta.url).endsWith('.ts')
+      ? 'ts'
+      : 'mjs'
     const executable = options.executable ?? join(dirname(fileURLToPath(import.meta.url)), `maintenance-execute.${extension}`)
-    const args = ['run', `maintenance:${createHash('sha256').update(key).digest('hex')}`, String(options.memoryGiB), process.execPath, '--experimental-strip-types', executable, path]
-    child = options.spawn?.(options.capacityCommand, args, environment) ?? spawn(options.capacityCommand, args, { env: environment, stdio: ['pipe', 'pipe', 'pipe'] })
+    const args = [
+      'run',
+      `maintenance:${createHash('sha256').update(key).digest('hex')}`,
+      String(options.memoryGiB),
+      process.execPath,
+      '--experimental-strip-types',
+      executable,
+      path,
+    ]
+    child = options.spawn?.(options.capacityCommand, args, environment) ?? spawn(options.capacityCommand, args, {
+      env: environment,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
     const worker = child
     let stderr = ''
     worker.stderr.on('data', (chunk) => {
@@ -123,9 +139,14 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
         throw new Error('The maintenance worker event exceeds its size limit.')
       const value: unknown = JSON.parse(line)
       if (typeof value === 'object' && value !== null && '_tag' in value && value._tag === 'AtCapacity') {
-        if (admission._tag !== 'Awaiting' || !('reason' in value) || !['Memory', 'MemoryPressure', 'Slots', 'MaintenanceReserve'].includes(String(value.reason))
-          || !('memoryGiB' in value) || typeof value.memoryGiB !== 'number' || !Number.isFinite(value.memoryGiB) || value.memoryGiB < 0 || value.memoryGiB > 65536
-          || !('reservedGiB' in value) || typeof value.reservedGiB !== 'number' || !Number.isFinite(value.reservedGiB) || value.reservedGiB < 0 || value.reservedGiB > 65536) {
+        if (admission._tag !== 'Awaiting' || !('reason' in value) || ![
+          'Memory',
+          'MemoryPressure',
+          'Slots',
+          'MaintenanceReserve',
+        ].includes(String(value.reason))
+        || !('memoryGiB' in value) || typeof value.memoryGiB !== 'number' || !Number.isFinite(value.memoryGiB) || value.memoryGiB < 0 || value.memoryGiB > 65536
+        || !('reservedGiB' in value) || typeof value.reservedGiB !== 'number' || !Number.isFinite(value.reservedGiB) || value.reservedGiB < 0 || value.reservedGiB > 65536) {
           throw new Error('The maintenance admission response is invalid.')
         }
         admission = { _tag: 'AtCapacity' }
@@ -145,7 +166,12 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       if (callback !== null) {
         const answer = await proofAnswer(authority, callback.action, callback.input)
           .then(result => ({ id: callback.id, result }))
-          .catch((error: unknown) => ({ id: callback.id, error: error instanceof Error ? error.message.slice(0, 500) : 'The Review proof callback failed.' }))
+          .catch((error: unknown) => ({
+            id: callback.id,
+            error: error instanceof Error
+              ? error.message.slice(0, 500)
+              : 'The Review proof callback failed.',
+          }))
         worker.stdin.write(`${JSON.stringify(answer)}\n`)
       }
       else {
@@ -191,14 +217,25 @@ export function createMaintenanceScopeProvider(options: MaintenanceScopeOptions 
       const { signal, ...serialized } = request
       const policy = request.toolPolicy
       const authority = policy?._tag === 'Review' && request.taskId !== undefined
-        ? options.reviewProofAuthority?.({ taskId: request.taskId, headSha: policy.headSha, workerId: policy.workerId, fence: policy.fence })
+        ? options.reviewProofAuthority?.({
+            taskId: request.taskId,
+            headSha: policy.headSha,
+            workerId: policy.workerId,
+            fence: policy.fence,
+          })
         : undefined
       try {
         for await (const value of execute(options, request.taskId ?? request.workspace, { _tag: 'Turn', name: options.name, request: serialized }, signal, authority))
           yield* parseDesktopEvents([value])
       }
       catch (error) {
-        yield { _tag: 'Failed', reason: error instanceof Error ? error.message : String(error), cause: signal.aborted ? 'host-cancelled' : 'resource-limit' } satisfies AgentEvent
+        yield {
+          _tag: 'Failed',
+          reason: error instanceof Error
+            ? error.message
+            : String(error),
+          cause: signal.aborted ? 'host-cancelled' : 'resource-limit',
+        } satisfies AgentEvent
       }
     },
   }
@@ -216,7 +253,11 @@ export function createMaintenanceCheckCommand(options: MaintenanceScopeOptions):
         || result !== undefined) {
         throw new Error('The maintenance check result is invalid.')
       }
-      result = { exitCode: Number(value.exitCode), stdout: value.stdout, stderr: value.stderr }
+      result = {
+        exitCode: Number(value.exitCode),
+        stdout: value.stdout,
+        stderr: value.stderr,
+      }
     }
     if (result === undefined)
       throw new Error('The maintenance check returned no result.')

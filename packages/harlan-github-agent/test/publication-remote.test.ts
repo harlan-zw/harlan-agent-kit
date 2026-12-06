@@ -18,7 +18,15 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH,
@@ -31,7 +39,21 @@ function git(checkout: string, ...args: string[]): string {
 
 /** The change identity the controller signs: exact NUL records and full blob names. */
 function contentDigest(checkout: string, from: string, to: string): string {
-  const output = execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, 'diff', '--raw', '-z', '--no-abbrev', '--no-renames', from, to], {
+  const output = execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    'diff',
+    '--raw',
+    '-z',
+    '--no-abbrev',
+    '--no-renames',
+    from,
+    to,
+  ], {
     env: {
       PATH: process.env.PATH,
       GIT_CONFIG_GLOBAL: '/dev/null',
@@ -70,7 +92,12 @@ function fixture(changedPath = 'base.txt'): { bare: string, checkout: string, co
   const artifactRef = 'refs/harlan-github-agent/publications/task-1'
   const controller = join(root, 'repositories', 'harlan-zw__example.git')
   mkdirSync(join(root, 'repositories'))
-  execFileSync('git', ['clone', '--bare', checkout, controller])
+  execFileSync('git', [
+    'clone',
+    '--bare',
+    checkout,
+    controller,
+  ])
   git(controller, 'update-ref', artifactRef, commitSha)
   const patchDigest = contentDigest(controller, expectedHeadSha, commitSha)
   return {
@@ -125,30 +152,59 @@ describe('controller pull request Review handoff', () => {
       pullRequestBody: 'Corrects a defect.',
     }
     return taskKind === 'issue_work'
-      ? { ...common, _tag: 'OpenPullRequest', taskKind, issueNumber: 12, diagram: null }
-      : { ...common, _tag: 'OpenPullRequest', taskKind, pullRequestNumber: 24 }
+      ? {
+          ...common,
+          _tag: 'OpenPullRequest',
+          taskKind,
+          issueNumber: 12,
+          diagram: null,
+        }
+      : {
+          ...common,
+          _tag: 'OpenPullRequest',
+          taskKind,
+          pullRequestNumber: 24,
+        }
   }
 
   function publisher(requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][]) {
     return createGitPublicationRemote({
       root: '/unused',
-      tokens: { getToken: async () => { throw new Error('Finalization cannot push a branch.') }, invalidate: () => undefined },
+      tokens: {
+        getToken: async () => { throw new Error('Finalization cannot push a branch.') },
+        invalidate: () => undefined,
+      },
       github: {
         getPullRequest: async () => { throw new Error('Finalization uses the publication adapter.') },
         hasOpenPullRequestForBranch: async () => { throw new Error('The branch is already published.') },
         isBranchProtected: async () => { throw new Error('Authority is checked before finalization.') },
       },
-      pullRequests: { ensurePullRequest: async (input) => {
-        requests.push(input)
-        return ok({ number: 31, url: 'https://github.com/harlan-zw/example/pull/31', diagram: { _tag: 'None' } })
-      } },
+      pullRequests: {
+        ensurePullRequest: async (input) => {
+          requests.push(input)
+          return ok({
+            number: 31,
+            url: 'https://github.com/harlan-zw/example/pull/31',
+            diagram: { _tag: 'None' },
+          })
+        },
+      },
     })
   }
 
   it.each([
-    ['issue_work', ['harlan-agent-review']],
-    ['baseline_repair', ['harlan-agent-review', 'harlan-agent-baseline-repair']],
-    ['review_fix', ['harlan-agent-review']],
+    [
+      'issue_work',
+      ['harlan-agent-review'],
+    ],
+    [
+      'baseline_repair',
+      ['harlan-agent-review', 'harlan-agent-baseline-repair'],
+    ],
+    [
+      'review_fix',
+      ['harlan-agent-review'],
+    ],
   ] as const)('requests Review for a controller-published %s pull request', async (taskKind, labels) => {
     const requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][] = []
     const publication = command(taskKind)
@@ -156,22 +212,35 @@ describe('controller pull request Review handoff', () => {
     const result = await publisher(requests).finalize(publication, new AbortController().signal)
 
     expect(result).toEqual(ok({ evidence: 'Opened pull request #31: https://github.com/harlan-zw/example/pull/31.', pullRequestNumber: 31 }))
-    expect(requests.map(input => ({ head: input.expectedHeadSha, labels: input.labels?.map(label => label.name) })))
-      .toEqual([{ head: publication.commitSha, labels }])
+    expect(requests.map(input => ({
+      head: input.expectedHeadSha,
+      labels: input.labels?.map(label => label.name),
+    })))
+      .toEqual([
+        { head: publication.commitSha, labels },
+      ])
   })
 
   it('respects disabled repository Review while retaining the Baseline repair label', async () => {
     const requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][] = []
     const publication = command('baseline_repair')
 
-    await publisher(requests).finalize({ ...publication, repositoryMapping: { ...publication.repositoryMapping, pullRequestReview: false } }, new AbortController().signal)
+    await publisher(requests).finalize({
+      ...publication,
+      repositoryMapping: { ...publication.repositoryMapping, pullRequestReview: false },
+    }, new AbortController().signal)
 
     expect(requests.flatMap(input => input.labels?.map(label => label.name) ?? [])).toEqual(['harlan-agent-baseline-repair'])
   })
 
   it.each(['review_fix', 'resolve_conflict'] as const)('does not grant a new Review when %s updates an existing pull request', async (taskKind) => {
     const requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][] = []
-    const publication = { ...command('review_fix'), _tag: 'UpdatePullRequest' as const, taskKind, pullRequestNumber: 24 }
+    const publication = {
+      ...command('review_fix'),
+      _tag: 'UpdatePullRequest' as const,
+      taskKind,
+      pullRequestNumber: 24,
+    }
 
     expect(await publisher(requests).finalize(publication, new AbortController().signal)).toEqual(ok({ evidence: `Published ${publication.commitSha}.` }))
     expect(requests).toEqual([])
@@ -179,7 +248,10 @@ describe('controller pull request Review handoff', () => {
 })
 
 describe('dependency update Auto merge label on publication', () => {
-  const manifest = (h3: string) => `${JSON.stringify({ name: 'example', dependencies: { h3 } }, null, 2)}\n`
+  const manifest = (h3: string) => `${JSON.stringify({
+    name: 'example',
+    dependencies: { h3 },
+  }, null, 2)}\n`
   // The padding takes a real lockfile past execFile's 1 MiB output limit.
   const lockfile = (h3: string) => `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      h3:\n        specifier: ^${h3}\n        version: ${h3}\n# ${'x'.repeat(1_200_000)}\n`
 
@@ -204,14 +276,22 @@ describe('dependency update Auto merge label on publication', () => {
     git(checkout, 'commit', '-m', 'chore(deps): update dependencies')
     const commitSha = git(checkout, 'rev-parse', 'HEAD')
     mkdirSync(join(root, 'repositories'))
-    execFileSync('git', ['clone', '--quiet', '--bare', checkout, join(root, 'repositories', 'harlan-zw__example.git')])
+    execFileSync('git', [
+      'clone',
+      '--quiet',
+      '--bare',
+      checkout,
+      join(root, 'repositories', 'harlan-zw__example.git'),
+    ])
     return {
       root,
       command: {
         _tag: 'OpenPullRequest',
         taskKind: 'issue_work',
         issueNumber: 12,
-        ...(combinedIssueNumbers.length === 0 ? {} : { combinedIssueNumbers }),
+        ...(combinedIssueNumbers.length === 0
+          ? {}
+          : { combinedIssueNumbers }),
         diagram: null,
         id: 'publication-1',
         taskId: 'task-1',
@@ -236,31 +316,97 @@ describe('dependency update Auto merge label on publication', () => {
   }
 
   it.each([
-    ['a clean update', ['dependency-updates'], { 'package.json': manifest('^2.3.0'), 'pnpm-lock.yaml': lockfile('2.3.0') }, true, ' Auto merge label added. Every changed file is a package manifest or lockfile, and every version stays inside its major.'],
-    ['a migration', ['dependency-updates'], { 'package.json': manifest('^2.3.0'), 'src/module.ts': 'export {}\n' }, false, ' Auto merge label not added. src/module.ts is not a package manifest or lockfile.'],
-    ['a major update', ['dependency-updates'], { 'package.json': manifest('^3.0.0') }, false, ' Auto merge label not added. package.json: h3 moves from ^2.1.0 to ^3.0.0, a new major version.'],
-    ['a lockfile major', ['dependency-updates'], { 'pnpm-lock.yaml': lockfile('3.0.0') }, false, ' Auto merge label not added. pnpm-lock.yaml importer .: h3 moves from 2.1.0 to 3.0.0, a new major version.'],
-    ['another Routine', ['seo-review'], { 'package.json': manifest('^2.3.0') }, false, ''],
-    ['a Batch with another Routine\'s issue', ['dependency-updates', 'seo-review'], { 'package.json': manifest('^2.3.0') }, false, ' Auto merge label not added. The pull request closes an issue the dependency-updates Routine did not file.'],
+    [
+      'a clean update',
+      ['dependency-updates'],
+      {
+        'package.json': manifest('^2.3.0'),
+        'pnpm-lock.yaml': lockfile('2.3.0'),
+      },
+      true,
+      ' Auto merge label added. Every changed file is a package manifest or lockfile, and every version stays inside its major.',
+    ],
+    [
+      'a migration',
+      ['dependency-updates'],
+      {
+        'package.json': manifest('^2.3.0'),
+        'src/module.ts': 'export {}\n',
+      },
+      false,
+      ' Auto merge label not added. src/module.ts is not a package manifest or lockfile.',
+    ],
+    [
+      'a major update',
+      ['dependency-updates'],
+      {
+        'package.json': manifest('^3.0.0'),
+      },
+      false,
+      ' Auto merge label not added. package.json: h3 moves from ^2.1.0 to ^3.0.0, a new major version.',
+    ],
+    [
+      'a lockfile major',
+      ['dependency-updates'],
+      {
+        'pnpm-lock.yaml': lockfile('3.0.0'),
+      },
+      false,
+      ' Auto merge label not added. pnpm-lock.yaml importer .: h3 moves from 2.1.0 to 3.0.0, a new major version.',
+    ],
+    [
+      'another Routine',
+      ['seo-review'],
+      {
+        'package.json': manifest('^2.3.0'),
+      },
+      false,
+      '',
+    ],
+    [
+      'a Batch with another Routine\'s issue',
+      ['dependency-updates', 'seo-review'],
+      {
+        'package.json': manifest('^2.3.0'),
+      },
+      false,
+      ' Auto merge label not added. The pull request closes an issue the dependency-updates Routine did not file.',
+    ],
   ] as const)('decides the label for %s from the published commit', async (_case, routines, files, labelled, evidence) => {
     // Issue 12 is the primary issue. A Batch adds issues 13 onward.
     const { root, command } = published(files, routines.slice(1).map((_, index) => 13 + index))
     const requests: Parameters<GitHubPullRequestPublisher['ensurePullRequest']>[0][] = []
     const remote = createGitPublicationRemote({
       root,
-      tokens: { getToken: async () => { throw new Error('Finalization cannot push a branch.') }, invalidate: () => undefined },
+      tokens: {
+        getToken: async () => { throw new Error('Finalization cannot push a branch.') },
+        invalidate: () => undefined,
+      },
       github: {
         getPullRequest: async () => { throw new Error('Finalization uses the publication adapter.') },
         hasOpenPullRequestForBranch: async () => { throw new Error('The branch is already published.') },
         isBranchProtected: async () => { throw new Error('Authority is checked before finalization.') },
       },
-      pullRequests: { ensurePullRequest: async (input) => {
-        requests.push(input)
-        return ok({ number: 31, url: 'https://github.com/harlan-zw/example/pull/31', diagram: { _tag: 'None' } })
-      } },
+      pullRequests: {
+        ensurePullRequest: async (input) => {
+          requests.push(input)
+          return ok({
+            number: 31,
+            url: 'https://github.com/harlan-zw/example/pull/31',
+            diagram: { _tag: 'None' },
+          })
+        },
+      },
       routineIssueSource: (_repository, issueNumber) => {
         const routineName = routines[issueNumber - 12]
-        return routineName === undefined ? null : { routineName, target: 'package.json', fingerprint: `${routineName}:${issueNumber}`, claim: 'Update dependencies.' }
+        return routineName === undefined
+          ? null
+          : {
+              routineName,
+              target: 'package.json',
+              fingerprint: `${routineName}:${issueNumber}`,
+              claim: 'Update dependencies.',
+            }
       },
     })
 
@@ -268,7 +414,9 @@ describe('dependency update Auto merge label on publication', () => {
 
     expect(result).toEqual(ok({ evidence: `Opened pull request #31: https://github.com/harlan-zw/example/pull/31.${evidence}`, pullRequestNumber: 31 }))
     expect(requests.flatMap(input => input.labels?.map(label => label.name) ?? []))
-      .toEqual(labelled ? ['harlan-agent-review', 'harlan-agent-auto-merge'] : ['harlan-agent-review'])
+      .toEqual(labelled
+        ? ['harlan-agent-review', 'harlan-agent-auto-merge']
+        : ['harlan-agent-review'])
   })
 })
 
@@ -283,45 +431,73 @@ describe('git publication remote', () => {
     const commitSha = git(checkout, 'rev-parse', 'HEAD')
     git(controller, 'fetch', checkout, 'HEAD')
     git(controller, 'update-ref', command.artifactRef, commitSha)
-    const repair = { ...command, taskKind: 'review_fix' as const, selectedFinding: true as const, commitSha, patchDigest: contentDigest(controller, command.expectedHeadSha, commitSha) }
+    const repair = {
+      ...command,
+      taskKind: 'review_fix' as const,
+      selectedFinding: true as const,
+      commitSha,
+      patchDigest: contentDigest(controller, command.expectedHeadSha, commitSha),
+    }
     let baseRef = 'main'
     let resolved = false
     let authorized = false
     let claimed = false
-    const remote = createGitPublicationRemote({ root, remoteUrl: () => bare, github: {
-      getPullRequest: async () => ok(pullRequestItem({ headSha: repair.expectedHeadSha, headRef: repair.headRef, baseRef, mergeState: 'clean' })),
-      isBranchProtected: async () => ok(false),
-      hasOpenPullRequestForBranch: async () => ok(false),
-    }, tokens: { getToken: async () => {
-      if (mode === 'resolved' && authorized)
-        resolved = true
-      return ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })
-    }, invalidate: () => undefined } })
-    const scheduler = createPublicationScheduler({ intervalMilliseconds: 60_000, leaseMilliseconds: 60_000, now: () => new Date('2026-08-13T00:00:00.000Z'), onError: (error) => {
-      throw error
-    }, workerId: 'publisher', store: {
-      claimNextPublication: () => {
-        if (claimed)
-          return null
-        claimed = true
-        return repair
+    const remote = createGitPublicationRemote({
+      root,
+      remoteUrl: () => bare,
+      github: {
+        getPullRequest: async () => ok(pullRequestItem({
+          headSha: repair.expectedHeadSha,
+          headRef: repair.headRef,
+          baseRef,
+          mergeState: 'clean',
+        })),
+        isBranchProtected: async () => ok(false),
+        hasOpenPullRequestForBranch: async () => ok(false),
       },
-      authorizePublication: () => {
-        authorized = true
-        return !resolved
+      tokens: {
+        getToken: async () => {
+          if (mode === 'resolved' && authorized)
+            resolved = true
+          return ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })
+        },
+        invalidate: () => undefined,
       },
-      heartbeatPublication: () => !resolved,
-      completePublication: () => true,
-      deferPublication: () => true,
-      failPublication: () => 'Rejected',
-      supersedePublication: () => true,
-    }, beforeAuthorize: async () => {
-      if (mode === 'retarget')
-        baseRef = 'next'
-      if (mode === 'author')
-        repair.repositoryMapping = { ...repair.repositoryMapping, writablePullRequestAuthors: [] }
-      return ok(undefined)
-    }, publisher: remote })
+    })
+    const scheduler = createPublicationScheduler({
+      intervalMilliseconds: 60_000,
+      leaseMilliseconds: 60_000,
+      now: () => new Date('2026-08-13T00:00:00.000Z'),
+      onError: (error) => {
+        throw error
+      },
+      workerId: 'publisher',
+      store: {
+        claimNextPublication: () => {
+          if (claimed)
+            return null
+          claimed = true
+          return repair
+        },
+        authorizePublication: () => {
+          authorized = true
+          return !resolved
+        },
+        heartbeatPublication: () => !resolved,
+        completePublication: () => true,
+        deferPublication: () => true,
+        failPublication: () => 'Rejected',
+        supersedePublication: () => true,
+      },
+      beforeAuthorize: async () => {
+        if (mode === 'retarget')
+          baseRef = 'next'
+        if (mode === 'author')
+          repair.repositoryMapping = { ...repair.repositoryMapping, writablePullRequestAuthors: [] }
+        return ok(undefined)
+      },
+      publisher: remote,
+    })
     await scheduler.runNow()
     await scheduler.stop()
     expect(git(bare, 'rev-parse', `refs/heads/${command.headRef}`)).toBe(command.expectedHeadSha)
@@ -340,24 +516,53 @@ describe('git publication remote', () => {
     const commitSha = git(checkout, 'rev-parse', 'HEAD')
     git(controller, 'fetch', checkout, 'HEAD')
     git(controller, 'update-ref', command.artifactRef, commitSha)
-    const repair = { ...command, taskKind: 'review_fix' as const, expectedHeadSha, commitSha, patchDigest: contentDigest(controller, expectedHeadSha, commitSha) }
-    const remote = createGitPublicationRemote({ root, remoteUrl: () => bare, github: {
-      getPullRequest: async () => ok(pullRequestItem({ headSha: expectedHeadSha, headRef: repair.headRef, mergeState: 'clean' })),
-      isBranchProtected: async () => ok(false),
-      hasOpenPullRequestForBranch: async () => ok(false),
-    }, tokens: { getToken: async () => {
-      // Credentials are acquired after artifact validation, before Git sends the update.
-      git(bare, 'update-ref', `refs/heads/${repair.headRef}`, command.expectedHeadSha)
-      return ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })
-    }, invalidate: () => undefined } })
+    const repair = {
+      ...command,
+      taskKind: 'review_fix' as const,
+      expectedHeadSha,
+      commitSha,
+      patchDigest: contentDigest(controller, expectedHeadSha, commitSha),
+    }
+    const remote = createGitPublicationRemote({
+      root,
+      remoteUrl: () => bare,
+      github: {
+        getPullRequest: async () => ok(pullRequestItem({ headSha: expectedHeadSha, headRef: repair.headRef, mergeState: 'clean' })),
+        isBranchProtected: async () => ok(false),
+        hasOpenPullRequestForBranch: async () => ok(false),
+      },
+      tokens: {
+        getToken: async () => {
+          // Credentials are acquired after artifact validation, before Git sends the update.
+          git(bare, 'update-ref', `refs/heads/${repair.headRef}`, command.expectedHeadSha)
+          return ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })
+        },
+        invalidate: () => undefined,
+      },
+    })
     expect((await remote.push(repair, new AbortController().signal))._tag).toBe('Err')
     expect(git(bare, 'rev-parse', `refs/heads/${command.headRef}`)).toBe(command.expectedHeadSha)
   })
 
   it.each([
-    ['fork workflow merge', 'contributor/example', '.github/workflows/ci.yml', 'maintainer'],
-    ['fork source merge', 'contributor/example', 'base.txt', 'app'],
-    ['owned workflow merge', 'harlan-zw/example', '.github/workflows/ci.yml', 'app'],
+    [
+      'fork workflow merge',
+      'contributor/example',
+      '.github/workflows/ci.yml',
+      'maintainer',
+    ],
+    [
+      'fork source merge',
+      'contributor/example',
+      'base.txt',
+      'app',
+    ],
+    [
+      'owned workflow merge',
+      'harlan-zw/example',
+      '.github/workflows/ci.yml',
+      'app',
+    ],
   ])('publishes a %s with the permitted account', async (_scenario, headRepository, changedPath, account) => {
     const { bare, command, root } = fixture(changedPath)
     const conflict = { ...command, headRepository }
@@ -413,8 +618,14 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.reject(new Error('No write credential is permitted.')), invalidate: () => undefined },
-      forkWorkflowTokens: { getToken: () => Promise.reject(new Error('No maintainer credential is permitted.')), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.reject(new Error('No write credential is permitted.')),
+        invalidate: () => undefined,
+      },
+      forkWorkflowTokens: {
+        getToken: () => Promise.reject(new Error('No maintainer credential is permitted.')),
+        invalidate: () => undefined,
+      },
     })
 
     expect(await remote.validateAuthority(conflict, new AbortController().signal))
@@ -472,7 +683,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     expect(await remote.validateAuthority(stacked, new AbortController().signal)).toEqual(ok(undefined))
@@ -498,7 +712,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     expect(await remote.validateAuthority(open, new AbortController().signal))
@@ -545,7 +762,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     expect(await remote.push(open, new AbortController().signal)).toEqual(ok(undefined))
@@ -581,11 +801,16 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     const authority = await remote.validateAuthority(repair, new AbortController().signal)
-    expect(authority._tag).toBe(baseRef === 'main' ? 'Ok' : 'Err')
+    expect(authority._tag).toBe(baseRef === 'main'
+      ? 'Ok'
+      : 'Err')
   })
 
   it('publishes an approved repair to a modifiable contributor branch', async () => {
@@ -616,7 +841,10 @@ describe('git publication remote', () => {
         return bare
       },
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const signal = new AbortController().signal
 
@@ -653,7 +881,10 @@ describe('git publication remote', () => {
         return bare
       },
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const signal = new AbortController().signal
 
@@ -693,7 +924,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
     const signal = new AbortController().signal
 
@@ -717,7 +951,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     const result = await remote.push(command, new AbortController().signal)
@@ -747,7 +984,10 @@ describe('git publication remote', () => {
       },
       remoteUrl: () => bare,
       root,
-      tokens: { getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve(ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' })),
+        invalidate: () => undefined,
+      },
     })
 
     expect(await remote.validateAuthority(command, new AbortController().signal)).toEqual({

@@ -29,11 +29,18 @@ export function createTimelineHistoryLoader(
     if (!force && (covers(loaded, window) || covers(requested, window)))
       return
     const current = ++revision
-    const bounds = { from: Math.floor(window.from - margin), to: Math.ceil(window.to + margin) }
+    const bounds = {
+      from: Math.floor(window.from - margin),
+      to: Math.ceil(window.to + margin),
+    }
     requested = bounds
     const chunks: TimelineWindow[] = []
-    for (let from = bounds.from; from < bounds.to; from += maximumWindow)
-      chunks.push({ from, to: Math.min(from + maximumWindow, bounds.to) })
+    for (let from = bounds.from; from < bounds.to; from += maximumWindow) {
+      chunks.push({
+        from,
+        to: Math.min(from + maximumWindow, bounds.to),
+      })
+    }
 
     await Promise.all(chunks.map(chunk => fetchHistory({
       from: new Date(chunk.from).toISOString(),
@@ -84,11 +91,23 @@ function mergeHistory(parts: TimelineHistory[]): TimelineHistory {
   }
   return {
     generatedAt: first.generatedAt,
-    deliveries: { ...first.deliveries, counts: Array.from({ length: counts.length }, (_, index) => counts[index] ?? 0) },
+    deliveries: {
+      ...first.deliveries,
+      counts: Array.from({ length: counts.length }, (_, index) => counts[index] ?? 0),
+    },
     // Reruns reuse the Task ID. Only merge rows for the same finished interval.
-    tasks: [...new Map(parts.flatMap(part => part.tasks).map(task => [JSON.stringify([task.id, task.startedAt, task.endedAt]), task])).values()],
-    routineRuns: [...new Map(parts.flatMap(part => part.routineRuns).map(run => [`${run.routineId}:${run.scheduledFor}`, run])).values()],
-    upcoming: [...new Map(parts.flatMap(part => part.upcoming).map(instant => [`${instant.routineId}:${instant.at}`, instant])).values()],
+    tasks: [
+      ...new Map(parts.flatMap(part => part.tasks).map(task => [
+        JSON.stringify([task.id, task.startedAt, task.endedAt]),
+        task,
+      ])).values(),
+    ],
+    routineRuns: [
+      ...new Map(parts.flatMap(part => part.routineRuns).map(run => [`${run.routineId}:${run.scheduledFor}`, run])).values(),
+    ],
+    upcoming: [
+      ...new Map(parts.flatMap(part => part.upcoming).map(instant => [`${instant.routineId}:${instant.at}`, instant])).values(),
+    ],
     itemEvents: parts.flatMap(part => part.itemEvents),
     pauses: parts.flatMap(part => part.pauses),
   }

@@ -11,7 +11,9 @@ function parseIsoTimestampMs(value: unknown): number | null {
   if (typeof value !== 'string' || !ISO_TIMESTAMP_PATTERN.test(value))
     return null
   const parsed = Date.parse(value)
-  return Number.isFinite(parsed) ? parsed : null
+  return Number.isFinite(parsed)
+    ? parsed
+    : null
 }
 
 export type CompletionState
@@ -59,11 +61,25 @@ interface CompletionCandidateRow {
 }
 
 function completionState(row: CompletionRow): CompletionState {
-  const result = row.result === null ? null : JSON.parse(row.result) as CompletionResult
-  if (row.state === 'Queued')
-    return { _tag: 'Queued', reason: result?._tag === 'Pending' ? result.reason : null }
-  if (row.state === 'Running' && row.worker_id !== null && row.lease_until !== null)
-    return { _tag: 'Running', workerId: row.worker_id, fence: row.fence, leaseExpiresAt: row.lease_until }
+  const result = row.result === null
+    ? null
+    : JSON.parse(row.result) as CompletionResult
+  if (row.state === 'Queued') {
+    return {
+      _tag: 'Queued',
+      reason: result?._tag === 'Pending'
+        ? result.reason
+        : null,
+    }
+  }
+  if (row.state === 'Running' && row.worker_id !== null && row.lease_until !== null) {
+    return {
+      _tag: 'Running',
+      workerId: row.worker_id,
+      fence: row.fence,
+      leaseExpiresAt: row.lease_until,
+    }
+  }
   if (row.state === 'Completed' && result?._tag === 'Completed')
     return result
   if (row.state === 'ActionRequired' && result?._tag === 'ActionRequired')
@@ -238,7 +254,13 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
     listCompletionTasks(repository?: string): CompletionTask[] {
       const rows = database.prepare(`SELECT * FROM take_ownership_tasks WHERE (? IS NULL OR repository=?) ORDER BY updated_at DESC, id LIMIT 100`)
         .all(repository ?? null, repository ?? null) as unknown as CompletionRow[]
-      return rows.map(row => ({ id: row.id, repository: row.repository, target: JSON.parse(row.target) as CompletionTarget, state: completionState(row), updatedAt: row.updated_at }))
+      return rows.map(row => ({
+        id: row.id,
+        repository: row.repository,
+        target: JSON.parse(row.target) as CompletionTarget,
+        state: completionState(row),
+        updatedAt: row.updated_at,
+      }))
     },
     claimCompletionTask(repository: string, workerId: string, at: string): ClaimedCompletionTask | null {
       const row = database.prepare(`UPDATE take_ownership_tasks SET state='Running', worker_id=?, fence=fence+1,
@@ -249,7 +271,20 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
         ) RETURNING *`).get(workerId, new Date(Date.parse(at) + 90_000).toISOString(), at, repository, at, at) as unknown as CompletionRow | undefined
       return row === undefined
         ? null
-        : { id: row.id, repository: row.repository, target: JSON.parse(row.target) as CompletionTarget, policy: row.policy, state: { _tag: 'Running', workerId, fence: row.fence, leaseExpiresAt: row.lease_until! }, deadline: row.deadline, updatedAt: at }
+        : {
+            id: row.id,
+            repository: row.repository,
+            target: JSON.parse(row.target) as CompletionTarget,
+            policy: row.policy,
+            state: {
+              _tag: 'Running',
+              workerId,
+              fence: row.fence,
+              leaseExpiresAt: row.lease_until!,
+            },
+            deadline: row.deadline,
+            updatedAt: at,
+          }
     },
     settleCompletionTask(task: ClaimedCompletionTask, result: CompletionResult, at: string): boolean {
       const settled: CompletionResult = result._tag === 'Pending' && at >= task.deadline
@@ -257,7 +292,9 @@ export function createTakeOwnershipStore(database: DatabaseSync) {
         : result
       return database.prepare(`UPDATE take_ownership_tasks SET state=?, result=?, worker_id=NULL, lease_until=NULL,
           next_attempt=?, updated_at=? WHERE id=? AND worker_id=? AND fence=? AND state='Running'
-          AND lease_until>? AND ${authority}`).run(settled._tag === 'Pending' ? 'Queued' : settled._tag, JSON.stringify(settled), new Date(Date.parse(at) + 60_000).toISOString(), at, task.id, task.state.workerId, task.state.fence, at).changes === 1
+          AND lease_until>? AND ${authority}`).run(settled._tag === 'Pending'
+        ? 'Queued'
+        : settled._tag, JSON.stringify(settled), new Date(Date.parse(at) + 60_000).toISOString(), at, task.id, task.state.workerId, task.state.fence, at).changes === 1
     },
   }
 }

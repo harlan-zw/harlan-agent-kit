@@ -54,7 +54,10 @@ export const useBrowserAuth = createSharedComposable(() => {
       await until(pending).toBeNull()
       await perform('check', async () => {
         if (token) {
-          await authFetch(`${endpoint}bootstrap`, { method: 'POST', body: { token } }).catch(() => {
+          await authFetch(`${endpoint}bootstrap`, {
+            method: 'POST',
+            body: { token },
+          }).catch(() => {
             error.value = 'The pairing link is invalid. Open a new pairing link.'
           })
         }
@@ -66,7 +69,10 @@ export const useBrowserAuth = createSharedComposable(() => {
     if (import.meta.client)
       void discovery.observe()
   }
-  watch([() => route.hash, () => router.currentRoute.value.hash], observePairing, { flush: 'post' })
+  watch([
+    () => route.hash,
+    () => router.currentRoute.value.hash,
+  ], observePairing, { flush: 'post' })
   useEventListener('hashchange', observePairing)
   onScopeDispose(() => discovery.dispose())
   function initialize() {
@@ -78,7 +84,11 @@ export const useBrowserAuth = createSharedComposable(() => {
         prepare: signal => authFetch<Parameters<typeof startAuthentication>[0]['optionsJSON']>(`${endpoint}authentication/options`, { method: 'POST', body: {}, signal }),
         browser: optionsJSON => startAuthentication({ optionsJSON }),
         verify: async (response, signal) => {
-          await authFetch(`${endpoint}authentication/verify`, { method: 'POST', body: { response }, signal })
+          await authFetch(`${endpoint}authentication/verify`, {
+            method: 'POST',
+            body: { response },
+            signal,
+          })
           return authFetch<Session>(`${endpoint}session`, { signal })
         },
       })
@@ -99,10 +109,16 @@ export const useBrowserAuth = createSharedComposable(() => {
         prepare: signal => authFetch<Parameters<typeof startRegistration>[0]['optionsJSON']>(`${endpoint}registration/options`, { method: 'POST', body: {}, signal }),
         browser: optionsJSON => startRegistration({ optionsJSON }),
         verify: async (response, signal) => {
-          await authFetch(`${endpoint}registration/verify`, { method: 'POST', body: { response, label: label.trim() || 'Passkey' }, signal })
+          await authFetch(`${endpoint}registration/verify`, {
+            method: 'POST',
+            body: { response, label: label.trim() || 'Passkey' },
+            signal,
+          })
           // An enrolment becomes a signed-in session here. Only the Passkeys dialog lists credentials.
           const session = await authFetch<Session>(`${endpoint}session`, { signal })
-          const credentials = managing.value && session.authenticated ? await authFetch<Credential[]>(`${endpoint}credentials`, { signal }) : []
+          const credentials = managing.value && session.authenticated
+            ? await authFetch<Credential[]>(`${endpoint}credentials`, { signal })
+            : []
           return { credentials, session }
         },
       })
@@ -114,7 +130,10 @@ export const useBrowserAuth = createSharedComposable(() => {
   }
   async function remove(id: string) {
     await perform('remove', async () => {
-      await authFetch(`${endpoint}credentials/remove`, { method: 'POST', body: { id } })
+      await authFetch(`${endpoint}credentials/remove`, {
+        method: 'POST',
+        body: { id },
+      })
       await refresh()
       if (session.value?.authenticated) {
         await list()
@@ -139,7 +158,11 @@ export const useBrowserAuth = createSharedComposable(() => {
     browser: (options: Options) => Promise<Credential>
     verify: (credential: Credential, signal: AbortSignal) => Promise<Value>
   }) {
-    const operation = runPasskeyOperation({ ...dependencies, abortBrowser: () => WebAuthnAbortService.cancelCeremony(), phase: phase => passkeyPhase.value = phase })
+    const operation = runPasskeyOperation({
+      ...dependencies,
+      abortBrowser: () => WebAuthnAbortService.cancelCeremony(),
+      phase: phase => passkeyPhase.value = phase,
+    })
     cancelPasskey = operation.cancel
     const result = await operation.result
     cancelPasskey = () => {}
@@ -147,8 +170,11 @@ export const useBrowserAuth = createSharedComposable(() => {
       throw result.cause
     if (result._tag === 'Cancelled')
       error.value = 'Passkey request was cancelled. Retry.'
-    if (result._tag === 'TimedOut')
-      error.value = result.phase === 'WaitingForBrowser' ? 'The browser Passkey prompt did not finish. Retry or check your password manager.' : 'The Passkey request timed out. Retry.'
+    if (result._tag === 'TimedOut') {
+      error.value = result.phase === 'WaitingForBrowser'
+        ? 'The browser Passkey prompt did not finish. Retry or check your password manager.'
+        : 'The Passkey request timed out. Retry.'
+    }
     return result
   }
   watch(managing, (open) => {
@@ -156,5 +182,19 @@ export const useBrowserAuth = createSharedComposable(() => {
       cancelPasskey()
   })
   onScopeDispose(() => cancelPasskey())
-  return { session, pending, error, credentials, managing, passkeyPhase, cancelPasskey: () => cancelPasskey(), initialize, passkeyLogin, manage, add, remove, logout }
+  return {
+    session,
+    pending,
+    error,
+    credentials,
+    managing,
+    passkeyPhase,
+    cancelPasskey: () => cancelPasskey(),
+    initialize,
+    passkeyLogin,
+    manage,
+    add,
+    remove,
+    logout,
+  }
 })

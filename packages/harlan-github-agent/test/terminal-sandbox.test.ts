@@ -18,10 +18,18 @@ it.skipIf(!codexAvailable).each(['project.with.dots', 'project. "review" \\ path
   const home = join(root, 'codex')
   const unrelated = join(root, 'unrelated.project')
   const userConfig = `[projects.${JSON.stringify(unrelated)}]\ntrust_level = "untrusted"\n`
-  await Promise.all([mkdir(join(cwd, '.codex'), { recursive: true }), mkdir(home)])
+  await Promise.all([
+    mkdir(join(cwd, '.codex'), { recursive: true }),
+    mkdir(home),
+  ])
   await writeFile(join(home, 'config.toml'), userConfig)
   await writeFile(join(cwd, '.codex/config.toml'), 'model = "fixture-project-model"\n')
-  const child = spawn('codex', withCodexProjectTrust(['app-server', '--listen', 'stdio://', '--'], cwd), {
+  const child = spawn('codex', withCodexProjectTrust([
+    'app-server',
+    '--listen',
+    'stdio://',
+    '--',
+  ], cwd), {
     cwd,
     env: { ...process.env, CODEX_HOME: home },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -45,7 +53,11 @@ it.skipIf(!codexAvailable).each(['project.with.dots', 'project. "review" \\ path
         const message = JSON.parse(line)
         if (message.id === 1) {
           child.stdin.write(`${JSON.stringify({ method: 'notifications/initialized' })}\n`)
-          child.stdin.write(`${JSON.stringify({ id: 2, method: 'config/read', params: { cwd, includeLayers: true } })}\n`)
+          child.stdin.write(`${JSON.stringify({
+            id: 2,
+            method: 'config/read',
+            params: { cwd, includeLayers: true },
+          })}\n`)
         }
         if (message.id === 2) {
           clearTimeout(timer)
@@ -54,9 +66,18 @@ it.skipIf(!codexAvailable).each(['project.with.dots', 'project. "review" \\ path
           else resolve(message.result)
         }
       })
-      child.stdin.write(`${JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'terminal-trust-test', version: '1.0.0' } } })}\n`)
+      child.stdin.write(`${JSON.stringify({
+        id: 1,
+        method: 'initialize',
+        params: {
+          clientInfo: { name: 'terminal-trust-test', version: '1.0.0' },
+        },
+      })}\n`)
     })
-    expect(result.config.projects).toEqual({ [cwd]: { trust_level: 'trusted' }, [unrelated]: { trust_level: 'untrusted' } })
+    expect(result.config.projects).toEqual({
+      [cwd]: { trust_level: 'trusted' },
+      [unrelated]: { trust_level: 'untrusted' },
+    })
     expect(result.config.model).toBe('fixture-project-model')
     expect(await readFile(join(home, 'config.toml'), 'utf8')).toBe(userConfig)
   }
@@ -74,17 +95,56 @@ it('installs and runs a provider update inside isolated package manager state', 
   const project = join(root, 'project')
   const fixture = join(project, 'provider')
   try {
-    await Promise.all([mkdir(join(home, '.local/bin'), { recursive: true }), mkdir(fixture, { recursive: true })])
+    await Promise.all([
+      mkdir(join(home, '.local/bin'), { recursive: true }),
+      mkdir(fixture, { recursive: true }),
+    ])
     const host = join(home, '.local/bin/codex')
     await writeFile(host, '#!/bin/sh\necho host-provider\n', { mode: 0o755 })
-    await writeFile(join(fixture, 'package.json'), JSON.stringify({ name: 'terminal-provider-update-fixture', version: '1.0.0', bin: { codex: 'cli.js' } }))
+    await writeFile(join(fixture, 'package.json'), JSON.stringify({
+      name: 'terminal-provider-update-fixture',
+      version: '1.0.0',
+      bin: { codex: 'cli.js' },
+    }))
     await writeFile(join(fixture, 'cli.js'), '#!/usr/bin/env node\nconsole.log("updated-provider")\n', { mode: 0o755 })
-    const environment = { ...process.env, HOME: home, npm_config_manage_package_manager_versions: 'false', npm_config_store_dir: join(home, '.cache/harlan-terminal/pnpm/store') }
-    const original = await prepareTerminalSandbox({ cwd: project, executable: host, provider: 'codex', argv: [], environment, home })
+    const environment = {
+      ...process.env,
+      HOME: home,
+      npm_config_manage_package_manager_versions: 'false',
+      npm_config_store_dir: join(home, '.cache/harlan-terminal/pnpm/store'),
+    }
+    const original = await prepareTerminalSandbox({
+      cwd: project,
+      executable: host,
+      provider: 'codex',
+      argv: [],
+      environment,
+      home,
+    })
     expect((await execute(original.executable, original.argv, { env: original.environment })).stdout.trim()).toBe('host-provider')
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: '/usr/bin/env', argv: ['pnpm', 'add', '-g', fixture, '--offline', '--ignore-scripts'], environment, home })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: '/usr/bin/env',
+      argv: [
+        'pnpm',
+        'add',
+        '-g',
+        fixture,
+        '--offline',
+        '--ignore-scripts',
+      ],
+      environment,
+      home,
+    })
     await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })
-    const updated = await prepareTerminalSandbox({ cwd: project, executable: host, provider: 'codex', argv: [], environment, home })
+    const updated = await prepareTerminalSandbox({
+      cwd: project,
+      executable: host,
+      provider: 'codex',
+      argv: [],
+      environment,
+      home,
+    })
     const result = await execute(updated.executable, updated.argv, { env: updated.environment })
     expect(result.stdout.trim()).toBe('updated-provider')
     expect((await execute(host)).stdout.trim()).toBe('host-provider')
@@ -101,16 +161,42 @@ it('runs the deployed claim tool while keeping its private Service parent hidden
   const privateService = join(home, '.local/share/harlan-github-agent')
   const claimScript = join(privateService, 'service/harlan-agent-kit/scripts/worktree-claim.sh')
   try {
-    await Promise.all([mkdir(project), mkdir(join(home, '.local/state'), { recursive: true }), mkdir(join(home, '.cache'), { recursive: true }), mkdir(join(privateService, 'service/harlan-agent-kit/scripts'), { recursive: true })])
+    await Promise.all([
+      mkdir(project),
+      mkdir(join(home, '.local/state'), { recursive: true }),
+      mkdir(join(home, '.cache'), { recursive: true }),
+      mkdir(join(privateService, 'service/harlan-agent-kit/scripts'), { recursive: true }),
+    ])
     await writeFile(claimScript, await readFile(fileURLToPath(new URL('../../../harlan-agent-kit/scripts/worktree-claim.sh', import.meta.url))))
     await writeFile(join(privateService, 'private-cookie'), 'fake-private-cookie')
     await execute('git', ['init', project])
     const prepare = await createTerminalPreparationRunner(project, claimScript, [], home)
-    const acquired = await prepare('bash', [claimScript, 'acquire', '--path', project, '--session', 'terminal-fixture', '--durable'])
+    const acquired = await prepare('bash', [
+      claimScript,
+      'acquire',
+      '--path',
+      project,
+      '--session',
+      'terminal-fixture',
+      '--durable',
+    ])
     expect(JSON.parse(acquired.stdout)).toMatchObject({ claimed: true, durable: true, session: 'terminal-fixture' })
-    const probe = await prepare('bash', ['-c', 'test ! -e "$1/private-cookie" && test ! -e "$2"', 'probe', privateService, claimScript])
+    const probe = await prepare('bash', [
+      '-c',
+      'test ! -e "$1/private-cookie" && test ! -e "$2"',
+      'probe',
+      privateService,
+      claimScript,
+    ])
     expect(probe.stderr).toBe('')
-    const released = await prepare('bash', [claimScript, 'release', '--path', project, '--session', 'terminal-fixture'])
+    const released = await prepare('bash', [
+      claimScript,
+      'release',
+      '--path',
+      project,
+      '--session',
+      'terminal-fixture',
+    ])
     expect(JSON.parse(released.stdout)).toMatchObject({ released: true })
     const immutable = await prepare('bash', ['-c', 'if printf changed >> /tmp/harlan-terminal-preparation/worktree-claim.sh 2>/dev/null; then exit 1; fi'])
     expect(immutable.stdout).toBe('')
@@ -125,10 +211,22 @@ it('gives provider tools writable package manager state without changing host la
   const home = join(root, 'home')
   const project = join(root, 'project')
   try {
-    await Promise.all([mkdir(join(home, '.local/share/pnpm'), { recursive: true }), mkdir(project)])
+    await Promise.all([
+      mkdir(join(home, '.local/share/pnpm'), { recursive: true }),
+      mkdir(project),
+    ])
     const probe = join(project, 'probe.ts')
     await writeFile(probe, `import { mkdirSync, writeFileSync } from 'node:fs'\nconst state = process.env.PNPM_HOME\nmkdirSync(state, { recursive: true })\nwriteFileSync(state + '/fixture-state', 'package-manager-state')\ntry { writeFileSync(${JSON.stringify(join(home, '.local/share/pnpm/host-launcher'))}, 'modified') } catch (error) { console.log(error.code) }\n`)
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: process.execPath, argv: [probe], environment: { ...process.env, PNPM_HOME: join(home, '.local/share/pnpm') }, home })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: process.execPath,
+      argv: [probe],
+      environment: {
+        ...process.env,
+        PNPM_HOME: join(home, '.local/share/pnpm'),
+      },
+      home,
+    })
     const result = await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })
     expect(result.stdout.trim()).toBe('EROFS')
     expect(await readFile(join(home, '.cache/harlan-terminal/pnpm/fixture-state'), 'utf8')).toBe('package-manager-state')
@@ -144,11 +242,21 @@ it.each(['.cache', '.cache/harlan-terminal'])('rejects package manager state thr
   const project = join(root, 'project')
   const target = join(root, 'target')
   try {
-    await Promise.all([mkdir(home), mkdir(project), mkdir(target)])
+    await Promise.all([
+      mkdir(home),
+      mkdir(project),
+      mkdir(target),
+    ])
     if (link !== '.cache')
       await mkdir(join(home, '.cache'))
     await symlink(target, join(home, link))
-    await expect(prepareTerminalSandbox({ cwd: project, executable: '/usr/bin/true', argv: [], environment: process.env, home })).rejects.toThrow('ordinary host directories')
+    await expect(prepareTerminalSandbox({
+      cwd: project,
+      executable: '/usr/bin/true',
+      argv: [],
+      environment: process.env,
+      home,
+    })).rejects.toThrow('ordinary host directories')
   }
   finally {
     await rm(root, { recursive: true, force: true })
@@ -160,7 +268,11 @@ it('uses HTTPS for GitHub preparation without changing stored remotes or unrelat
   const home = join(root, 'home')
   const project = join(root, 'project')
   try {
-    await Promise.all([mkdir(project), mkdir(join(home, '.local/state'), { recursive: true }), mkdir(join(home, '.cache'), { recursive: true })])
+    await Promise.all([
+      mkdir(project),
+      mkdir(join(home, '.local/state'), { recursive: true }),
+      mkdir(join(home, '.cache'), { recursive: true }),
+    ])
     await execute('git', ['init', project])
     await writeFile(join(project, 'claim'), '#!/bin/bash\nexit 0\n')
     const prepare = await createTerminalPreparationRunner(project, join(project, 'claim'), [], home, {
@@ -194,15 +306,25 @@ it.each(['directory', 'symlink'] as const)('hides host SSH credentials from prov
   const home = join(root, 'home')
   const project = join(root, 'project')
   const ssh = join(root, 'ssh-source')
-  const socket = kind === 'symlink' ? join(tmpdir(), `${basename(root)}.sock`) : join(root, 'ssh-agent.sock')
+  const socket = kind === 'symlink'
+    ? join(tmpdir(), `${basename(root)}.sock`)
+    : join(root, 'ssh-agent.sock')
   const server = createServer()
   try {
-    await Promise.all([mkdir(project), mkdir(ssh), mkdir(join(home, '.codex'), { recursive: true }), mkdir(join(home, '.local/state'), { recursive: true }), mkdir(join(home, '.cache'), { recursive: true })])
+    await Promise.all([
+      mkdir(project),
+      mkdir(ssh),
+      mkdir(join(home, '.codex'), { recursive: true }),
+      mkdir(join(home, '.local/state'), { recursive: true }),
+      mkdir(join(home, '.cache'), { recursive: true }),
+    ])
     if (kind === 'symlink')
       await symlink(ssh, join(home, '.ssh'))
     else
       await mkdir(join(home, '.ssh'))
-    await writeFile(join(kind === 'symlink' ? ssh : join(home, '.ssh'), 'control-key'), 'fake-private-key')
+    await writeFile(join(kind === 'symlink'
+      ? ssh
+      : join(home, '.ssh'), 'control-key'), 'fake-private-key')
     await writeFile(join(home, '.codex/auth.json'), 'fake-provider-login')
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
@@ -217,15 +339,31 @@ writeFileSync(home + '/.codex/provider-write', 'allowed')
 console.log(JSON.stringify({ key: existsSync(home + '/.ssh/control-key'), socket: existsSync(${JSON.stringify(socket)}) && statSync(${JSON.stringify(socket)}).isSocket(), socketEnvironment: process.env.SSH_AUTH_SOCK ?? null, providerAuth: existsSync(home + '/.codex/auth.json') }))
 `)
     const environment = { ...process.env, SSH_AUTH_SOCK: socket }
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: process.execPath, argv: ['--experimental-strip-types', probe], environment, home })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: process.execPath,
+      argv: ['--experimental-strip-types', probe],
+      environment,
+      home,
+    })
     const provider = await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })
-    expect(JSON.parse(provider.stdout)).toEqual({ key: false, socket: false, socketEnvironment: null, providerAuth: true })
+    expect(JSON.parse(provider.stdout)).toEqual({
+      key: false,
+      socket: false,
+      socketEnvironment: null,
+      providerAuth: true,
+    })
     const previousSocket = process.env.SSH_AUTH_SOCK
     process.env.SSH_AUTH_SOCK = socket
     try {
       const prepare = await createTerminalPreparationRunner(project, join(project, 'claim'), [], home)
       const prepared = await prepare(process.execPath, ['--experimental-strip-types', probe], { cwd: project })
-      expect(JSON.parse(prepared.stdout)).toEqual({ key: false, socket: false, socketEnvironment: null, providerAuth: true })
+      expect(JSON.parse(prepared.stdout)).toEqual({
+        key: false,
+        socket: false,
+        socketEnvironment: null,
+        providerAuth: true,
+      })
     }
     finally {
       if (previousSocket === undefined)
@@ -235,8 +373,11 @@ console.log(JSON.stringify({ key: existsSync(home + '/.ssh/control-key'), socket
     }
   }
   finally {
-    if (server.listening)
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
+    if (server.listening) {
+      await new Promise<void>((resolve, reject) => server.close(error => error
+        ? reject(error)
+        : resolve()))
+    }
     await rm(root, { recursive: true, force: true })
   }
 })
@@ -247,7 +388,10 @@ it('gives Claude a writable default config directory and migrates legacy state o
   const ssh = join(home, '.ssh')
   const legacy = JSON.stringify({ firstStartTime: 'legacy-start', machineID: 'legacy-machine' })
   try {
-    await Promise.all([mkdir(home), mkdir(project)])
+    await Promise.all([
+      mkdir(home),
+      mkdir(project),
+    ])
     await mkdir(ssh)
     await writeFile(join(home, '.claude.json'), legacy)
     await writeFile(join(home, 'host-marker'), 'host-state')
@@ -266,10 +410,23 @@ console.log(JSON.stringify({ config, migrated, credential, deniedKeyVisible: exi
 `)
     const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home }
     delete environment.CLAUDE_CONFIG_DIR
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: process.execPath, argv: [probe], environment, home, provider: 'claude' })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: process.execPath,
+      argv: [probe],
+      environment,
+      home,
+      provider: 'claude',
+    })
     await writeFile(join(home, '.claude/.credentials.json'), 'fake-claude-login')
     const { stdout } = await execute(sandbox.executable, sandbox.argv, { env: sandbox.environment })
-    expect(JSON.parse(stdout)).toEqual({ config: join(home, '.claude'), migrated: legacy, credential: 'fake-claude-login', deniedKeyVisible: false, hostWriteError: 'EROFS' })
+    expect(JSON.parse(stdout)).toEqual({
+      config: join(home, '.claude'),
+      migrated: legacy,
+      credential: 'fake-claude-login',
+      deniedKeyVisible: false,
+      hostWriteError: 'EROFS',
+    })
     expect(sandbox.environment.CLAUDE_CONFIG_DIR).toBe(join(home, '.claude'))
     expect((await stat(join(home, '.claude'))).mode & 0o777).toBe(0o700)
     expect(await readFile(join(home, '.claude.json'), 'utf8')).toBe(legacy)
@@ -289,12 +446,22 @@ it('does not replace an existing Claude config with legacy global state', async 
   const current = JSON.stringify({ machineID: 'current' })
   const legacy = JSON.stringify({ machineID: 'legacy' })
   try {
-    await Promise.all([mkdir(join(home, '.claude'), { recursive: true }), mkdir(project)])
+    await Promise.all([
+      mkdir(join(home, '.claude'), { recursive: true }),
+      mkdir(project),
+    ])
     await writeFile(join(home, '.claude/.claude.json'), current)
     await writeFile(join(home, '.claude.json'), legacy)
     const environment: NodeJS.ProcessEnv = { ...process.env, HOME: home }
     delete environment.CLAUDE_CONFIG_DIR
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: '/usr/bin/true', argv: [], environment, home, provider: 'claude' })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: '/usr/bin/true',
+      argv: [],
+      environment,
+      home,
+      provider: 'claude',
+    })
     expect(sandbox.environment.CLAUDE_CONFIG_DIR).toBe(join(home, '.claude'))
     expect(await readFile(join(home, '.claude/.claude.json'), 'utf8')).toBe(current)
     expect(await readFile(join(home, '.claude.json'), 'utf8')).toBe(legacy)
@@ -310,9 +477,19 @@ it('preserves an explicitly configured Claude config directory', async () => {
   const project = join(root, 'project')
   const configured = join(home, '.custom-claude')
   try {
-    await Promise.all([mkdir(configured, { recursive: true }), mkdir(project)])
+    await Promise.all([
+      mkdir(configured, { recursive: true }),
+      mkdir(project),
+    ])
     const environment = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: configured }
-    const sandbox = await prepareTerminalSandbox({ cwd: project, executable: '/usr/bin/true', argv: [], environment, home, provider: 'claude' })
+    const sandbox = await prepareTerminalSandbox({
+      cwd: project,
+      executable: '/usr/bin/true',
+      argv: [],
+      environment,
+      home,
+      provider: 'claude',
+    })
     expect(sandbox.environment.CLAUDE_CONFIG_DIR).toBe(configured)
     await expect(stat(join(home, '.claude'))).rejects.toMatchObject({ code: 'ENOENT' })
   }

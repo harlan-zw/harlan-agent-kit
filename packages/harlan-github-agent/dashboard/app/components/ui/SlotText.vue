@@ -32,10 +32,14 @@ const resolvedOptions = computed<SlotTextOptions>(() => ({
 }))
 
 const chars = computed(() => Array.from(text))
-const directionClass = computed(() => resolvedOptions.value.direction === 'down' ? 'ui-slot-text--down' : 'ui-slot-text--up')
+const directionClass = computed(() => resolvedOptions.value.direction === 'down'
+  ? 'ui-slot-text--down'
+  : 'ui-slot-text--up')
 
 function glyph(char: string): string {
-  return char === ' ' ? ' ' : char
+  return char === ' '
+    ? ' '
+    : char
 }
 
 function slotStyle(index: number): Record<string, string> {

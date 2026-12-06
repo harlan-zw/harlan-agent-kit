@@ -11,7 +11,9 @@ export function createRoutinePermitPools(pool: AgentPermitPool, prioritizeRoutin
   let routineActive = false
   return {
     items: {
-      tryAcquire: () => !routineActive && prioritizeRoutine() ? null : pool.tryAcquire(),
+      tryAcquire: () => !routineActive && prioritizeRoutine()
+        ? null
+        : pool.tryAcquire(),
     },
     routines: {
       tryAcquire() {
@@ -43,7 +45,9 @@ export function createAgentPermitPool(limit: number | (() => number)): AgentPerm
   let active = 0
   return {
     tryAcquire() {
-      const maximum = typeof limit === 'number' ? limit : limit()
+      const maximum = typeof limit === 'number'
+        ? limit
+        : limit()
       if (!Number.isSafeInteger(maximum) || maximum < 0)
         throw new Error('The active Agent limit must be a nonnegative integer.')
       if (active >= maximum)

@@ -2,7 +2,15 @@ import type { TerminalClientMessage, TerminalInput } from '../src/terminal-proto
 import { describe, expect, it } from 'vitest'
 import { createTerminalInputChannel } from '../dashboard/app/utils/terminal-input.ts'
 
-const key: TerminalInput = { type: 'Key', event: { action: 1, key: 1, mods: 0, utf8: 'a' } }
+const key: TerminalInput = {
+  type: 'Key',
+  event: {
+    action: 1,
+    key: 1,
+    mods: 0,
+    utf8: 'a',
+  },
+}
 const writer = { viewId: 'view', lease: 'lease-a', expiresAt: 100 }
 function setup(send?: (message: TerminalClientMessage) => boolean) {
   const messages: TerminalClientMessage[] = []
@@ -16,29 +24,80 @@ function setup(send?: (message: TerminalClientMessage) => boolean) {
 describe('terminal input channel', () => {
   it('rejects oversized paste before allocating the first sequence', () => {
     const { channel, messages } = setup()
-    expect(channel.transmit({ type: 'Paste', text: 'x'.repeat(65537) })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
+    expect(channel.transmit({
+      type: 'Paste',
+      text: 'x'.repeat(65537),
+    })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
     expect(channel.transmit(key)).toEqual({ _tag: 'Ok', value: 1 })
-    expect(messages).toEqual([{ ...key, sequence: 1, lease: writer.lease }])
+    expect(messages).toEqual([
+      { ...key, sequence: 1, lease: writer.lease },
+    ])
   })
   it('uses UTF8 byte counts and rejects embedded NUL', () => {
     const { channel, messages } = setup()
-    expect(channel.transmit({ type: 'Text', text: '中'.repeat(21846) })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
+    expect(channel.transmit({
+      type: 'Text',
+      text: '中'.repeat(21846),
+    })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
     expect(channel.transmit({ type: 'Paste', text: 'x\0y' })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
-    expect(channel.transmit({ type: 'Text', text: '中'.repeat(21845) })).toEqual({ _tag: 'Ok', value: 1 })
+    expect(channel.transmit({
+      type: 'Text',
+      text: '中'.repeat(21845),
+    })).toEqual({ _tag: 'Ok', value: 1 })
     expect(messages).toHaveLength(1)
   })
-  it.each([{ key: 175 }, { action: -1 }, { mods: 64 }, { consumedMods: 64 }, { composing: 1 }, { unshiftedCodepoint: 0x110000 }, { utf8: '中'.repeat(43) }, { utf8: '\0' }])('rejects invalid key events without consuming sequence: %o', (change) => {
+  it.each([
+    { key: 175 },
+    { action: -1 },
+    { mods: 64 },
+    { consumedMods: 64 },
+    { composing: 1 },
+    { unshiftedCodepoint: 0x110000 },
+    {
+      utf8: '中'.repeat(43),
+    },
+    { utf8: '\0' },
+  ])('rejects invalid key events without consuming sequence: %o', (change) => {
     const { channel } = setup()
-    expect(channel.transmit({ type: 'Key', event: { action: 1, key: 1, mods: 0, ...change } } as TerminalInput)).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
+    expect(channel.transmit({
+      type: 'Key',
+      event: {
+        action: 1,
+        key: 1,
+        mods: 0,
+        ...change,
+      },
+    } as TerminalInput)).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
     expect(channel.transmit(key)).toEqual({ _tag: 'Ok', value: 1 })
   })
   it('validates resize area and mouse coordinates before writing', () => {
     const { channel, messages } = setup()
     expect(channel.transmit({ type: 'Resize', cols: 500, rows: 200 })).toEqual({ _tag: 'Err', reason: 'SizeLimit' })
-    expect(channel.transmit({ type: 'Mouse', action: 'down', button: 0, col: 0, row: 1, mods: 0 })).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
+    expect(channel.transmit({
+      type: 'Mouse',
+      action: 'down',
+      button: 0,
+      col: 0,
+      row: 1,
+      mods: 0,
+    })).toEqual({ _tag: 'Err', reason: 'InvalidRequest' })
     expect(channel.transmit({ type: 'Resize', cols: 100, rows: 30 })).toEqual({ _tag: 'Ok', value: 1 })
     expect(channel.transmit({ type: 'Focus', focused: true })).toEqual({ _tag: 'Ok', value: 2 })
-    expect(messages).toEqual([{ type: 'Resize', cols: 100, rows: 30, sequence: 1, lease: writer.lease }, { type: 'Focus', focused: true, sequence: 2, lease: writer.lease }])
+    expect(messages).toEqual([
+      {
+        type: 'Resize',
+        cols: 100,
+        rows: 30,
+        sequence: 1,
+        lease: writer.lease,
+      },
+      {
+        type: 'Focus',
+        focused: true,
+        sequence: 2,
+        lease: writer.lease,
+      },
+    ])
   })
   it('refuses observer writes without creating unconfirmed input', () => {
     const { channel, messages } = setup()

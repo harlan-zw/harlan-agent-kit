@@ -41,8 +41,10 @@ export function queueAttention(entry: QueueEntry, snapshot: DashboardSnapshot): 
   }
   if (entry.kind === 'issue') {
     const tasks = snapshot.tasks.filter(task => task.repository === entry.repository
-      && ('issueNumber' in task ? task.issueNumber : task.pullRequestNumber) === entry.number
-      && task.revisionId === entry.revisionId)
+      && ('issueNumber' in task
+        ? task.issueNumber
+        : task.pullRequestNumber) === entry.number
+        && task.revisionId === entry.revisionId)
       .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     // A queued Issue work Task becomes Action required only while a pull request limit holds its claim.
     // Keep this live condition ahead of older stopped Tasks and triage evidence.
@@ -60,22 +62,60 @@ export function queueAttention(entry: QueueEntry, snapshot: DashboardSnapshot): 
     if (stopped?.state._tag === 'ActionRequired' || stopped?.state._tag === 'Failed') {
       const instructions = stopped.state.reason
       return requestsHumanAction(instructions)
-        ? { owner: 'You', _tag: 'Information', blocker: 'Your action needed', summary: 'The agent needs your help to continue.', instructions }
-        : { owner: 'Agent', _tag: 'Recovery', blocker: 'Agent stopped', summary: 'An agent needs to investigate why the previous task stopped.', instructions }
+        ? {
+            owner: 'You',
+            _tag: 'Information',
+            blocker: 'Your action needed',
+            summary: 'The agent needs your help to continue.',
+            instructions,
+          }
+        : {
+            owner: 'Agent',
+            _tag: 'Recovery',
+            blocker: 'Agent stopped',
+            summary: 'An agent needs to investigate why the previous task stopped.',
+            instructions,
+          }
     }
     const task = tasks.find(task => task.kind === 'issue_triage')
-    const triage = parseStoredIssueTriage(task?.state._tag === 'Completed' ? task.state.evidence : null)
+    const triage = parseStoredIssueTriage(task?.state._tag === 'Completed'
+      ? task.state.evidence
+      : null)
     if (triage?._tag === 'READY_TO_SPEC') {
       const instructions = triage.nextAction
       return requestsHumanAction(instructions)
-        ? { owner: 'You', _tag: 'Decision', blocker: 'Decision needed', summary: 'Your decision is needed before an agent writes the spec.', instructions }
-        : { owner: 'Agent', _tag: 'Spec', blocker: 'Spec needed', summary: 'An agent can gather evidence and draft a recommendation.', instructions }
+        ? {
+            owner: 'You',
+            _tag: 'Decision',
+            blocker: 'Decision needed',
+            summary: 'Your decision is needed before an agent writes the spec.',
+            instructions,
+          }
+        : {
+            owner: 'Agent',
+            _tag: 'Spec',
+            blocker: 'Spec needed',
+            summary: 'An agent can gather evidence and draft a recommendation.',
+            instructions,
+          }
     }
     if (triage?._tag === 'NEEDS_INFO') {
       const instructions = triage.nextAction
       return !requestsHumanAction(instructions) && requestsEvidenceRead(instructions)
-        ? { owner: 'Agent', _tag: 'Evidence', blocker: 'Evidence needed', summary: 'An agent can read the logs or data before asking you.', instructions }
-        : { owner: 'You', _tag: 'Information', blocker: 'Information needed', summary: 'Your information or account access is needed to continue.', instructions }
+        ? {
+            owner: 'Agent',
+            _tag: 'Evidence',
+            blocker: 'Evidence needed',
+            summary: 'An agent can read the logs or data before asking you.',
+            instructions,
+          }
+        : {
+            owner: 'You',
+            _tag: 'Information',
+            blocker: 'Information needed',
+            summary: 'Your information or account access is needed to continue.',
+            instructions,
+          }
     }
     return unknown
   }
@@ -125,7 +165,9 @@ export function queueAttention(entry: QueueEntry, snapshot: DashboardSnapshot): 
       owner: 'Agent',
       _tag: 'Repair',
       blocker: 'Repair needed',
-      summary: findings.length === 1 ? findings[0]!.summary : `${findings.length} review issues need repair.`,
+      summary: findings.length === 1
+        ? findings[0]!.summary
+        : `${findings.length} review issues need repair.`,
       instructions: findings.map(finding => `${finding.summary}\n${finding.nextAction}`).join('\n\n'),
     }
   }
@@ -133,7 +175,9 @@ export function queueAttention(entry: QueueEntry, snapshot: DashboardSnapshot): 
     return {
       owner: 'Agent',
       _tag: 'Checks',
-      blocker: review.gates.ci._tag === 'Failed' ? 'Checks failed' : 'Checks pending',
+      blocker: review.gates.ci._tag === 'Failed'
+        ? 'Checks failed'
+        : 'Checks pending',
       summary: review.gates.ci.reason,
       instructions: 'Read the check logs. Compare the failure with the base branch before proposing a repair.',
     }

@@ -14,7 +14,12 @@ function triageTask(): ClaimedIssueTriageTask {
     repository: repository.github,
     issueNumber: issue.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'triage-worker', fence: 2, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'triage-worker',
+      fence: 2,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: issue.updatedAt,
     repositoryMapping: repository,
     issue,
@@ -74,7 +79,12 @@ function controllerWithSnapshot(snapshot: IssueTriageSnapshot) {
     },
     workerId: 'comment-worker',
   })
-  return { controller, deferred, published, task }
+  return {
+    controller,
+    deferred,
+    published,
+    task,
+  }
 }
 
 describe('issue triage publication', () => {
@@ -87,7 +97,12 @@ describe('issue triage publication', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'triage-worker', fence: 2, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'triage-worker',
+        fence: 2,
+        leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+      },
       updatedAt: issue.updatedAt,
       repositoryMapping: repository,
       issue,

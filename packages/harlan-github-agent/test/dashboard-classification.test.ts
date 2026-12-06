@@ -17,7 +17,9 @@ function createStore() {
 describe('classification on the dashboard snapshot', () => {
   it('counts triage decisions from the last 24 hours only', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-09-17T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-09-17T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
     const inserted = store.recordObservation({
       externalId: 'classification-recent',
@@ -28,7 +30,11 @@ describe('classification on the dashboard snapshot', () => {
     })
     if (inserted._tag !== 'Inserted')
       throw new Error('Expected one inserted Revision.')
-    const older = { ...subject, headSha: 'e'.repeat(40), updatedAt: '2026-09-10T00:00:00.000Z' }
+    const older = {
+      ...subject,
+      headSha: 'e'.repeat(40),
+      updatedAt: '2026-09-10T00:00:00.000Z',
+    }
     store.recordObservation({
       externalId: 'classification-old',
       observedAt: '2026-09-10T00:00:00.000Z',
@@ -44,7 +50,9 @@ describe('classification on the dashboard snapshot', () => {
 
   it('carries the recorded decision on the pull request item', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-09-17T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-09-17T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
     store.recordObservation({
       externalId: 'classification-item',
@@ -75,9 +83,19 @@ describe('classification on the dashboard snapshot', () => {
 
   it('records the changed files once per Revision and hands them back', () => {
     const store = createStore()
-    store.syncRepositories([repositoryMapping()], '2026-09-17T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-09-17T00:00:00.000Z')
     const subject = pullRequestItem({ mergeState: 'clean' })
-    const files = [{ path: 'README.md', status: 'modified' as const, additions: 3, deletions: 1, previousFilename: null }]
+    const files = [
+      {
+        path: 'README.md',
+        status: 'modified' as const,
+        additions: 3,
+        deletions: 1,
+        previousFilename: null,
+      },
+    ]
     const inserted = store.recordObservation({
       externalId: 'files-first',
       observedAt: '2026-09-18T00:00:00.000Z',
@@ -96,7 +114,15 @@ describe('classification on the dashboard snapshot', () => {
       source: 'poll',
       subject,
       pullRequestTriage: { _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.99.', source: 'model' },
-      pullRequestFiles: [{ path: 'OTHER.md', status: 'modified', additions: 9, deletions: 9, previousFilename: null }],
+      pullRequestFiles: [
+        {
+          path: 'OTHER.md',
+          status: 'modified',
+          additions: 9,
+          deletions: 9,
+          previousFilename: null,
+        },
+      ],
     })
 
     expect(store.getRevisionFiles(subject.repository, subject.number, inserted.revisionId)).toEqual({ files, headSha: subject.headSha })

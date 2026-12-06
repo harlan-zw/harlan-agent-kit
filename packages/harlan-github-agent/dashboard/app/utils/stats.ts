@@ -28,7 +28,10 @@ function dateInput(date: Date): string {
 
 export function statsDateRange(days: number, now: Date): StatsDateInputs {
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1)
-  return { from: dateInput(from), to: dateInput(now) }
+  return {
+    from: dateInput(from),
+    to: dateInput(now),
+  }
 }
 
 /** The preset whose inclusive range ends today and matches the inputs exactly. */
@@ -54,7 +57,11 @@ function parseDateInput(value: string): { year: number, month: number, day: numb
 
 function addDay(parts: { year: number, month: number, day: number }): { year: number, month: number, day: number } {
   const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1))
-  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }
+  return {
+    year: date.getUTCFullYear(),
+    month: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
+  }
 }
 
 function instantAtMidnight(parts: { year: number, month: number, day: number }, timeZone: string): string {
@@ -89,7 +96,10 @@ export function statsRequestRange(input: StatsDateInputs, timeZone: string): Sta
   const toValue = instantAtMidnight(addDay(to), timeZone)
   if (Date.parse(fromValue) >= Date.parse(toValue))
     return { _tag: 'Invalid', message: 'The end date must follow the start date.' }
-  return { _tag: 'Valid', range: { from: fromValue, to: toValue, timeZone } }
+  return {
+    _tag: 'Valid',
+    range: { from: fromValue, to: toValue, timeZone },
+  }
 }
 
 /**
@@ -168,7 +178,9 @@ export function workRole(entry: StatsWork): WorkKey {
 }
 
 export function workKey(entry: StatsWork): string {
-  return entry._tag === 'Task' ? entry.work : entry._tag
+  return entry._tag === 'Task'
+    ? entry.work
+    : entry._tag
 }
 
 function countList(parts: Array<[number, string, boolean?]>): string {
@@ -184,14 +196,37 @@ export function workResultText(entry: StatsWork): string {
       // The classified count says how often the model was asked at all. Without
       // it the row reads as if the model judged every pull request; the path
       // rule answers nearly all of them without a call.
-      return countList([[entry.reviewRequired, 'sent to Review'], [entry.reviewSkipped, 'skipped'], [entry.reviewRequiredAfterFailure, 'could not decide'], [entry.classified, 'decided by the model', true]])
+      return countList([
+        [entry.reviewRequired, 'sent to Review'],
+        [entry.reviewSkipped, 'skipped'],
+        [entry.reviewRequiredAfterFailure, 'could not decide'],
+        [entry.classified, 'decided by the model', true],
+      ])
     case 'Review':
-      return countList([[entry.ready, 'READY'], [entry.pending, 'PENDING'], [entry.blocked, 'BLOCKED']])
+      return countList([
+        [entry.ready, 'READY'],
+        [entry.pending, 'PENDING'],
+        [entry.blocked, 'BLOCKED'],
+      ])
 
     case 'Routine':
-      return countList([[entry.completed, 'completed'], [entry.actionRequired, 'needed you'], [entry.failed, 'failed'], [entry.skipped, 'skipped'], [entry.superseded, 'superseded', true], [entry.candidates, 'candidates', true]])
+      return countList([
+        [entry.completed, 'completed'],
+        [entry.actionRequired, 'needed you'],
+        [entry.failed, 'failed'],
+        [entry.skipped, 'skipped'],
+        [entry.superseded, 'superseded', true],
+        [entry.candidates, 'candidates', true],
+      ])
     case 'Task':
-      return countList([[entry.completed, 'completed'], [entry.actionRequired, 'needed you'], [entry.failed, 'failed'], [entry.superseded, 'superseded', true], [entry.publishedCommits, 'commits pushed'], [entry.changedFiles, 'files changed', true]])
+      return countList([
+        [entry.completed, 'completed'],
+        [entry.actionRequired, 'needed you'],
+        [entry.failed, 'failed'],
+        [entry.superseded, 'superseded', true],
+        [entry.publishedCommits, 'commits pushed'],
+        [entry.changedFiles, 'files changed', true],
+      ])
   }
 }
 
@@ -207,5 +242,9 @@ export function medianText(milliseconds: number | null): string {
 
 /** The History query that shows the records behind one Stats row. */
 export function historyQuery(entry: StatsWork, input: StatsDateInputs): { from: string, to: string, work: WorkKey } {
-  return { from: input.from, to: input.to, work: workRole(entry) }
+  return {
+    from: input.from,
+    to: input.to,
+    work: workRole(entry),
+  }
 }

@@ -253,31 +253,50 @@ function iso(milliseconds: number): string {
 }
 
 function window(from: number, to: number): TrialWindow {
-  return { from: iso(from), to: iso(to), days: Math.max(0, to - from) / dayMilliseconds }
+  return {
+    from: iso(from),
+    to: iso(to),
+    days: Math.max(0, to - from) / dayMilliseconds,
+  }
 }
 
 function share(part: number, whole: number): number | null {
-  return whole === 0 ? null : part / whole
+  return whole === 0
+    ? null
+    : part / whole
 }
 
 function perSiteWeek(count: number, sites: number, days: number): number | null {
-  return sites === 0 || days === 0 ? null : count / sites / (days / 7)
+  return sites === 0 || days === 0
+    ? null
+    : count / sites / (days / 7)
 }
 
 function number(value: number | null): string {
-  return value === null ? 'n/a' : String(Math.round(value * 10) / 10)
+  return value === null
+    ? 'n/a'
+    : String(Math.round(value * 10) / 10)
 }
 
 function percent(value: number | null): string {
-  return value === null ? 'n/a' : `${Math.round(value * 100)}%`
+  return value === null
+    ? 'n/a'
+    : `${Math.round(value * 100)}%`
 }
 
 function plural(count: number, singular: string, many = `${singular}s`): string {
-  return `${count} ${count === 1 ? singular : many}`
+  return `${count} ${count === 1
+    ? singular
+    : many}`
 }
 
 function localDate(instant: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: reportTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(instant))
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: reportTimeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(instant))
 }
 
 /** Where a trial stands at one instant. Null `startedAt` means its first event has not happened. */
@@ -288,9 +307,20 @@ export function trialState(trial: Pick<MeasuredTrial, 'weeks'>, startedAt: strin
   const end = start + trial.weeks * weekMilliseconds
   if (now.getTime() < start)
     return { _tag: 'NotStarted', reason: `It starts ${localDate(iso(start))}.` }
-  if (now.getTime() >= end)
-    return { _tag: 'Ended', startedAt: iso(start), endedAt: iso(end) }
-  return { _tag: 'Running', startedAt: iso(start), endsAt: iso(end), week: Math.floor((now.getTime() - start) / weekMilliseconds) + 1, weeks: trial.weeks }
+  if (now.getTime() >= end) {
+    return {
+      _tag: 'Ended',
+      startedAt: iso(start),
+      endedAt: iso(end),
+    }
+  }
+  return {
+    _tag: 'Running',
+    startedAt: iso(start),
+    endsAt: iso(end),
+    week: Math.floor((now.getTime() - start) / weekMilliseconds) + 1,
+    weeks: trial.weeks,
+  }
 }
 
 /** One run's own words: whether it spent no Agent turn, and how many issues it requested. */
@@ -299,7 +329,9 @@ export function readCheckinEvidence(evidence: string): { unchanged: boolean, iss
   const requested = /^(\d+) issues requested$/.exec(parts.at(-1) ?? '')
   return {
     unchanged: parts.some(part => part.startsWith('unchanged since run ')),
-    issuesRequested: requested === null ? 0 : Number(requested[1]),
+    issuesRequested: requested === null
+      ? 0
+      : Number(requested[1]),
   }
 }
 
@@ -359,13 +391,30 @@ export function readCheckinTrial(input: {
   const toDate = windowed(input.windows.toDate)
   const scheduleOf = (repository: string): CheckinScheduleMismatch['actual'] => {
     const schedule = input.schedules.find(candidate => candidate.repository === repository)
-    return schedule === undefined ? 'NotScheduled' : schedule.when === 'changed' ? 'WhenChanged' : 'EveryRun'
+    return schedule === undefined
+      ? 'NotScheduled'
+      : schedule.when === 'changed'
+        ? 'WhenChanged'
+        : 'EveryRun'
   }
   const scheduleMismatches = [
-    ...input.measure.whenChangedRepositories.map(repository => ({ repository, expected: 'WhenChanged' as const, actual: scheduleOf(repository) })),
-    ...input.measure.everyRunRepositories.map(repository => ({ repository, expected: 'EveryRun' as const, actual: scheduleOf(repository) })),
+    ...input.measure.whenChangedRepositories.map(repository => ({
+      repository,
+      expected: 'WhenChanged' as const,
+      actual: scheduleOf(repository),
+    })),
+    ...input.measure.everyRunRepositories.map(repository => ({
+      repository,
+      expected: 'EveryRun' as const,
+      actual: scheduleOf(repository),
+    })),
   ].filter(entry => entry.actual !== entry.expected)
-  const otherRepositories = [...new Set([...scheduled, ...input.runs.map(run => run.repository)])]
+  const otherRepositories = [
+    ...new Set([
+      ...scheduled,
+      ...input.runs.map(run => run.repository),
+    ]),
+  ]
     .filter(repository => !whenChanged.has(repository) && !everyRun.has(repository))
     .sort()
 
@@ -383,13 +432,17 @@ export function readCheckinTrial(input: {
         every.agentRunsPerSiteWeek === null || every.agentRunsPerSiteWeek === 0
           ? { _tag: 'NotYetMeasurable', detail: 'Sites that run every time spent no Agent run yet.' }
           : {
-              _tag: (changed.agentRunsPerSiteWeek ?? 0) <= every.agentRunsPerSiteWeek * 0.5 ? 'Met' : 'NotMet',
+              _tag: (changed.agentRunsPerSiteWeek ?? 0) <= every.agentRunsPerSiteWeek * 0.5
+                ? 'Met'
+                : 'NotMet',
               detail: `${number(changed.agentRunsPerSiteWeek)} against ${number(every.agentRunsPerSiteWeek)} Agent runs per site per week, ${percent(1 - (changed.agentRunsPerSiteWeek ?? 0) / every.agentRunsPerSiteWeek)} fewer.`,
             },
       ]
-  const kill: RuleReading[] = [changed.unchangedRuns === 0
-    ? { _tag: 'NotMet', detail: 'No unchanged run yet, so no check-in was held back.' }
-    : { _tag: 'OwnerCheck', detail: `Check the ${plural(changed.unchangedRuns, 'unchanged run')} for a production problem the check-in missed.` }]
+  const kill: RuleReading[] = [
+    changed.unchangedRuns === 0
+      ? { _tag: 'NotMet', detail: 'No unchanged run yet, so no check-in was held back.' }
+      : { _tag: 'OwnerCheck', detail: `Check the ${plural(changed.unchangedRuns, 'unchanged run')} for a production problem the check-in missed.` },
+  ]
   return {
     metrics: {
       _tag: 'CheckinWhenChanged',
@@ -415,7 +468,9 @@ function latestPerIssue(readings: readonly TrialIssueRoute[], span: TrialWindow)
     if (known === undefined || Date.parse(known.occurredAt) <= at)
       latest.set(key, reading)
   }
-  return [...latest.values()]
+  return [
+    ...latest.values(),
+  ]
 }
 
 function discussionWindow(readings: readonly TrialIssueRoute[], span: TrialWindow): DiscussionWindow {
@@ -455,17 +510,23 @@ export function readDiscussionTrial(input: {
   const keep: RuleReading[] = [
     routed.length === 0
       ? { _tag: 'NotYetMeasurable', detail: 'No issue was routed DISCUSSION in the last 7 days.' }
-      : { _tag: 'OwnerCheck', detail: `Label ${routed.length > measure.labelSample ? `the first ${measure.labelSample} listed issues` : `the ${plural(routed.length, 'listed issue')}`}. Keep needs at least 95% to be real discussions.` },
+      : { _tag: 'OwnerCheck', detail: `Label ${routed.length > measure.labelSample
+          ? `the first ${measure.labelSample} listed issues`
+          : `the ${plural(routed.length, 'listed issue')}`}. Keep needs at least 95% to be real discussions.` },
     toDate.skipsTriageShare === null
       ? { _tag: 'NotYetMeasurable', detail: 'No issue was classified yet.' }
       : {
-          _tag: toDate.skipsTriageShare >= measure.minimumTriageShare ? 'Met' : 'NotMet',
+          _tag: toDate.skipsTriageShare >= measure.minimumTriageShare
+            ? 'Met'
+            : 'NotMet',
           detail: `In shadow mode, ${percent(toDate.skipsTriageShare)} of classified issues would stay out of Issue triage. Live mode must confirm it.`,
         },
   ]
-  const kill: RuleReading[] = [confident === 0
-    ? { _tag: 'NotMet', detail: `No issue was routed DISCUSSION at ${measure.killConfidence} or above.` }
-    : { _tag: 'OwnerCheck', detail: `Label the ${plural(confident, 'issue')} routed DISCUSSION at ${measure.killConfidence} or above. One real defect kills the trial.` }]
+  const kill: RuleReading[] = [
+    confident === 0
+      ? { _tag: 'NotMet', detail: `No issue was routed DISCUSSION at ${measure.killConfidence} or above.` }
+      : { _tag: 'OwnerCheck', detail: `Label the ${plural(confident, 'issue')} routed DISCUSSION at ${measure.killConfidence} or above. One real defect kills the trial.` },
+  ]
   return {
     metrics: {
       _tag: 'DiscussionRouteShadow',
@@ -516,15 +577,25 @@ export function readPathRuleTrial(input: {
           ? { _tag: 'Met', detail: `No flagged head ended Blocked, of ${toDate.flaggedHeads} flagged.` }
           : { _tag: 'NotMet', detail: `${toDate.flaggedEndedBlocked} of ${toDate.flaggedHeads} flagged heads ended Blocked.` },
         {
-          _tag: (toDate.flaggedShare ?? 0) >= input.measure.minimumFlaggedShare ? 'Met' : 'NotMet',
+          _tag: (toDate.flaggedShare ?? 0) >= input.measure.minimumFlaggedShare
+            ? 'Met'
+            : 'NotMet',
           detail: `${percent(toDate.flaggedShare)} of ${toDate.reviewedHeads} reviewed heads qualify.`,
         },
       ]
-  const kill: RuleReading[] = [blocked.length === 0
-    ? { _tag: 'NotMet', detail: 'No flagged head ended Blocked.' }
-    : { _tag: 'OwnerCheck', detail: `Read the ${plural(blocked.length, 'flagged head')} that ended Blocked. A real defect kills the trial.` }]
+  const kill: RuleReading[] = [
+    blocked.length === 0
+      ? { _tag: 'NotMet', detail: 'No flagged head ended Blocked.' }
+      : { _tag: 'OwnerCheck', detail: `Read the ${plural(blocked.length, 'flagged head')} that ended Blocked. A real defect kills the trial.` },
+  ]
   return {
-    metrics: { _tag: 'PathRuleShadow', lastSevenDays: pathRuleWindow(input.lastSevenDays.heads, input.lastSevenDays.window), toDate, blockedHeads, omittedHeads: blocked.length - blockedHeads.length },
+    metrics: {
+      _tag: 'PathRuleShadow',
+      lastSevenDays: pathRuleWindow(input.lastSevenDays.heads, input.lastSevenDays.window),
+      toDate,
+      blockedHeads,
+      omittedHeads: blocked.length - blockedHeads.length,
+    },
     keep,
     kill,
   }
@@ -534,7 +605,13 @@ export function readPathRuleTrial(input: {
 export function readyWait(pullRequests: readonly ReadyPullRequest[], now: Date, overdueDays: number): ReadyWait {
   const ages = pullRequests.map(pullRequest => (now.getTime() - Date.parse(pullRequest.readyAt)) / dayMilliseconds)
   const overdue = ages.filter(age => age > overdueDays)
-  return { ready: ages.length, overdue: overdue.length, oldestDays: overdue.length === 0 ? null : Math.floor(Math.max(...overdue)) }
+  return {
+    ready: ages.length,
+    overdue: overdue.length,
+    oldestDays: overdue.length === 0
+      ? null
+      : Math.floor(Math.max(...overdue)),
+  }
 }
 
 /** Reads the `ready-digest` trial: the overdue READY pull requests it exists to clear, against the first run. Pure. */
@@ -548,17 +625,36 @@ export function readReadyWaitTrial(input: {
   const { measure } = input
   const current = readyWait(input.pullRequests, input.now, measure.overdueDays)
   const before = measure.baseline.overdue
-  const oldest = current.oldestDays === null ? '' : ` The oldest has waited ${plural(current.oldestDays, 'day')}.`
-  const keep: RuleReading[] = [before === 0
-    ? { _tag: 'NotYetMeasurable', detail: `No pull request had waited more than ${measure.overdueDays} days at the first run, so no fall can be measured.` }
-    : {
-        _tag: current.overdue <= before * (1 - measure.minimumDrop) ? 'Met' : 'NotMet',
-        detail: `${plural(current.overdue, 'pull request')} READY with passing CI for over ${measure.overdueDays} days, against ${before} at the first run: ${current.overdue <= before ? `${percent(1 - current.overdue / before)} fewer` : `${percent(current.overdue / before - 1)} more`}. Keep needs ${percent(measure.minimumDrop)} fewer.${oldest}`,
-      }]
-  const kill: RuleReading[] = [input.week < measure.readCheckWeek
-    ? { _tag: 'NotYetMeasurable', detail: `From week ${measure.readCheckWeek}, Harlan says whether he still reads the ready digest.` }
-    : { _tag: 'OwnerCheck', detail: `Do you still read the \`ready-digest\` comment each Monday? If you stopped by week ${measure.readCheckWeek}, the trial ends.` }]
-  return { metrics: { _tag: 'ReadyWait', overdueDays: measure.overdueDays, current, baseline: measure.baseline }, keep, kill }
+  const oldest = current.oldestDays === null
+    ? ''
+    : ` The oldest has waited ${plural(current.oldestDays, 'day')}.`
+  const keep: RuleReading[] = [
+    before === 0
+      ? { _tag: 'NotYetMeasurable', detail: `No pull request had waited more than ${measure.overdueDays} days at the first run, so no fall can be measured.` }
+      : {
+          _tag: current.overdue <= before * (1 - measure.minimumDrop)
+            ? 'Met'
+            : 'NotMet',
+          detail: `${plural(current.overdue, 'pull request')} READY with passing CI for over ${measure.overdueDays} days, against ${before} at the first run: ${current.overdue <= before
+            ? `${percent(1 - current.overdue / before)} fewer`
+            : `${percent(current.overdue / before - 1)} more`}. Keep needs ${percent(measure.minimumDrop)} fewer.${oldest}`,
+        },
+  ]
+  const kill: RuleReading[] = [
+    input.week < measure.readCheckWeek
+      ? { _tag: 'NotYetMeasurable', detail: `From week ${measure.readCheckWeek}, Harlan says whether he still reads the ready digest.` }
+      : { _tag: 'OwnerCheck', detail: `Do you still read the \`ready-digest\` comment each Monday? If you stopped by week ${measure.readCheckWeek}, the trial ends.` },
+  ]
+  return {
+    metrics: {
+      _tag: 'ReadyWait',
+      overdueDays: measure.overdueDays,
+      current,
+      baseline: measure.baseline,
+    },
+    keep,
+    kill,
+  }
 }
 
 /** Reads the `agent-retro` follow-through trial from its Candidates. Pure. */
@@ -573,9 +669,16 @@ export function readRetroTrial(input: {
   const now = input.now.getTime()
   const read = input.candidates.map((candidate) => {
     const created = Date.parse(candidate.createdAt)
-    const merged = candidate.mergedAt === null ? null : Date.parse(candidate.mergedAt)
+    const merged = candidate.mergedAt === null
+      ? null
+      : Date.parse(candidate.mergedAt)
     const mergedInTime = merged !== null && merged <= now && merged - created <= allowed
-    return { created, issue: candidate.issueNumber !== null, mergedInTime, judged: mergedInTime || created + allowed <= now }
+    return {
+      created,
+      issue: candidate.issueNumber !== null,
+      mergedInTime,
+      judged: mergedInTime || created + allowed <= now,
+    }
   })
   const count = (from: number, to: number) => {
     const inside = read.filter(candidate => candidate.created >= from && candidate.created < to)
@@ -589,21 +692,50 @@ export function readRetroTrial(input: {
   }
   const start = Date.parse(input.toDate.from)
   const end = Date.parse(input.toDate.to)
-  const weeks: RetroWeek[] = Array.from({ length: Math.ceil((end - start) / weekMilliseconds) }, (_, index) => {
+  const weeks: RetroWeek[] = Array.from({
+    length: Math.ceil((end - start) / weekMilliseconds),
+  }, (_, index) => {
     const span = window(start + index * weekMilliseconds, Math.min(end, start + (index + 1) * weekMilliseconds))
     const counts = count(Date.parse(span.from), Date.parse(span.to))
-    return { week: index + 1, window: span, candidates: counts.candidates, issues: counts.issues, mergedInTime: counts.mergedInTime, open: counts.open }
+    return {
+      week: index + 1,
+      window: span,
+      candidates: counts.candidates,
+      issues: counts.issues,
+      mergedInTime: counts.mergedInTime,
+      open: counts.open,
+    }
   })
   const totals = count(start, end)
-  const toDate: RetroToDate = { window: input.toDate, ...totals, mergedShare: share(totals.mergedInTime, totals.judged) }
+  const toDate: RetroToDate = {
+    window: input.toDate,
+    ...totals,
+    mergedShare: share(totals.mergedInTime, totals.judged),
+  }
   const judged = `${totals.mergedInTime} of ${plural(totals.judged, 'judged Candidate')} merged a pull request within ${measure.mergeDays} days.`
-  const keep: RuleReading[] = [toDate.mergedShare === null
-    ? { _tag: 'NotYetMeasurable', detail: totals.candidates === 0 ? 'No `agent-retro` Candidate since the trial started.' : `No Candidate has had ${measure.mergeDays} days yet.` }
-    : toDate.mergedShare >= measure.minimumMergedShare
-      ? { _tag: 'Met', detail: judged }
-      : { _tag: 'NotMet', detail: `${judged} Keep needs ${percent(measure.minimumMergedShare)}, so the retro prompt needs work.` }]
+  const keep: RuleReading[] = [
+    toDate.mergedShare === null
+      ? {
+          _tag: 'NotYetMeasurable',
+          detail: totals.candidates === 0
+            ? 'No `agent-retro` Candidate since the trial started.'
+            : `No Candidate has had ${measure.mergeDays} days yet.`,
+        }
+      : toDate.mergedShare >= measure.minimumMergedShare
+        ? { _tag: 'Met', detail: judged }
+        : { _tag: 'NotMet', detail: `${judged} Keep needs ${percent(measure.minimumMergedShare)}, so the retro prompt needs work.` },
+  ]
   // Measurement only: nothing about this trial can end it.
-  return { metrics: { _tag: 'RetroFollowThrough', mergeDays: measure.mergeDays, weeks, toDate }, keep, kill: [] }
+  return {
+    metrics: {
+      _tag: 'RetroFollowThrough',
+      mergeDays: measure.mergeDays,
+      weeks,
+      toDate,
+    },
+    keep,
+    kill: [],
+  }
 }
 
 /**
@@ -623,7 +755,12 @@ export function readReviewRevertTrial(input: {
   const read = input.merges.map((merge) => {
     const merged = Date.parse(merge.mergedAt)
     const reverted = merge.revertedAt !== null && Date.parse(merge.revertedAt) - merged <= allowed
-    return { merge, ready: merge.outcome === 'Ready', reverted, judged: reverted || merged + allowed <= now }
+    return {
+      merge,
+      ready: merge.outcome === 'Ready',
+      reverted,
+      judged: reverted || merged + allowed <= now,
+    }
   })
   const rows: ReviewRevertRow[] = (['Service', 'Person'] as const).map((openedBy) => {
     const mine = read.filter(entry => entry.merge.serviceOpened === (openedBy === 'Service'))
@@ -638,20 +775,43 @@ export function readReviewRevertTrial(input: {
     }
   })
   const reverted: RevertedMerge[] = read.flatMap(entry => entry.reverted && entry.merge.revertedBy !== null
-    ? [{ pullRequest: `${entry.merge.repository}#${entry.merge.pullRequestNumber}`, url: entry.merge.url, outcome: entry.merge.outcome, revertedBy: entry.merge.revertedBy }]
+    ? [
+        {
+          pullRequest: `${entry.merge.repository}#${entry.merge.pullRequestNumber}`,
+          url: entry.merge.url,
+          outcome: entry.merge.outcome,
+          revertedBy: entry.merge.revertedBy,
+        },
+      ]
     : [])
   const readyReverted = rows.reduce((sum, row) => sum + row.readyReverted, 0)
   const readyJudged = rows.reduce((sum, row) => sum + row.readyJudged, 0)
   const readyMerged = rows.reduce((sum, row) => sum + row.ready, 0)
   const revertedShare = share(readyReverted, readyJudged)
   const judged = `${readyReverted} of ${plural(readyJudged, 'judged READY merge')} reverted within ${measure.revertDays} days.`
-  const keep: RuleReading[] = [revertedShare === null
-    ? { _tag: 'NotYetMeasurable', detail: readyMerged === 0 ? 'No READY merge since the trial started.' : `No READY merge has had ${measure.revertDays} days yet.` }
-    : revertedShare <= measure.maximumReadyRevertedShare
-      ? { _tag: 'Met', detail: judged }
-      : { _tag: 'NotMet', detail: `${judged} Keep allows ${percent(measure.maximumReadyRevertedShare)}, so Review needs work.` }]
+  const keep: RuleReading[] = [
+    revertedShare === null
+      ? {
+          _tag: 'NotYetMeasurable',
+          detail: readyMerged === 0
+            ? 'No READY merge since the trial started.'
+            : `No READY merge has had ${measure.revertDays} days yet.`,
+        }
+      : revertedShare <= measure.maximumReadyRevertedShare
+        ? { _tag: 'Met', detail: judged }
+        : { _tag: 'NotMet', detail: `${judged} Keep allows ${percent(measure.maximumReadyRevertedShare)}, so Review needs work.` },
+  ]
   // Measurement only: nothing about this trial can end it.
-  return { metrics: { _tag: 'ReviewReverts', revertDays: measure.revertDays, rows, reverted }, keep, kill: [] }
+  return {
+    metrics: {
+      _tag: 'ReviewReverts',
+      revertDays: measure.revertDays,
+      rows,
+      reverted,
+    },
+    keep,
+    kill: [],
+  }
 }
 
 function heldHeadKey(hold: TrialAutoMergeHold): string {
@@ -690,25 +850,41 @@ export function readAutoMergeHoldTrial(input: {
   const { measure } = input
   const start = Date.parse(input.toDate.from)
   const end = Date.parse(input.toDate.to)
-  const spans = Array.from({ length: Math.ceil((end - start) / weekMilliseconds) }, (_, index) =>
+  const spans = Array.from({
+    length: Math.ceil((end - start) / weekMilliseconds),
+  }, (_, index) =>
     window(start + index * weekMilliseconds, Math.min(end, start + (index + 1) * weekMilliseconds)))
   const totals = autoMergeHoldWindow(input.holds, input.toDate)
-  const toDate = { ...totals, heldOnlyShare: share(totals.heldOnly, totals.heldHeads) }
+  const toDate = {
+    ...totals,
+    heldOnlyShare: share(totals.heldOnly, totals.heldHeads),
+  }
   const heldFor = (cause: AutoMergeHoldCause, span: TrialWindow) => autoMergeHoldWindow(input.holds.filter(hold => hold.cause === cause), span).heldHeads
-  const reasons = [...new Set(input.holds.map(hold => hold.cause))]
-    .map(cause => ({ cause, weeks: spans.map(span => heldFor(cause, span)), toDate: heldFor(cause, input.toDate) }))
+  const reasons = [
+    ...new Set(input.holds.map(hold => hold.cause)),
+  ]
+    .map(cause => ({
+      cause,
+      weeks: spans.map(span => heldFor(cause, span)),
+      toDate: heldFor(cause, input.toDate),
+    }))
     .sort((left, right) => right.toDate - left.toDate || left.cause.localeCompare(right.cause))
   const detail = `${toDate.heldOnly} of ${plural(toDate.heldHeads, 'held head')} waited only on the confidence bar or only on the label (${percent(toDate.heldOnlyShare)}).`
-  const keep: RuleReading[] = [toDate.heldOnlyShare === null
-    ? { _tag: 'NotYetMeasurable', detail: 'Auto merge has held no candidate head with a published READY review yet.' }
-    : toDate.heldOnlyShare <= measure.maximumHeldOnlyShare
-      ? { _tag: 'Met', detail }
-      : { _tag: 'NotMet', detail: `${detail} Keep allows ${percent(measure.maximumHeldOnlyShare)}.` }]
+  const keep: RuleReading[] = [
+    toDate.heldOnlyShare === null
+      ? { _tag: 'NotYetMeasurable', detail: 'Auto merge has held no candidate head with a published READY review yet.' }
+      : toDate.heldOnlyShare <= measure.maximumHeldOnlyShare
+        ? { _tag: 'Met', detail }
+        : { _tag: 'NotMet', detail: `${detail} Keep allows ${percent(measure.maximumHeldOnlyShare)}.` },
+  ]
   // Measurement only: nothing about this trial can end it.
   return {
     metrics: {
       _tag: 'AutoMergeHolds',
-      weeks: spans.map((span, index) => ({ week: index + 1, ...autoMergeHoldWindow(input.holds, span) })),
+      weeks: spans.map((span, index) => ({
+        week: index + 1,
+        ...autoMergeHoldWindow(input.holds, span),
+      })),
       toDate,
       reasons,
       unreadableRecords: input.unreadable,
@@ -778,8 +954,14 @@ function metricLines(metrics: TrialMetrics): string[] {
         `Trial to date: ${changed.unchangedRuns} of ${changed.runs} runs at \`when: changed\` sites were unchanged and spent no Agent turn. ${plural(changed.failedRuns + metrics.toDate.everyRun.failedRuns, 'run')} failed.`,
         ...metrics.scheduleMismatches.length === 0
           ? []
-          : [`Schedule differs from its group: ${metrics.scheduleMismatches.map(entry => `${entry.repository} (${entry.actual === 'WhenChanged' ? '`when: changed`' : entry.actual === 'EveryRun' ? 'every run' : 'no schedule'})`).join(', ')}.`],
-        ...metrics.otherRepositories.length === 0 ? [] : [`In neither group: ${metrics.otherRepositories.join(', ')}.`],
+          : [`Schedule differs from its group: ${metrics.scheduleMismatches.map(entry => `${entry.repository} (${entry.actual === 'WhenChanged'
+              ? '`when: changed`'
+              : entry.actual === 'EveryRun'
+                ? 'every run'
+                : 'no schedule'})`).join(', ')}.`],
+        ...metrics.otherRepositories.length === 0
+          ? []
+          : [`In neither group: ${metrics.otherRepositories.join(', ')}.`],
       ]
     }
     case 'DiscussionRouteShadow': {
@@ -797,8 +979,12 @@ function metricLines(metrics: TrialMetrics): string[] {
               'Label each issue: a discussion, or a defect?',
               ...metrics.issues.map(issue => `- [${issue.issue}](${issue.url}): confidence ${issue.confidence}${issue.skipsTriage ? ', would stay out of Issue triage' : ''}`),
             ],
-        ...metrics.omittedIssues === 0 ? [] : [`${plural(metrics.omittedIssues, 'more issue')} not listed.`],
-        ...metrics.unreadableReadings === 0 ? [] : [`${plural(metrics.unreadableReadings, 'reading')} could not be read.`],
+        ...metrics.omittedIssues === 0
+          ? []
+          : [`${plural(metrics.omittedIssues, 'more issue')} not listed.`],
+        ...metrics.unreadableReadings === 0
+          ? []
+          : [`${plural(metrics.unreadableReadings, 'reading')} could not be read.`],
       ]
     }
     case 'PathRuleShadow': {
@@ -814,9 +1000,15 @@ function metricLines(metrics: TrialMetrics): string[] {
           : [
               '',
               'Flagged heads that ended Blocked:',
-              ...metrics.blockedHeads.map(head => `- [${head.pullRequest}](${head.url}) at ${head.headSha}, ${head.fileCount === null ? 'unknown files' : plural(head.fileCount, 'file')}, failed Review gates: ${head.failedGates.length === 0 ? 'none recorded' : head.failedGates.join(', ')}`),
+              ...metrics.blockedHeads.map(head => `- [${head.pullRequest}](${head.url}) at ${head.headSha}, ${head.fileCount === null
+                ? 'unknown files'
+                : plural(head.fileCount, 'file')}, failed Review gates: ${head.failedGates.length === 0
+                ? 'none recorded'
+                : head.failedGates.join(', ')}`),
             ],
-        ...metrics.omittedHeads === 0 ? [] : [`${plural(metrics.omittedHeads, 'more head')} not listed.`],
+        ...metrics.omittedHeads === 0
+          ? []
+          : [`${plural(metrics.omittedHeads, 'more head')} not listed.`],
       ]
     }
     case 'ReadyWait': {
@@ -825,7 +1017,9 @@ function metricLines(metrics: TrialMetrics): string[] {
         `| READY pull requests | Now | First run, ${localDate(metrics.baseline.measuredAt)} |`,
         '| --- | ---: | ---: |',
         row(`READY with passing CI for over ${metrics.overdueDays} days`, wait => String(wait.overdue)),
-        row('Oldest of those, days since READY', wait => wait.oldestDays === null ? 'n/a' : String(wait.oldestDays)),
+        row('Oldest of those, days since READY', wait => wait.oldestDays === null
+          ? 'n/a'
+          : String(wait.oldestDays)),
         row('All READY with passing CI', wait => String(wait.ready)),
       ]
     }
@@ -836,7 +1030,9 @@ function metricLines(metrics: TrialMetrics): string[] {
         '| --- | ---: | ---: | ---: | ---: |',
         ...metrics.weeks.map(week => `| Week ${week.week} | ${week.candidates} | ${week.issues} | ${week.mergedInTime} | ${week.open} |`),
         '',
-        `Trial to date: ${total.mergedInTime} of ${plural(total.judged, 'judged Candidate')} merged within ${metrics.mergeDays} days (${percent(total.mergedShare)}). ${plural(total.open, 'Candidate')} still ${total.open === 1 ? 'has' : 'have'} time.`,
+        `Trial to date: ${total.mergedInTime} of ${plural(total.judged, 'judged Candidate')} merged within ${metrics.mergeDays} days (${percent(total.mergedShare)}). ${plural(total.open, 'Candidate')} still ${total.open === 1
+          ? 'has'
+          : 'have'} time.`,
       ]
     }
     case 'ReviewReverts': {
@@ -869,7 +1065,9 @@ function metricLines(metrics: TrialMetrics): string[] {
               `| --- | ${metrics.weeks.map(() => '---:').join(' | ')} | ---: |`,
               ...metrics.reasons.map(reason => `| ${AUTO_MERGE_HOLD_CAUSES[reason.cause]} | ${reason.weeks.join(' | ')} | ${reason.toDate} |`),
             ],
-        ...metrics.unreadableRecords === 0 ? [] : ['', `${plural(metrics.unreadableRecords, 'hold record')} could not be read.`],
+        ...metrics.unreadableRecords === 0
+          ? []
+          : ['', `${plural(metrics.unreadableRecords, 'hold record')} could not be read.`],
       ]
     }
   }
@@ -898,7 +1096,10 @@ export function renderTrialReading(reading: Omit<Extract<TrialReading, { _tag: '
 }
 
 function notMeasurable(detail: string): RuleReading[] {
-  return [{ _tag: 'NotYetMeasurable', detail }, { _tag: 'NotYetMeasurable', detail }]
+  return [
+    { _tag: 'NotYetMeasurable', detail },
+    { _tag: 'NotYetMeasurable', detail },
+  ]
 }
 
 function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: Date): TrialReading {
@@ -909,14 +1110,35 @@ function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: 
   const state = trialState(trial, startedAt, now, trial.start._tag === 'FirstEvent'
     ? `No \`${trial.start.event}\` event is recorded yet. The trial starts with the first one.`
     : 'The trial has not started.')
-  const base = { _tag: 'Measured' as const, id: trial.id, title: trial.title, metric: trial.metric, keepRule: trial.keepRule, killRule: trial.killRule, before: trial.before, state }
+  const base = {
+    _tag: 'Measured' as const,
+    id: trial.id,
+    title: trial.title,
+    metric: trial.metric,
+    keepRule: trial.keepRule,
+    killRule: trial.killRule,
+    before: trial.before,
+    state,
+  }
 
   const finish = (metrics: TrialMetrics | null, keep: RuleReading[], kill: RuleReading[]): TrialReading => {
-    const reading = { ...base, metrics, keep, kill, suggestion: suggestVerdict(state, keep, kill, trial.onMiss) }
-    return { ...reading, markdown: renderTrialReading(reading) }
+    const reading = {
+      ...base,
+      metrics,
+      keep,
+      kill,
+      suggestion: suggestVerdict(state, keep, kill, trial.onMiss),
+    }
+    return {
+      ...reading,
+      markdown: renderTrialReading(reading),
+    }
   }
-  if (state._tag === 'NotStarted' || startedAt === null)
-    return finish(null, notMeasurable('The trial has not started.'), [{ _tag: 'NotYetMeasurable', detail: 'The trial has not started.' }])
+  if (state._tag === 'NotStarted' || startedAt === null) {
+    return finish(null, notMeasurable('The trial has not started.'), [
+      { _tag: 'NotYetMeasurable', detail: 'The trial has not started.' },
+    ])
+  }
 
   const start = Date.parse(startedAt)
   const end = Math.min(now.getTime(), start + trial.weeks * weekMilliseconds)
@@ -928,7 +1150,10 @@ function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: 
       const beforeTrial = window(start - measure.priorDays * dayMilliseconds, start)
       const read = readCheckinTrial({
         measure,
-        runs: store.listTrialRoutineRuns({ routineName: 'daily-checkin', range: { from: beforeTrial.from, to: toDate.to } }),
+        runs: store.listTrialRoutineRuns({
+          routineName: 'daily-checkin',
+          range: { from: beforeTrial.from, to: toDate.to },
+        }),
         schedules: store.listRoutines().filter(routine => routine.name === 'daily-checkin'),
         windows: { lastSevenDays, toDate, beforeTrial },
       })
@@ -936,33 +1161,65 @@ function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: 
     }
     case 'DiscussionRouteShadow': {
       const routes = store.listTrialIssueRoutes({ event: 'discussion_shadow', range: toDate })
-      const read = readDiscussionTrial({ measure, readings: routes.readings, unreadable: routes.unreadable, windows: { lastSevenDays, toDate } })
+      const read = readDiscussionTrial({
+        measure,
+        readings: routes.readings,
+        unreadable: routes.unreadable,
+        windows: { lastSevenDays, toDate },
+      })
       return finish(read.metrics, read.keep, read.kill)
     }
     case 'PathRuleShadow': {
       const read = readPathRuleTrial({
         measure,
-        lastSevenDays: { window: lastSevenDays, heads: store.listTrialReviewedHeads(lastSevenDays) },
-        toDate: { window: toDate, heads: store.listTrialReviewedHeads(toDate) },
+        lastSevenDays: {
+          window: lastSevenDays,
+          heads: store.listTrialReviewedHeads(lastSevenDays),
+        },
+        toDate: {
+          window: toDate,
+          heads: store.listTrialReviewedHeads(toDate),
+        },
       })
       return finish(read.metrics, read.keep, read.kill)
     }
     case 'ReadyWait': {
       // Open pull requests exist only now, so each weekly run reads them at its own instant.
-      const read = readReadyWaitTrial({ measure, pullRequests: store.listReadyPullRequests(), now, week: state._tag === 'Running' ? state.week : trial.weeks })
+      const read = readReadyWaitTrial({
+        measure,
+        pullRequests: store.listReadyPullRequests(),
+        now,
+        week: state._tag === 'Running'
+          ? state.week
+          : trial.weeks,
+      })
       return finish(read.metrics, read.keep, read.kill)
     }
     case 'RetroFollowThrough': {
-      const read = readRetroTrial({ measure, candidates: store.listTrialRetroCandidates(toDate), now, toDate })
+      const read = readRetroTrial({
+        measure,
+        candidates: store.listTrialRetroCandidates(toDate),
+        now,
+        toDate,
+      })
       return finish(read.metrics, read.keep, read.kill)
     }
     case 'ReviewReverts': {
-      const read = readReviewRevertTrial({ measure, merges: store.listTrialReviewedMerges(toDate), now })
+      const read = readReviewRevertTrial({
+        measure,
+        merges: store.listTrialReviewedMerges(toDate),
+        now,
+      })
       return finish(read.metrics, read.keep, read.kill)
     }
     case 'AutoMergeHolds': {
       const records = store.listTrialAutoMergeHolds(toDate)
-      const read = readAutoMergeHoldTrial({ measure, holds: records.holds, unreadable: records.unreadable, toDate })
+      const read = readAutoMergeHoldTrial({
+        measure,
+        holds: records.holds,
+        unreadable: records.unreadable,
+        toDate,
+      })
       return finish(read.metrics, read.keep, read.kill)
     }
   }
@@ -978,8 +1235,16 @@ export function collectTrialReportEvidence(store: TrialReportSource, now: Date, 
     observedAt: now.toISOString(),
     trials: trials.map((trial) => {
       if (trial._tag === 'Parked') {
-        const reading = { _tag: 'Parked' as const, id: trial.id, title: trial.title, reason: trial.reason }
-        return { ...reading, markdown: renderTrialReading(reading) }
+        const reading = {
+          _tag: 'Parked' as const,
+          id: trial.id,
+          title: trial.title,
+          reason: trial.reason,
+        }
+        return {
+          ...reading,
+          markdown: renderTrialReading(reading),
+        }
       }
       return readMeasuredTrial(store, trial, now)
     }),

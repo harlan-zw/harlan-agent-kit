@@ -28,9 +28,22 @@ exit "\${RESULT:-0}"
   return {
     token,
     recorded,
-    run: (args: string[], extra: Record<string, string> = {}) => spawnSync('bash', [resolve('scripts/github-public.sh'), ...args], {
+    run: (args: string[], extra: Record<string, string> = {}) => spawnSync('bash', [
+      resolve('scripts/github-public.sh'),
+      ...args,
+    ], {
       encoding: 'utf8',
-      env: { ...process.env, HOME: root, PATH: `${bin}:/usr/bin:/bin`, GH_TOKEN: 'personal', GITHUB_TOKEN: 'personal', GH_HOST: 'other.example', GH_CONFIG_DIR: '/personal', RECORD: recorded, ...extra },
+      env: {
+        ...process.env,
+        HOME: root,
+        PATH: `${bin}:/usr/bin:/bin`,
+        GH_TOKEN: 'personal',
+        GITHUB_TOKEN: 'personal',
+        GH_HOST: 'other.example',
+        GH_CONFIG_DIR: '/personal',
+        RECORD: recorded,
+        ...extra,
+      },
     }),
   }
 }
@@ -38,19 +51,37 @@ exit "\${RESULT:-0}"
 describe('public GitHub CLI access', () => {
   it('uses the agent credential rather than inherited personal credentials', () => {
     const f = fixture()
-    expect(f.run(['pr', 'view', '123', '--repo', 'owner/repo']).status).toBe(0)
+    expect(f.run([
+      'pr',
+      'view',
+      '123',
+      '--repo',
+      'owner/repo',
+    ]).status).toBe(0)
     expect(readFileSync(f.recorded, 'utf8')).toBe('pr\nview\n123\n--repo\nowner/repo\n')
   })
 
   it('keeps API field requests on GET', () => {
     const f = fixture()
-    expect(f.run(['api', 'repos/owner/repo/issues', '-f', 'state=open']).status).toBe(0)
+    expect(f.run([
+      'api',
+      'repos/owner/repo/issues',
+      '-f',
+      'state=open',
+    ]).status).toBe(0)
     expect(readFileSync(f.recorded, 'utf8')).toContain('--method\nGET\n')
   })
 
   it('watches CI using the agent credential and preserves the exit status', () => {
     const f = fixture()
-    const args = ['run', 'watch', '123', '--repo', 'owner/repo', '--exit-status']
+    const args = [
+      'run',
+      'watch',
+      '123',
+      '--repo',
+      'owner/repo',
+      '--exit-status',
+    ]
     expect(f.run(args, { RESULT: '1' }).status).toBe(1)
     expect(readFileSync(f.recorded, 'utf8')).toBe(`${args.join('\n')}\n`)
   })
@@ -62,13 +93,33 @@ describe('public GitHub CLI access', () => {
     ['run', 'rerun', '1'],
     ['auth', 'token'],
     ['alias', 'set', 'x', 'pr merge'],
-    ['api', 'graphql', '-f', 'query=query { viewer { login } }'],
-    ['api', 'repos/owner/repo', '-X', 'DELETE'],
+    [
+      'api',
+      'graphql',
+      '-f',
+      'query=query { viewer { login } }',
+    ],
+    [
+      'api',
+      'repos/owner/repo',
+      '-X',
+      'DELETE',
+    ],
     ['api', 'repos/owner/repo', '-XPOST'],
     ['api', 'https://other.example/path'],
     ['api', '//other.example/path'],
-    ['api', 'repos/owner/repo', '--hostname', 'other.example'],
-    ['api', 'repos/owner/repo', '-H', 'Authorization: token personal'],
+    [
+      'api',
+      'repos/owner/repo',
+      '--hostname',
+      'other.example',
+    ],
+    [
+      'api',
+      'repos/owner/repo',
+      '-H',
+      'Authorization: token personal',
+    ],
     ['api', 'repos/owner/repo', '--header=Authorization: token personal'],
     ['pr', 'view', '1', '--web'],
   ])('refuses unsafe requests: %s %s', (...args) => {

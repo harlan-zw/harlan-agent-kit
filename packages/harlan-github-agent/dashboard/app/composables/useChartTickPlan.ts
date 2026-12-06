@@ -35,17 +35,28 @@ export function useChartTickPlan(opts: UseChartTickPlanOptions) {
   const tickPlan = computed<ChartTickPlan>(() => {
     const dates = toValue(opts.dates)
     const len = dates.length
-    if (len <= 1)
-      return { indices: [0], format: d => monthDayFmt.format(d) }
-    if (len <= 10)
-      return { indices: dates.map((_, i) => i), format: d => weekdayDayFmt.format(d) }
+    if (len <= 1) {
+      return {
+        indices: [0],
+        format: d => monthDayFmt.format(d),
+      }
+    }
+    if (len <= 10) {
+      return {
+        indices: dates.map((_, i) => i),
+        format: d => weekdayDayFmt.format(d),
+      }
+    }
     if (len <= 35) {
       const step = Math.max(1, Math.ceil(len / 5))
       const indices: number[] = []
       for (let i = 0; i < len; i += step) indices.push(i)
       if (indices.at(-1) !== len - 1)
         indices.push(len - 1)
-      return { indices, format: d => monthDayFmt.format(d) }
+      return {
+        indices,
+        format: d => monthDayFmt.format(d),
+      }
     }
     if (len <= 120) {
       // Anchor at index 0 (chart left edge) and step by 14 days. Earlier
@@ -53,7 +64,10 @@ export function useChartTickPlan(opts: UseChartTickPlanOptions) {
       // leftmost label visually detached from the data start.
       const indices: number[] = []
       for (let i = 0; i < len; i += 14) indices.push(i)
-      return { indices, format: d => monthDayFmt.format(d) }
+      return {
+        indices,
+        format: d => monthDayFmt.format(d),
+      }
     }
 
     // Long span: first-of-month ticks.
@@ -66,8 +80,16 @@ export function useChartTickPlan(opts: UseChartTickPlanOptions) {
         lastMonth = m
       }
     }
-    if (indices.length < 2)
-      return { indices: [0, Math.floor(len / 2), len - 1], format: d => monthDayFmt.format(d) }
+    if (indices.length < 2) {
+      return {
+        indices: [
+          0,
+          Math.floor(len / 2),
+          len - 1,
+        ],
+        format: d => monthDayFmt.format(d),
+      }
+    }
     // Drop the first tick if the second is within 5 days — happens when the
     // series starts late in a month and the next month's first-of-month tick
     // would render right on top of it.

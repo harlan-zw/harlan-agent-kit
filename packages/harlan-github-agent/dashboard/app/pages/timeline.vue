@@ -28,7 +28,11 @@ import TimelineMarks from './_TimelineMarks.vue'
  * The page owns the view and the pointer; the utils own every number.
  */
 usePageTitle('Timeline')
-useHead({ meta: [{ name: 'description', content: 'GitHub deliveries, Agent work, and Routines on one live Timeline.' }] })
+useHead({
+  meta: [
+    { name: 'description', content: 'GitHub deliveries, Agent work, and Routines on one live Timeline.' },
+  ],
+})
 
 const { snapshot, loading, now: clockNow, relativeTime, setAgentControl, controlPending, isStale } = useDashboard()
 const now = computed(() => clockNow.value.getTime())
@@ -123,12 +127,19 @@ const openSections = ref(new Set<string>())
 const collapsedSections = useLocalStorage<string[]>('agent:timeline-collapsed', ['NeedsYou', 'AgentTasks'], { initOnMounted: true })
 const isCollapsed = (tag: string): boolean => collapsedSections.value.includes(tag)
 function toggleCollapsed(tag: string): void {
-  collapsedSections.value = isCollapsed(tag) ? collapsedSections.value.filter(entry => entry !== tag) : [...collapsedSections.value, tag]
+  collapsedSections.value = isCollapsed(tag)
+    ? collapsedSections.value.filter(entry => entry !== tag)
+    : [...collapsedSections.value, tag]
 }
 function rowsOf(section: TimelineSection): TimelineRow[] {
   if (isCollapsed(section._tag))
     return []
-  return openSections.value.has(section._tag) ? [...section.rows, ...section.folded] : section.rows
+  return openSections.value.has(section._tag)
+    ? [
+        ...section.rows,
+        ...section.folded,
+      ]
+    : section.rows
 }
 function toggleSection(tag: string): void {
   const next = new Set(openSections.value)
@@ -140,11 +151,26 @@ function toggleSection(tag: string): void {
 
 /* ---------- Ruler, grid, deliveries ---------- */
 
-const ticks = computed(() => width.value > 0 ? timeTicks(view.value, width.value) : [])
+const ticks = computed(() => width.value > 0
+  ? timeTicks(view.value, width.value)
+  : [])
 const dayLabel = computed(() => new Date(from.value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }))
 const paused = computed(() => snapshot.value.agentControl._tag === 'Paused')
 
-const binMinutes = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440]
+const binMinutes = [
+  1,
+  2,
+  5,
+  10,
+  15,
+  30,
+  60,
+  120,
+  180,
+  360,
+  720,
+  1440,
+]
 const bins = computed(() => {
   const series = history.value?.deliveries
   if (!series || width.value === 0)
@@ -158,10 +184,16 @@ const binPeak = computed(() => Math.max(1, ...bins.value.map(bin => bin.count)))
 const deliveryPath = computed(() => bins.value.map((bin) => {
   const x0 = xOf(view.value, width.value, bin.start) + 0.5
   const x1 = xOf(view.value, width.value, bin.end) - 0.5
-  const h = bin.count === 0 ? 0 : Math.max(1, Math.sqrt(bin.count / binPeak.value) * deliveryHeight)
-  return h === 0 ? '' : `M${x0.toFixed(1)} ${deliveryHeight}H${Math.max(x0 + 1, x1).toFixed(1)}V${(deliveryHeight - h).toFixed(1)}H${x0.toFixed(1)}Z`
+  const h = bin.count === 0
+    ? 0
+    : Math.max(1, Math.sqrt(bin.count / binPeak.value) * deliveryHeight)
+  return h === 0
+    ? ''
+    : `M${x0.toFixed(1)} ${deliveryHeight}H${Math.max(x0 + 1, x1).toFixed(1)}V${(deliveryHeight - h).toFixed(1)}H${x0.toFixed(1)}Z`
 }).join(''))
-const lastHour = computed(() => history.value ? deliveriesLastHour(history.value.deliveries) : undefined)
+const lastHour = computed(() => history.value
+  ? deliveriesLastHour(history.value.deliveries)
+  : undefined)
 
 /* ---------- Pointer ---------- */
 
@@ -177,7 +209,14 @@ function deliveryTip(event: PointerEvent): void {
   const at = timeAt(view.value, width.value, x)
   const bin = bins.value.find(candidate => candidate.start <= at && at < candidate.end)
   const clock = (value: number): string => new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-  showTip(bin ? { x: event.clientX, y: event.clientY, title: `${bin.count.toLocaleString()} deliveries`, detail: `${clock(bin.start)} to ${clock(bin.end)}` } : null)
+  showTip(bin
+    ? {
+        x: event.clientX,
+        y: event.clientY,
+        title: `${bin.count.toLocaleString()} deliveries`,
+        detail: `${clock(bin.start)} to ${clock(bin.end)}`,
+      }
+    : null)
 }
 
 const dragging = ref(false)
@@ -187,7 +226,9 @@ function canvasX(event: { clientX: number }): number | undefined {
   if (!rect)
     return undefined
   const x = event.clientX - rect.left - gutter.value
-  return x >= 0 ? x : undefined
+  return x >= 0
+    ? x
+    : undefined
 }
 
 function pointerDown(event: PointerEvent): void {
@@ -269,7 +310,12 @@ function openSystem(): void {
   window.dispatchEvent(new CustomEvent('open-system'))
 }
 
-const presetItems = computed(() => [zoomPresets.map(preset => ({ label: preset.label, onSelect: () => setSpan(preset.span) }))])
+const presetItems = computed(() => [
+  zoomPresets.map(preset => ({
+    label: preset.label,
+    onSelect: () => setSpan(preset.span),
+  })),
+])
 const kindIcon = { issue: 'i-octicon-issue-opened-16', pull_request: 'i-octicon-git-pull-request-16' }
 </script>
 

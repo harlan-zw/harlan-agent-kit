@@ -27,7 +27,12 @@ it.each([
   const mapping = repositoryMapping({ ownership, pullRequestReview: false })
   const subject = pullRequestItem({ author, headRepository: 'contributor/example' })
   store.syncRepositories([mapping], at)
-  const observed = store.recordObservation({ externalId: 'fork', source: 'poll', subject, observedAt: at })
+  const observed = store.recordObservation({
+    externalId: 'fork',
+    source: 'poll',
+    subject,
+    observedAt: at,
+  })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a recorded fork Revision.')
   const controller = createApprovalController({
@@ -42,21 +47,46 @@ it.each([
   })
   expect(await controller.reconcile(mapping, subject, observed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
   expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
-  const approvedSubject = { ...subject, approvalLabels: ['review' as const] }
-  store.recordObservation({ externalId: 'label', source: 'poll', subject: approvedSubject, observedAt: at })
+  const approvedSubject = {
+    ...subject,
+    approvalLabels: ['review' as const],
+  }
+  store.recordObservation({
+    externalId: 'label',
+    source: 'poll',
+    subject: approvedSubject,
+    observedAt: at,
+  })
   if (approval === 'label') {
     expect(await controller.reconcile(mapping, approvedSubject, observed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
   }
   else {
-    expect(store.approvePullRequest({ repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review', at })).toMatchObject({ _tag: 'Approved' })
+    expect(store.approvePullRequest({
+      repository: mapping.github,
+      pullRequestNumber: subject.number,
+      revisionId: observed.revisionId,
+      kind: 'review',
+      at,
+    })).toMatchObject({ _tag: 'Approved' })
   }
   expect(store.hasPullRequestApproval(mapping.github, subject.number, observed.revisionId, 'review')).toBe(true)
   expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
   expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 
-  for (const [index, change] of [{ headSha: 'new-head' }, { baseRef: 'other-target' }].entries()) {
-    const changedSubject = { ...approvedSubject, ...change }
-    const changed = store.recordObservation({ externalId: `changed:${index}`, source: 'poll', subject: changedSubject, observedAt: at })
+  for (const [index, change] of [
+    { headSha: 'new-head' },
+    { baseRef: 'other-target' },
+  ].entries()) {
+    const changedSubject = {
+      ...approvedSubject,
+      ...change,
+    }
+    const changed = store.recordObservation({
+      externalId: `changed:${index}`,
+      source: 'poll',
+      subject: changedSubject,
+      observedAt: at,
+    })
     if (changed._tag !== 'Inserted')
       throw new Error('Expected a changed fork Revision.')
     expect(await controller.reconcile(mapping, changedSubject, changed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
@@ -66,8 +96,18 @@ it.each([
   }
 
   const reapplied = { ...approvedSubject, baseRef: 'other-target' }
-  store.recordObservation({ externalId: 'removed', source: 'poll', subject: { ...reapplied, approvalLabels: [] }, observedAt: at })
-  const fresh = store.recordObservation({ externalId: 'reapplied', source: 'poll', subject: reapplied, observedAt: at })
+  store.recordObservation({
+    externalId: 'removed',
+    source: 'poll',
+    subject: { ...reapplied, approvalLabels: [] },
+    observedAt: at,
+  })
+  const fresh = store.recordObservation({
+    externalId: 'reapplied',
+    source: 'poll',
+    subject: reapplied,
+    observedAt: at,
+  })
   if (fresh._tag !== 'Inserted' && fresh._tag !== 'Duplicate')
     throw new Error('Expected a recorded fork Revision.')
   expect(await controller.reconcile(mapping, reapplied, fresh.revisionId, new AbortController().signal)).toEqual(ok(undefined))
@@ -81,7 +121,11 @@ it('preserves a conflict label binding across restart before reconciliation', ()
   const path = join(directory, 'journal.sqlite')
   const at = '2026-12-04T00:00:00.000Z'
   const mapping = repositoryMapping({ pullRequestReview: false })
-  const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', approvalLabels: ['review'] })
+  const subject = pullRequestItem({
+    author: 'contributor',
+    headRepository: 'contributor/example',
+    approvalLabels: ['review'],
+  })
   let store = openJournalStore(path)
   try {
     store.syncRepositories([mapping], at)
@@ -89,10 +133,19 @@ it('preserves a conflict label binding across restart before reconciliation', ()
     store.recordPollObservation({ subject, observedAt: at })
     store.close()
     store = openJournalStore(path)
-    const changed = store.recordPollObservation({ subject: { ...subject, headSha: 'later-head' }, observedAt: at })
+    const changed = store.recordPollObservation({
+      subject: { ...subject, headSha: 'later-head' },
+      observedAt: at,
+    })
     if (changed._tag !== 'Inserted')
       throw new Error('Expected a changed fork Revision.')
-    const request = { repository: mapping.github, pullRequestNumber: subject.number, revisionId: changed.revisionId, kind: 'review' as const, at }
+    const request = {
+      repository: mapping.github,
+      pullRequestNumber: subject.number,
+      revisionId: changed.revisionId,
+      kind: 'review' as const,
+      at,
+    }
     expect(store.approvePullRequest({ ...request, source: 'label' })).toMatchObject({ _tag: 'Rejected' })
     expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
     expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
@@ -107,27 +160,70 @@ it('preserves a conflict label binding across restart before reconciliation', ()
 })
 
 it.each([
-  { mapping: { conflictResolution: false }, subject: {} },
-  { mapping: { enabled: false }, subject: {} },
-  { mapping: { ownership: 'external' as const }, subject: {} },
-  { mapping: {}, subject: { maintainerCanModify: false } },
-  { mapping: {}, subject: { draft: true } },
-  { mapping: {}, subject: { mergeState: 'clean' as const } },
-  { mapping: {}, subject: { headRef: 'main' } },
-  { mapping: {}, subject: { headRef: 'unwritable/branch' } },
-  { mapping: {}, subject: { headRepository: 'harlan-zw/example' } },
+  {
+    mapping: { conflictResolution: false },
+    subject: {},
+  },
+  {
+    mapping: { enabled: false },
+    subject: {},
+  },
+  {
+    mapping: { ownership: 'external' as const },
+    subject: {},
+  },
+  {
+    mapping: {},
+    subject: { maintainerCanModify: false },
+  },
+  {
+    mapping: {},
+    subject: { draft: true },
+  },
+  {
+    mapping: {},
+    subject: { mergeState: 'clean' as const },
+  },
+  {
+    mapping: {},
+    subject: { headRef: 'main' },
+  },
+  {
+    mapping: {},
+    subject: { headRef: 'unwritable/branch' },
+  },
+  {
+    mapping: {},
+    subject: { headRepository: 'harlan-zw/example' },
+  },
 ])('rejects conflict-only Approval outside the eligible fork boundary: %j', ({ mapping: policy, subject: changes }) => {
   const store = openJournalStore(':memory:')
   stores.push(store)
   const at = '2026-12-04T00:00:00.000Z'
   const mapping = repositoryMapping({ pullRequestReview: false, ...policy })
   const subject = pullRequestItem({ author: 'contributor', headRepository: 'contributor/example', ...changes })
-  store.syncRepositories([{ ...mapping, enabled: true }], at)
-  const observed = store.recordObservation({ externalId: 'ineligible', source: 'poll', subject, observedAt: at })
+  store.syncRepositories([
+    { ...mapping, enabled: true },
+  ], at)
+  const observed = store.recordObservation({
+    externalId: 'ineligible',
+    source: 'poll',
+    subject,
+    observedAt: at,
+  })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a recorded Revision.')
   store.syncRepositories([mapping], at)
-  expect(store.approvePullRequest({ repository: mapping.github, pullRequestNumber: subject.number, revisionId: observed.revisionId, kind: 'review', at })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } })
+  expect(store.approvePullRequest({
+    repository: mapping.github,
+    pullRequestNumber: subject.number,
+    revisionId: observed.revisionId,
+    kind: 'review',
+    at,
+  })).toEqual({
+    _tag: 'Rejected',
+    reason: { _tag: 'ApprovalNotRequired' },
+  })
   expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
   expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 })
@@ -160,7 +256,10 @@ describe('approval controller', () => {
         hasPullRequestApproval: () => false,
         approvePullRequest: () => {
           calls.push('approve')
-          return { _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } }
+          return {
+            _tag: 'Rejected',
+            reason: { _tag: 'ApprovalNotRequired' },
+          }
         },
       },
     })
@@ -182,7 +281,14 @@ describe('approval controller', () => {
         },
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: { ...unusedIssueApproval, hasApprovalPromptComment: () => false, recordApprovalPromptComment: () => true, getSelectionMode: () => 'auto' as const, hasPullRequestApproval: () => false, approvePullRequest: () => { throw new Error('Unexpected Approval.') } },
+      store: {
+        ...unusedIssueApproval,
+        hasApprovalPromptComment: () => false,
+        recordApprovalPromptComment: () => true,
+        getSelectionMode: () => 'auto' as const,
+        hasPullRequestApproval: () => false,
+        approvePullRequest: () => { throw new Error('Unexpected Approval.') },
+      },
     })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor' }), 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
@@ -207,7 +313,14 @@ describe('approval controller', () => {
         },
       },
       now: () => new Date('2026-10-02T00:00:00.000Z'),
-      store: { ...unusedIssueApproval, hasApprovalPromptComment: () => false, recordApprovalPromptComment: () => true, getSelectionMode: () => 'auto' as const, hasPullRequestApproval: () => false, approvePullRequest: () => { throw new Error('Unexpected Approval.') } },
+      store: {
+        ...unusedIssueApproval,
+        hasApprovalPromptComment: () => false,
+        recordApprovalPromptComment: () => true,
+        getSelectionMode: () => 'auto' as const,
+        hasPullRequestApproval: () => false,
+        approvePullRequest: () => { throw new Error('Unexpected Approval.') },
+      },
     })
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor' }), 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
     expect(body.includes('- [ ] Review and repair')).toBe(enabled)
@@ -229,7 +342,14 @@ describe('approval controller', () => {
         },
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: { ...unusedIssueApproval, hasApprovalPromptComment: () => false, recordApprovalPromptComment: () => true, getSelectionMode: () => 'auto' as const, hasPullRequestApproval: () => false, approvePullRequest: () => { throw new Error('Unexpected Approval.') } },
+      store: {
+        ...unusedIssueApproval,
+        hasApprovalPromptComment: () => false,
+        recordApprovalPromptComment: () => true,
+        getSelectionMode: () => 'auto' as const,
+        hasPullRequestApproval: () => false,
+        approvePullRequest: () => { throw new Error('Unexpected Approval.') },
+      },
     })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor', number: 237 }), 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
@@ -252,7 +372,14 @@ describe('approval controller', () => {
         },
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: { ...unusedIssueApproval, hasApprovalPromptComment: () => true, recordApprovalPromptComment: () => true, getSelectionMode: () => 'auto' as const, hasPullRequestApproval: () => false, approvePullRequest: () => { throw new Error('Unexpected Approval.') } },
+      store: {
+        ...unusedIssueApproval,
+        hasApprovalPromptComment: () => true,
+        recordApprovalPromptComment: () => true,
+        getSelectionMode: () => 'auto' as const,
+        hasPullRequestApproval: () => false,
+        approvePullRequest: () => { throw new Error('Unexpected Approval.') },
+      },
     })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor' }), 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
@@ -272,7 +399,14 @@ describe('approval controller', () => {
         },
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: { ...unusedIssueApproval, hasApprovalPromptComment: () => false, recordApprovalPromptComment: () => true, getSelectionMode: () => 'auto' as const, hasPullRequestApproval: () => false, approvePullRequest: () => { throw new Error('Unexpected Approval.') } },
+      store: {
+        ...unusedIssueApproval,
+        hasApprovalPromptComment: () => false,
+        recordApprovalPromptComment: () => true,
+        getSelectionMode: () => 'auto' as const,
+        hasPullRequestApproval: () => false,
+        approvePullRequest: () => { throw new Error('Unexpected Approval.') },
+      },
     })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor' }), 'a'.repeat(64), new AbortController().signal)).toEqual(err('GitHub did not clear the labels.'))
@@ -302,12 +436,18 @@ describe('approval controller', () => {
         approvePullRequest(input) {
           calls.push('approve')
           expect(input.revisionId).toBe(revisionId)
-          return { _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: input.at } }
+          return {
+            _tag: 'Approved',
+            approval: { _tag: 'ReviewApproved', approvedAt: input.at },
+          }
         },
       },
     })
 
-    expect(await controller.reconcile(repositoryMapping(), pullRequestItem({ author: 'contributor', approvalLabels: ['review'] }), revisionId, new AbortController().signal)).toEqual(ok(undefined))
+    expect(await controller.reconcile(repositoryMapping(), pullRequestItem({
+      author: 'contributor',
+      approvalLabels: ['review'],
+    }), revisionId, new AbortController().signal)).toEqual(ok(undefined))
     expect(calls).toEqual(['approve'])
   })
 
@@ -336,11 +476,17 @@ describe('approval controller', () => {
         approvePullRequest(input) {
           calls.push('approve')
           approvals.add(input.revisionId)
-          return { _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: input.at } }
+          return {
+            _tag: 'Approved',
+            approval: { _tag: 'ReviewApproved', approvedAt: input.at },
+          }
         },
       },
     })
-    const pullRequest = pullRequestItem({ author: 'contributor', approvalLabels: ['review'] })
+    const pullRequest = pullRequestItem({
+      author: 'contributor',
+      approvalLabels: ['review'],
+    })
 
     expect(await controller.reconcile(repositoryMapping(), pullRequest, firstRevision, new AbortController().signal)).toEqual(ok(undefined))
     expect(calls).toEqual(['approve'])
@@ -367,7 +513,10 @@ describe('approval controller', () => {
         hasPullRequestApproval: () => false,
         approvePullRequest: () => {
           approved = true
-          return { _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }
+          return {
+            _tag: 'Rejected',
+            reason: { _tag: 'RevisionMismatch' },
+          }
         },
       },
     })
@@ -425,7 +574,9 @@ describe('approval controller', () => {
       },
     })
 
-    const issue = issueItem({ approvalLabels: ['review'] })
+    const issue = issueItem({
+      approvalLabels: ['review'],
+    })
     expect(await controller.reconcile(repositoryMapping(), issue, 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
     expect(calls).toEqual([])
   })
@@ -512,7 +663,9 @@ describe('approval controller', () => {
       },
     })
 
-    const issue = issueItem({ approvalLabels: ['review'] })
+    const issue = issueItem({
+      approvalLabels: ['review'],
+    })
     expect(await controller.reconcile(repositoryMapping(), issue, revisionId, new AbortController().signal)).toEqual(ok(undefined))
     expect(calls).toEqual(['consume', 'approve'])
     expect(consumedItemKind).toBe('issue')

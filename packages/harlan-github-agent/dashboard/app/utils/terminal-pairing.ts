@@ -6,8 +6,12 @@ export function takeTerminalPairing(location: { hash: string, pathname: string, 
     return undefined
   parameters.delete('pair')
   const remaining = parameters.toString()
-  replace(`${location.pathname}${location.search}${remaining ? `#${remaining}` : ''}`)
-  return codes.length === 1 && /^[\w-]{32,256}$/.test(codes[0]!) ? codes[0] : undefined
+  replace(`${location.pathname}${location.search}${remaining
+    ? `#${remaining}`
+    : ''}`)
+  return codes.length === 1 && /^[\w-]{32,256}$/.test(codes[0]!)
+    ? codes[0]
+    : undefined
 }
 
 /** Serialize discovery and late pairing without replaying an attempted secret. */

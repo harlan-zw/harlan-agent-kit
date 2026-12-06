@@ -32,7 +32,13 @@ function containedScope(overrides: Partial<Extract<RepositoryAutoMergeScope, { _
     _tag: 'Contained',
     labelOverridesRisk: true,
     minimumConfidence: 90,
-    policy: { containedPaths: [], maximumChangedFiles: 12, maximumChangedLines: 300, requireTestChange: false, sensitivePaths: [] },
+    policy: {
+      containedPaths: [],
+      maximumChangedFiles: 12,
+      maximumChangedLines: 300,
+      requireTestChange: false,
+      sensitivePaths: [],
+    },
     ...overrides,
   }
 }
@@ -73,12 +79,17 @@ function decide(input: {
   mergeRisk?: MergeRiskRecord | null
 }) {
   return autoMergeDecision({
-    attempts: [attempt(input.mergeRisk ?? null, input.confidence ?? 100)],
+    attempts: [
+      attempt(input.mergeRisk ?? null, input.confidence ?? 100),
+    ],
     changedFiles: headChangedFiles(input.changedFiles),
     mergedWithFailingChecks: null,
     policy,
     pullRequest: pullRequestItem({ autoMerge: input.labelled ?? false, headSha: 'abc123', mergeState: 'clean' }),
-    repository: { ...repositoryMapping(), autoMerge: input.autoMerge ?? containedScope() },
+    repository: {
+      ...repositoryMapping(),
+      autoMerge: input.autoMerge ?? containedScope(),
+    },
   })
 }
 
@@ -125,7 +136,10 @@ describe('merge risk at the Auto merge gate', () => {
     // file that changes what CI, an agent, or GitHub itself enforces.
     const decision = decide({
       autoMerge: containedScope({ labelOverridesRisk: true }),
-      changedFiles: [comparedFile('src/index.ts'), comparedFile('AGENTS.md')],
+      changedFiles: [
+        comparedFile('src/index.ts'),
+        comparedFile('AGENTS.md'),
+      ],
       labelled: true,
       mergeRisk: agreed({ _tag: 'Sensitive', reason: 'AGENTS.md is read as instructions by an agent.' }),
     })
@@ -162,14 +176,35 @@ describe('merge risk at the Auto merge gate', () => {
   })
 
   it('holds a labelled pull request to the repository bar when the repository names one', () => {
-    const strict = decide({ autoMerge: { _tag: 'Labelled', minimumConfidence: 100 }, confidence: 95, labelled: true, mergeRisk: null })
+    const strict = decide({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: 100 },
+      confidence: 95,
+      labelled: true,
+      mergeRisk: null,
+    })
     expect(strict._tag === 'Hold' && strict.reason).toBe('Review confidence is below 100.')
-    expect(decide({ autoMerge: { _tag: 'Labelled', minimumConfidence: 80 }, confidence: 85, labelled: true, mergeRisk: null })._tag).toBe('Merge')
-    expect(decide({ autoMerge: { _tag: 'Labelled', minimumConfidence: 80 }, confidence: 85, mergeRisk: null })._tag).toBe('Hold')
+    expect(decide({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: 80 },
+      confidence: 85,
+      labelled: true,
+      mergeRisk: null,
+    })._tag).toBe('Merge')
+    expect(decide({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: 80 },
+      confidence: 85,
+      mergeRisk: null,
+    })._tag).toBe('Hold')
   })
 
   it('changes nothing for a repository that never opted in', () => {
-    expect(decide({ autoMerge: { _tag: 'Labelled', minimumConfidence: null }, mergeRisk: null })._tag).toBe('Hold')
-    expect(decide({ autoMerge: { _tag: 'Labelled', minimumConfidence: null }, labelled: true, mergeRisk: null })._tag).toBe('Merge')
+    expect(decide({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+      mergeRisk: null,
+    })._tag).toBe('Hold')
+    expect(decide({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+      labelled: true,
+      mergeRisk: null,
+    })._tag).toBe('Merge')
   })
 })

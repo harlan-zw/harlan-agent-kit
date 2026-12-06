@@ -67,8 +67,14 @@ export function parseNitroImports(dts: string, typesDir: string): AutoImport[] {
       : stripExtension(rawFrom).replace(/\.d$/, '')
     for (const part of names.split(',')) {
       const [name, as = name] = part.trim().split(/\s+as\s+/)
-      if (name)
-        entries.push({ name, as: as!, from, type: Boolean(typeKeyword) })
+      if (name) {
+        entries.push({
+          name,
+          as: as!,
+          from,
+          type: Boolean(typeKeyword),
+        })
+      }
     }
   }
   return entries
@@ -106,7 +112,10 @@ export function parseServerAliases(
     const dir = resolve(tsconfigDir, target.slice(0, -2))
     if (dir === rootDir || rootDir.startsWith(`${dir}/`))
       continue
-    aliases.push({ alias: key.slice(0, -2), target: dir })
+    aliases.push({
+      alias: key.slice(0, -2),
+      target: dir,
+    })
   }
   // Longest target first, so `#server` wins over a broader alias that also matches.
   return aliases.sort((a, b) => b.target.length - a.target.length)
@@ -150,7 +159,12 @@ export function resolveSpecifier(entry: AutoImport, importer: string, context: R
       : { _tag: 'Err', kind: 'module', reason: `no alias or package export reaches ${path}` }
   }
   const rel = relative(dirname(importer), path)
-  return { _tag: 'Ok', specifier: rel.startsWith('.') ? rel : `./${rel}` }
+  return {
+    _tag: 'Ok',
+    specifier: rel.startsWith('.')
+      ? rel
+      : `./${rel}`,
+  }
 }
 
 /**
@@ -168,8 +182,11 @@ export function findExportSubpath(pkg: { name?: string, exports?: unknown }, pkg
     if (subpath.includes('*') || !path)
       continue
     const resolved = stripExtension(resolve(pkgRoot, path))
-    if (resolved === file || resolved === `${file}/index`)
-      return subpath === '.' ? pkg.name : `${pkg.name}${subpath.slice(1)}`
+    if (resolved === file || resolved === `${file}/index`) {
+      return subpath === '.'
+        ? pkg.name
+        : `${pkg.name}${subpath.slice(1)}`
+    }
   }
   return undefined
 }
@@ -252,11 +269,18 @@ export function addExplicitImports(
       portable = false
     const resolution = resolveEntry(entry)
     if (resolution._tag === 'Err') {
-      (resolution.kind === 'module' ? kept : unmapped).push({ as: local, reason: resolution.reason })
+      (resolution.kind === 'module'
+        ? kept
+        : unmapped).push({ as: local, reason: resolution.reason })
       continue
     }
     const type = entry.type || kind === 'type'
-    added.push({ name: entry.name, as: local, specifier: resolution.specifier, type })
+    added.push({
+      name: entry.name,
+      as: local,
+      specifier: resolution.specifier,
+      type,
+    })
     if (resolution.specifier === 'h3' || resolution.specifier === 'nitropack/runtime') {
       usesServerHelper = true
       if (!type && !PORTABLE_HELPERS.has(entry.name))
@@ -272,7 +296,9 @@ export function addExplicitImports(
 
   added.sort((a, b) => a.as.localeCompare(b.as))
   return {
-    code: added.length ? insertImports(ts, source, code, added) : code,
+    code: added.length
+      ? insertImports(ts, source, code, added)
+      : code,
     added,
     kept,
     unmapped,
@@ -285,7 +311,9 @@ function stripExtension(path: string): string {
 }
 
 function scriptKind(ts: typeof TS, fileName: string): TS.ScriptKind {
-  return /\.[cm]?js$/.test(fileName) ? ts.ScriptKind.JS : ts.ScriptKind.TS
+  return /\.[cm]?js$/.test(fileName)
+    ? ts.ScriptKind.JS
+    : ts.ScriptKind.TS
 }
 
 interface Scan {
@@ -390,7 +418,9 @@ function usageKind(ts: typeof TS, id: TS.Identifier): 'value' | 'type' {
 }
 
 function firstOf(ts: typeof TS, node: TS.QualifiedName | TS.PropertyAccessExpression): TS.Node {
-  return ts.isQualifiedName(node) ? node.left : node.expression
+  return ts.isQualifiedName(node)
+    ? node.left
+    : node.expression
 }
 
 function hasImportFrom(ts: typeof TS, source: TS.SourceFile, specifiers: string[]): boolean {
@@ -433,7 +463,9 @@ function insertImports(ts: typeof TS, source: TS.SourceFile, code: string, added
       edits.push({ at: lastImport.end, text: `\n${lines}` })
     }
     else {
-      const shebang = code.startsWith('#!') ? code.indexOf('\n') + 1 : 0
+      const shebang = code.startsWith('#!')
+        ? code.indexOf('\n') + 1
+        : 0
       edits.push({ at: shebang, text: `${lines}\n\n` })
     }
   }
@@ -449,8 +481,12 @@ function groupBySpecifier(added: AddedImport[]): Array<{ specifier: string, type
   for (const entry of added) {
     const key = `${entry.type}:${entry.specifier}`
     const group = groups.get(key) ?? { specifier: entry.specifier, type: entry.type, specifierText: [] }
-    group.specifierText.push(entry.name === entry.as ? entry.name : `${entry.name} as ${entry.as}`)
+    group.specifierText.push(entry.name === entry.as
+      ? entry.name
+      : `${entry.name} as ${entry.as}`)
     groups.set(key, group)
   }
-  return [...groups.values()]
+  return [
+    ...groups.values(),
+  ]
 }

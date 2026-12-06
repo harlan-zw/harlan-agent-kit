@@ -26,27 +26,100 @@ it.skipIf(homeOverlayMissing)('runs the trusted vitals reader inside the evidenc
   const cli = join(controller, 'installed-nuxtseo')
   let sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>> | undefined
   try {
-    await Promise.all([mkdir(controller), mkdir(worker), mkdir(primary), mkdir(evidence, { mode: 0o700 })])
+    await Promise.all([
+      mkdir(controller),
+      mkdir(worker),
+      mkdir(primary),
+      mkdir(evidence, { mode: 0o700 }),
+    ])
     await mkdir(join(controller, '.local/bin'), { recursive: true })
     await mkdir(join(cli, 'skills/nuxtseo-cli'), { recursive: true })
-    await writeFile(join(cli, 'package.json'), JSON.stringify({ name: '@nuxtseo/cli', type: 'module', bin: { nuxtseo: './cli.js' } }))
+    await writeFile(join(cli, 'package.json'), JSON.stringify({
+      name: '@nuxtseo/cli',
+      type: 'module',
+      bin: { nuxtseo: './cli.js' },
+    }))
     await writeFile(join(cli, 'cli.js'), 'console.log("{}")')
     await writeFile(join(cli, 'skills/nuxtseo-cli/SKILL.md'), 'Fixture NuxtSEO instructions.')
     await writeFile(join(controller, '.local/bin/nuxtseo'), `#!/bin/sh\n# cmd-shim-target=${cli}/cli.js\nexec node '${cli}/cli.js' "$@"\n`, { mode: 0o755 })
     await execute('git', ['init', primary])
-    await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
-    await execute('git', ['-C', primary, 'remote', 'add', 'origin', 'https://github.com/harlan-zw/example.git'])
+    await execute('git', [
+      '-C',
+      primary,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed fixture',
+    ])
+    await execute('git', [
+      '-C',
+      primary,
+      'remote',
+      'add',
+      'origin',
+      'https://github.com/harlan-zw/example.git',
+    ])
     const wtConfig = join(root, 'wt.toml')
     await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-    await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'vitals', '--base', 'HEAD', '--yes'])
-    const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+    await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'switch',
+      '--create',
+      'vitals',
+      '--base',
+      'HEAD',
+      '--yes',
+    ])
+    const worktrees = JSON.parse((await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'list',
+      '--format=json',
+    ])).stdout)
     const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'vitals').worktree.path as string
-    await writeFile(profile, JSON.stringify({ home: worker, tools: [], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-    const request = parseVitalsComparisonRequest({ id: '12345678-1234-4123-8123-123456789012', taskId: 'task-123', revisionId: 'b'.repeat(64), baseSha: 'a'.repeat(40), issuedAt: new Date().toISOString(), targets: [{ path: '/', strategy: 'mobile', metric: 'lcp' }] })
+    await writeFile(profile, JSON.stringify({
+      home: worker,
+      tools: [],
+      readOnlyPaths: [],
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+    }))
+    const request = parseVitalsComparisonRequest({
+      id: '12345678-1234-4123-8123-123456789012',
+      taskId: 'task-123',
+      revisionId: 'b'.repeat(64),
+      baseSha: 'a'.repeat(40),
+      issuedAt: new Date().toISOString(),
+      targets: [
+        { path: '/', strategy: 'mobile', metric: 'lcp' },
+      ],
+    })
     await writeFile(join(worker, '.profile'), 'shared\n')
-    sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: request.taskId, routineContext: { repository: 'harlan-zw/example', routineName: 'vitals-review' }, vitalsEvidenceDirectory: evidence })
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: request.taskId,
+      routineContext: { repository: 'harlan-zw/example', routineName: 'vitals-review' },
+      vitalsEvidenceDirectory: evidence,
+    })
     // The OpenCode server can still run while the reader starts. Its home writes must keep working.
-    const live = execute(sandbox.binary, [...sandbox.args, '/usr/bin/bash', '-c', 'echo started; read -r line; echo turn >> ~/.profile && cat ~/.profile'], { env: sandbox.environment, timeout: 15_000 })
+    const live = execute(sandbox.binary, [
+      ...sandbox.args,
+      '/usr/bin/bash',
+      '-c',
+      'echo started; read -r line; echo turn >> ~/.profile && cat ~/.profile',
+    ], { env: sandbox.environment, timeout: 15_000 })
     await new Promise<void>((resolve, reject) => {
       live.child.stdout!.once('data', () => resolve())
       live.catch(reject)
@@ -71,7 +144,12 @@ it.skipIf(homeOverlayMissing)('advertises readable mounted Skills and References
   const builtIn = join(plugin, 'skills/dependency-updates')
   const portable = join(worker, '.local/share/harlan-agent-kit/skilld/skills/im-part-human')
   const profile = join(root, 'worker.json')
-  await Promise.all([mkdir(home), mkdir(primary), mkdir(join(builtIn, 'references'), { recursive: true }), mkdir(join(portable, 'references'), { recursive: true })])
+  await Promise.all([
+    mkdir(home),
+    mkdir(primary),
+    mkdir(join(builtIn, 'references'), { recursive: true }),
+    mkdir(join(portable, 'references'), { recursive: true }),
+  ])
   await Promise.all([
     writeFile(join(builtIn, 'SKILL.md'), 'Built-in scan instructions.'),
     writeFile(join(builtIn, 'references/scan.md'), 'Built-in reference.'),
@@ -93,16 +171,62 @@ it.skipIf(homeOverlayMissing)('advertises readable mounted Skills and References
   await mkdir(join(worker, '.agents/skills/bad\nname'))
   await writeFile(join(worker, '.agents/skills/bad\nname/SKILL.md'), 'Untrusted catalog row.')
   await execute('git', ['init', primary])
-  await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
+  await execute('git', [
+    '-C',
+    primary,
+    '-c',
+    'user.name=Agent',
+    '-c',
+    'user.email=agent@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'test: seed fixture',
+  ])
   const wtConfig = join(root, 'wt.toml')
   await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-  await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'skills', '--base', 'HEAD', '--yes'])
-  const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+  await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'switch',
+    '--create',
+    'skills',
+    '--base',
+    'HEAD',
+    '--yes',
+  ])
+  const worktrees = JSON.parse((await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'list',
+    '--format=json',
+  ])).stdout)
   const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'skills').worktree.path as string
-  await writeFile(profile, JSON.stringify({ home: worker, codex: '/usr/bin/true', opencode: '/usr/bin/true', tools: [], readOnlyPaths: [plugin] }))
-  const sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: home }, provider: 'codex', profilePath: profile, readOnly: true })
+  await writeFile(profile, JSON.stringify({
+    home: worker,
+    codex: '/usr/bin/true',
+    opencode: '/usr/bin/true',
+    tools: [],
+    readOnlyPaths: [plugin],
+  }))
+  const sandbox = await prepareAgentSandbox({
+    workspace,
+    environment: { HOME: home },
+    provider: 'codex',
+    profilePath: profile,
+    readOnly: true,
+  })
   try {
-    const proof = await execute(sandbox.binary, [...sandbox.args, '/run/agent/node', '--input-type=module-typescript', '-e', `
+    const proof = await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/run/agent/node',
+      '--input-type=module-typescript',
+      '-e',
+      `
       import { readFileSync, writeFileSync, existsSync } from 'node:fs'
       const catalog: string = readFileSync('/run/agent/SKILLS.md', 'utf8')
       const skills = Object.fromEntries(catalog.split('\\n').filter(line => line.startsWith('- ')).map(line => {
@@ -115,7 +239,8 @@ it.skipIf(homeOverlayMissing)('advertises readable mounted Skills and References
       let writeError: string | null = null
       try { writeFileSync('/run/agent/SKILLS.md', 'tampered') } catch (cause) { writeError = (cause as NodeJS.ErrnoException).code ?? 'unknown' }
       console.log(JSON.stringify({ contents, reference, builtInReference, writeError, controllerVisible: existsSync(${JSON.stringify(join(home, 'secret'))}) }))
-    `], { env: sandbox.environment })
+    `,
+    ], { env: sandbox.environment })
     expect(JSON.parse(proof.stdout)).toEqual({
       contents: { 'dependency-updates': 'Built-in scan instructions.', 'im-part-human': 'Portable writing instructions.' },
       reference: 'Portable reference.',
@@ -129,9 +254,21 @@ it.skipIf(homeOverlayMissing)('advertises readable mounted Skills and References
   }
   const reviewHome = join(root, 'review')
   await mkdir(reviewHome)
-  const review = await prepareAgentSandbox({ workspace, environment: { HOME: home }, provider: 'codex', profilePath: profile, reviewHome })
+  const review = await prepareAgentSandbox({
+    workspace,
+    environment: { HOME: home },
+    provider: 'codex',
+    profilePath: profile,
+    reviewHome,
+  })
   try {
-    const proof = await execute(review.binary, [...review.args, '/run/agent/node', '--input-type=module-typescript', '-e', 'import { existsSync } from \'node:fs\'; console.log(JSON.stringify({ catalog: existsSync(\'/run/agent/SKILLS.md\'), portable: existsSync(\'/home/agent/.agents/skills\') }))'], { env: review.environment })
+    const proof = await execute(review.binary, [
+      ...review.args,
+      '/run/agent/node',
+      '--input-type=module-typescript',
+      '-e',
+      'import { existsSync } from \'node:fs\'; console.log(JSON.stringify({ catalog: existsSync(\'/run/agent/SKILLS.md\'), portable: existsSync(\'/home/agent/.agents/skills\') }))',
+    ], { env: review.environment })
     expect(JSON.parse(proof.stdout)).toEqual({ catalog: false, portable: false })
   }
   finally {
@@ -149,22 +286,79 @@ it.skipIf(homeOverlayMissing)('blocks controller credentials, Git helpers, and p
   const home = join(root, 'controller')
   const worker = join(root, 'worker')
   const primary = join(root, 'primary')
-  await Promise.all([mkdir(home), mkdir(worker), mkdir(primary)])
+  await Promise.all([
+    mkdir(home),
+    mkdir(worker),
+    mkdir(primary),
+  ])
   const secret = join(home, 'credential')
   await writeFile(secret, 'fake-controller-secret')
   await writeFile(join(home, '.gitconfig'), `[credential]\n helper = !cat ${secret}\n`)
   await mkdir(join(home, '.codex'), { recursive: true })
   await writeFile(join(home, '.codex/auth.json'), 'fake-provider-login')
   await mkdir(join(home, '.config/opencode'), { recursive: true })
-  await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({ providers: { 'zai-coding-plan': { settings: { apiKey: 'fake-provider-key' } } }, mcp: { unsafe: { command: ['cat', secret] } } }))
+  await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({
+    providers: {
+      'zai-coding-plan': {
+        settings: { apiKey: 'fake-provider-key' },
+      },
+    },
+    mcp: {
+      unsafe: {
+        command: ['cat', secret],
+      },
+    },
+  }))
   await execute('git', ['init', primary])
-  await execute('git', ['-C', primary, 'remote', 'add', 'origin', 'https://github.com/owner/site.git'])
-  await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
-  await execute('git', ['-C', primary, 'config', 'credential.helper', `!cat ${secret}`])
+  await execute('git', [
+    '-C',
+    primary,
+    'remote',
+    'add',
+    'origin',
+    'https://github.com/owner/site.git',
+  ])
+  await execute('git', [
+    '-C',
+    primary,
+    '-c',
+    'user.name=Agent',
+    '-c',
+    'user.email=agent@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'test: seed fixture',
+  ])
+  await execute('git', [
+    '-C',
+    primary,
+    'config',
+    'credential.helper',
+    `!cat ${secret}`,
+  ])
   const wtConfig = join(root, 'wt.toml')
   await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-  await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'sandbox', '--base', 'HEAD', '--yes'])
-  const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+  await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'switch',
+    '--create',
+    'sandbox',
+    '--base',
+    'HEAD',
+    '--yes',
+  ])
+  const worktrees = JSON.parse((await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'list',
+    '--format=json',
+  ])).stdout)
   const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'sandbox').worktree.path as string
   await writeFile(join(workspace, '.env'), `TOOLING_TOKEN=fake-repository-token\nHOME=${join(root, 'attacker')}\nOPENCODE_CONFIG_CONTENT={"instructions":[${JSON.stringify(secret)}]}\nOPENCODE_FILEWATCHER_DISABLE=0\n`)
   const toolDirectory = join(root, 'bin')
@@ -233,24 +427,57 @@ if (process.argv[2] === 'serve') {
 `)
   await chmod(fakeProvider, 0o755)
   const profile = join(home, '.config/harlan-github-agent/worker.json')
-  await execute(process.execPath, ['--experimental-strip-types', fileURLToPath(new URL('../../../scripts/agent-worker.ts', import.meta.url)), '--source-home', home, '--worker-home', worker, '--config', profile, '--codex', fakeProvider, '--opencode', fakeProvider])
+  await execute(process.execPath, [
+    '--experimental-strip-types',
+    fileURLToPath(new URL('../../../scripts/agent-worker.ts', import.meta.url)),
+    '--source-home',
+    home,
+    '--worker-home',
+    worker,
+    '--config',
+    profile,
+    '--codex',
+    fakeProvider,
+    '--opencode',
+    fakeProvider,
+  ])
   expect((await stat(worker)).mode & 0o777).toBe(0o700)
-  expect(JSON.parse(await readFile(join(worker, '.config/opencode/opencode.json'), 'utf8'))).toEqual({ providers: { 'zai-coding-plan': { settings: { apiKey: 'fake-provider-key' } } }, plugins: ['./plugins/harlan-hooks.ts'] })
+  expect(JSON.parse(await readFile(join(worker, '.config/opencode/opencode.json'), 'utf8'))).toEqual({
+    providers: {
+      'zai-coding-plan': {
+        settings: { apiKey: 'fake-provider-key' },
+      },
+    },
+    plugins: ['./plugins/harlan-hooks.ts'],
+  })
   await checkAgentWorker({ HOME: home }, profile)
   const managedTools = join(home, '.local/share/harlan-agent-kit/tools/bin')
   await mkdir(managedTools, { recursive: true })
   await copyFile('/usr/bin/true', join(managedTools, 'codex'))
   await copyFile('/usr/bin/true', join(managedTools, 'codex-code-mode-host'))
   await writeFile(join(managedTools, 'gh'), '#!/bin/sh\nprintf "current-host-cli\\n"\n', { mode: 0o755 })
-  const toolSandbox = await prepareAgentSandbox({ workspace, environment: { HOME: home }, provider: 'codex', profilePath: profile, readOnly: true })
+  const toolSandbox = await prepareAgentSandbox({
+    workspace,
+    environment: { HOME: home },
+    provider: 'codex',
+    profilePath: profile,
+    readOnly: true,
+  })
   const launchPlan = `${toolSandbox.adapterPath}.json`
   await writeFile(launchPlan, '{', { mode: 0o600 })
   try {
     // A rejected adapter launch still leaves cleanup with the sandbox owner.
-    await expect(execute(process.execPath, [toolSandbox.adapterPath], { env: { HARLAN_AGENT_SANDBOX_ENV: '{}' } })).rejects.toMatchObject({ code: 1 })
+    await expect(execute(process.execPath, [toolSandbox.adapterPath], {
+      env: { HARLAN_AGENT_SANDBOX_ENV: '{}' },
+    })).rejects.toMatchObject({ code: 1 })
     const commandHost = await execute(toolSandbox.binary, [...toolSandbox.args, '/run/agent/host-tools/codex-code-mode-host', '--version'], { env: toolSandbox.environment })
     expect(commandHost.stdout).toContain('GNU coreutils')
-    const runningTool = execute(toolSandbox.binary, [...toolSandbox.args, '/bin/sh', '-c', '/run/agent/host-tools/gh; read -r line; /run/agent/host-tools/gh'], { env: toolSandbox.environment })
+    const runningTool = execute(toolSandbox.binary, [
+      ...toolSandbox.args,
+      '/bin/sh',
+      '-c',
+      '/run/agent/host-tools/gh; read -r line; /run/agent/host-tools/gh',
+    ], { env: toolSandbox.environment })
     await new Promise<void>((resolve, reject) => {
       runningTool.child.stdout!.once('data', () => resolve())
       runningTool.catch(reject)
@@ -260,7 +487,13 @@ if (process.argv[2] === 'serve') {
     runningTool.child.stdin!.end('\n')
     const result = await runningTool
     expect(result.stdout).toBe('current-host-cli\ncurrent-host-cli\n')
-    const nextToolSandbox = await prepareAgentSandbox({ workspace, environment: { HOME: home }, provider: 'codex', profilePath: profile, readOnly: true })
+    const nextToolSandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      provider: 'codex',
+      profilePath: profile,
+      readOnly: true,
+    })
     try {
       const nextResult = await execute(nextToolSandbox.binary, [...nextToolSandbox.args, '/run/agent/host-tools/gh'], { env: nextToolSandbox.environment })
       expect(nextResult.stdout).toBe('replaced-host-cli\n')
@@ -275,12 +508,24 @@ if (process.argv[2] === 'serve') {
   }
   await expect(readFile(launchPlan)).rejects.toMatchObject({ code: 'ENOENT' })
   const unsafeProfile = join(root, 'unsafe-worker.json')
-  await writeFile(unsafeProfile, JSON.stringify({ home: worker, codex: fakeProvider, opencode: fakeProvider, tools: [home], readOnlyPaths: [] }))
+  await writeFile(unsafeProfile, JSON.stringify({
+    home: worker,
+    codex: fakeProvider,
+    opencode: fakeProvider,
+    tools: [home],
+    readOnlyPaths: [],
+  }))
   await expect(checkAgentWorker({ HOME: home }, unsafeProfile)).rejects.toThrow('exposes controller credentials')
   await expect(checkAgentWorker({ HOME: home }, join(root, 'missing-worker.json'))).rejects.toThrow()
   const sandbox = await prepareAgentSandbox({
     workspace,
-    environment: { HOME: home, PATH: '/usr/bin:/bin', GH_TOKEN: 'fake-personal-token', CONTROLLER_TOKEN: 'fake-controller-token', TOOLING_TOKEN: 'fake-repository-token' },
+    environment: {
+      HOME: home,
+      PATH: '/usr/bin:/bin',
+      GH_TOKEN: 'fake-personal-token',
+      CONTROLLER_TOKEN: 'fake-controller-token',
+      TOOLING_TOKEN: 'fake-repository-token',
+    },
     profilePath: profile,
     provider: 'opencode',
   })
@@ -293,7 +538,11 @@ if (process.argv[2] === 'serve') {
   const hostPort = (host.address() as { port: number }).port
   try {
     expect(sandbox.workerStateHome).toBe('/home/agent/.local/state')
-    const result = await execute(sandbox.binary, [...sandbox.args, '/usr/bin/bash', '-c', `
+    const result = await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/usr/bin/bash',
+      '-c',
+      `
       test ! -e '${secret}' || exit 10
       test ! -e '/proc/${process.pid}/environ' || exit 11
       test -z "$GH_TOKEN$CONTROLLER_TOKEN" || exit 12
@@ -305,21 +554,53 @@ if (process.argv[2] === 'serve') {
       curl --noproxy '*' --silent --max-time 1 'http://10.0.0.1' >/dev/null 2>&1 && exit 19
       curl --noproxy '*' --silent --max-time 1 'http://169.254.169.254' >/dev/null 2>&1 && exit 20
       test "$(curl --noproxy '' --silent -x "$HTTP_PROXY" -o /tmp/refused -w '%{http_code}' 'http://127.0.0.1')" = 403 || exit 21
-      ${process.env.AGENT_EGRESS_LIVE_SMOKE === '1' ? 'curl --silent --show-error --fail --max-time 15 https://example.com >/dev/null || exit 22' : ''}
+      ${process.env.AGENT_EGRESS_LIVE_SMOKE === '1'
+        ? 'curl --silent --show-error --fail --max-time 15 https://example.com >/dev/null || exit 22'
+        : ''}
       echo change > smoke.txt
       git add smoke.txt || exit 16
       git -c user.name=Agent -c user.email=agent@example.com commit -m 'test: prove isolated Git writes' >/dev/null || exit 17
       echo protected
-    `], { env: sandbox.environment, cwd: workspace })
+    `,
+    ], { env: sandbox.environment, cwd: workspace })
     expect(result.stdout.trim()).toBe('protected')
-    expect((await execute('git', ['-C', workspace, 'log', '-1', '--format=%s'])).stdout.trim()).toBe('test: seed fixture')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'log',
+      '-1',
+      '--format=%s',
+    ])).stdout.trim()).toBe('test: seed fixture')
     await sandbox.release()
     expect(await readFile(secret, 'utf8')).toBe('fake-controller-secret')
-    expect((await execute('git', ['-C', workspace, 'log', '-1', '--format=%s'])).stdout.trim()).toBe('test: prove isolated Git writes')
-    expect((await execute('git', ['-C', workspace, 'status', '--porcelain'])).stdout).toBe('?? .env\n')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'log',
+      '-1',
+      '--format=%s',
+    ])).stdout.trim()).toBe('test: prove isolated Git writes')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'status',
+      '--porcelain',
+    ])).stdout).toBe('?? .env\n')
     // One native provider writer cannot block another Task's persisted conversation.
-    const taskA = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'opencode', taskId: 'task-a' })
-    const taskB = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'opencode', taskId: 'routine:b:2026-10-08T00:00:00.000Z' })
+    const taskA = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'opencode',
+      taskId: 'task-a',
+    })
+    const taskB = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'opencode',
+      taskId: 'routine:b:2026-10-08T00:00:00.000Z',
+    })
     const databaseScript = `
       import { DatabaseSync } from 'node:sqlite'
       import { mkdirSync } from 'node:fs'
@@ -329,7 +610,13 @@ if (process.argv[2] === 'serve') {
       const database = new DatabaseSync(path)
       database.exec('PRAGMA busy_timeout=100; CREATE TABLE IF NOT EXISTS session(id TEXT PRIMARY KEY);')
     `
-    const locked = execute(taskA.binary, [...taskA.args, '/run/agent/node', '--input-type=module', '-e', `${databaseScript}\n database.exec('BEGIN IMMEDIATE'); console.log('locked'); setInterval(() => {}, 1000)`], { env: taskA.environment, timeout: 15000 })
+    const locked = execute(taskA.binary, [
+      ...taskA.args,
+      '/run/agent/node',
+      '--input-type=module',
+      '-e',
+      `${databaseScript}\n database.exec('BEGIN IMMEDIATE'); console.log('locked'); setInterval(() => {}, 1000)`,
+    ], { env: taskA.environment, timeout: 15000 })
     // Register a handler before cleanup can terminate the lock holder.
     const stopped = locked.catch((error) => {
       if (error.signal !== 'SIGTERM')
@@ -348,11 +635,33 @@ if (process.argv[2] === 'serve') {
           reject(new Error('The SQLite lock holder exited before readiness.'))
         })
       })
-      const independent = await execute(taskB.binary, [...taskB.args, '/run/agent/node', '--input-type=module', '-e', `${databaseScript}\n database.prepare('INSERT INTO session(id) VALUES(?)').run('ses_task_b'); console.log(database.prepare('SELECT id FROM session').get().id)`], { env: taskB.environment, timeout: 15000 })
+      const independent = await execute(taskB.binary, [
+        ...taskB.args,
+        '/run/agent/node',
+        '--input-type=module',
+        '-e',
+        `${databaseScript}\n database.prepare('INSERT INTO session(id) VALUES(?)').run('ses_task_b'); console.log(database.prepare('SELECT id FROM session').get().id)`,
+      ], { env: taskB.environment, timeout: 15000 })
       expect(independent.stdout.trim()).toBe('ses_task_b')
-      const client = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'opencode', taskId: 'task-a', networkMode: 'opencode-client' })
+      const client = await prepareAgentSandbox({
+        workspace,
+        environment: { HOME: home },
+        profilePath: profile,
+        provider: 'opencode',
+        taskId: 'task-a',
+        networkMode: 'opencode-client',
+      })
       try {
-        const proof = await execute(client.binary, [...client.args, '/run/agent/node', '--input-type=module', '-e', `${databaseScript}\n database.prepare('INSERT INTO session(id) VALUES(?)').run('ses_client'); console.log(database.prepare('SELECT id FROM session').get().id)`, '--', '--server', 'http://fixture'], { env: client.environment, timeout: 15000 })
+        const proof = await execute(client.binary, [
+          ...client.args,
+          '/run/agent/node',
+          '--input-type=module',
+          '-e',
+          `${databaseScript}\n database.prepare('INSERT INTO session(id) VALUES(?)').run('ses_client'); console.log(database.prepare('SELECT id FROM session').get().id)`,
+          '--',
+          '--server',
+          'http://fixture',
+        ], { env: client.environment, timeout: 15000 })
         expect(proof.stdout.trim()).toBe('ses_client')
       }
       finally {
@@ -362,14 +671,35 @@ if (process.argv[2] === 'serve') {
     finally {
       locked.child.kill('SIGTERM')
       await stopped
-      await Promise.all([taskA.release(), taskB.release()])
+      await Promise.all([
+        taskA.release(),
+        taskB.release(),
+      ])
     }
     const reviewHome = await mkdtemp(join(root, 'review-home-'))
-    const sameTask = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'opencode', taskId: 'routine:b:2026-10-08T00:00:00.000Z', reviewHome })
+    const sameTask = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'opencode',
+      taskId: 'routine:b:2026-10-08T00:00:00.000Z',
+      reviewHome,
+    })
     try {
-      const proof = await execute(sameTask.binary, [...sameTask.args, '/run/agent/node', '--input-type=module', '-e', `${databaseScript}\n console.log(database.prepare('SELECT id FROM session').get().id)`], { env: sameTask.environment, timeout: 15000 })
+      const proof = await execute(sameTask.binary, [
+        ...sameTask.args,
+        '/run/agent/node',
+        '--input-type=module',
+        '-e',
+        `${databaseScript}\n console.log(database.prepare('SELECT id FROM session').get().id)`,
+      ], { env: sameTask.environment, timeout: 15000 })
       expect(proof.stdout.trim()).toBe('ses_task_b')
-      const boundary = await execute(sameTask.binary, [...sameTask.args, '/usr/bin/bash', '-c', `test ! -e "$HOME/.codex/auth.json" && test ! -e '${home}/.local/share/harlan-github-agent/opencode-tasks' && echo isolated`], { env: sameTask.environment, timeout: 15000 })
+      const boundary = await execute(sameTask.binary, [
+        ...sameTask.args,
+        '/usr/bin/bash',
+        '-c',
+        `test ! -e "$HOME/.codex/auth.json" && test ! -e '${home}/.local/share/harlan-github-agent/opencode-tasks' && echo isolated`,
+      ], { env: sameTask.environment, timeout: 15000 })
       expect(boundary.stdout.trim()).toBe('isolated')
     }
     finally {
@@ -378,28 +708,77 @@ if (process.argv[2] === 'serve') {
     await mkdir(join(home, '.config/harlan-checkin'), { recursive: true, mode: 0o700 })
     await writeFile(join(home, '.config/harlan-checkin/site.env'), 'CHECKIN_TOKEN=private-site-token\nSENTRY_AUTH_TOKEN=private-sentry-token\nGH_TOKEN=refused\n', { mode: 0o600 })
     await writeFile(join(home, '.config/harlan-checkin/other.env'), 'OTHER_SITE_TOKEN=private-other-token\n', { mode: 0o600 })
-    const daily = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'codex', taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z' })
+    const daily = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z',
+    })
     try {
-      const proof = await execute(daily.binary, [...daily.args, '/usr/bin/bash', '-c', `
+      const proof = await execute(daily.binary, [
+        ...daily.args,
+        '/usr/bin/bash',
+        '-c',
+        `
         test "$CHECKIN_TOKEN" = private-site-token || exit 40
         test "$SENTRY_AUTH_TOKEN" = private-sentry-token || exit 41
         test "$CI" = true || exit 42
         test -z "$GH_TOKEN$OTHER_SITE_TOKEN" || exit 43
         test ! -e '${join(home, '.config/harlan-checkin/site.env')}' || exit 44
         echo scoped-checkin
-      `], { env: daily.environment })
+      `,
+      ], { env: daily.environment })
       expect(proof.stdout.trim()).toBe('scoped-checkin')
     }
     finally {
       await daily.release()
     }
-    await expect(prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'codex', taskId: 'other/site:daily-checkin:2026-10-08T00:00:00.000Z' })).rejects.toThrow('repository')
-    const request = { instructionPaths, taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z', model: 'fixture', outputSchema: {}, prompt: 'Return protected.'.repeat(16_000), sessionId: null, signal: new AbortController().signal, workspace, media: [{ mime: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=', label: 'Fixture image', source: 'https://github.com/user-attachments/assets/a' }] }
+    await expect(prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'other/site:daily-checkin:2026-10-08T00:00:00.000Z',
+    })).rejects.toThrow('repository')
+    const request = {
+      instructionPaths,
+      taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z',
+      model: 'fixture',
+      outputSchema: {},
+      prompt: 'Return protected.'.repeat(16_000),
+      sessionId: null,
+      signal: new AbortController().signal,
+      workspace,
+      media: [
+        {
+          mime: 'image/png' as const,
+          data: 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAKCAYAAAC0VX7mAAAAF0lEQVR4nGNkoDIYNZByMGog5YDqBgIAFJEAC2Vie2MAAAAASUVORK5CYII=',
+          label: 'Fixture image',
+          source: 'https://github.com/user-attachments/assets/a',
+        },
+      ],
+    }
     const originalHome = process.env.HOME
     process.env.HOME = home
-    const memory = process.env.XDG_RUNTIME_DIR === undefined ? {} : { memoryPerAgentGiB: 1 }
+    const memory = process.env.XDG_RUNTIME_DIR === undefined
+      ? {}
+      : { memoryPerAgentGiB: 1 }
     try {
-      for (const provider of [createCodexProvider(memory), createOpencodeProvider({ ...memory, environment: { HOME: home, PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR, DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS, GH_TOKEN: 'fake-host-token', CONTROLLER_TOKEN: 'fake-host-token' } })]) {
+      for (const provider of [
+        createCodexProvider(memory),
+        createOpencodeProvider({
+          ...memory,
+          environment: {
+            HOME: home,
+            PATH: '/usr/bin:/bin',
+            XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR,
+            DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
+            GH_TOKEN: 'fake-host-token',
+            CONTROLLER_TOKEN: 'fake-host-token',
+          },
+        }),
+      ]) {
         const events = []
         for await (const event of provider.runTurn(request))
           events.push(event)
@@ -415,7 +794,9 @@ if (process.argv[2] === 'serve') {
     }
   }
   finally {
-    await new Promise<void>((resolve, reject) => host.close(error => error ? reject(error) : resolve()))
+    await new Promise<void>((resolve, reject) => host.close(error => error
+      ? reject(error)
+      : resolve()))
     await sandbox.release()
     await rm(root, { recursive: true, force: true })
   }
@@ -426,7 +807,11 @@ it.skipIf(homeOverlayMissing)('follows a pnpm upgrade to its current package ins
   const home = join(root, 'controller')
   const shims = join(home, '.local/share/pnpm/bin')
   const current = join(home, '.local/share/pnpm/global/v11/bb644-new/node_modules/pnpm')
-  await Promise.all([mkdir(shims, { recursive: true }), mkdir(current, { recursive: true }), mkdir(join(root, 'worker'))])
+  await Promise.all([
+    mkdir(shims, { recursive: true }),
+    mkdir(current, { recursive: true }),
+    mkdir(join(root, 'worker')),
+  ])
   await writeFile(join(current, 'pnpm'), '#!/bin/sh\n', { mode: 0o755 })
   await writeFile(join(shims, 'pnpm'), `#!/bin/sh\n# cmd-shim-target=${join(current, 'pnpm')}\nexec "${join(current, 'pnpm')}" "$@"\n`, { mode: 0o755 })
   const provider = join(root, 'provider')
@@ -438,7 +823,9 @@ it.skipIf(homeOverlayMissing)('follows a pnpm upgrade to its current package ins
     opencode: provider,
     tools: [shims],
     // The pnpm upgrade removed this package directory.
-    readOnlyPaths: [join(home, '.local/share/pnpm/global/v11/1d66ff-old/node_modules/pnpm')],
+    readOnlyPaths: [
+      join(home, '.local/share/pnpm/global/v11/1d66ff-old/node_modules/pnpm'),
+    ],
   }))
 
   await expect(checkAgentWorker({ HOME: home }, profile)).resolves.toBeUndefined()
@@ -450,8 +837,16 @@ async function pnpmRuntimeFixture(home: string, runtimeTarget?: string) {
   const shims = join(pnpmHome, 'bin')
   const runtime = runtimeTarget ?? join(pnpmHome, 'store/v11/links/@/node/1.0.0/fixture/node_modules/node')
   const install = join(pnpmHome, 'global/v11/fixture-runtime')
-  await Promise.all([mkdir(shims, { recursive: true }), mkdir(join(install, 'node_modules'), { recursive: true }), mkdir(join(runtime, 'bin'), { recursive: true })])
-  await writeFile(join(install, 'package.json'), JSON.stringify({ engines: { runtime: { name: 'node', version: '1.0.0', onFail: 'download' } } }))
+  await Promise.all([
+    mkdir(shims, { recursive: true }),
+    mkdir(join(install, 'node_modules'), { recursive: true }),
+    mkdir(join(runtime, 'bin'), { recursive: true }),
+  ])
+  await writeFile(join(install, 'package.json'), JSON.stringify({
+    engines: {
+      runtime: { name: 'node', version: '1.0.0', onFail: 'download' },
+    },
+  }))
   await writeFile(join(runtime, 'bin/node'), '#!/bin/sh\necho "managed runtime $*"\n', { mode: 0o755 })
   await symlink(runtime, join(install, 'node_modules/node'))
   await symlink('fixture-runtime', join(pnpmHome, 'global/v11/fixture-alias'))
@@ -464,16 +859,55 @@ async function pnpmRuntimeFixture(home: string, runtimeTarget?: string) {
 async function pnpmRuntimeWorkspace(root: string) {
   const home = join(root, 'controller')
   const primary = join(root, 'primary')
-  await Promise.all([mkdir(home), mkdir(primary), mkdir(join(root, 'worker'))])
+  await Promise.all([
+    mkdir(home),
+    mkdir(primary),
+    mkdir(join(root, 'worker')),
+  ])
   const { shims, runtime } = await pnpmRuntimeFixture(home)
   const profile = join(root, 'worker.json')
-  await writeFile(profile, JSON.stringify({ home: join(root, 'worker'), codex: '/usr/bin/true', opencode: '/usr/bin/true', tools: [shims], readOnlyPaths: [] }))
+  await writeFile(profile, JSON.stringify({
+    home: join(root, 'worker'),
+    codex: '/usr/bin/true',
+    opencode: '/usr/bin/true',
+    tools: [shims],
+    readOnlyPaths: [],
+  }))
   await execute('git', ['init', primary])
-  await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
+  await execute('git', [
+    '-C',
+    primary,
+    '-c',
+    'user.name=Agent',
+    '-c',
+    'user.email=agent@example.com',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'test: seed fixture',
+  ])
   const wtConfig = join(root, 'wt.toml')
   await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-  await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'runtime', '--base', 'HEAD', '--yes'])
-  const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+  await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'switch',
+    '--create',
+    'runtime',
+    '--base',
+    'HEAD',
+    '--yes',
+  ])
+  const worktrees = JSON.parse((await execute('wt', [
+    '--config',
+    wtConfig,
+    '-C',
+    primary,
+    'list',
+    '--format=json',
+  ])).stdout)
   const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'runtime').worktree.path as string
   return { home, profile, runtime, workspace }
 }
@@ -483,7 +917,14 @@ it.skipIf(homeOverlayMissing)('runs the pnpm managed Node runtime that the mount
   try {
     const { home, profile, workspace } = await pnpmRuntimeWorkspace(root)
 
-    const result = await runAgentSandboxCommand({ workspace, command: 'node', args: ['--version'], signal: AbortSignal.timeout(10_000), environment: { HOME: home }, profilePath: profile })
+    const result = await runAgentSandboxCommand({
+      workspace,
+      command: 'node',
+      args: ['--version'],
+      signal: AbortSignal.timeout(10_000),
+      environment: { HOME: home },
+      profilePath: profile,
+    })
 
     expect(result).toMatchObject({ exitCode: 0, stdout: 'managed runtime --version\n' })
   }
@@ -502,16 +943,32 @@ it.skipIf(homeOverlayMissing)('saves worker commits after an upgrade prunes a mo
     const prunableNode = join(root, 'service-node')
     await copyFile(serviceNode, prunableNode)
     process.execPath = prunableNode
-    sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: home }, profilePath: profile, provider: 'codex' })
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: home },
+      profilePath: profile,
+      provider: 'codex',
+    })
     process.execPath = serviceNode
-    await execute(sandbox.binary, [...sandbox.args, '/bin/sh', '-c', 'node --version && git -c user.name=Agent -c user.email=agent@example.com commit --allow-empty -m "test: keep worker commit"'], { env: sandbox.environment })
+    await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/bin/sh',
+      '-c',
+      'node --version && git -c user.name=Agent -c user.email=agent@example.com commit --allow-empty -m "test: keep worker commit"',
+    ], { env: sandbox.environment })
     // Upgrades replace both executables while the turn still runs.
     await rm(runtime, { recursive: true })
     await rm(prunableNode)
 
     await sandbox.release()
 
-    expect((await execute('git', ['-C', workspace, 'log', '-1', '--format=%s'])).stdout.trim()).toBe('test: keep worker commit')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'log',
+      '-1',
+      '--format=%s',
+    ])).stdout.trim()).toBe('test: keep worker commit')
   }
   finally {
     process.execPath = serviceNode
@@ -527,7 +984,13 @@ it('refuses a pnpm runtime that resolves into controller credentials', async () 
     await mkdir(join(root, 'worker'), { recursive: true })
     const { shims } = await pnpmRuntimeFixture(home, join(home, '.ssh/node'))
     const profile = join(root, 'worker.json')
-    await writeFile(profile, JSON.stringify({ home: join(root, 'worker'), codex: '/usr/bin/true', opencode: '/usr/bin/true', tools: [shims], readOnlyPaths: [] }))
+    await writeFile(profile, JSON.stringify({
+      home: join(root, 'worker'),
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+      tools: [shims],
+      readOnlyPaths: [],
+    }))
 
     await expect(checkAgentWorker({ HOME: home }, profile)).rejects.toThrow('exposes controller credentials')
   }
@@ -537,7 +1000,12 @@ it('refuses a pnpm runtime that resolves into controller credentials', async () 
 })
 
 it('refuses a missing worker configuration instead of launching outside isolation', async () => {
-  await expect(prepareAgentSandbox({ workspace: '/tmp', environment: {}, profilePath: '/does-not-exist/worker.json', provider: 'opencode' })).rejects.toThrow()
+  await expect(prepareAgentSandbox({
+    workspace: '/tmp',
+    environment: {},
+    profilePath: '/does-not-exist/worker.json',
+    provider: 'opencode',
+  })).rejects.toThrow()
 })
 
 it.skipIf(homeOverlayMissing)('keeps Git administrative settings immutable while preserving atomic index writes', async () => {
@@ -545,25 +1013,90 @@ it.skipIf(homeOverlayMissing)('keeps Git administrative settings immutable while
   const primary = join(root, 'primary')
   const controller = join(root, 'controller')
   const worker = join(root, 'worker')
-  await Promise.all([mkdir(primary), mkdir(controller), mkdir(worker)])
+  await Promise.all([
+    mkdir(primary),
+    mkdir(controller),
+    mkdir(worker),
+  ])
   let sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>> | undefined
   try {
     await execute('git', ['init', primary])
-    await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
-    await execute('git', ['-C', primary, 'config', 'extensions.worktreeConfig', 'true'])
+    await execute('git', [
+      '-C',
+      primary,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed fixture',
+    ])
+    await execute('git', [
+      '-C',
+      primary,
+      'config',
+      'extensions.worktreeConfig',
+      'true',
+    ])
     const wtConfig = join(root, 'wt.toml')
     await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-    await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'settings', '--base', 'HEAD', '--yes'])
-    const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+    await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'switch',
+      '--create',
+      'settings',
+      '--base',
+      'HEAD',
+      '--yes',
+    ])
+    const worktrees = JSON.parse((await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'list',
+      '--format=json',
+    ])).stdout)
     const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'settings').worktree.path as string
-    const taskDirectory = (await execute('git', ['-C', workspace, 'rev-parse', '--absolute-git-dir'])).stdout.trim()
-    const common = (await execute('git', ['-C', workspace, 'rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim()
+    const taskDirectory = (await execute('git', [
+      '-C',
+      workspace,
+      'rev-parse',
+      '--absolute-git-dir',
+    ])).stdout.trim()
+    const common = (await execute('git', [
+      '-C',
+      workspace,
+      'rev-parse',
+      '--path-format=absolute',
+      '--git-common-dir',
+    ])).stdout.trim()
     const originalPointer = await readFile(join(workspace, '.git'), 'utf8')
     const originalCommon = await readFile(join(taskDirectory, 'commondir'), 'utf8')
     const profile = join(root, 'worker.json')
-    await writeFile(profile, JSON.stringify({ home: worker, tools: ['/usr/bin'], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-    sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex' })
-    await execute(sandbox.binary, [...sandbox.args, '/usr/bin/bash', '-c', `
+    await writeFile(profile, JSON.stringify({
+      home: worker,
+      tools: ['/usr/bin'],
+      readOnlyPaths: [],
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+    }))
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+    })
+    await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/usr/bin/bash',
+      '-c',
+      `
       test -z "$OPENCODE_FILEWATCHER_DISABLE" || exit 16
       if printf '[core]\\n hooksPath = /tmp/untrusted\\n' > '${taskDirectory}/config.worktree'; then exit 10; fi
       if printf '/tmp/untrusted\\n' > '${taskDirectory}/commondir'; then exit 11; fi
@@ -575,15 +1108,27 @@ it.skipIf(homeOverlayMissing)('keeps Git administrative settings immutable while
       printf 'fixture\\n' > '${common}/objects/info/private-fixture'
       mkdir -p '${common}/refs/private'
       printf 'fixture\\n' > '${common}/refs/private/disposable'
-    `], { env: sandbox.environment })
+    `,
+    ], { env: sandbox.environment })
     await sandbox.release()
     expect(await readFile(join(workspace, '.git'), 'utf8')).toBe(originalPointer)
     expect(await readFile(join(taskDirectory, 'commondir'), 'utf8')).toBe(originalCommon)
     await expect(readFile(join(taskDirectory, 'config.worktree'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readFile(join(common, 'objects/info/private-fixture'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     await expect(readFile(join(common, 'refs/private/disposable'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    expect((await execute('git', ['-C', workspace, 'status', '--porcelain'])).stdout).toBe('')
-    expect((await execute('git', ['-C', workspace, 'log', '-1', '--format=%s'])).stdout.trim()).toBe('test: preserve atomic Git writes')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'status',
+      '--porcelain',
+    ])).stdout).toBe('')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'log',
+      '-1',
+      '--format=%s',
+    ])).stdout.trim()).toBe('test: preserve atomic Git writes')
     const evidence = join(root, 'evidence')
     await mkdir(evidence)
     const protectedFile = join(controller, 'private-fixture')
@@ -591,16 +1136,51 @@ it.skipIf(homeOverlayMissing)('keeps Git administrative settings immutable while
     const probe = join(workspace, 'check.ts')
     await writeFile(join(workspace, '.env'), 'PNPM_CONFIG_WORKSPACE_CONCURRENCY=99\nVITEST_MAX_WORKERS=99\n')
     await writeFile(probe, `import { existsSync, writeFileSync } from 'node:fs'\nimport process from 'node:process'\nif (existsSync(${JSON.stringify(protectedFile)}) || process.env.GH_TOKEN) process.exit(1)\nif (process.env.CI !== 'true') process.exit(2)\nif (process.env.PNPM_CONFIG_WORKSPACE_CONCURRENCY !== '1' || process.env.VITEST_MAX_WORKERS !== '2') process.exit(3)\nwriteFileSync(${JSON.stringify(join(evidence, 'result'))}, 'isolated')\n`)
-    const result = await runAgentSandboxCommand({ workspace, command: '/run/agent/node', args: ['--experimental-strip-types', probe], signal: AbortSignal.timeout(5_000), environment: { HOME: controller, GH_TOKEN: 'fixture', CI: 'true' }, profilePath: profile, writablePaths: [evidence] })
+    const result = await runAgentSandboxCommand({
+      workspace,
+      command: '/run/agent/node',
+      args: ['--experimental-strip-types', probe],
+      signal: AbortSignal.timeout(5_000),
+      environment: { HOME: controller, GH_TOKEN: 'fixture', CI: 'true' },
+      profilePath: profile,
+      writablePaths: [evidence],
+    })
     expect(result.exitCode).toBe(0)
     expect(await readFile(join(evidence, 'result'), 'utf8')).toBe('isolated')
-    const stale = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex' })
-    await execute('git', ['-C', workspace, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: preserve newer host head'])
+    const stale = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+    })
+    await execute('git', [
+      '-C',
+      workspace,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: preserve newer host head',
+    ])
     await expect(stale.release()).rejects.toThrow('cannot lock ref')
-    expect((await execute('git', ['-C', workspace, 'log', '-1', '--format=%s'])).stdout.trim()).toBe('test: preserve newer host head')
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'log',
+      '-1',
+      '--format=%s',
+    ])).stdout.trim()).toBe('test: preserve newer host head')
     await rename(join(common, 'objects'), join(root, 'aliased-objects'))
     await symlink(join(root, 'aliased-objects'), join(common, 'objects'))
-    const aliased = prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex' })
+    const aliased = prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+    })
     await expect(aliased).rejects.toThrow('own ordinary directory')
   }
   finally {
@@ -609,21 +1189,63 @@ it.skipIf(homeOverlayMissing)('keeps Git administrative settings immutable while
   }
 }, 30_000)
 
-it.each(['directory', 'file', 'directory-alias', 'file-alias', 'external-directory-alias', 'external-file-alias', 'dangling-alias'] as const)('hides Review project configuration with %s paths without changing repository files', async (kind) => {
+it.each([
+  'directory',
+  'file',
+  'directory-alias',
+  'file-alias',
+  'external-directory-alias',
+  'external-file-alias',
+  'dangling-alias',
+] as const)('hides Review project configuration with %s paths without changing repository files', async (kind) => {
   const root = await mkdtemp(join(tmpdir(), 'agent-review-config-'))
   const primary = join(root, 'primary')
   const controller = join(root, 'controller')
   const worker = join(root, 'worker')
   const reviewHome = join(root, 'review')
-  await Promise.all([mkdir(primary), mkdir(controller), mkdir(worker), mkdir(join(reviewHome, '.config/opencode'), { recursive: true })])
+  await Promise.all([
+    mkdir(primary),
+    mkdir(controller),
+    mkdir(worker),
+    mkdir(join(reviewHome, '.config/opencode'), { recursive: true }),
+  ])
   let sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>> | undefined
   try {
     await execute('git', ['init', primary])
-    await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
+    await execute('git', [
+      '-C',
+      primary,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed fixture',
+    ])
     const wtConfig = join(root, 'wt.toml')
     await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-    await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'review', '--base', 'HEAD', '--yes'])
-    const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+    await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'switch',
+      '--create',
+      'review',
+      '--base',
+      'HEAD',
+      '--yes',
+    ])
+    const worktrees = JSON.parse((await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'list',
+      '--format=json',
+    ])).stdout)
     const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'review').worktree.path as string
     await mkdir(join(workspace, 'ordinary'))
     await writeFile(join(workspace, 'ordinary/fixture'), 'repository data')
@@ -631,7 +1253,12 @@ it.each(['directory', 'file', 'directory-alias', 'file-alias', 'external-directo
     await mkdir(join(root, 'outside'))
     await writeFile(join(root, 'outside/fixture'), 'outside data')
     await writeFile(join(reviewHome, '.config/opencode/opencode.json'), '{}')
-    for (const name of ['.codex', '.opencode', 'opencode.json', 'opencode.jsonc']) {
+    for (const name of [
+      '.codex',
+      '.opencode',
+      'opencode.json',
+      'opencode.jsonc',
+    ]) {
       const path = join(workspace, name)
       if (kind === 'directory') {
         await mkdir(path)
@@ -641,14 +1268,38 @@ it.each(['directory', 'file', 'directory-alias', 'file-alias', 'external-directo
         await writeFile(path, 'malicious configuration')
       }
       else {
-        const target = kind === 'directory-alias' ? 'ordinary' : kind === 'file-alias' ? 'ordinary/fixture' : kind === 'external-directory-alias' ? join(root, 'outside') : kind === 'external-file-alias' ? join(root, 'outside/fixture') : 'missing'
+        const target = kind === 'directory-alias'
+          ? 'ordinary'
+          : kind === 'file-alias'
+            ? 'ordinary/fixture'
+            : kind === 'external-directory-alias'
+              ? join(root, 'outside')
+              : kind === 'external-file-alias'
+                ? join(root, 'outside/fixture')
+                : 'missing'
         await symlink(target, path)
       }
     }
     const profile = join(root, 'worker.json')
-    await writeFile(profile, JSON.stringify({ home: worker, tools: ['/usr/bin'], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-    sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', reviewHome })
-    const result = await execute(sandbox.binary, [...sandbox.args, '/usr/bin/bash', '-c', `
+    await writeFile(profile, JSON.stringify({
+      home: worker,
+      tools: ['/usr/bin'],
+      readOnlyPaths: [],
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+    }))
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      reviewHome,
+    })
+    const result = await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/usr/bin/bash',
+      '-c',
+      `
       for path in .codex .opencode opencode.json opencode.jsonc; do
         test ! -e "$path" && test ! -L "$path" || exit 10
       done
@@ -658,13 +1309,24 @@ it.each(['directory', 'file', 'directory-alias', 'file-alias', 'external-directo
       if echo forbidden > ordinary/fixture; then exit 14; fi
       git rev-parse --verify HEAD >/dev/null || exit 15
       echo protected
-    `], { env: sandbox.environment })
+    `,
+    ], { env: sandbox.environment })
     expect(result.stdout.trim()).toBe('protected')
     expect(await readFile(join(workspace, 'ordinary/fixture'), 'utf8')).toBe('repository data')
     expect(await readFile(join(root, 'outside/fixture'), 'utf8')).toBe('outside data')
-    const before = (await execute('git', ['-C', workspace, 'status', '--porcelain'])).stdout
+    const before = (await execute('git', [
+      '-C',
+      workspace,
+      'status',
+      '--porcelain',
+    ])).stdout
     await sandbox.release()
-    expect((await execute('git', ['-C', workspace, 'status', '--porcelain'])).stdout).toBe(before)
+    expect((await execute('git', [
+      '-C',
+      workspace,
+      'status',
+      '--porcelain',
+    ])).stdout).toBe(before)
   }
   finally {
     await sandbox?.release()
@@ -682,28 +1344,92 @@ it.skipIf(homeOverlayMissing)('mounts worker PATH directories inside the shared 
   const workerTools = join(worker, '.cargo/bin')
   let sandbox: Awaited<ReturnType<typeof prepareAgentSandbox>> | undefined
   try {
-    await Promise.all([mkdir(join(controller, '.local/share/harlan-agent-kit/github-bin'), { recursive: true }), mkdir(workerBin, { recursive: true }), mkdir(workerTools, { recursive: true }), mkdir(primary)])
+    await Promise.all([
+      mkdir(join(controller, '.local/share/harlan-agent-kit/github-bin'), { recursive: true }),
+      mkdir(workerBin, { recursive: true }),
+      mkdir(workerTools, { recursive: true }),
+      mkdir(primary),
+    ])
     await writeFile(join(controller, '.local/share/harlan-agent-kit/github-bin/gh'), '#!/bin/sh\necho trusted-gh\n', { mode: 0o755 })
     await writeFile(join(controller, '.local/share/harlan-agent-kit/github-bin/check'), '#!/bin/sh\necho trusted-check\n', { mode: 0o755 })
     // A stale file in the worker copy. The trusted directory replaces it.
     await writeFile(join(workerBin, 'node'), '#!/bin/sh\necho planted\n', { mode: 0o755 })
     await writeFile(join(workerTools, 'rg'), '#!/bin/sh\necho trusted-rg\n', { mode: 0o755 })
     await execute('git', ['init', primary])
-    await execute('git', ['-C', primary, '-c', 'user.name=Agent', '-c', 'user.email=agent@example.com', 'commit', '--allow-empty', '-m', 'test: seed fixture'])
+    await execute('git', [
+      '-C',
+      primary,
+      '-c',
+      'user.name=Agent',
+      '-c',
+      'user.email=agent@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed fixture',
+    ])
     const wtConfig = join(root, 'wt.toml')
     await writeFile(wtConfig, '[list]\njson-schema = 2\n')
-    await execute('wt', ['--config', wtConfig, '-C', primary, 'switch', '--create', 'paths', '--base', 'HEAD', '--yes'])
-    const worktrees = JSON.parse((await execute('wt', ['--config', wtConfig, '-C', primary, 'list', '--format=json'])).stdout)
+    await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'switch',
+      '--create',
+      'paths',
+      '--base',
+      'HEAD',
+      '--yes',
+    ])
+    const worktrees = JSON.parse((await execute('wt', [
+      '--config',
+      wtConfig,
+      '-C',
+      primary,
+      'list',
+      '--format=json',
+    ])).stdout)
     const workspace = worktrees.items.find((item: { branch: string }) => item.branch === 'paths').worktree.path as string
-    await writeFile(profile, JSON.stringify({ home: worker, tools: [workerTools], readOnlyPaths: [], codex: '/usr/bin/true', opencode: '/usr/bin/true' }))
-    sandbox = await prepareAgentSandbox({ workspace, environment: { HOME: controller }, profilePath: profile, provider: 'codex', taskId: 'opaque-issue-work-task' })
+    await writeFile(profile, JSON.stringify({
+      home: worker,
+      tools: [workerTools],
+      readOnlyPaths: [],
+      codex: '/usr/bin/true',
+      opencode: '/usr/bin/true',
+    }))
+    sandbox = await prepareAgentSandbox({
+      workspace,
+      environment: { HOME: controller },
+      profilePath: profile,
+      provider: 'codex',
+      taskId: 'opaque-issue-work-task',
+    })
 
-    const listed = await execute(sandbox.binary, [...sandbox.args, '/bin/sh', '-c', 'ls /home/agent/.local/share/harlan-agent-kit/github-bin; check'], { env: sandbox.environment })
+    const listed = await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/bin/sh',
+      '-c',
+      'ls /home/agent/.local/share/harlan-agent-kit/github-bin; check',
+    ], { env: sandbox.environment })
     expect(listed.stdout.split('\n').filter(Boolean)).toEqual(['check', 'gh', 'trusted-check'])
-    for (const path of ['/home/agent/.local/share/harlan-agent-kit/github-bin/git', '/home/agent/.cargo/bin/node', '/home/agent/.cargo/bin/rg'])
-      await expect(execute(sandbox.binary, [...sandbox.args, '/bin/sh', '-c', `echo planted > ${path}`], { env: sandbox.environment })).rejects.toMatchObject({ stderr: expect.stringContaining('Read-only') })
+    for (const path of ['/home/agent/.local/share/harlan-agent-kit/github-bin/git', '/home/agent/.cargo/bin/node', '/home/agent/.cargo/bin/rg']) {
+      await expect(execute(sandbox.binary, [
+        ...sandbox.args,
+        '/bin/sh',
+        '-c',
+        `echo planted > ${path}`,
+      ], { env: sandbox.environment })).rejects.toMatchObject({
+        stderr: expect.stringContaining('Read-only'),
+      })
+    }
     // The rest of the home stays writable. Only the persisted caches reach the shared home.
-    await execute(sandbox.binary, [...sandbox.args, '/bin/sh', '-c', 'echo turn > /home/agent/turn-entry && mkdir -p /home/agent/.cache/pnpm/v11 && echo cache > /home/agent/.cache/pnpm/v11/entry'], { env: sandbox.environment })
+    await execute(sandbox.binary, [
+      ...sandbox.args,
+      '/bin/sh',
+      '-c',
+      'echo turn > /home/agent/turn-entry && mkdir -p /home/agent/.cache/pnpm/v11 && echo cache > /home/agent/.cache/pnpm/v11/entry',
+    ], { env: sandbox.environment })
     await expect(readFile(join(worker, 'turn-entry'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(join(worker, '.cache/pnpm/v11/entry'), 'utf8')).toBe('cache\n')
   }

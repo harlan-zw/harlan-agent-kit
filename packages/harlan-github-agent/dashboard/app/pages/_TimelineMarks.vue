@@ -26,14 +26,21 @@ const visible = (from: number, to: number): boolean => x(to) >= -12 && x(from) <
 const clock = (at: number): string => new Date(at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 function length(from: number, to: number): string {
   const minutes = Math.max(1, Math.round((to - from) / 60_000))
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+  return minutes < 60
+    ? `${minutes}m`
+    : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
 }
 
 /** The first upcoming Routine instant gets a countdown. Later ones stay quiet. */
 const nextAt = computed(() => marks.filter(mark => mark._tag === 'RoutineNext').map(mark => mark.at).sort((a, b) => a - b)[0])
 
 function tip(event: MouseEvent, title: string, detail: string): void {
-  emit('tip', { x: event.clientX, y: event.clientY, title, detail })
+  emit('tip', {
+    x: event.clientX,
+    y: event.clientY,
+    title,
+    detail,
+  })
 }
 
 const diamond = (cx: number, cy: number, r: number): string => `M${cx} ${cy - r}L${cx + r} ${cy}L${cx} ${cy + r}L${cx - r} ${cy}Z`

@@ -35,7 +35,9 @@ interface OpencodeConfiguration {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return error instanceof Error
+    ? error.message
+    : String(error)
 }
 
 export function isMissingPath(error: unknown): boolean {
@@ -47,7 +49,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function unique(values: readonly string[]): string[] {
-  return [...new Set(values)]
+  return [
+    ...new Set(values),
+  ]
 }
 
 function opencodePath(environment: NodeJS.ProcessEnv): string {
@@ -96,7 +100,12 @@ export async function loadAgentContext(paths: AgentContextPaths): Promise<Result
       '--check',
       '--plain',
     ], {
-      env: { ...declaration.environment, SKILLD_DATA_DIR: declaration.dataRoot, SKILLD_NO_UPGRADE: '1', SKILLD_NO_WEEKLY: '1' },
+      env: {
+        ...declaration.environment,
+        SKILLD_DATA_DIR: declaration.dataRoot,
+        SKILLD_NO_UPGRADE: '1',
+        SKILLD_NO_WEEKLY: '1',
+      },
       timeout: 30_000,
       maxBuffer: 1024 * 1024,
     }).then(() => ok(true)).catch((error: unknown) => err(
@@ -152,7 +161,11 @@ export async function loadAgentContext(paths: AgentContextPaths): Promise<Result
     skillDirectories.push(directory)
   }
 
-  return ok({ claudeHome: paths.claudeHome, instructionPaths: [paths.instructionsPath], skillDirectories })
+  return ok({
+    claudeHome: paths.claudeHome,
+    instructionPaths: [paths.instructionsPath],
+    skillDirectories,
+  })
 }
 
 function parseConfiguration(value: string | undefined): Result<OpencodeConfiguration, string> {
@@ -196,8 +209,14 @@ function mergedConfiguration(input: {
 
   return ok(JSON.stringify({
     ...configuration,
-    instructions: unique([...instructions.value, ...input.instructionPaths]),
-    skills: unique([...skills.value, ...input.skillDirectories]),
+    instructions: unique([
+      ...instructions.value,
+      ...input.instructionPaths,
+    ]),
+    skills: unique([
+      ...skills.value,
+      ...input.skillDirectories,
+    ]),
   }))
 }
 
@@ -331,7 +350,9 @@ export async function findRepositoryMemory(input: {
   if (indexPath._tag === 'Err')
     return null
   return stat(indexPath.value)
-    .then(metadata => metadata.isFile() ? { indexPath: indexPath.value } : null)
+    .then(metadata => metadata.isFile()
+      ? { indexPath: indexPath.value }
+      : null)
     .catch((error: unknown) => {
       if (isMissingPath(error))
         return null

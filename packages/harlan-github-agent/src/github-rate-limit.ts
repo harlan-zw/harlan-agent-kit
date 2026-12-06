@@ -61,22 +61,35 @@ export function parseRateLimit(error: unknown): GitHubRateLimit | null {
     return null
   const headers = error.response?.headers ?? {}
   const reset = Number(headers['x-ratelimit-reset'])
-  if (headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) && reset > 0)
-    return { _tag: 'Primary', resetAt: new Date(reset * 1000) }
+  if (headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) && reset > 0) {
+    return {
+      _tag: 'Primary',
+      resetAt: new Date(reset * 1000),
+    }
+  }
   const retryAfter = Number(headers['retry-after'])
   if (headers['retry-after'] !== undefined || headers['x-ratelimit-remaining'] === '0'
     || error.status === 429 || /\b(?:rate limits?|abuse detection)\b/i.test(error.message)) {
-    return { _tag: 'Secondary', retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : SECONDARY_FALLBACK_SECONDS }
+    return {
+      _tag: 'Secondary',
+      retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0
+        ? retryAfter
+        : SECONDARY_FALLBACK_SECONDS,
+    }
   }
   return null
 }
 
 function quotaKey(quota: GitHubQuota): string {
-  return quota._tag === 'Installation' ? `installation:${quota.owner.toLowerCase()}` : `user:${quota.login.toLowerCase()}`
+  return quota._tag === 'Installation'
+    ? `installation:${quota.owner.toLowerCase()}`
+    : `user:${quota.login.toLowerCase()}`
 }
 
 function quotaName(quota: GitHubQuota): string {
-  return quota._tag === 'Installation' ? `The App installation on ${quota.owner}` : `The GitHub account ${quota.login}`
+  return quota._tag === 'Installation'
+    ? `The App installation on ${quota.owner}`
+    : `The GitHub account ${quota.login}`
 }
 
 interface Hold {
@@ -93,7 +106,9 @@ export interface GitHubRateLimitHold {
 }
 
 function holdMessage(hold: Hold): string {
-  const limit = hold.kind === 'Primary' ? 'the primary GitHub rate limit' : 'a secondary GitHub rate limit'
+  const limit = hold.kind === 'Primary'
+    ? 'the primary GitHub rate limit'
+    : 'a secondary GitHub rate limit'
   return `${quotaName(hold.quota)} hit ${limit}. Requests pause until ${hold.until.toISOString()}.`
 }
 
@@ -103,7 +118,9 @@ export function gitHubRateLimitRetryAt(message: string): string | null {
   if (deadline === undefined)
     return null
   const timestamp = Date.parse(deadline)
-  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === deadline ? deadline : null
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === deadline
+    ? deadline
+    : null
 }
 
 export interface GitHubRateLimitGate {
@@ -127,7 +144,9 @@ export function createGitHubRateLimitGate(options: { now: () => Date }): GitHubR
       if (hold.until.getTime() <= now)
         holds.delete(key)
     }
-    return [...holds.values()]
+    return [
+      ...holds.values(),
+    ]
   }
   return {
     guard: (source, quotaFor) => ({
@@ -135,7 +154,10 @@ export function createGitHubRateLimitGate(options: { now: () => Date }): GitHubR
         const hold = current().find(candidate => quotaKey(candidate.quota) === quotaKey(quotaFor(repository)))
         return hold === undefined
           ? source.getToken(repository, access, signal)
-          : Promise.resolve(err({ repository, message: holdMessage(hold) }))
+          : Promise.resolve(err({
+              repository,
+              message: holdMessage(hold),
+            }))
       },
       invalidate: (repository, access) => source.invalidate(repository, access),
       rateLimited(repository, limit) {
@@ -149,6 +171,10 @@ export function createGitHubRateLimitGate(options: { now: () => Date }): GitHubR
       },
     }),
     active: () => current().map(holdMessage),
-    read: () => current().map(hold => ({ quota: { ...hold.quota }, kind: hold.kind, retryAt: hold.until.toISOString() })),
+    read: () => current().map(hold => ({
+      quota: { ...hold.quota },
+      kind: hold.kind,
+      retryAt: hold.until.toISOString(),
+    })),
   }
 }

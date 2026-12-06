@@ -24,7 +24,10 @@ descendant.stdout.once('data', () => process.stdout.write('ready\\n'))
 process.on('SIGTERM', () => process.exit(0))
 setInterval(() => {}, 1000)
 `)
-  const child = spawn(process.execPath, ['--experimental-strip-types', leaderPath, descendant], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, ['--experimental-strip-types', leaderPath, descendant], {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
   await once(child.stdout, 'data')
   const members = await readDesktopSessionGroup(child.pid!)
   const leader = members.find(member => member.pid === child.pid)!
@@ -48,12 +51,20 @@ setInterval(() => {}, 1000)
   }
 })
 it('leaves a group alone when its birth identity does not match', async () => {
-  const child = spawn(process.execPath, ['--interactive'], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  const child = spawn(process.execPath, ['--interactive'], {
+    detached: true,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  })
   await delay(20)
   const group = await readDesktopSessionGroup(child.pid!)
   try {
     await stopDesktopSessionGroup({ pid: child.pid!, birth: 'different', members: [] }, { graceMs: 1, timeoutMs: 100 })
-    await stopDesktopSessionGroup({ pid: child.pid!, birth: 'different', members: [], owner: 'another-turn' }, { graceMs: 1, timeoutMs: 100 })
+    await stopDesktopSessionGroup({
+      pid: child.pid!,
+      birth: 'different',
+      members: [],
+      owner: 'another-turn',
+    }, { graceMs: 1, timeoutMs: 100 })
     expect(await readDesktopSessionGroup(child.pid!)).toEqual(group)
   }
   finally { process.kill(-child.pid!, 'SIGKILL') }
@@ -78,7 +89,16 @@ child.stdout.once('data', data => process.stdout.write(data))
 child.unref()
 setInterval(() => {}, 1000)
 `)
-  const child = spawn(process.execPath, ['--experimental-strip-types', leaderPath, writerPath, marker], { detached: true, env: { ...process.env, HARLAN_SESSION_PROCESS_OWNER: owner }, stdio: ['ignore', 'pipe', 'ignore'] })
+  const child = spawn(process.execPath, [
+    '--experimental-strip-types',
+    leaderPath,
+    writerPath,
+    marker,
+  ], {
+    detached: true,
+    env: { ...process.env, HARLAN_SESSION_PROCESS_OWNER: owner },
+    stdio: ['ignore', 'pipe', 'ignore'],
+  })
   const [ready] = await once(child.stdout, 'data')
   const writerPid = Number(String(ready))
   const leader = (await readDesktopSessionGroup(child.pid!)).find(member => member.pid === child.pid)!

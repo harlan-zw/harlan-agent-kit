@@ -60,7 +60,9 @@ export function desktopErrorCause(error: unknown): DesktopErrorCause | null {
   if (!(error instanceof Error))
     return null
   const cause = error.cause
-  return cause === 'desktop-unsupported' || cause === 'desktop-setup' || cause === 'desktop-execution' ? cause : null
+  return cause === 'desktop-unsupported' || cause === 'desktop-setup' || cause === 'desktop-execution'
+    ? cause
+    : null
 }
 
 /** Whether another host may still run a turn that failed with this error. */
@@ -95,17 +97,41 @@ export const DESKTOP_MEMORY_PER_AGENT_GIB = 8
 export const DESKTOP_AGENT_SLOT_CEILING = 2
 
 export function parseDesktopReport(value: unknown): DesktopReport {
-  if (!record(value) || !['memoryGiB', 'reservedGiB', 'agents', 'actions'].every(key => Number.isSafeInteger(value[key]) && Number(value[key]) >= 0)
-    || Number(value.memoryGiB) < 1 || Number(value.memoryGiB) > 256) {
+  if (!record(value) || ![
+    'memoryGiB',
+    'reservedGiB',
+    'agents',
+    'actions',
+  ].every(key => Number.isSafeInteger(value[key]) && Number(value[key]) >= 0)
+  || Number(value.memoryGiB) < 1 || Number(value.memoryGiB) > 256) {
     throw new Error('Desktop memory and activity must be whole numbers.')
   }
   // A desktop that names no protocol predates this field, so it cannot be one
   // this controller may send a turn to.
-  const protocol = Number.isSafeInteger(value.protocol) ? Number(value.protocol) : 1
+  const protocol = Number.isSafeInteger(value.protocol)
+    ? Number(value.protocol)
+    : 1
   const jobs = record(value.jobs) && value.jobs._tag === 'Available' && Array.isArray(value.jobs.jobs)
-    ? parseRunnerJobs({ updatedAt: 0, runners: value.jobs.jobs.map(job => record(job) ? { activity: 'Running', name: job.runner, repository: job.repository, job } : job) }, 0)
+    ? parseRunnerJobs({
+        updatedAt: 0,
+        runners: value.jobs.jobs.map(job => record(job)
+          ? {
+              activity: 'Running',
+              name: job.runner,
+              repository: job.repository,
+              job,
+            }
+          : job),
+      }, 0)
     : { _tag: 'Unavailable' as const }
-  return { protocol, memoryGiB: Number(value.memoryGiB), reservedGiB: Number(value.reservedGiB), agents: Number(value.agents), actions: Number(value.actions), jobs }
+  return {
+    protocol,
+    memoryGiB: Number(value.memoryGiB),
+    reservedGiB: Number(value.reservedGiB),
+    agents: Number(value.agents),
+    actions: Number(value.actions),
+    jobs,
+  }
 }
 
 /** A turn carries only what the receiver cannot reach, so the shape says which. */
@@ -130,14 +156,24 @@ export function parseDesktopWorktree(value: unknown): DesktopWorktree {
   if (typeof value.origin !== 'string' || !/^(?:https:\/\/github.com\/|git@github.com:)[\w.-]+\/[\w.-]+$/.test(value.origin))
     throw new Error('The desktop Worktree origin is not a GitHub repository.')
   if (typeof value.patch !== 'string' || !Array.isArray(value.files))
-    throw new Error('Desktop Worktree data is invalid.')
+    throw new TypeError('Desktop Worktree data is invalid.')
   const history = parseDesktopHistory(value.history)
   const files = value.files.map((file) => {
     if (!record(file) || typeof file.path !== 'string' || typeof file.data !== 'string' || file.data.length > DESKTOP_WORKTREE_LIMITS.file || !Number.isInteger(file.mode) || Number(file.mode) < 0 || Number(file.mode) > 0o777)
       throw new Error('Desktop file data is invalid.')
-    return { path: file.path, data: file.data, mode: Number(file.mode) }
+    return {
+      path: file.path,
+      data: file.data,
+      mode: Number(file.mode),
+    }
   })
-  const worktree = { head: value.head, origin: value.origin, history, patch: value.patch, files }
+  const worktree = {
+    head: value.head,
+    origin: value.origin,
+    history,
+    patch: value.patch,
+    files,
+  }
   const refusal = desktopWorktreeRefusal(worktree)
   if (refusal !== null)
     throw new Error(`The desktop cannot run a turn for ${worktree.origin}. ${refusal}`, { cause: 'desktop-unsupported' })
@@ -167,14 +203,33 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
     if (event._tag === 'Failed' && typeof event.reason === 'string') {
       if (event.cause !== undefined && event.cause !== 'host-cancelled' && event.cause !== 'sandbox-setup' && event.cause !== 'resource-limit')
         throw new Error('The desktop failure cause is invalid.')
-      return { _tag: 'Failed', reason: event.reason, ...(event.cause === undefined ? {} : { cause: event.cause }) }
+      return {
+        _tag: 'Failed',
+        reason: event.reason,
+        ...(event.cause === undefined
+          ? {}
+          : { cause: event.cause }),
+      }
     }
-    if (event._tag === 'Progress' && typeof event.text === 'string' && Number.isFinite(event.percent) && Number(event.percent) >= 0 && Number(event.percent) <= 100)
-      return { _tag: 'Progress', text: event.text, percent: Number(event.percent) }
+    if (event._tag === 'Progress' && typeof event.text === 'string' && Number.isFinite(event.percent) && Number(event.percent) >= 0 && Number(event.percent) <= 100) {
+      return {
+        _tag: 'Progress',
+        text: event.text,
+        percent: Number(event.percent),
+      }
+    }
     if (event._tag === 'CommandStarted' && typeof event.command === 'string')
       return { _tag: 'CommandStarted', command: event.command }
-    if (event._tag === 'CommandCompleted' && typeof event.command === 'string' && typeof event.output === 'string' && (event.exitCode === null || Number.isSafeInteger(event.exitCode)))
-      return { _tag: 'CommandCompleted', command: event.command, output: event.output, exitCode: event.exitCode === null ? null : Number(event.exitCode) }
+    if (event._tag === 'CommandCompleted' && typeof event.command === 'string' && typeof event.output === 'string' && (event.exitCode === null || Number.isSafeInteger(event.exitCode))) {
+      return {
+        _tag: 'CommandCompleted',
+        command: event.command,
+        output: event.output,
+        exitCode: event.exitCode === null
+          ? null
+          : Number(event.exitCode),
+      }
+    }
     if (event._tag === 'Reasoning' && typeof event.text === 'string')
       return { _tag: 'Reasoning', text: event.text }
     if (event._tag === 'FileChanged' && Array.isArray(event.changes)) {
@@ -189,17 +244,49 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
       return { _tag: event._tag }
     if (event._tag === 'ContextBudgetWarned' && Number.isFinite(event.cachedTokensRead) && Number(event.cachedTokensRead) >= 0 && record(event.delivery)) {
       const delivery = event.delivery
-      if (delivery._tag === 'Sent')
-        return { _tag: 'ContextBudgetWarned', cachedTokensRead: Number(event.cachedTokensRead), delivery: { _tag: 'Sent' } }
-      if (delivery._tag === 'Failed' && typeof delivery.reason === 'string')
-        return { _tag: 'ContextBudgetWarned', cachedTokensRead: Number(event.cachedTokensRead), delivery: { _tag: 'Failed', reason: delivery.reason } }
+      if (delivery._tag === 'Sent') {
+        return {
+          _tag: 'ContextBudgetWarned',
+          cachedTokensRead: Number(event.cachedTokensRead),
+          delivery: { _tag: 'Sent' },
+        }
+      }
+      if (delivery._tag === 'Failed' && typeof delivery.reason === 'string') {
+        return {
+          _tag: 'ContextBudgetWarned',
+          cachedTokensRead: Number(event.cachedTokensRead),
+          delivery: { _tag: 'Failed', reason: delivery.reason },
+        }
+      }
     }
-    if (event._tag === 'ContextBudgetExhausted' && Number.isFinite(event.cachedTokensRead) && Number(event.cachedTokensRead) >= 0)
-      return { _tag: 'ContextBudgetExhausted', cachedTokensRead: Number(event.cachedTokensRead) }
+    if (event._tag === 'ContextBudgetExhausted' && Number.isFinite(event.cachedTokensRead) && Number(event.cachedTokensRead) >= 0) {
+      return {
+        _tag: 'ContextBudgetExhausted',
+        cachedTokensRead: Number(event.cachedTokensRead),
+      }
+    }
     if (event._tag === 'Usage' && record(event.usage) && event.usage._tag === 'Available' && (event.scope === 'Turn' || event.scope === 'Session')) {
       const usage = event.usage
-      if (['input', 'cachedInput', 'cacheWrite', 'output', 'reasoning'].every(key => Number.isFinite(usage[key]) && Number(usage[key]) >= 0))
-        return { _tag: 'Usage', scope: event.scope, usage: { _tag: 'Available', input: Number(usage.input), cachedInput: Number(usage.cachedInput), cacheWrite: Number(usage.cacheWrite), output: Number(usage.output), reasoning: Number(usage.reasoning) } }
+      if ([
+        'input',
+        'cachedInput',
+        'cacheWrite',
+        'output',
+        'reasoning',
+      ].every(key => Number.isFinite(usage[key]) && Number(usage[key]) >= 0)) {
+        return {
+          _tag: 'Usage',
+          scope: event.scope,
+          usage: {
+            _tag: 'Available',
+            input: Number(usage.input),
+            cachedInput: Number(usage.cachedInput),
+            cacheWrite: Number(usage.cacheWrite),
+            output: Number(usage.output),
+            reasoning: Number(usage.reasoning),
+          },
+        }
+      }
     }
     throw new Error('Desktop event is unsupported.')
   })
@@ -208,5 +295,7 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
 /** Decode controller responses before consumers handle an empty Queue. */
 export async function readDesktopResponse(response: Response): Promise<unknown> {
   const body = await response.text()
-  return body === '' ? null : JSON.parse(body)
+  return body === ''
+    ? null
+    : JSON.parse(body)
 }

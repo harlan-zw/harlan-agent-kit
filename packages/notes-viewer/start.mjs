@@ -18,10 +18,16 @@ async function sync(build = false) {
       if (entry.name.startsWith('.') || entry.isSymbolicLink())
         continue
       const path = join(dir, entry.name)
-      if (entry.isDirectory())
+      if (entry.isDirectory()) {
         await scan(path)
-      else if (entry.isFile() && accepted.test(entry.name))
-        files.push({ path, name: relative(source, path), modified: (await stat(path)).mtimeMs })
+      }
+      else if (entry.isFile() && accepted.test(entry.name)) {
+        files.push({
+          path,
+          name: relative(source, path),
+          modified: (await stat(path)).mtimeMs,
+        })
+      }
     }
   }
   await scan(source)
@@ -66,7 +72,15 @@ async function main() {
   await mkdir(target, { recursive: true })
   const build = process.argv[2] === 'build'
   await sync(build)
-  const args = build ? ['build'] : ['dev', '--host', '127.0.0.1', '--port', process.env.PORT || '4173']
+  const args = build
+    ? ['build']
+    : [
+        'dev',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        process.env.PORT || '4173',
+      ]
   const child = spawn(join(root, 'node_modules/.bin/vitepress'), args, { cwd: root, stdio: 'inherit' })
   let timer
   if (!build) {

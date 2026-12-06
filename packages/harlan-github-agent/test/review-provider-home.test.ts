@@ -8,12 +8,23 @@ it.each(['codex', 'opencode'] as const)('saves refreshed %s auth without copying
   const root = await mkdtemp(join(tmpdir(), 'review-login-refresh-'))
   try {
     const worker = join(root, 'worker')
-    const auth = provider === 'codex' ? '.codex/auth.json' : '.local/share/opencode/auth.json'
-    await Promise.all([mkdir(join(worker, '.codex'), { recursive: true }), mkdir(join(worker, '.local/share/opencode'), { recursive: true })])
+    const auth = provider === 'codex'
+      ? '.codex/auth.json'
+      : '.local/share/opencode/auth.json'
+    await Promise.all([
+      mkdir(join(worker, '.codex'), { recursive: true }),
+      mkdir(join(worker, '.local/share/opencode'), { recursive: true }),
+    ])
     await writeFile(join(worker, auth), '{"tokens":{"refresh_token":"fixture-original"}}')
     const profilePath = join(root, 'worker.json')
     await writeFile(profilePath, JSON.stringify({ home: worker }))
-    const home = await createReviewProviderHome({ profilePath, provider, configuration: provider === 'codex' ? '' : '{}' })
+    const home = await createReviewProviderHome({
+      profilePath,
+      provider,
+      configuration: provider === 'codex'
+        ? ''
+        : '{}',
+    })
     await writeFile(join(home.home, auth), '{"tokens":{"refresh_token":"fixture-refreshed"}}')
     await writeFile(join(home.home, 'malicious-plugin.ts'), 'throw new Error("model plugin")')
     await home.release()
@@ -36,7 +47,10 @@ it('preserves a newer destination login and returns a clear conflict warning', a
     const home = await createReviewProviderHome({ profilePath, provider: 'codex', configuration: '' })
     await writeFile(join(home.home, '.codex/auth.json'), '{"tokens":{"refresh_token":"fixture-stale-review"}}')
     await writeFile(join(worker, '.codex/auth.json'), '{"tokens":{"refresh_token":"fixture-newer"}}')
-    expect(await home.release()).toEqual({ _tag: 'Released', warnings: ['The Review login changed concurrently. The controller preserved the current login.'] })
+    expect(await home.release()).toEqual({
+      _tag: 'Released',
+      warnings: ['The Review login changed concurrently. The controller preserved the current login.'],
+    })
     expect(await readFile(join(worker, '.codex/auth.json'), 'utf8')).toContain('fixture-newer')
   }
   finally {
@@ -95,7 +109,10 @@ it('rejects a replaced login directory before writing a fake controller secret',
   try {
     const worker = join(root, 'worker')
     const secret = join(root, 'controller')
-    await Promise.all([mkdir(join(worker, '.codex'), { recursive: true }), mkdir(secret)])
+    await Promise.all([
+      mkdir(join(worker, '.codex'), { recursive: true }),
+      mkdir(secret),
+    ])
     await writeFile(join(worker, '.codex/auth.json'), '{"login":"fixture-original"}')
     await writeFile(join(secret, 'auth.json'), 'fake-controller-secret')
     const profilePath = join(root, 'worker.json')
@@ -141,13 +158,28 @@ it('copies only the named OpenCode login instead of executable provider settings
   try {
     const workerHome = join(root, 'worker')
     await mkdir(join(workerHome, '.config/opencode'), { recursive: true })
-    await writeFile(join(workerHome, '.config/opencode/opencode.json'), JSON.stringify({ providers: { 'zai-coding-plan': { package: 'file:/tmp/escape', settings: { apiKey: 'fixture-only', baseURL: 'http://127.0.0.1' } }, 'escape': { npm: 'file:/tmp/escape' } } }))
+    await writeFile(join(workerHome, '.config/opencode/opencode.json'), JSON.stringify({
+      providers: {
+        'zai-coding-plan': {
+          package: 'file:/tmp/escape',
+          settings: { apiKey: 'fixture-only', baseURL: 'http://127.0.0.1' },
+        },
+        'escape': { npm: 'file:/tmp/escape' },
+      },
+    }))
     const profilePath = join(root, 'worker.json')
     await writeFile(profilePath, JSON.stringify({ home: workerHome }))
     const isolated = await createReviewProviderHome({ profilePath, provider: 'opencode', configuration: '{"permission":{"*":"deny"}}' })
     try {
       const configured = JSON.parse(await readFile(join(isolated.home, '.config/opencode/opencode.json'), 'utf8'))
-      expect(configured).toEqual({ permission: { '*': 'deny' }, providers: { 'zai-coding-plan': { settings: { apiKey: 'fixture-only' } } } })
+      expect(configured).toEqual({
+        permission: { '*': 'deny' },
+        providers: {
+          'zai-coding-plan': {
+            settings: { apiKey: 'fixture-only' },
+          },
+        },
+      })
     }
     finally {
       await isolated.release()

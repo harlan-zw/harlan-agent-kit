@@ -104,7 +104,11 @@ interface RoutineRow {
 }
 
 const iso = (at: number): string => new Date(at).toISOString()
-const work = (kind: string): AgentRole => (kind === 'resolve_conflict' ? 'conflict_resolution' : kind) as AgentRole
+function work(kind: string): AgentRole {
+  return (kind === 'resolve_conflict'
+    ? 'conflict_resolution'
+    : kind) as AgentRole
+}
 
 export function createTimelineStore(database: DatabaseSync): TimelineStore {
   const canonicalRepository = database.prepare('SELECT github FROM repositories WHERE github = ? COLLATE NOCASE LIMIT 1')
@@ -213,40 +217,74 @@ export function createTimelineStore(database: DatabaseSync): TimelineStore {
     const rows = deliveryCounts.all(firstMinute, firstMinute + buckets.length) as Array<{ minute: number, count: number }>
     for (const row of rows)
       counts[row.minute - firstMinute] = row.count
-    return { start: iso(buckets.start), bucketSeconds: 60, counts }
+    return {
+      start: iso(buckets.start),
+      bucketSeconds: 60,
+      counts,
+    }
   }
 
   function tasks(window: TimelineWindow): TimelineTaskRecord[] {
     const ends = (taskEnds.all(iso(window.from), iso(window.to), maximumTasks) as unknown as TaskEndRow[])
       .filter(row => row.started_at !== null && row.kind !== null && row.subject_id !== null)
     const outcomes = new Map((reviewOutcomes.all(iso(window.from - hour), iso(window.to)) as Array<{ task_id: string | null, outcome: 'Ready' | 'Pending' | 'Blocked' }>)
-      .flatMap(row => row.task_id === null ? [] : [[row.task_id, row.outcome] as const]))
-    const items = new Map((subjects.all(JSON.stringify([...new Set(ends.map(row => row.subject_id))])) as unknown as SubjectRow[]).map(row => [row.id, row]))
+      .flatMap(row => row.task_id === null
+        ? []
+        : [
+            [row.task_id, row.outcome] as const,
+          ]))
+    const items = new Map((subjects.all(JSON.stringify([
+      ...new Set(ends.map(row => row.subject_id)),
+    ])) as unknown as SubjectRow[]).map(row => [row.id, row]))
     return ends.flatMap((row): TimelineTaskRecord[] => {
       const item = items.get(row.subject_id!)
       if (item === undefined)
         return []
-      return [{
-        id: row.id,
-        repository: item.repository,
-        number: item.number,
-        kind: item.kind,
-        title: item.title ?? `#${item.number}`,
-        work: work(row.kind!),
-        startedAt: row.started_at!,
-        endedAt: row.ended_at,
-        outcome: timelineOutcome({ end: row.end_state, review: row.kind === 'adversarial_review' ? outcomes.get(row.id) ?? null : null, triageRoute: row.triage_route }),
-      }]
+      return [
+        {
+          id: row.id,
+          repository: item.repository,
+          number: item.number,
+          kind: item.kind,
+          title: item.title ?? `#${item.number}`,
+          work: work(row.kind!),
+          startedAt: row.started_at!,
+          endedAt: row.ended_at,
+          outcome: timelineOutcome({
+            end: row.end_state,
+            review: row.kind === 'adversarial_review'
+              ? outcomes.get(row.id) ?? null
+              : null,
+            triageRoute: row.triage_route,
+          }),
+        },
+      ]
     }).sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.endedAt.localeCompare(b.endedAt))
   }
 
   function routineHistory(window: TimelineWindow): TimelineRoutineRun[] {
     return (routineRuns.all(iso(window.from), iso(window.to), maximumRoutineRuns) as unknown as RoutineRunRow[])
       .map((row): TimelineRoutineRun => {
-        const result = routineResult({ end: row.state_tag, evidence: row.evidence, verdict: row.verdict === null ? null : JSON.parse(row.verdict) as RoutineVerdict, proposedCandidates: row.proposed_candidates })
+        const result = routineResult({
+          end: row.state_tag,
+          evidence: row.evidence,
+          verdict: row.verdict === null
+            ? null
+            : JSON.parse(row.verdict) as RoutineVerdict,
+          proposedCandidates: row.proposed_candidates,
+        })
         // A run that spent no Agent turn is an instant, not a span.
         const spent = result !== 'Skipped' && result !== 'Unchanged'
-        return { routineId: row.routine_id, repository: row.repository, name: row.name, scheduledFor: row.scheduled_for, endedAt: spent ? row.ended_at ?? row.updated_at : null, result }
+        return {
+          routineId: row.routine_id,
+          repository: row.repository,
+          name: row.name,
+          scheduledFor: row.scheduled_for,
+          endedAt: spent
+            ? row.ended_at ?? row.updated_at
+            : null,
+          result,
+        }
       })
       .reverse()
   }
@@ -260,24 +298,53 @@ export function createTimelineStore(database: DatabaseSync): TimelineStore {
     const schedules: Array<CronSchedule & { routine: RoutineRow }> = routines.flatMap(routine => (JSON.parse(routine.crons) as string[]).flatMap((text) => {
       const parsed = parseCron(text)
       // The spec parser already refused a bad expression, so this only skips a row older code wrote.
-      return parsed._tag === 'Ok' ? [{ expression: parsed.value, timeZone: routine.time_zone, routine }] : []
+      return parsed._tag === 'Ok'
+        ? [
+            { expression: parsed.value, timeZone: routine.time_zone, routine },
+          ]
+        : []
     }))
-    const instants = cronInstants({ schedules, from, to, limit: upcomingPerRoutine })
+    const instants = cronInstants({
+      schedules,
+      from,
+      to,
+      limit: upcomingPerRoutine,
+    })
     const byRoutine = new Map<string, { routine: RoutineRow, at: Set<number> }>()
     schedules.forEach((schedule, index) => {
-      const entry = byRoutine.get(schedule.routine.id) ?? { routine: schedule.routine, at: new Set<number>() }
+      const entry = byRoutine.get(schedule.routine.id) ?? {
+        routine: schedule.routine,
+        at: new Set<number>(),
+      }
       instants[index]!.forEach(at => entry.at.add(at.getTime()))
       byRoutine.set(schedule.routine.id, entry)
     })
-    return [...byRoutine.values()]
-      .flatMap(({ routine, at }) => [...at].sort((a, b) => a - b).slice(0, upcomingPerRoutine).map(instant => ({ routineId: routine.id, repository: routine.repository, name: routine.name, at: instant })))
+    return [
+      ...byRoutine.values(),
+    ]
+      .flatMap(({ routine, at }) => [...at].sort((a, b) => a - b).slice(0, upcomingPerRoutine).map(instant => ({
+        routineId: routine.id,
+        repository: routine.repository,
+        name: routine.name,
+        at: instant,
+      })))
       .sort((a, b) => a.at - b.at || a.routineId.localeCompare(b.routineId))
-      .map(instant => ({ ...instant, at: iso(instant.at) }))
+      .map(instant => ({
+        ...instant,
+        at: iso(instant.at),
+      }))
   }
 
   function itemEvents(window: TimelineWindow): TimelineItemEvent[] {
     return (itemDeliveries.all(iso(window.from), iso(window.to), maximumItemEvents) as Array<{ received_at: string, repository: string, item_number: number, event: string, action: string }>)
-      .map(row => ({ repository: row.repository, number: row.item_number, at: row.received_at, event: row.action === '' ? row.event : `${row.event} · ${row.action}` }))
+      .map(row => ({
+        repository: row.repository,
+        number: row.item_number,
+        at: row.received_at,
+        event: row.action === ''
+          ? row.event
+          : `${row.event} · ${row.action}`,
+      }))
       .reverse()
   }
 

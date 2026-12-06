@@ -53,13 +53,17 @@ export function createHandoffController(options: {
   function post(repository: string, sender: HandoffSender, requestId: string, draft: HandoffDraft): Result<RepositoryHandoff, HandoffFailure> {
     if (!allowed.has(repository))
       return err(unavailable)
-    const parent = draft.replyTo === undefined ? null : options.store.findHandoff(repository, draft.replyTo)
+    const parent = draft.replyTo === undefined
+      ? null
+      : options.store.findHandoff(repository, draft.replyTo)
     if (draft.replyTo !== undefined && parent === null)
       return err({ _tag: 'ReplyNotFound', message: 'The earlier Handoff was not found in this repository.' })
     const result = options.store.appendHandoff(repository, requestId, {
       sender,
       message: redactSecrets(draft.message),
-      item: parent === null ? draft.item ?? null : parent.item,
+      item: parent === null
+        ? draft.item ?? null
+        : parent.item,
       replyTo: parent?.id ?? null,
     }, options.now().toISOString())
     if (result._tag === 'RequestConflict')
@@ -102,7 +106,12 @@ const handoffFieldSchema = {
     { type: 'null' },
     {
       type: 'object',
-      properties: { message: { type: 'string' }, replyTo: { type: ['integer', 'null'] } },
+      properties: {
+        message: { type: 'string' },
+        replyTo: {
+          type: ['integer', 'null'],
+        },
+      },
       required: ['message', 'replyTo'],
       additionalProperties: false,
     },
@@ -125,11 +134,18 @@ export function withRepositoryHandoffs(provider: AgentProvider, options: {
   return {
     name: provider.name,
     async* runTurn(request): AsyncGenerator<AgentEvent> {
-      const task = request.taskId === undefined ? null : options.readTask(request.taskId)
+      const task = request.taskId === undefined
+        ? null
+        : options.readTask(request.taskId)
       const schema = request.outputSchema
       if (task === null || task.state._tag !== 'Running'
         || Date.parse(task.state.leaseExpiresAt) <= options.now().getTime()
-        || !['baseline_repair', 'issue_work', 'resolve_conflict', 'review_fix'].includes(task.kind)
+        || ![
+          'baseline_repair',
+          'issue_work',
+          'resolve_conflict',
+          'review_fix',
+        ].includes(task.kind)
         || !options.handoffs.allows(task.repository.toLowerCase())
         || !isRecord(schema) || schema.type !== 'object' || !isRecord(schema.properties) || !Array.isArray(schema.required)
         || 'agentHandoff' in schema.properties) {
@@ -175,7 +191,10 @@ export function withRepositoryHandoffs(provider: AgentProvider, options: {
             else
               options.log(`Task ${task.id} returned an invalid Handoff. ${handoff.error}`)
           }
-          yield { ...event, text: JSON.stringify(result) }
+          yield {
+            ...event,
+            text: JSON.stringify(result),
+          }
         }
         else {
           yield event
@@ -196,13 +215,19 @@ export function withRepositoryHandoffs(provider: AgentProvider, options: {
           try {
             const posted = options.handoffs.postTask(task, fence, {
               message: acceptedDraft.message,
-              ...(acceptedDraft.replyTo === undefined ? { item: taskItem(task) } : { replyTo: acceptedDraft.replyTo }),
+              ...(acceptedDraft.replyTo === undefined
+                ? {
+                    item: taskItem(task),
+                  }
+                : { replyTo: acceptedDraft.replyTo }),
             })
             if (posted._tag === 'Err')
               options.log(`Task ${task.id} could not post a Handoff. ${posted.error.message}`)
           }
           catch (error) {
-            options.log(`Task ${task.id} could not post a Handoff. ${redactSecrets(error instanceof Error ? error.message : 'The Journal write failed.')}`)
+            options.log(`Task ${task.id} could not post a Handoff. ${redactSecrets(error instanceof Error
+              ? error.message
+              : 'The Journal write failed.')}`)
           }
         },
       }

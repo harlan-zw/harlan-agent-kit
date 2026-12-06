@@ -5,7 +5,11 @@ import { createHash } from 'node:crypto'
 /** Read the literal draft from the exact comment the maintainer approved. */
 function displayedReleaseNote(body: string): string | null {
   const quoted = /^> (`{3,})markdown\n((?:> [^\n]*\n|>\n)*?)> \1(?=\n|$)/m.exec(body)?.[2]
-  return quoted === undefined ? null : quoted.trimEnd().split('\n').map(line => line === '>' ? '' : line.slice(2)).join('\n')
+  return quoted === undefined
+    ? null
+    : quoted.trimEnd().split('\n').map(line => line === '>'
+        ? ''
+        : line.slice(2)).join('\n')
 }
 
 export type PackageReleaseState
@@ -96,7 +100,12 @@ export function createPackageReleaseStore(database: DatabaseSync) {
     );
   `)
   interface ReleaseNoteRow { id: string, subject: string, state: string, attempts: number }
-  const releaseNote = (row: ReleaseNoteRow): ReleaseNote => ({ ...JSON.parse(row.subject) as ReleaseNoteSubject, id: row.id, attempts: row.attempts, state: JSON.parse(row.state) as ReleaseNoteState })
+  const releaseNote = (row: ReleaseNoteRow): ReleaseNote => ({
+    ...JSON.parse(row.subject) as ReleaseNoteSubject,
+    id: row.id,
+    attempts: row.attempts,
+    state: JSON.parse(row.state) as ReleaseNoteState,
+  })
   /** Writes only for the worker that holds the current fence. A stale worker changes nothing. */
   const settleReleaseNote = (owner: { taskId: string, workerId: string, fence: number }, state: ReleaseNoteState): boolean =>
     database.prepare(`UPDATE package_release_notes SET state=? WHERE id=?
@@ -179,7 +188,15 @@ export function createPackageReleaseStore(database: DatabaseSync) {
         plan: string
         state: string
       }>
-      return rows.map(row => ({ repository: row.repository, pullRequestNumber: row.pull_request_number, commentId: row.comment_id, body: row.body, policy: row.policy, plan: JSON.parse(row.plan) as PackageReleasePlan, state: JSON.parse(row.state) as PackageReleaseState }))
+      return rows.map(row => ({
+        repository: row.repository,
+        pullRequestNumber: row.pull_request_number,
+        commentId: row.comment_id,
+        body: row.body,
+        policy: row.policy,
+        plan: JSON.parse(row.plan) as PackageReleasePlan,
+        state: JSON.parse(row.state) as PackageReleaseState,
+      }))
     },
     claimPackageReleaseLease(repository: string, now: number): number | null {
       const row = database.prepare(`INSERT INTO package_release_leases VALUES (?, 1, ?)
@@ -216,7 +233,9 @@ export function createPackageReleaseStore(database: DatabaseSync) {
     getReleaseNote(repository: string, version: string): ReleaseNote | null {
       const row = database.prepare('SELECT id, subject, state, attempts FROM package_release_notes WHERE repository=? AND version=?')
         .get(repository, version) as ReleaseNoteRow | undefined
-      return row === undefined ? null : releaseNote(row)
+      return row === undefined
+        ? null
+        : releaseNote(row)
     },
     /** Claims queued work, or work whose lease expired after a lost worker. Each claim spends one attempt. */
     claimNextReleaseNote(workerId: string, at: string, leaseMilliseconds: number): ClaimedReleaseNote | null {
@@ -233,9 +252,18 @@ export function createPackageReleaseStore(database: DatabaseSync) {
           }
           // The attempt count is the fence. Every claim raises it, so a stale worker cannot settle.
           const attempts = row.attempts + 1
-          const state = { _tag: 'Running' as const, fence: attempts, workerId, leaseExpiresAt: new Date(Date.parse(at) + leaseMilliseconds).toISOString() }
+          const state = {
+            _tag: 'Running' as const,
+            fence: attempts,
+            workerId,
+            leaseExpiresAt: new Date(Date.parse(at) + leaseMilliseconds).toISOString(),
+          }
           database.prepare('UPDATE package_release_notes SET state=?, attempts=? WHERE id=?').run(JSON.stringify(state), attempts, row.id)
-          return { ...releaseNote(row), attempts, state }
+          return {
+            ...releaseNote(row),
+            attempts,
+            state,
+          }
         }
         return null
       })
@@ -254,9 +282,14 @@ export function createPackageReleaseStore(database: DatabaseSync) {
         const row = database.prepare('SELECT attempts FROM package_release_notes WHERE id=?').get(input.taskId) as { attempts: number } | undefined
         if (row === undefined)
           return 'Rejected'
-        if (row.attempts < MAXIMUM_RELEASE_NOTE_ATTEMPTS)
-          return settleReleaseNote(input, { _tag: 'Queued' }) ? 'Retrying' : 'Rejected'
-        return settleReleaseNote(input, { _tag: 'Failed', reason: input.reason }) ? 'Failed' : 'Rejected'
+        if (row.attempts < MAXIMUM_RELEASE_NOTE_ATTEMPTS) {
+          return settleReleaseNote(input, { _tag: 'Queued' })
+            ? 'Retrying'
+            : 'Rejected'
+        }
+        return settleReleaseNote(input, { _tag: 'Failed', reason: input.reason })
+          ? 'Failed'
+          : 'Rejected'
       })
     },
     /**

@@ -50,31 +50,43 @@ describe('discoverUserRepositories', () => {
 
     // The installed repository and the owner outside the allowlist never get read.
     expect(read).toEqual(['nuxt-modules/sitemap'])
-    expect(repositories).toEqual([expect.objectContaining({ github: 'nuxt-modules/sitemap', authentication: 'user' })])
+    expect(repositories).toEqual([
+      expect.objectContaining({ github: 'nuxt-modules/sitemap', authentication: 'user' }),
+    ])
   })
 
   it('names a checkout whose remote points at a renamed repository, and maps nothing for it', async () => {
     // GitHub redirects the old name, so the read answers with the current one.
     const discovery = await discoverUserRepositories({
       allowedOwners: ['harlan-zw', 'nuxt-modules'],
-      checkouts: [{ github: 'harlan-zw/massivemonster.co', checkout: '/home/harlan/sites/massivemonster.co' }],
+      checkouts: [
+        { github: 'harlan-zw/massivemonster.co', checkout: '/home/harlan/sites/massivemonster.co' },
+      ],
       installed: [],
       readRepository: () => Promise.resolve(organizationRepository('harlan-zw/massivemonster.com')),
     })
 
     expect(discovery.repositories).toEqual([])
-    expect(discovery.renamed).toEqual([{
-      checkout: '/home/harlan/sites/massivemonster.co',
-      origin: 'harlan-zw/massivemonster.co',
-      current: 'harlan-zw/massivemonster.com',
-    }])
+    expect(discovery.renamed).toEqual([
+      {
+        checkout: '/home/harlan/sites/massivemonster.co',
+        origin: 'harlan-zw/massivemonster.co',
+        current: 'harlan-zw/massivemonster.com',
+      },
+    ])
     expect(discovery.unresolved).toEqual([])
   })
 
   it.each([
-    ['rejects', () => Promise.reject(new Error('HTTP 502'))],
+    [
+      'rejects',
+      () => Promise.reject(new Error('HTTP 502')),
+    ],
     // The CLI answers every failure, an outage included, with no repository.
-    ['answers nothing', () => Promise.resolve(undefined)],
+    [
+      'answers nothing',
+      () => Promise.resolve(undefined),
+    ],
   ])('names a repository as unresolved when the read %s', async (_, readRepository) => {
     const discovery = await discoverUserRepositories({
       allowedOwners: ['nuxt-modules'],
@@ -90,14 +102,20 @@ describe('discoverUserRepositories', () => {
   it('leaves the App in charge when it already reaches the current repository', async () => {
     expect((await discoverUserRepositories({
       allowedOwners: ['harlan-zw'],
-      checkouts: [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }],
+      checkouts: [
+        { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+      ],
       installed: [],
       readRepository: github => Promise.resolve(organizationRepository(github)),
-    })).repositories).toEqual([expect.objectContaining({ github: 'harlan-zw/example' })])
+    })).repositories).toEqual([
+      expect.objectContaining({ github: 'harlan-zw/example' }),
+    ])
 
     expect((await discoverUserRepositories({
       allowedOwners: ['harlan-zw'],
-      checkouts: [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }],
+      checkouts: [
+        { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+      ],
       installed: [installed],
       readRepository: github => Promise.resolve(organizationRepository(github)),
     })).repositories).toEqual([])
@@ -130,20 +148,29 @@ describe('discoverUserRepositories', () => {
 
   it('maps as maintained, so the controller reviews without pushing', () => {
     const mappings = buildRepositoryMappings(
-      [{ ...organizationRepository('nuxt-modules/sitemap'), authentication: 'user' }],
-      [{ github: 'nuxt-modules/sitemap', checkout: '/home/harlan/pkg/sitemap' }],
+      [
+        {
+          ...organizationRepository('nuxt-modules/sitemap'),
+          authentication: 'user',
+        },
+      ],
+      [
+        { github: 'nuxt-modules/sitemap', checkout: '/home/harlan/pkg/sitemap' },
+      ],
       [],
       ['nuxt-modules'],
     )
 
-    expect(mappings).toEqual([expect.objectContaining({
-      github: 'nuxt-modules/sitemap',
-      authentication: 'user',
-      ownership: 'maintained',
-      pullRequestReview: true,
-      issueWork: false,
-      conflictResolution: false,
-    })])
+    expect(mappings).toEqual([
+      expect.objectContaining({
+        github: 'nuxt-modules/sitemap',
+        authentication: 'user',
+        ownership: 'maintained',
+        pullRequestReview: true,
+        issueWork: false,
+        conflictResolution: false,
+      }),
+    ])
   })
 })
 
@@ -201,7 +228,9 @@ describe('createUserTokenProvider', () => {
   })
 
   it('reports a CLI that cannot answer', async () => {
-    const provider = createUserTokenProvider({ readToken: () => Promise.reject(new Error('gh: command not found')) })
+    const provider = createUserTokenProvider({
+      readToken: () => Promise.reject(new Error('gh: command not found')),
+    })
 
     expect(await provider.getToken('nuxt-modules/sitemap', 'read')).toEqual({
       _tag: 'Err',
@@ -262,7 +291,9 @@ describe('createGitHubUserAccess', () => {
   })
 
   it('leaves an inaccessible repository untracked', async () => {
-    const access = createGitHubUserAccess({ run: () => Promise.resolve('null') })
+    const access = createGitHubUserAccess({
+      run: () => Promise.resolve('null'),
+    })
 
     expect(await access.readRepository('nuxt-modules/missing')).toBeUndefined()
   })

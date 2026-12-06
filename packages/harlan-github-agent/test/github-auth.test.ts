@@ -11,8 +11,24 @@ describe('renamed GitHub App repositories', () => {
   const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
 
   it.each([
-    ['read', { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }],
-    ['item_write', { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }],
+    [
+      'read',
+      {
+        contents: 'read',
+        issues: 'read',
+        metadata: 'read',
+        pull_requests: 'read',
+      },
+    ],
+    [
+      'item_write',
+      {
+        contents: 'read',
+        issues: 'write',
+        metadata: 'read',
+        pull_requests: 'write',
+      },
+    ],
   ] as const)('scopes %s to the renamed repository after the old installation name returns 404', async (access, permissions) => {
     const minted: unknown[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
@@ -36,10 +52,19 @@ describe('renamed GitHub App repositories', () => {
       }
       return response
     })
-    const provider = createGitHubAppTokenProvider({ appId: 123, privateKey, resolveRenamedRepository: async () => 'harlan-zw/ripide' })
+    const provider = createGitHubAppTokenProvider({
+      appId: 123,
+      privateKey,
+      resolveRenamedRepository: async () => 'harlan-zw/ripide',
+    })
 
     expect(await provider.getToken('harlan-zw/ripast', access)).toEqual(ok({ token: 'scoped-token', expiresAt: '2126-01-01T00:00:00Z' }))
-    expect(minted).toEqual([{ repositories: ['ripide'], permissions }])
+    expect(minted).toEqual([
+      {
+        repositories: ['ripide'],
+        permissions,
+      },
+    ])
   })
 
   it.each([
@@ -53,7 +78,11 @@ describe('renamed GitHub App repositories', () => {
       requested.push(String(url))
       return Response.json({ message: 'Not Found' }, { status: 404 })
     })
-    const provider = createGitHubAppTokenProvider({ appId: 123, privateKey, resolveRenamedRepository: async () => current })
+    const provider = createGitHubAppTokenProvider({
+      appId: 123,
+      privateKey,
+      resolveRenamedRepository: async () => current,
+    })
 
     expect(await provider.getToken('harlan-zw/ripast', 'item_write')).toEqual({
       _tag: 'Err',
@@ -85,15 +114,57 @@ describe('renamed GitHub App repositories', () => {
 
 describe('gitHub App authentication', () => {
   it.each([
-    ['read', { contents: 'read', issues: 'read', metadata: 'read', pull_requests: 'read' }],
-    ['deployments_read', { deployments: 'read', metadata: 'read' }],
-    ['checks_read', { actions: 'read', checks: 'read', metadata: 'read', statuses: 'read' }],
-    ['check_write', { checks: 'write', metadata: 'read' }],
-    ['contents_write', { contents: 'write', metadata: 'read' }],
-    ['item_write', { contents: 'read', issues: 'write', metadata: 'read', pull_requests: 'write' }],
-    ['pull_request_merge', { contents: 'write', metadata: 'read', pull_requests: 'write' }],
-    ['review_thread_write', { contents: 'write', metadata: 'read', pull_requests: 'write' }],
-    ['workflows_write', { contents: 'write', metadata: 'read', workflows: 'write' }],
+    [
+      'read',
+      {
+        contents: 'read',
+        issues: 'read',
+        metadata: 'read',
+        pull_requests: 'read',
+      },
+    ],
+    [
+      'deployments_read',
+      { deployments: 'read', metadata: 'read' },
+    ],
+    [
+      'checks_read',
+      {
+        actions: 'read',
+        checks: 'read',
+        metadata: 'read',
+        statuses: 'read',
+      },
+    ],
+    [
+      'check_write',
+      { checks: 'write', metadata: 'read' },
+    ],
+    [
+      'contents_write',
+      { contents: 'write', metadata: 'read' },
+    ],
+    [
+      'item_write',
+      {
+        contents: 'read',
+        issues: 'write',
+        metadata: 'read',
+        pull_requests: 'write',
+      },
+    ],
+    [
+      'pull_request_merge',
+      { contents: 'write', metadata: 'read', pull_requests: 'write' },
+    ],
+    [
+      'review_thread_write',
+      { contents: 'write', metadata: 'read', pull_requests: 'write' },
+    ],
+    [
+      'workflows_write',
+      { contents: 'write', metadata: 'read', workflows: 'write' },
+    ],
   ] as const)('mints one repository-scoped %s token', async (access, permissions) => {
     const requests: unknown[] = []
     const provider = createRepositoryTokenProvider({
@@ -110,12 +181,14 @@ describe('gitHub App authentication', () => {
       _tag: 'Ok',
       value: { token: 'installation-token', expiresAt: '2026-08-13T01:00:00.000Z' },
     })
-    expect(requests).toEqual([{
-      installationId: 42,
-      permissions,
-      repositoryName: 'example',
-      refresh: false,
-    }])
+    expect(requests).toEqual([
+      {
+        installationId: 42,
+        permissions,
+        repositoryName: 'example',
+        refresh: false,
+      },
+    ])
   })
 
   it('covers issues and pull requests with the one write access', async () => {
@@ -148,7 +221,9 @@ describe('gitHub App authentication', () => {
     const result = await provider.getToken('harlan-zw/example', 'item_write')
 
     expect(result._tag).toBe('Err')
-    expect(result._tag === 'Err' ? result.error.message : '').toBe('GitHub granted less access than this token asked for: issues.')
+    expect(result._tag === 'Err'
+      ? result.error.message
+      : '').toBe('GitHub granted less access than this token asked for: issues.')
   })
 
   it('never caches a token GitHub scoped below the request', async () => {
@@ -158,7 +233,11 @@ describe('gitHub App authentication', () => {
       mintToken: (input) => {
         issued += 1
         return Promise.resolve(issued === 1
-          ? { token: 'short-token', expiresAt: '2126-01-01T00:00:00.000Z', permissions: { metadata: 'read' } }
+          ? {
+              token: 'short-token',
+              expiresAt: '2126-01-01T00:00:00.000Z',
+              permissions: { metadata: 'read' },
+            }
           : { token: 'full-token', expiresAt: '2126-01-01T00:00:00.000Z', permissions: input.permissions })
       },
     })
@@ -177,7 +256,13 @@ describe('gitHub App authentication', () => {
       mintToken: () => Promise.resolve({
         token: 'wide-token',
         expiresAt: '2126-01-01T00:00:00.000Z',
-        permissions: { checks: 'read', contents: 'write', issues: 'write', metadata: 'read', pull_requests: 'write' },
+        permissions: {
+          checks: 'read',
+          contents: 'write',
+          issues: 'write',
+          metadata: 'read',
+          pull_requests: 'write',
+        },
       }),
     })
 
@@ -246,8 +331,14 @@ describe('rejected credential recovery', () => {
     provider.invalidate('harlan-zw/example', 'read')
     const refreshed = await provider.getToken('harlan-zw/example', 'read')
 
-    expect(minted).toEqual([{ refresh: false }, { refresh: true }])
-    expect(refreshed).toEqual({ _tag: 'Ok', value: { token: 'token-2', expiresAt: '2126-01-01T00:00:00.000Z' } })
+    expect(minted).toEqual([
+      { refresh: false },
+      { refresh: true },
+    ])
+    expect(refreshed).toEqual({
+      _tag: 'Ok',
+      value: { token: 'token-2', expiresAt: '2126-01-01T00:00:00.000Z' },
+    })
   })
 
   it('leaves other access levels of the same repository alone', async () => {
@@ -295,15 +386,19 @@ describe('createAuthenticatedClient', () => {
         ...clientOptions,
         retry: { enabled: false },
         throttle: { enabled: false },
-        request: { fetch: async () => {
-          requests.push(allowed)
-          return requests.length === 1
-            ? Response.json({ message: 'Bad credentials' }, { status: 401 })
-            : Response.json({ id: 99 })
-        } },
+        request: {
+          fetch: async () => {
+            requests.push(allowed)
+            return requests.length === 1
+              ? Response.json({ message: 'Bad credentials' }, { status: 401 })
+              : Response.json({ id: 99 })
+          },
+        },
       }),
     })
-    await expect(octokit.request(access === 'read' ? 'GET /repos/harlan-zw/example/issues' : 'POST /repos/harlan-zw/example/issues/24/comments', { body: 'status' })).rejects.toBe(stopped)
+    await expect(octokit.request(access === 'read'
+      ? 'GET /repos/harlan-zw/example/issues'
+      : 'POST /repos/harlan-zw/example/issues/24/comments', { body: 'status' })).rejects.toBe(stopped)
     expect(requests).toEqual([true])
   })
 
@@ -335,8 +430,15 @@ describe('createAuthenticatedClient', () => {
             seen.push(authorization)
             const allowed = authorization.endsWith(accepted)
             return Promise.resolve(new Response(
-              JSON.stringify(allowed ? [{ number: 1 }] : { message: 'Resource not accessible by integration' }),
-              { status: allowed ? 200 : 403, headers: { 'content-type': 'application/json' } },
+              JSON.stringify(allowed
+                ? [
+                    { number: 1 },
+                  ]
+                : { message: 'Resource not accessible by integration' }),
+              {
+                status: allowed ? 200 : 403,
+                headers: { 'content-type': 'application/json' },
+              },
             ))
           },
         },
@@ -351,7 +453,9 @@ describe('createAuthenticatedClient', () => {
 
     const response = await octokit.rest.pulls.list({ owner: 'harlan-zw', repo: 'example' })
 
-    expect(response.data).toEqual([{ number: 1 }])
+    expect(response.data).toEqual([
+      { number: 1 },
+    ])
     expect(seen).toEqual(['token stale-token', 'token fresh-token'])
     expect(tokens.invalidated).toEqual(['harlan-zw/example:read'])
   })
@@ -366,11 +470,36 @@ describe('createAuthenticatedClient', () => {
   })
 
   it.each([
-    { name: 'primary quota', status: 403, message: 'Forbidden', headers: { 'x-ratelimit-remaining': '0' } },
-    { name: 'secondary retry delay', status: 403, message: 'Forbidden', headers: { 'retry-after': '60' } },
-    { name: 'secondary response message', status: 403, message: 'You have exceeded a secondary rate limit.', headers: {} },
-    { name: 'abuse detection response', status: 403, message: 'You have triggered an abuse detection mechanism.', headers: {} },
-    { name: 'explicit rate limit status', status: 429, message: 'Too many requests', headers: {} },
+    {
+      name: 'primary quota',
+      status: 403,
+      message: 'Forbidden',
+      headers: { 'x-ratelimit-remaining': '0' },
+    },
+    {
+      name: 'secondary retry delay',
+      status: 403,
+      message: 'Forbidden',
+      headers: { 'retry-after': '60' },
+    },
+    {
+      name: 'secondary response message',
+      status: 403,
+      message: 'You have exceeded a secondary rate limit.',
+      headers: {},
+    },
+    {
+      name: 'abuse detection response',
+      status: 403,
+      message: 'You have triggered an abuse detection mechanism.',
+      headers: {},
+    },
+    {
+      name: 'explicit rate limit status',
+      status: 429,
+      message: 'Too many requests',
+      headers: {},
+    },
   ])('preserves the credential when GitHub reports $name', async ({ status, message, headers }) => {
     const tokens = tokenProvider(['replacement-token'])
     let requests = 0
@@ -384,13 +513,15 @@ describe('createAuthenticatedClient', () => {
         ...clientOptions,
         retry: { enabled: false },
         throttle: { enabled: false },
-        request: { fetch: async () => {
-          requests += 1
-          return new Response(JSON.stringify({ message }), {
-            status,
-            headers: { 'content-type': 'application/json', ...headers },
-          })
-        } },
+        request: {
+          fetch: async () => {
+            requests += 1
+            return new Response(JSON.stringify({ message }), {
+              status,
+              headers: { 'content-type': 'application/json', ...headers },
+            })
+          },
+        },
       }),
     })
 

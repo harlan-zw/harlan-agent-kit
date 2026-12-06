@@ -12,9 +12,17 @@ it('versions the standalone claim dependency and rejects a changed published too
     const claimScript = join(root, 'claim.sh')
     await writeFile(source, 'console.log("inert-helper")')
     await writeFile(claimScript, '#!/bin/bash\nprintf first')
-    const first = await buildTerminalArtifact({ source, claimScript, directory: join(root, 'artifacts') })
+    const first = await buildTerminalArtifact({
+      source,
+      claimScript,
+      directory: join(root, 'artifacts'),
+    })
     await writeFile(claimScript, '#!/bin/bash\nprintf second')
-    const second = await buildTerminalArtifact({ source, claimScript, directory: join(root, 'artifacts') })
+    const second = await buildTerminalArtifact({
+      source,
+      claimScript,
+      directory: join(root, 'artifacts'),
+    })
     expect(second.digest).not.toBe(first.digest)
     expect(await readFile(first.claimScript, 'utf8')).toBe('#!/bin/bash\nprintf first')
     expect(await readFile(second.claimScript, 'utf8')).toBe('#!/bin/bash\nprintf second')

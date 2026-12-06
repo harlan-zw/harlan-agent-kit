@@ -29,7 +29,12 @@ export function issueTriageComment(input: IssueTriageResult): string {
       '',
       `${input.duplicateIssue.reason.replace(/[.!?]?$/, '.')} Follow #${number} for the fix.`,
       '',
-      ...(input.relatedPullRequests.length === 0 ? [] : [...input.relatedPullRequests.map(reference => `- #${reference.number}: ${reference.reason}`), '']),
+      ...(input.relatedPullRequests.length === 0
+        ? []
+        : [
+            ...input.relatedPullRequests.map(reference => `- #${reference.number}: ${reference.reason}`),
+            '',
+          ]),
       footer,
     ].join('\n')
   }
@@ -43,13 +48,17 @@ export function issueTriageComment(input: IssueTriageResult): string {
       'Add these to move it forward:',
       '',
       // Evidence stored before the list existed asks with its next action.
-      ...(input.ask.length === 0 ? [input.nextAction] : input.ask.map(item => `- ${item}`)),
+      ...(input.ask.length === 0
+        ? [input.nextAction]
+        : input.ask.map(item => `- ${item}`)),
       '',
       footer,
     ].join('\n')
   }
   const references = [
-    ...(input.relatedIssues.length === 0 ? [] : [`- Fix with: ${input.relatedIssues.map(number => `#${number}`).join(', ')}`]),
+    ...(input.relatedIssues.length === 0
+      ? []
+      : [`- Fix with: ${input.relatedIssues.map(number => `#${number}`).join(', ')}`]),
     ...input.relatedPullRequests.map(reference => `- #${reference.number}: ${reference.reason}`),
   ]
   return [
@@ -63,7 +72,9 @@ export function issueTriageComment(input: IssueTriageResult): string {
     input.nextAction,
     '',
     `Reproduction: ${input.hasReproduction ? 'yes' : 'no'}. Codebase review: ${input.needsCodebaseReview ? 'needed' : 'not needed'}.`,
-    ...(references.length === 0 ? [] : ['', ...references]),
+    ...(references.length === 0
+      ? []
+      : ['', ...references]),
     '',
     '</details>',
     '',

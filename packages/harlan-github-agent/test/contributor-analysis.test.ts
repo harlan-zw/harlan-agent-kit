@@ -11,7 +11,14 @@ import { err, ok } from '../src/result.ts'
 const repository = 'harlan-zw/brundlefly'
 const account = { id: 42, login: 'alice' }
 const other = { id: 84, login: 'alice' }
-const issue = { kind: 'issue' as const, number: 12, title: 'Parsing fails', body: 'Expected a result.', account, defaultBranch: 'main' }
+const issue = {
+  kind: 'issue' as const,
+  number: 12,
+  title: 'Parsing fails',
+  body: 'Expected a result.',
+  account,
+  defaultBranch: 'main',
+}
 const commit = 'a'.repeat(40)
 const finding = { kind: 'issue' as const, route: 'INVESTIGATE' as const, confidence: 0.9 }
 
@@ -33,7 +40,13 @@ function controller(path = ':memory:', selectedRepository = repository) {
     mayRun: () => mayRun,
     now: () => time,
   })
-  return { pilot, source, analyze, setTime: (at: string) => time = new Date(at), pause: () => mayRun = false }
+  return {
+    pilot,
+    source,
+    analyze,
+    setTime: (at: string) => time = new Date(at),
+    pause: () => mayRun = false,
+  }
 }
 
 describe('contributor analysis', () => {
@@ -47,12 +60,27 @@ describe('contributor analysis', () => {
           requests++
           return requests === 1
             ? new Response(null, { status: 503 })
-            : Response.json({ sha: commit, commit: { tree: { sha: commit } } })
+            : Response.json({
+                sha: commit,
+                commit: {
+                  tree: { sha: commit },
+                },
+              })
         }
         return String(input).includes('/git/trees/')
-          ? Response.json({ sha: commit, truncated: false, tree: [
-              { path: 'README.md', type: 'blob', mode: '100644', sha: commit, size: 5 },
-            ] })
+          ? Response.json({
+              sha: commit,
+              truncated: false,
+              tree: [
+                {
+                  path: 'README.md',
+                  type: 'blob',
+                  mode: '100644',
+                  sha: commit,
+                  size: 5,
+                },
+              ],
+            })
           : Response.json({ sha: commit, encoding: 'base64', content: 'SGVsbG8=' })
       },
     })
@@ -176,15 +204,24 @@ describe('contributor analysis', () => {
       await pilot.poll(new AbortController().signal)
       expect(source.candidates).not.toHaveBeenCalled()
       expect(await pilot.change({ action: 'grant', login: 'alice' }, new AbortController().signal)).toEqual(ok(undefined))
-      source.candidates.mockResolvedValueOnce(ok([{ ...issue, account: other }]))
+      source.candidates.mockResolvedValueOnce(ok([
+        { ...issue, account: other },
+      ]))
       await pilot.poll(new AbortController().signal)
       expect(analyze).not.toHaveBeenCalled()
 
-      source.candidates.mockResolvedValue(ok([{ ...issue, account: { id: 42, login: 'alice-renamed' } }]))
+      source.candidates.mockResolvedValue(ok([
+        {
+          ...issue,
+          account: { id: 42, login: 'alice-renamed' },
+        },
+      ]))
       await pilot.poll(new AbortController().signal)
       await pilot.poll(new AbortController().signal)
       expect(analyze).toHaveBeenCalledTimes(1)
-      expect(pilot.status().runs).toEqual([expect.objectContaining({ number: 12, accountId: 42, result: finding })])
+      expect(pilot.status().runs).toEqual([
+        expect.objectContaining({ number: 12, accountId: 42, result: finding }),
+      ])
     }
     finally { pilot.close() }
   })
@@ -210,7 +247,9 @@ describe('contributor analysis', () => {
     finally { second.pilot.close() }
     const third = controller(path)
     try {
-      third.source.candidates.mockResolvedValue(ok([{ ...issue, body: 'New details.' }]))
+      third.source.candidates.mockResolvedValue(ok([
+        { ...issue, body: 'New details.' },
+      ]))
       await third.pilot.poll(new AbortController().signal)
       expect(third.analyze).not.toHaveBeenCalled()
       expect(third.pilot.status().grants).toEqual([])
@@ -236,7 +275,9 @@ describe('contributor analysis', () => {
       setTime('2026-11-30T00:05:01.000Z')
       await pilot.poll(signal)
       expect(analyze).toHaveBeenCalledTimes(2)
-      expect(pilot.status().runs).toEqual([expect.objectContaining({ result: finding })])
+      expect(pilot.status().runs).toEqual([
+        expect.objectContaining({ result: finding }),
+      ])
     }
     finally { pilot.close() }
   })
@@ -246,7 +287,11 @@ describe('contributor analysis', () => {
     const signal = new AbortController().signal
     try {
       await pilot.change({ action: 'grant', login: 'alice' }, signal)
-      source.candidates.mockResolvedValue(ok([issue, { ...issue, number: 13 }, { ...issue, number: 14 }]))
+      source.candidates.mockResolvedValue(ok([
+        issue,
+        { ...issue, number: 13 },
+        { ...issue, number: 14 },
+      ]))
       await pilot.poll(signal)
       await pilot.poll(signal)
       await pilot.poll(signal)
@@ -276,14 +321,42 @@ describe('public snapshots', () => {
     const blob = 'c'.repeat(40)
     const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
       const url = new URL(String(input))
-      if (url.pathname.endsWith('/commits/main'))
-        return Response.json({ sha: commit, commit: { tree: { sha: tree } } })
+      if (url.pathname.endsWith('/commits/main')) {
+        return Response.json({
+          sha: commit,
+          commit: {
+            tree: { sha: tree },
+          },
+        })
+      }
       if (url.pathname.endsWith(`/git/trees/${tree}`)) {
-        return Response.json({ sha: tree, truncated: false, tree: [
-          { path: 'README.md', type: 'blob', mode: '100644', sha: blob, size: 5 },
-          { path: 'package.json', type: 'blob', mode: '120000', sha: 'd'.repeat(40), size: 5 },
-          { path: '.env', type: 'blob', mode: '100644', sha: 'e'.repeat(40), size: 5 },
-        ] })
+        return Response.json({
+          sha: tree,
+          truncated: false,
+          tree: [
+            {
+              path: 'README.md',
+              type: 'blob',
+              mode: '100644',
+              sha: blob,
+              size: 5,
+            },
+            {
+              path: 'package.json',
+              type: 'blob',
+              mode: '120000',
+              sha: 'd'.repeat(40),
+              size: 5,
+            },
+            {
+              path: '.env',
+              type: 'blob',
+              mode: '100644',
+              sha: 'e'.repeat(40),
+              size: 5,
+            },
+          ],
+        })
       }
       if (url.pathname.endsWith(`/git/blobs/${blob}`))
         return Response.json({ sha: blob, encoding: 'base64', content: 'SGVsbG8=' })
@@ -291,7 +364,13 @@ describe('public snapshots', () => {
     })
     const source = createPublicContributorSource({ repository, fetch })
     expect(await source.snapshot({ ...issue, defaultBranch: 'main' }, new AbortController().signal))
-      .toEqual(ok({ kind: 'issue', base: commit, files: [{ path: 'README.md', text: 'Hello' }] }))
+      .toEqual(ok({
+        kind: 'issue',
+        base: commit,
+        files: [
+          { path: 'README.md', text: 'Hello' },
+        ],
+      }))
     expect(fetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
       `/repos/${repository}/commits/main`,
       `/repos/${repository}/git/trees/${tree}`,
@@ -304,10 +383,22 @@ describe('public snapshots', () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
       base_commit: { sha: commit },
       merge_base_commit: { sha: commit },
-      files: [{ filename: 'src.ts', additions: 2, deletions: 0, patch: '@@ -0,0 +1,1 @@\n+incomplete' }],
+      files: [
+        {
+          filename: 'src.ts',
+          additions: 2,
+          deletions: 0,
+          patch: '@@ -0,0 +1,1 @@\n+incomplete',
+        },
+      ],
     }))
     const source = createPublicContributorSource({ repository, fetch })
-    expect((await source.snapshot({ ...issue, kind: 'pull_request', base: commit, head }, new AbortController().signal))._tag).toBe('Err')
+    expect((await source.snapshot({
+      ...issue,
+      kind: 'pull_request',
+      base: commit,
+      head,
+    }, new AbortController().signal))._tag).toBe('Err')
     expect(new URL(String(fetch.mock.calls[0]?.[0])).pathname).toBe(`/repos/${repository}/compare/${commit}...${head}`)
   })
 
@@ -318,10 +409,31 @@ describe('public snapshots', () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({
       base_commit: { sha: commit },
       merge_base_commit: { sha: mergeBase },
-      files: [{ filename: 'src.ts', additions: 1, deletions: 1, patch }, { filename: 'image.png', additions: 0, deletions: 0 }],
+      files: [
+        {
+          filename: 'src.ts',
+          additions: 1,
+          deletions: 1,
+          patch,
+        },
+        { filename: 'image.png', additions: 0, deletions: 0 },
+      ],
     }))
     const source = createPublicContributorSource({ repository, fetch })
-    expect(await source.snapshot({ ...issue, kind: 'pull_request', base: commit, head }, new AbortController().signal))
-      .toEqual(ok({ kind: 'pull_request', base: mergeBase, head, files: [{ path: 'src.ts', patch }], omittedFiles: ['image.png'] }))
+    expect(await source.snapshot({
+      ...issue,
+      kind: 'pull_request',
+      base: commit,
+      head,
+    }, new AbortController().signal))
+      .toEqual(ok({
+        kind: 'pull_request',
+        base: mergeBase,
+        head,
+        files: [
+          { path: 'src.ts', patch },
+        ],
+        omittedFiles: ['image.png'],
+      }))
   })
 })

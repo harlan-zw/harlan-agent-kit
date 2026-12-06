@@ -15,9 +15,22 @@ afterEach(() => {
 })
 
 function git(checkout: string, ...args: string[]): string {
-  return execFileSync('git', ['-c', 'credential.helper=', '-c', 'core.hooksPath=/dev/null', '-C', checkout, ...args], {
+  return execFileSync('git', [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'core.hooksPath=/dev/null',
+    '-C',
+    checkout,
+    ...args,
+  ], {
     encoding: 'utf8',
-    env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+    env: {
+      PATH: process.env.PATH,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_SYSTEM: '/dev/null',
+      GIT_TERMINAL_PROMPT: '0',
+    },
   }).trim()
 }
 
@@ -55,7 +68,13 @@ function fixture(): Fixture {
       gitIdentity: { name: 'Harlan Wilton', email: 'harlan@harlanzw.com' },
       remoteUrl: () => remote,
       root,
-      tokens: { getToken: () => Promise.resolve({ _tag: 'Ok', value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' } }), invalidate: () => undefined },
+      tokens: {
+        getToken: () => Promise.resolve({
+          _tag: 'Ok',
+          value: { token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' },
+        }),
+        invalidate: () => undefined,
+      },
     }),
     task: {
       id: 'issue-work-1',
@@ -64,7 +83,12 @@ function fixture(): Fixture {
       issueNumber: 12,
       revisionId: 'revision-1',
       updatedAt: '2026-08-13T01:00:00.000Z',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       repositoryMapping: mapping,
       issue: issueItem(),
     },
@@ -120,16 +144,25 @@ describe('issue worktree', () => {
     const publisher = createGitPublicationRemote({
       root,
       remoteUrl: () => remote,
-      tokens: { getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }), invalidate: () => undefined },
+      tokens: {
+        getToken: async () => ok({ token: 'unused', expiresAt: '2126-01-01T00:00:00Z' }),
+        invalidate: () => undefined,
+      },
       github: {
         getPullRequest: async () => { throw new Error('This burst opens new pull requests.') },
         hasOpenPullRequestForBranch: async () => ok(false),
         isBranchProtected: async () => ok(false),
       },
-      pullRequests: { ensurePullRequest: async (input) => {
-        targets.push(input.baseRef)
-        return ok({ number: targets.length, url: `https://github.com/harlan-zw/example/pull/${targets.length}`, diagram: { _tag: 'None' } })
-      } },
+      pullRequests: {
+        ensurePullRequest: async (input) => {
+          targets.push(input.baseRef)
+          return ok({
+            number: targets.length,
+            url: `https://github.com/harlan-zw/example/pull/${targets.length}`,
+            diagram: { _tag: 'None' },
+          })
+        },
+      },
     })
     for (let index = 0; index < 10; index++) {
       const issue = { ...task, id: `burst-${index}`, issueNumber: index + 100 }
@@ -196,7 +229,10 @@ describe('issue worktree', () => {
 
     const committed = await manager.commit(task, prepared.value, verified.value, 'fix(parser): handle empty input', new AbortController().signal)
 
-    expect(committed).toEqual(expect.objectContaining({ _tag: 'Ok', value: expect.objectContaining({ baseSha, changedFiles: 1 }) }))
+    expect(committed).toEqual(expect.objectContaining({
+      _tag: 'Ok',
+      value: expect.objectContaining({ baseSha, changedFiles: 1 }),
+    }))
     if (committed._tag === 'Err')
       throw new Error(committed.error)
     expect(git(prepared.value.path, 'show', '--no-patch', '--format=%P')).toBe(baseSha)
@@ -289,7 +325,12 @@ describe('issue worktree diagram input', () => {
 
     const verified = await manager.verify(task, prepared.value, new AbortController().signal)
 
-    expect(verified).toEqual({ _tag: 'Ok', value: expect.objectContaining({ changedPaths: ['file.ts'] }) })
+    expect(verified).toEqual({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        changedPaths: ['file.ts'],
+      }),
+    })
     expect(readFileSync(join(prepared.value.path, '.pr-lens', 'graph.json'), 'utf8')).toBe('{}')
   })
 
@@ -308,7 +349,12 @@ describe('issue worktree diagram input', () => {
 
     const verified = await manager.verify(task, prepared.value, new AbortController().signal)
 
-    expect(verified).toEqual({ _tag: 'Ok', value: expect.objectContaining({ changedPaths: ['file.ts'] }) })
+    expect(verified).toEqual({
+      _tag: 'Ok',
+      value: expect.objectContaining({
+        changedPaths: ['file.ts'],
+      }),
+    })
     expect(readFileSync(join(prepared.value.path, '.pr-lens', 'graph.json'), 'utf8')).toBe('{}')
   })
 })

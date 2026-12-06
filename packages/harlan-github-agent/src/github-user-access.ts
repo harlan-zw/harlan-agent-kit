@@ -19,7 +19,9 @@ function runGitHubCli(args: string[], signal?: AbortSignal): Promise<string> {
     execFile('gh', args, {
       encoding: 'utf8',
       env: process.env,
-      ...(signal === undefined ? {} : { signal }),
+      ...(signal === undefined
+        ? {}
+        : { signal }),
     }, (error, stdout) => {
       if (error !== null) {
         reject(error)
@@ -36,7 +38,14 @@ export function createGitHubUserAccess(options: GitHubUserAccessOptions = {}): G
 
   return {
     async login() {
-      cachedLogin ??= await run(['api', 'graphql', '-f', 'query={viewer{login}}', '--jq', '.data.viewer.login'])
+      cachedLogin ??= await run([
+        'api',
+        'graphql',
+        '-f',
+        'query={viewer{login}}',
+        '--jq',
+        '.data.viewer.login',
+      ])
       return cachedLogin
     },
     token: signal => run(['auth', 'token'], signal),

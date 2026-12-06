@@ -56,8 +56,12 @@ defineSlots<{
 }>()
 
 function num(v: unknown) {
-  const n = typeof v === 'number' ? v : Number(String(v).replace(/^"+|"+$/g, ''))
-  return Number.isFinite(n) ? n : 0
+  const n = typeof v === 'number'
+    ? v
+    : Number(String(v).replace(/^"+|"+$/g, ''))
+  return Number.isFinite(n)
+    ? n
+    : 0
 }
 
 const rows = computed(() => {
@@ -67,10 +71,16 @@ const rows = computed(() => {
     value: num(item[valueKey]),
     // A ceiling below the observed value is meaningless, so clamp rather than
     // draw a negative provisional span.
-    ceiling: ceilingKey ? Math.max(num(item[ceilingKey]), num(item[valueKey])) : 0,
-    truncated: truncatedKey ? Boolean(item[truncatedKey]) : false,
+    ceiling: ceilingKey
+      ? Math.max(num(item[ceilingKey]), num(item[valueKey]))
+      : 0,
+    truncated: truncatedKey
+      ? Boolean(item[truncatedKey])
+      : false,
   }))
-  const sorted = sort ? values.sort((a, b) => b.value - a.value) : values
+  const sorted = sort
+    ? values.sort((a, b) => b.value - a.value)
+    : values
   const visible = sorted
     .slice(0, max)
   // The ceiling shares the value's scale — a bar whose unobserved span ran past
@@ -82,12 +92,16 @@ const rows = computed(() => {
     pct: pct(r.value),
     // Width of the hatched span, in track percent. Zero when the row is a
     // complete observation.
-    provisionalPct: r.ceiling > r.value ? pct(r.ceiling) - pct(r.value) : 0,
+    provisionalPct: r.ceiling > r.value
+      ? pct(r.ceiling) - pct(r.value)
+      : 0,
   }))
 })
 
 function fmt(value: number): string {
-  return format ? format(value) : value.toLocaleString('en-US')
+  return format
+    ? format(value)
+    : value.toLocaleString('en-US')
 }
 
 // `141 / 188` needs a wider value column than `141`. Widen once for the whole
@@ -96,7 +110,9 @@ const hasCeiling = computed(() => rows.value.some(r => r.provisionalPct > 0))
 
 /** Truncated counts are floors — say so in the label, not only in the fill. */
 function fmtValue(r: { value: number, truncated: boolean }): string {
-  return r.truncated ? `≥ ${fmt(r.value)}` : fmt(r.value)
+  return r.truncated
+    ? `≥ ${fmt(r.value)}`
+    : fmt(r.value)
 }
 </script>
 

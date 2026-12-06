@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { getRoutine } from '../src/routines/index.ts'
 
-const candidate = { fingerprint: 'one', title: 'Fix one', target: 'src/one.ts', claim: 'One defect.', verification: 'check', estimatedChangedFiles: 1 }
+const candidate = {
+  fingerprint: 'one',
+  title: 'Fix one',
+  target: 'src/one.ts',
+  claim: 'One defect.',
+  verification: 'check',
+  estimatedChangedFiles: 1,
+}
 
 describe('built-in Routine contracts', () => {
   it('rejects foreign Agent feedback scans before reading evidence', () => {
@@ -32,11 +39,25 @@ describe('built-in Routine contracts', () => {
         return []
       },
     })
-    expect(result).toMatchObject({ _tag: 'Ok', value: { _tag: 'Skip', evidence: expect.stringContaining('0 signals') } })
+    expect(result).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Skip',
+        evidence: expect.stringContaining('0 signals'),
+      },
+    })
     expect(reads).toEqual([
       10,
-      { kinds: ['HumanCommit', 'ClosedUnmerged'], limitPerKind: 5, origin: 'ServiceOpened' },
-      { kinds: ['LoggedFindingPickedUp'], limitPerKind: 5, origin: 'Any' },
+      {
+        kinds: ['HumanCommit', 'ClosedUnmerged'],
+        limitPerKind: 5,
+        origin: 'ServiceOpened',
+      },
+      {
+        kinds: ['LoggedFindingPickedUp'],
+        limitPerKind: 5,
+        origin: 'Any',
+      },
     ])
   })
 
@@ -52,10 +73,29 @@ describe('built-in Routine contracts', () => {
       reviewRun: null,
     }
     const definition = getRoutine('agent-feedback')
-    const result = definition.prepare('harlan-zw/harlan-agent-kit', { listAgentFeedback: () => [], listImplicitSignals: input => input.origin === 'ServiceOpened' ? [signal] : [] })
-    expect(result).toEqual({ _tag: 'Ok', value: { _tag: 'Run', feedback: [], signals: [signal] } })
+    const result = definition.prepare('harlan-zw/harlan-agent-kit', {
+      listAgentFeedback: () => [],
+      listImplicitSignals: input => input.origin === 'ServiceOpened'
+        ? [signal]
+        : [],
+    })
+    expect(result).toEqual({
+      _tag: 'Ok',
+      value: {
+        _tag: 'Run',
+        feedback: [],
+        signals: [signal],
+      },
+    })
 
-    const prompt = definition.scanPrompt({ name: 'agent-feedback', repository: 'harlan-zw/harlan-agent-kit', mode: 'propose', priorCandidates: [], feedback: [], signals: [signal] })
+    const prompt = definition.scanPrompt({
+      name: 'agent-feedback',
+      repository: 'harlan-zw/harlan-agent-kit',
+      mode: 'propose',
+      priorCandidates: [],
+      feedback: [],
+      signals: [signal],
+    })
     expect(prompt).toContain('never Agent feedback')
     expect(prompt).toContain(JSON.stringify([signal]))
   })
@@ -66,13 +106,28 @@ describe('built-in Routine contracts', () => {
   })
 
   it('rejects malformed candidates before the ledger sees them', () => {
-    expect(getRoutine('pr-triage').parseResponse({ candidates: [{ ...candidate, estimatedChangedFiles: -1 }] })._tag).toBe('Err')
+    expect(getRoutine('pr-triage').parseResponse({
+      candidates: [
+        { ...candidate, estimatedChangedFiles: -1 },
+      ],
+    })._tag).toBe('Err')
     expect(getRoutine('pr-triage').parseResponse(null)._tag).toBe('Err')
   })
 
   it('uses the claim when a Candidate title is unusable', () => {
-    expect(getRoutine('pr-triage').parseResponse({ candidates: [{ ...candidate, title: 42 }] }))
-      .toMatchObject({ _tag: 'Ok', value: { candidates: [{ title: candidate.claim }] } })
+    expect(getRoutine('pr-triage').parseResponse({
+      candidates: [
+        { ...candidate, title: 42 },
+      ],
+    }))
+      .toMatchObject({
+        _tag: 'Ok',
+        value: {
+          candidates: [
+            { title: candidate.claim },
+          ],
+        },
+      })
   })
 
   it('requires the repaired skill and its bounded replay before commit', () => {
@@ -97,7 +152,9 @@ describe('built-in Routine contracts', () => {
       { ...candidate, target: 'src/controller.ts', estimatedChangedFiles: 3 },
       { ...candidate, target, estimatedChangedFiles: 3 },
       { ...candidate, target: 'harlan-agent-kit/skills/other/SKILL.md', estimatedChangedFiles: 3 },
-    ])).toEqual([{ ...candidate, target, estimatedChangedFiles: 3 }])
+    ])).toEqual([
+      { ...candidate, target, estimatedChangedFiles: 3 },
+    ])
   })
 
   it('gives dependency version sets one open issue identity', () => {
@@ -109,15 +166,26 @@ describe('built-in Routine contracts', () => {
 
 describe('cI review reports', () => {
   it('groups maintenance before filing and preserves urgent repairs', () => {
-    const result = getRoutine('ci-review').parseResponse({ report: 'Three proven findings.', candidates: [
-      { ...candidate, urgency: 'maintenance' },
-      { ...candidate, fingerprint: 'two', urgency: 'maintenance' },
-      { ...candidate, fingerprint: 'outage', urgency: 'urgent' },
-    ] })
-    expect(result).toMatchObject({ _tag: 'Ok', value: { candidates: [
-      { fingerprint: 'outage' },
-      { claim: expect.stringContaining('one'), estimatedChangedFiles: 2 },
-    ] } })
+    const result = getRoutine('ci-review').parseResponse({
+      report: 'Three proven findings.',
+      candidates: [
+        { ...candidate, urgency: 'maintenance' },
+        { ...candidate, fingerprint: 'two', urgency: 'maintenance' },
+        { ...candidate, fingerprint: 'outage', urgency: 'urgent' },
+      ],
+    })
+    expect(result).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        candidates: [
+          { fingerprint: 'outage' },
+          {
+            claim: expect.stringContaining('one'),
+            estimatedChangedFiles: 2,
+          },
+        ],
+      },
+    })
     if (result._tag === 'Ok')
       expect(result.value.candidates).toHaveLength(2)
   })
@@ -128,13 +196,20 @@ describe('cI review reports', () => {
 
   it('keeps unavailable logs visible without inventing a repair', () => {
     expect(getRoutine('ci-review').parseResponse({ report: 'Incomplete: logs expired for run 42.', candidates: [] }))
-      .toEqual({ _tag: 'Ok', value: { report: 'Incomplete: logs expired for run 42.', candidates: [] } })
+      .toEqual({
+        _tag: 'Ok',
+        value: { report: 'Incomplete: logs expired for run 42.', candidates: [] },
+      })
   })
 })
 
 describe('candidate fingerprint canonicalisation', () => {
   const parse = (fingerprint: string): string => {
-    const result = getRoutine('pr-triage').parseResponse({ candidates: [{ ...candidate, fingerprint }] })
+    const result = getRoutine('pr-triage').parseResponse({
+      candidates: [
+        { ...candidate, fingerprint },
+      ],
+    })
     if (result._tag === 'Err')
       throw new Error(result.error)
     return result.value.candidates[0]!.fingerprint
@@ -181,6 +256,10 @@ describe('candidate fingerprint canonicalisation', () => {
   })
 
   it('refuses a fingerprint that canonicalises to nothing', () => {
-    expect(getRoutine('pr-triage').parseResponse({ candidates: [{ ...candidate, fingerprint: ' ## ' }] })._tag).toBe('Err')
+    expect(getRoutine('pr-triage').parseResponse({
+      candidates: [
+        { ...candidate, fingerprint: ' ## ' },
+      ],
+    })._tag).toBe('Err')
   })
 })

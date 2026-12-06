@@ -24,7 +24,10 @@ function safeIdentityValue(value: string): boolean {
 }
 
 export async function loadGitIdentity(read: ReadGitConfig = readGlobalGitConfig): Promise<Result<GitIdentity, string>> {
-  const [name, email] = await Promise.all([read('user.name'), read('user.email')])
+  const [name, email] = await Promise.all([
+    read('user.name'),
+    read('user.email'),
+  ])
   if (name._tag === 'Err')
     return name
   if (email._tag === 'Err')

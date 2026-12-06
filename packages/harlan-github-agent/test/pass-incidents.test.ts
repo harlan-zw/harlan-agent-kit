@@ -10,21 +10,39 @@ describe('reporting live Agent capacity', () => {
   it.each(['Available', 'ReserveReached', 'CapacityUnavailable'] as const)('reports %s from live readings', (state) => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([repositoryMapping()], now().toISOString())
-      store.recordObservation({ externalId: 'capacity-fixture', observedAt: now().toISOString(), source: 'poll', subject: issueItem({ author: 'harlan-zw' }) })
+      store.syncRepositories([
+        repositoryMapping(),
+      ], now().toISOString())
+      store.recordObservation({
+        externalId: 'capacity-fixture',
+        observedAt: now().toISOString(),
+        source: 'poll',
+        subject: issueItem({ author: 'harlan-zw' }),
+      })
       const stored = store.getDashboardSnapshot(now().toISOString())
       expect(stored.tasks.some(task => task.state._tag === 'Queued')).toBe(true)
       const snapshot = dashboardSnapshot({
         ...stored,
         mutationsEnabled: true,
-        agentSelection: { _tag: 'Automatic', order: ['codex'] },
-        providerCapacities: [{
-          provider: 'codex',
-          reservePercent: 20,
-          capacity: state === 'CapacityUnavailable'
-            ? { _tag: 'Unavailable', reason: 'The provider timed out.' }
-            : { _tag: 'Available', usedPercent: state === 'Available' ? 37 : 90, resetsAt: now().toISOString() },
-        }],
+        agentSelection: {
+          _tag: 'Automatic',
+          order: ['codex'],
+        },
+        providerCapacities: [
+          {
+            provider: 'codex',
+            reservePercent: 20,
+            capacity: state === 'CapacityUnavailable'
+              ? { _tag: 'Unavailable', reason: 'The provider timed out.' }
+              : {
+                  _tag: 'Available',
+                  usedPercent: state === 'Available'
+                    ? 37
+                    : 90,
+                  resetsAt: now().toISOString(),
+                },
+          },
+        ],
       })
       const messages: string[] = []
       const record = createPassIncidentRecorder({ now, signal: new AbortController().signal, store })
@@ -35,8 +53,16 @@ describe('reporting live Agent capacity', () => {
         record: errors => record('agent_capacity', errors),
       })
 
-      expect(store.listIncidents().map(incident => incident.operation)).toEqual(state === 'CapacityUnavailable' ? ['agent_capacity'] : [])
-      expect(messages).toEqual(state === 'Available' ? [] : [expect.stringContaining(state === 'ReserveReached' ? 'reached its Reserve' : 'did not report a limit')])
+      expect(store.listIncidents().map(incident => incident.operation)).toEqual(state === 'CapacityUnavailable'
+        ? ['agent_capacity']
+        : [])
+      expect(messages).toEqual(state === 'Available'
+        ? []
+        : [
+            expect.stringContaining(state === 'ReserveReached'
+              ? 'reached its Reserve'
+              : 'did not report a limit'),
+          ])
     }
     finally {
       store.close()
@@ -55,10 +81,12 @@ describe('recording one poll pass failures', () => {
         'harlan-zw/other: GitHub returned 502.',
       ])
 
-      expect(store.listIncidents()).toMatchObject([{
-        operation: 'running_label',
-        message: 'harlan-zw/other: GitHub returned 502.',
-      }])
+      expect(store.listIncidents()).toMatchObject([
+        {
+          operation: 'running_label',
+          message: 'harlan-zw/other: GitHub returned 502.',
+        },
+      ])
     }
     finally {
       store.close()

@@ -62,12 +62,22 @@ export function createBatchScheduler(options: BatchSchedulerOptions): BatchSched
         .catch((error: unknown) => {
           if (!executionController.signal.aborted)
             options.onError(error)
-          return { _tag: 'Err' as const, error: error instanceof Error ? error.message : 'The Batch failed unexpectedly.' }
+          return {
+            _tag: 'Err' as const,
+            error: error instanceof Error
+              ? error.message
+              : 'The Batch failed unexpectedly.',
+          }
         })
         .finally(() => clearInterval(heartbeat))
       if (executionController.signal.aborted)
         return
-      const fenced = { batchId: batch.id, workerId: options.workerId, fence: batch.state.fence, at: options.now().toISOString() }
+      const fenced = {
+        batchId: batch.id,
+        workerId: options.workerId,
+        fence: batch.state.fence,
+        at: options.now().toISOString(),
+      }
       if (result._tag === 'Ok' && result.value._tag === 'Suspended')
         options.store.suspendBatch(fenced)
       else if (result._tag === 'Ok')

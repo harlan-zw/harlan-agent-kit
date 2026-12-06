@@ -32,7 +32,23 @@ const details = privateDetailsFor({
 })
 
 /** Every fragment a leak could leave behind. None may survive anywhere in a written body. */
-const fragments = ['notes.localhost', 'harlan-github-agent.localhost', 'tail1234', '/notes/', '/scratch', '/home/agent', '/pkg/', '/sites/', 'fixture-', 'pa/ss', 'acquisition', 'handover', '(1).pdf', '(b)', 'secret']
+const fragments = [
+  'notes.localhost',
+  'harlan-github-agent.localhost',
+  'tail1234',
+  '/notes/',
+  '/scratch',
+  '/home/agent',
+  '/pkg/',
+  '/sites/',
+  'fixture-',
+  'pa/ss',
+  'acquisition',
+  'handover',
+  '(1).pdf',
+  '(b)',
+  'secret',
+]
 
 function expectNoFragment(body: string): void {
   for (const fragment of fragments)
@@ -123,10 +139,23 @@ describe('redactPrivateDetails', () => {
     '"/home/harlan/public directory/../notes/private-evidence.md"',
     '/home/harlan/public(copy)/../notes/private-evidence.md',
   ])('removes a diagnostic path that resolves through parent segments: %s', (path) => {
-    const controllerDetails = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: [] })
+    const controllerDetails = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: [],
+    })
     expect(redactPrivateDetails(`Failed to read ${path}`, controllerDetails)).toEqual({
       text: removed,
-      hits: [{ _tag: 'Path', entry: path.includes('/home/harlan/') ? '/home/harlan/notes' : `${path.split('/')[0]}/notes` }],
+      hits: [
+        {
+          _tag: 'Path',
+          entry: path.includes('/home/harlan/')
+            ? '/home/harlan/notes'
+            : `${path.split('/')[0]}/notes`,
+        },
+      ],
     })
   })
 
@@ -185,7 +214,9 @@ describe('redactPrivateDetails', () => {
 
     expect(redactPrivateDetails(text, details)).toEqual({
       text: `Two workflows failed on main.\n${removed}\n\nThe fix is in main.`,
-      hits: [{ _tag: 'Link', entry: 'notes.localhost' }],
+      hits: [
+        { _tag: 'Link', entry: 'notes.localhost' },
+      ],
     })
   })
 
@@ -216,20 +247,48 @@ describe('redactPrivateDetails', () => {
       workerHomes: ['/home/harlan/workers/agent', '/home/agent'],
       serviceOrigins: [],
     })
-    const kept = ['/home/harlan/sites/example', '/home/harlan/checkouts/example', '/home/harlan/.config/app', '/home/harlan/pkg-extra/example']
+    const kept = [
+      '/home/harlan/sites/example',
+      '/home/harlan/checkouts/example',
+      '/home/harlan/.config/app',
+      '/home/harlan/pkg-extra/example',
+    ]
 
-    expect(redactPrivateDetails(['~/journal/run', '$HOME/journal/run', '~/workers/agent/cache', '$HOME/workers/agent/cache', '~/pkg/worktree', '$HOME/pkg/worktree', ...kept].join('\n'), configured).text)
-      .toBe([...Array.from({ length: 6 }).fill(removed), ...kept].join('\n'))
+    expect(redactPrivateDetails([
+      '~/journal/run',
+      '$HOME/journal/run',
+      '~/workers/agent/cache',
+      '$HOME/workers/agent/cache',
+      '~/pkg/worktree',
+      '$HOME/pkg/worktree',
+      ...kept,
+    ].join('\n'), configured).text)
+      .toBe([
+        ...Array.from({ length: 6 }).fill(removed),
+        ...kept,
+      ].join('\n'))
   })
 
   it('keeps the local dashboard host private when the configured origin is a Tailscale host', () => {
-    const tailscaleOnly = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: ['https://hogwild.tail1234.ts.net'] })
+    const tailscaleOnly = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: ['https://hogwild.tail1234.ts.net'],
+    })
 
     expect(redactPrivateDetails('Open https://harlan-github-agent.localhost/tasks/1.', tailscaleOnly).text).toBe(removed)
   })
 
   it('keeps scratch and notes private for a home directory with one segment', () => {
-    const rootHome = privateDetailsFor({ home: '/root', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: [] })
+    const rootHome = privateDetailsFor({
+      home: '/root',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: [],
+    })
 
     expect(redactPrivateDetails('See ~/notes/a.md.\nSee /root/scratch/b.log.', rootHome).text).toBe(`${removed}\n${removed}`)
   })
@@ -251,14 +310,29 @@ describe('isPublishedForm', () => {
 })
 
 describe('the publish boundary', () => {
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes the filename of a multiline private HTML destination before sending a %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes the filename of a multiline private HTML destination before sending a %s', async (writer) => {
     for (const destination of ['https://notes.localhost/\nacquisition.pdf', 'file:///home/harlan/notes/\nacquisition.pdf']) {
       for (const tag of [`<a href="${destination}">evidence</a>`, `<img src='${destination}'>`, `<a\ntitle="a &quot; > b" href="${destination}">evidence</a>`]) {
         const input = `Public introduction.\n${tag}\n\nPublic conclusion.`
-        const source = writer === 'review' ? encodeEntities(input) : input
+        const source = writer === 'review'
+          ? encodeEntities(input)
+          : input
         const written: string[] = []
 
-        await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, source).send(async (body) => {
+        await publicBody({
+          details,
+          report: () => {},
+        }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, source).send(async (body) => {
           written.push(body)
         })
 
@@ -268,67 +342,170 @@ describe('the publish boundary', () => {
     }
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes source lines joined by HTML containing entity-encoded quotes before sending a %s', async (writer) => {
-    for (const markup of ['<span title="&quot; > context\nmore context"></span>', '<span title=\'&#39; > context\nmore context\'></span>', '<span title="&#x22; > context\nmore context"></span>', '<span title="&quot; > context"></span>']) {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes source lines joined by HTML containing entity-encoded quotes before sending a %s', async (writer) => {
+    for (const markup of [
+      '<span title="&quot; > context\nmore context"></span>',
+      '<span title=\'&#39; > context\nmore context\'></span>',
+      '<span title="&#x22; > context\nmore context"></span>',
+      '<span title="&quot; > context"></span>',
+    ]) {
       for (const detail of [`/home/har${markup}lan/notes/acquisition.pdf`, `notes.${markup}localhost/acquisition`]) {
         const input = `Public introduction.\nRead ${detail} now.\nPublic conclusion.`
         const store = journal()
-        const guard = createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} })
+        const guard = createPublicTextGuard({
+          details,
+          store,
+          now: () => new Date(),
+          log: () => {},
+        })
 
-        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async body => body)
+        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+          ? encodeEntities(input)
+          : input).send(async body => body)
 
         expect(sent).toBe(`Public introduction.\n${Array.from({ length: markup.split('\n').length }).fill(removed).join('\n')}\nPublic conclusion.`)
-        expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+        expect(store.listIncidents()).toEqual([
+          expect.objectContaining({ kind: 'private_detail' }),
+        ])
       }
     }
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes source lines joined by HTML with quoted angle brackets before sending a %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes source lines joined by HTML with quoted angle brackets before sending a %s', async (writer) => {
     for (const markup of ['<span\ntitle="a > b"></span>', '<span title=\'a < b\'\ndata-x></span>', '<span title="a >\nb < c"></span>']) {
       for (const detail of [`/home/har${markup}lan/notes/acquisition.pdf`, `notes.${markup}localhost/acquisition`]) {
         const store = journal()
         const input = `Public introduction.\nRead ${detail} now.\nPublic conclusion.`
-        const guard = createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} })
+        const guard = createPublicTextGuard({
+          details,
+          store,
+          now: () => new Date(),
+          log: () => {},
+        })
 
-        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async body => body)
+        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+          ? encodeEntities(input)
+          : input).send(async body => body)
 
         expect(sent).toBe(`Public introduction.\n${removed}\n${removed}\nPublic conclusion.`)
-        expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+        expect(store.listIncidents()).toEqual([
+          expect.objectContaining({ kind: 'private_detail' }),
+        ])
       }
     }
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes local file URI diagnostics and keeps public HTTPS examples before sending a %s', async (writer) => {
-    for (const uri of ['file://localhost/home/harlan/notes/acquisition.pdf', 'file://LOCALHOST/home/harlan/notes/acquisition.pdf', 'file:///home/harlan/notes/acquisition.pdf', 'file://localhost/home/harlan/public/../notes/acquisition.pdf', 'file://localhost/%68ome/harlan/notes/acquisition.pdf']) {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes local file URI diagnostics and keeps public HTTPS examples before sending a %s', async (writer) => {
+    for (const uri of [
+      'file://localhost/home/harlan/notes/acquisition.pdf',
+      'file://LOCALHOST/home/harlan/notes/acquisition.pdf',
+      'file:///home/harlan/notes/acquisition.pdf',
+      'file://localhost/home/harlan/public/../notes/acquisition.pdf',
+      'file://localhost/%68ome/harlan/notes/acquisition.pdf',
+    ]) {
       const store = journal()
       const example = 'Read https://example.com/home/harlan/notes/acquisition.pdf for syntax.'
       const input = `Failed to read ${uri}\n${example}`
-      const guard = createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} })
+      const guard = createPublicTextGuard({
+        details,
+        store,
+        now: () => new Date(),
+        log: () => {},
+      })
 
-      const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async body => body)
+      const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+        ? encodeEntities(input)
+        : input).send(async body => body)
 
       expect(sent).toBe(`${removed}\n${example}`)
-      expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+      expect(store.listIncidents()).toEqual([
+        expect.objectContaining({ kind: 'private_detail' }),
+      ])
     }
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes every source line of multiline HTML private details before sending a %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes every source line of multiline HTML private details before sending a %s', async (writer) => {
     for (const markup of ['<!-- hidden\nmore hidden\n-->', '<span\ntitle="context"\ndata-x></span>']) {
       for (const detail of [`/home/har${markup}lan/notes/acquisition.pdf`, `notes.${markup}localhost/acquisition`]) {
         const input = `Public introduction.\n\nRead ${detail} now.\n\nPublic conclusion.`
         const store = journal()
-        const guard = createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} })
-        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async body => body)
+        const guard = createPublicTextGuard({
+          details,
+          store,
+          now: () => new Date(),
+          log: () => {},
+        })
+        const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+          ? encodeEntities(input)
+          : input).send(async body => body)
 
         expect(sent).toBe(`Public introduction.\n\n${removed}\n${removed}\n${removed}\n\nPublic conclusion.`)
-        expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+        expect(store.listIncidents()).toEqual([
+          expect.objectContaining({ kind: 'private_detail' }),
+        ])
       }
     }
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes joined filesystem arguments before sending a %s and records one Incident', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes joined filesystem arguments before sending a %s and records one Incident', async (writer) => {
     const store = journal()
-    const fixtureDetails = privateDetailsFor({ home: '/home/fixture', storagePath: ':memory:', checkoutRoots: ['/home/fixture/pkg'], workerHomes: ['/home/worker'], serviceOrigins: [] })
+    const fixtureDetails = privateDetailsFor({
+      home: '/home/fixture',
+      storagePath: ':memory:',
+      checkoutRoots: ['/home/fixture/pkg'],
+      workerHomes: ['/home/worker'],
+      serviceOrigins: [],
+    })
     const diagnostics = [
       'cc -I/home/fixture/pkg/example/include input.c',
       'cc -L/home/fixture/pkg/example/lib input.c',
@@ -350,16 +527,30 @@ describe('the publish boundary', () => {
       impact: 42,
       summary: 'Compiler diagnostic',
       nextAction: 'Check the include path.',
-      details: { fingerprint: 'e'.repeat(64), identity: diagnostics[0]!, location: { path: 'src/a.c', line: 3 }, proof: 'Compilation failed.' },
+      details: {
+        fingerprint: 'e'.repeat(64),
+        identity: diagnostics[0]!,
+        location: { path: 'src/a.c', line: 3 },
+        proof: 'Compilation failed.',
+      },
     }
     const diagnostic = diagnostics.join('\n')
-    const input = `${writer === 'review' ? encodeEntities(diagnostic) : diagnostic}\n${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}`
-    const sent = await publicBody(createPublicTextGuard({ details: fixtureDetails, store, now: () => new Date(), log: () => {} }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
+    const input = `${writer === 'review'
+      ? encodeEntities(diagnostic)
+      : diagnostic}\n${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}`
+    const sent = await publicBody(createPublicTextGuard({
+      details: fixtureDetails,
+      store,
+      now: () => new Date(),
+      log: () => {},
+    }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
 
     expect(sent.split('\n').slice(0, diagnostics.length)).toEqual(diagnostics.map(() => removed))
     expect(sent).not.toContain('/home/')
     expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', occurrences: 1 })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
+    ])
   })
 
   it.each([
@@ -368,58 +559,133 @@ describe('the publish boundary', () => {
     'Read https://example.com/-I/home/fixture/public/../pkg/include for the syntax.',
     'cc -I/home/fixture/pkg-other/include input.c',
   ])('keeps public joined argument examples: %s', (input) => {
-    expect(redactPrivateDetails(input, { paths: ['/home/fixture/pkg'], hosts: [] })).toEqual({ text: input, hits: [] })
+    expect(redactPrivateDetails(input, {
+      paths: ['/home/fixture/pkg'],
+      hosts: [],
+    })).toEqual({ text: input, hits: [] })
   })
 
-  it.each(['~/.codex/private-session.json', '$HOME/.codex/private-session.json', `\${HOME}/.codex/private-session.json`, '~agent/.codex/private-session.json'])('records an Incident when the only private detail is %s', async (path) => {
+  it.each([
+    '~/.codex/private-session.json',
+    '$HOME/.codex/private-session.json',
+    `\${HOME}/.codex/private-session.json`,
+    '~agent/.codex/private-session.json',
+  ])('records an Incident when the only private detail is %s', async (path) => {
     const store = journal()
-    const guard = createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} })
+    const guard = createPublicTextGuard({
+      details,
+      store,
+      now: () => new Date(),
+      log: () => {},
+    })
 
     const sent = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'comment' }, `Failed to read ${path}`).send(async body => body)
 
     expect(sent).toBe(removed)
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail' }),
+    ])
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('redacts worker-home aliases and records an Incident for %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('redacts worker-home aliases and records an Incident for %s', async (writer) => {
     const store = journal()
-    const paths = ['/home/agent/.codex/private-session.json', '~/.codex/private-session.json', '$HOME/.codex/private-session.json', `\${HOME}/.codex/private-session.json`, '~agent/.codex/private-session.json']
+    const paths = [
+      '/home/agent/.codex/private-session.json',
+      '~/.codex/private-session.json',
+      '$HOME/.codex/private-session.json',
+      `\${HOME}/.codex/private-session.json`,
+      '~agent/.codex/private-session.json',
+    ]
     const example = 'Example: /home/harlan/.config/example/config.json'
     const finding: ReviewFinding = {
       _tag: 'Logged',
       impact: 42,
       summary: 'Worker diagnostic',
       nextAction: 'Check the diagnostic.',
-      details: { fingerprint: 'd'.repeat(64), identity: paths[1]!, location: { path: 'src/cache.ts', line: 3 }, proof: 'Worker diagnostic.' },
+      details: {
+        fingerprint: 'd'.repeat(64),
+        identity: paths[1]!,
+        location: { path: 'src/cache.ts', line: 3 },
+        proof: 'Worker diagnostic.',
+      },
     }
-    const diagnostic = [...paths.map(path => `Failed to read ${path}`), example].join('\n')
-    const input = `${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}\n${writer === 'review' ? encodeEntities(diagnostic) : diagnostic}`
-    const sent = await publicBody(createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
+    const diagnostic = [
+      ...paths.map(path => `Failed to read ${path}`),
+      example,
+    ].join('\n')
+    const input = `${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}\n${writer === 'review'
+      ? encodeEntities(diagnostic)
+      : diagnostic}`
+    const sent = await publicBody(createPublicTextGuard({
+      details,
+      store,
+      now: () => new Date(),
+      log: () => {},
+    }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
 
-    expect(sent).toContain([...paths.map(() => removed), example].join('\n'))
+    expect(sent).toContain([
+      ...paths.map(() => removed),
+      example,
+    ].join('\n'))
     expect(sent).not.toContain('private-session')
     expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail' }),
+    ])
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('guards encoded finding identities and parent paths for %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('guards encoded finding identities and parent paths for %s', async (writer) => {
     const store = journal()
     const finding: ReviewFinding = {
       _tag: 'Logged',
       impact: 42,
       summary: 'The cache leaks',
       nextAction: 'Reset the cache.',
-      details: { fingerprint: 'c'.repeat(64), identity: '/home/harlan/public/../notes/private-evidence.md', location: { path: 'src/cache.ts', line: 3 }, proof: 'Two tests share one cache.' },
+      details: {
+        fingerprint: 'c'.repeat(64),
+        identity: '/home/harlan/public/../notes/private-evidence.md',
+        location: { path: 'src/cache.ts', line: 3 },
+        proof: 'Two tests share one cache.',
+      },
     }
     const source = reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })
     const diagnostic = 'Failed to read /home/harlan/public/../notes/private-evidence.md'
-    const input = `${source}\n${writer === 'review' ? encodeEntities(diagnostic) : diagnostic}`
-    const sent = await publicBody(createPublicTextGuard({ details, store, now: () => new Date(), log: () => {} }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
+    const input = `${source}\n${writer === 'review'
+      ? encodeEntities(diagnostic)
+      : diagnostic}`
+    const sent = await publicBody(createPublicTextGuard({
+      details,
+      store,
+      now: () => new Date(),
+      log: () => {},
+    }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
 
     expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
     expect(sent).not.toContain('private-evidence')
     expect(sent).toContain(removed)
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail' }),
+    ])
     expect(isPublishedForm(sent, input)).toBe(true)
   })
 
@@ -435,21 +701,49 @@ describe('the publish boundary', () => {
       sent.push({ title: input.title, body: input.body })
       if (!accepted)
         throw new Error('Fixture refuses the write.')
-      return { data: { number: 24, html_url: 'https://github.com/harlan-zw/example/issues/24' } }
+      return {
+        data: { number: 24, html_url: 'https://github.com/harlan-zw/example/issues/24' },
+      }
     }
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { create: write, update: write } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: { create: write, update: write },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
-    const input = { repository: repositoryMapping(), title: 'See https://%6eotes%2elocalhost:443', body: 'Public evidence.' }
+    const input = {
+      repository: repositoryMapping(),
+      title: 'See https://%6eotes%2elocalhost:443',
+      body: 'Public evidence.',
+    }
 
-    const result = operation === 'create' ? await publisher.createIssue(input) : await publisher.updateIssue({ ...input, issueNumber: 24 })
+    const result = operation === 'create'
+      ? await publisher.createIssue(input)
+      : await publisher.updateIssue({ ...input, issueNumber: 24 })
 
     expect(result._tag).toBe(accepted ? 'Ok' : 'Err')
-    expect(sent).toEqual([{ title: removed, body: input.body }])
+    expect(sent).toEqual([
+      { title: removed, body: input.body },
+    ])
     expect(store.listIncidents()).toEqual(accepted
-      ? [expect.objectContaining({ kind: 'private_detail', occurrences: 1, message: expect.stringContaining('notes.localhost') })]
+      ? [
+          expect.objectContaining({
+            kind: 'private_detail',
+            occurrences: 1,
+            message: expect.stringContaining('notes.localhost'),
+          }),
+        ]
       : [])
   })
 
@@ -465,18 +759,45 @@ describe('the publish boundary', () => {
     const store = journal()
     const sent: string[] = []
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { createComment: async (request: { body: string }) => {
-        sent.push(request.body)
-        return { data: { id: 7 } }
-      } } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details: { paths: [], hosts: ['private.example'] }, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: {
+            createComment: async (request: { body: string }) => {
+              sent.push(request.body)
+              return {
+                data: { id: 7 },
+              }
+            },
+          },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details: {
+          paths: [],
+          hosts: ['private.example'],
+        },
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
     const publicLine = '[public](https://example.com:443/%70rivate%2eexample)'
 
-    expect(await publisher.createComment({ repository: repositoryMapping(), issueNumber: 24, body: `${input}\n${publicLine}` })).toEqual(ok({ id: 7 }))
+    expect(await publisher.createComment({
+      repository: repositoryMapping(),
+      issueNumber: 24,
+      body: `${input}\n${publicLine}`,
+    })).toEqual(ok({ id: 7 }))
     expect(sent).toEqual([`${removed}\n${publicLine}`])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ message: expect.stringContaining('private.example') })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining('private.example'),
+      }),
+    ])
   })
 
   it.each(['create', 'update'] as const)('guards a Candidate claim in both title and body on issue %s', async (operation) => {
@@ -484,12 +805,26 @@ describe('the publish boundary', () => {
     const sent: Array<{ title: string, body: string }> = []
     const write = async (input: { title: string, body: string }) => {
       sent.push({ title: input.title, body: input.body })
-      return { data: { number: 24, html_url: 'https://github.com/harlan-zw/example/issues/24' } }
+      return {
+        data: { number: 24, html_url: 'https://github.com/harlan-zw/example/issues/24' },
+      }
     }
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { create: write, update: write } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: { create: write, update: write },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
     const candidate = {
       id: 'candidate-1',
@@ -511,17 +846,33 @@ describe('the publish boundary', () => {
       body: candidateIssueBody(candidate, { repository: 'harlan-zw/example', name: 'pr-triage', scheduledFor: '2026-11-22T06:00:00.000Z' }),
     }
 
-    const result = operation === 'create' ? await publisher.createIssue(input) : await publisher.updateIssue({ ...input, issueNumber: 24 })
+    const result = operation === 'create'
+      ? await publisher.createIssue(input)
+      : await publisher.updateIssue({ ...input, issueNumber: 24 })
 
     expect(result._tag).toBe('Ok')
-    expect(sent).toEqual([{
-      title: removed,
-      body: input.body.replace(candidate.claim, removed),
-    }])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', occurrences: 1 })])
+    expect(sent).toEqual([
+      {
+        title: removed,
+        body: input.body.replace(candidate.claim, removed),
+      },
+    ])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
+    ])
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes normalized Markdown hosts before sending a %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes normalized Markdown hosts before sending a %s', async (writer) => {
     const privateLines = [
       String.raw`[evidence](https://notes\.localhost/fixture.md)`,
       String.raw`[evidence](//notes\.localhost/fixture.md)`,
@@ -543,14 +894,25 @@ describe('the publish boundary', () => {
       '[public](https://example.com:443/%6eotes%2elocalhost)',
       '_notes.localhost.example.com_',
     ]
-    const input = [...privateLines, ...publicLines].join('\n')
+    const input = [
+      ...privateLines,
+      ...publicLines,
+    ].join('\n')
     const sent: string[] = []
 
-    await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async (body) => {
+    await publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async (body) => {
       sent.push(body)
     })
 
-    expect(sent).toEqual([[...privateLines.map(() => removed), ...publicLines].join('\n')])
+    expect(sent).toEqual([
+      [
+        ...privateLines.map(() => removed),
+        ...publicLines,
+      ].join('\n'),
+    ])
   })
 
   it.each([
@@ -565,39 +927,101 @@ describe('the publish boundary', () => {
     const store = journal()
     const sent: string[] = []
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { createComment: async (request: { body: string }) => {
-        sent.push(request.body)
-        return { data: { id: 7 } }
-      } } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: {
+            createComment: async (request: { body: string }) => {
+              sent.push(request.body)
+              return {
+                data: { id: 7 },
+              }
+            },
+          },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
 
-    expect(await publisher.createComment({ repository: repositoryMapping(), issueNumber: 24, body: input })).toEqual(ok({ id: 7 }))
+    expect(await publisher.createComment({
+      repository: repositoryMapping(),
+      issueNumber: 24,
+      body: input,
+    })).toEqual(ok({ id: 7 }))
 
-    expect(sent).toEqual([input.split('\n').map(() => removed).join('\n')])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+    expect(sent).toEqual([
+      input.split('\n').map(() => removed).join('\n'),
+    ])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail' }),
+    ])
   })
 
-  it.each(['&#46;', '&#0000046;', '&#x2e;', '&#X2E;', '&period;'])('removes an entity-encoded private destination before publishing an issue comment: %s', async (dot) => {
+  it.each([
+    '&#46;',
+    '&#0000046;',
+    '&#x2e;',
+    '&#X2E;',
+    '&period;',
+  ])('removes an entity-encoded private destination before publishing an issue comment: %s', async (dot) => {
     const store = journal()
     const sent: string[] = []
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { createComment: async (request: { body: string }) => {
-        sent.push(request.body)
-        return { data: { id: 7 } }
-      } } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: {
+            createComment: async (request: { body: string }) => {
+              sent.push(request.body)
+              return {
+                data: { id: 7 },
+              }
+            },
+          },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
 
-    expect(await publisher.createComment({ repository: repositoryMapping(), issueNumber: 24, body: `Read [evidence](https://notes${dot}localhost/fixture.md) now.` })).toEqual(ok({ id: 7 }))
+    expect(await publisher.createComment({
+      repository: repositoryMapping(),
+      issueNumber: 24,
+      body: `Read [evidence](https://notes${dot}localhost/fixture.md) now.`,
+    })).toEqual(ok({ id: 7 }))
 
     expect(sent).toEqual([removed])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail' })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail' }),
+    ])
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('protects emphasized paths and encoded hosts for %s while preserving public siblings', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('protects emphasized paths and encoded hosts for %s while preserving public siblings', async (writer) => {
     const input = [
       '__~/notes/fixture.md__',
       '[evidence](https://notes&#46;localhost/fixture.md)',
@@ -609,14 +1033,33 @@ describe('the publish boundary', () => {
     ]
     const sent: string[] = []
 
-    await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, input.join('\n')).send(async (body) => {
+    await publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, input.join('\n')).send(async (body) => {
       sent.push(body)
     })
 
-    expect(sent).toEqual([[removed, removed, ...input.slice(2)].join('\n')])
+    expect(sent).toEqual([
+      [
+        removed,
+        removed,
+        ...input.slice(2),
+      ].join('\n'),
+    ])
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes the whole line around a parenthesized private URL before sending a %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes the whole line around a parenthesized private URL before sending a %s', async (writer) => {
     for (const destination of [
       'https://notes.localhost/reports/quarterly(final)/appendix.pdf',
       '<https://notes.localhost/reports/quarterly(final)/appendix.pdf>',
@@ -625,9 +1068,14 @@ describe('the publish boundary', () => {
       '(https://notes.localhost/reports/quarterly(final)/appendix.pdf)',
     ]) {
       const input = `Read ${destination}. Public text survives.`
-      const source = writer === 'review' ? encodeEntities(input) : input
+      const source = writer === 'review'
+        ? encodeEntities(input)
+        : input
       const sent: string[] = []
-      await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, source).send(async (body) => {
+      await publicBody({
+        details,
+        report: () => {},
+      }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, source).send(async (body) => {
         sent.push(body)
       })
       expect(sent).toEqual([removed])
@@ -637,10 +1085,15 @@ describe('the publish boundary', () => {
   it.each(['', ' (public context)'])('keeps the lines after an unclosed private link%s', async (suffix) => {
     const input = `[notes](https://notes.localhost/reports/quarterly(final)/appendix.pdf\nPublic text${suffix}.\n\n\`\`\`\n- [ ] Add this draft to the GitHub release`
     const sent: string[] = []
-    await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'release comment' }, input).send(async (body) => {
+    await publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'release comment' }, input).send(async (body) => {
       sent.push(body)
     })
-    expect(sent).toEqual([input.replace('[notes](https://notes.localhost/reports/quarterly(final)/appendix.pdf', removed)])
+    expect(sent).toEqual([
+      input.replace('[notes](https://notes.localhost/reports/quarterly(final)/appendix.pdf', removed),
+    ])
   })
 
   it.each<PublicTextWriter>([
@@ -656,7 +1109,12 @@ describe('the publish boundary', () => {
   ])('removes the whole line before sending a %s', async (writer) => {
     const input = 'Read [notes](https://fixture-user:fixture-password@notes.localhost/docs/acquisition(final)/internal.pdf). See `~/notes/acquisition(final)[internal].pdf`.'
     const sent: string[] = []
-    await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input)
+    await publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+      ? encodeEntities(input)
+      : input)
       .send(async (body) => {
         sent.push(body)
       })
@@ -666,7 +1124,12 @@ describe('the publish boundary', () => {
 
   it('records no Incident for a write GitHub rejects', async () => {
     const store = journal()
-    const guard = createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') })
+    const guard = createPublicTextGuard({
+      log: () => {},
+      details,
+      store,
+      now: () => new Date('2026-11-22T06:05:00.000Z'),
+    })
 
     await expect(publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, 'See ~/notes/a.md.')
       .send(() => Promise.reject(new Error('Validation Failed')))).rejects.toThrow('Validation Failed')
@@ -677,36 +1140,74 @@ describe('the publish boundary', () => {
     const store = journal()
     const sent: string[] = []
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { createComment: async (input: { body: string }) => {
-        sent.push(input.body)
-        return { data: { id: 7 } }
-      } } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ log: () => {}, details, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-      tokens: { getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: {
+            createComment: async (input: { body: string }) => {
+              sent.push(input.body)
+              return {
+                data: { id: 7 },
+              }
+            },
+          },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        log: () => {},
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'fixture-token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
-    const paths = [...['pkg', 'sites'].flatMap(root => ['/home/harlan', '~', '$HOME'].map(home => `${home}/${root}/example-worktree`)), '~/.codex/private-session.json', '$HOME/.codex/private-session.json']
+    const paths = [
+      ...['pkg', 'sites'].flatMap(root => ['/home/harlan', '~', '$HOME'].map(home => `${home}/${root}/example-worktree`)),
+      '~/.codex/private-session.json',
+      '$HOME/.codex/private-session.json',
+    ]
 
-    expect(await publisher.createComment({ repository: repositoryMapping({ github: 'harlan-zw/harlan-agent-kit' }), issueNumber: 271, body: [...paths, '/home/harlan/.config'].join('\n') })).toEqual(ok({ id: 7 }))
+    expect(await publisher.createComment({
+      repository: repositoryMapping({ github: 'harlan-zw/harlan-agent-kit' }),
+      issueNumber: 271,
+      body: [...paths, '/home/harlan/.config'].join('\n'),
+    })).toEqual(ok({ id: 7 }))
 
-    expect(sent).toEqual([[...paths.map(() => removed), '/home/harlan/.config'].join('\n')])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({
-      scope: { _tag: 'Repository', repository: 'harlan-zw/harlan-agent-kit' },
-      kind: 'private_detail',
-      recovery: { _tag: 'ActionRequired' },
-      message: expect.stringContaining('harlan-zw/harlan-agent-kit#271'),
-    })])
+    expect(sent).toEqual([
+      [
+        ...paths.map(() => removed),
+        '/home/harlan/.config',
+      ].join('\n'),
+    ])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        scope: { _tag: 'Repository', repository: 'harlan-zw/harlan-agent-kit' },
+        kind: 'private_detail',
+        recovery: { _tag: 'ActionRequired' },
+        message: expect.stringContaining('harlan-zw/harlan-agent-kit#271'),
+      }),
+    ])
   })
 
   it('cleans a canonical comment GitHub already holds with a leak, and confirms the edit', async () => {
     const store = journal()
     const leaked = reviewBody('Notes: ~/notes/review-24.md', 'REVIEWING')
-    const host = commentHost([{ id: 5, body: leaked }])
+    const host = commentHost([
+      { id: 5, body: leaked },
+    ])
 
     const result = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, 5, leaked, reviewBody('Notes: ~/notes/review-24.md', 'STOPPED'), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Edited', commentId: 5 })))
     expect(host.comments[0]?.body).toBe(reviewBody(removed, 'STOPPED'))
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', message: expect.stringContaining('harlan-zw/example#24') })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        kind: 'private_detail',
+        message: expect.stringContaining('harlan-zw/example#24'),
+      }),
+    ])
   })
 
   it('keeps editing a canonical comment after the deny list changes', async () => {
@@ -716,7 +1217,13 @@ describe('the publish boundary', () => {
     const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, new AbortController().signal)
     if (published._tag === 'Err')
       throw new Error(published.error)
-    const restarted = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: ['https://other.tail1234.ts.net'] })
+    const restarted = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: ['https://other.tail1234.ts.net'],
+    })
 
     const edited = await agentSource(host.client, store, restarted).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody('Stopped.'), new AbortController().signal)
 
@@ -733,7 +1240,9 @@ describe('the publish boundary', () => {
     expect(await source.upsertReviewStatus(repositoryMapping(), 24, null, body, false, new AbortController().signal, () => ok(undefined))).toEqual(ok(expect.anything()))
     expect(await source.upsertReviewStatus(repositoryMapping(), 24, null, body, false, new AbortController().signal, () => ok(undefined))).toEqual(ok(expect.anything()))
     expect(host.writes).toHaveLength(1)
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', occurrences: 1 })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
+    ])
 
     const refused = journal()
     const refusedHost = commentHost()
@@ -752,16 +1261,32 @@ describe('the publish boundary', () => {
   ])('removes a native review line after its text was entity-encoded: %s', async (proof) => {
     const store = journal()
     const written: string[] = []
-    const withEncodedRoot = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: ['/home/harlan/pkg'], workerHomes: ['/srv/agent_home'], serviceOrigins: [] })
+    const withEncodedRoot = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: ['/home/harlan/pkg'],
+      workerHomes: ['/srv/agent_home'],
+      serviceOrigins: [],
+    })
     const client = {
       paginate: async () => [],
-      rest: { pulls: {
-        listReviews: () => undefined,
-        createReview: async (input: { commit_id: string, body: string }) => {
-          written.push(input.body)
-          return { data: { id: 1, user: { login: 'harlan-github-agent[bot]' }, state: 'COMMENTED', commit_id: input.commit_id, body: input.body } }
+      rest: {
+        pulls: {
+          listReviews: () => undefined,
+          createReview: async (input: { commit_id: string, body: string }) => {
+            written.push(input.body)
+            return {
+              data: {
+                id: 1,
+                user: { login: 'harlan-github-agent[bot]' },
+                state: 'COMMENTED',
+                commit_id: input.commit_id,
+                body: input.body,
+              },
+            }
+          },
         },
-      } },
+      },
     } as unknown as Octokit
     // The native review omits finding text, so supply encoded evidence at the writer boundary.
     const body = `${nativeReviewBody({
@@ -775,7 +1300,12 @@ describe('the publish boundary', () => {
     expect(written[0]).toContain(`\n${removed}\n`)
     expectNoFragment(written[0]!)
     expect(written[0]).not.toContain('agent&#95;home')
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', message: expect.stringContaining('the review on harlan-zw/example#24') })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        kind: 'private_detail',
+        message: expect.stringContaining('the review on harlan-zw/example#24'),
+      }),
+    ])
   })
 })
 
@@ -796,18 +1326,29 @@ function commentHost(initial: Array<{ id: number, body: string }> = []) {
       existing.body = body
       return Promise.resolve({ data: existing })
     }
-    const created = { id: 50 + comments.length, body, author_association: 'NONE', html_url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${50 + comments.length}`, issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/24', user: { login: 'harlan-github-agent[bot]' } }
+    const created = {
+      id: 50 + comments.length,
+      body,
+      author_association: 'NONE',
+      html_url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${50 + comments.length}`,
+      issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/24',
+      user: { login: 'harlan-github-agent[bot]' },
+    }
     comments.push(created)
     return Promise.resolve({ data: created })
   }
   const client = {
     paginate: () => Promise.resolve(comments),
-    rest: { issues: {
-      listComments: () => undefined,
-      getComment: (input: { comment_id: number }) => Promise.resolve({ data: comments.find(comment => comment.id === input.comment_id) }),
-      createComment: (input: { body: string }) => write(undefined, input.body),
-      updateComment: (input: { comment_id: number, body: string }) => write(input.comment_id, input.body),
-    } },
+    rest: {
+      issues: {
+        listComments: () => undefined,
+        getComment: (input: { comment_id: number }) => Promise.resolve({
+          data: comments.find(comment => comment.id === input.comment_id),
+        }),
+        createComment: (input: { body: string }) => write(undefined, input.body),
+        updateComment: (input: { comment_id: number, body: string }) => write(input.comment_id, input.body),
+      },
+    },
   } as unknown as Octokit
   return { client, comments, writes }
 }
@@ -817,8 +1358,16 @@ function agentSource(client: Octokit, store: ReturnType<typeof journal>, sourceD
     actorLogin: () => 'harlan-github-agent[bot]',
     createClient: () => client,
     ownAppId: 98114,
-    publicText: createPublicTextGuard({ log: () => {}, details: sourceDetails, store, now: () => new Date('2026-11-22T06:05:00.000Z') }),
-    tokens: { getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+    publicText: createPublicTextGuard({
+      log: () => {},
+      details: sourceDetails,
+      store,
+      now: () => new Date('2026-11-22T06:05:00.000Z'),
+    }),
+    tokens: {
+      getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+      invalidate: () => undefined,
+    },
   })
 }
 
@@ -832,30 +1381,58 @@ ${line}`
 }
 
 describe('a review comment on a line', () => {
-  it.each(['~/notes/private-evidence.md', '/home/harlan/public/../notes/private-evidence.md', 'https://notes.localhost/private-evidence', 'context\n~/notes/private-evidence.md', '/home/har<span title="&quot; > context\nmore context"></span>lan/notes/private-evidence.md'])('protects an identity on inline creation and later edits: %s', async (identity) => {
+  it.each([
+    '~/notes/private-evidence.md',
+    '/home/harlan/public/../notes/private-evidence.md',
+    'https://notes.localhost/private-evidence',
+    'context\n~/notes/private-evidence.md',
+    '/home/har<span title="&quot; > context\nmore context"></span>lan/notes/private-evidence.md',
+  ])('protects an identity on inline creation and later edits: %s', async (identity) => {
     const store = journal()
     const written: string[] = []
     const write = async (input: { body: string }) => {
       written.push(input.body)
-      return { data: { id: 101, body: input.body } }
+      return {
+        data: { id: 101, body: input.body },
+      }
     }
-    const client = { rest: { pulls: {
-      createReviewComment: write,
-      updateReviewComment: write,
-      getReviewComment: async () => ({ data: { id: 101, body: written[0], user: { login: 'harlan-github-agent[bot]' } } }),
-    } } } as unknown as Octokit
+    const client = {
+      rest: {
+        pulls: {
+          createReviewComment: write,
+          updateReviewComment: write,
+          getReviewComment: async () => ({
+            data: {
+              id: 101,
+              body: written[0],
+              user: { login: 'harlan-github-agent[bot]' },
+            },
+          }),
+        },
+      },
+    } as unknown as Octokit
     const source = agentSource(client, store)
     const finding: ReviewFinding = {
       _tag: 'Logged',
       impact: 42,
       summary: 'The cache leaks',
       nextAction: 'Reset the cache.',
-      details: { fingerprint: 'c'.repeat(64), identity, location: { path: 'src/cache.ts', line: 3 }, proof: 'Two tests share one cache.' },
+      details: {
+        fingerprint: 'c'.repeat(64),
+        identity,
+        location: { path: 'src/cache.ts', line: 3 },
+        proof: 'Two tests share one cache.',
+      },
     }
     const body = reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })
     const signal = new AbortController().signal
 
-    expect(await source.postReviewFindingComment(repositoryMapping(), 24, { headSha: reviewHead, path: 'src/cache.ts', line: 3, body }, signal, () => ok(undefined))).toEqual(ok(expect.objectContaining({ _tag: 'Posted' })))
+    expect(await source.postReviewFindingComment(repositoryMapping(), 24, {
+      headSha: reviewHead,
+      path: 'src/cache.ts',
+      line: 3,
+      body,
+    }, signal, () => ok(undefined))).toEqual(ok(expect.objectContaining({ _tag: 'Posted' })))
     expect(await source.editReviewFindingComment!(repositoryMapping(), { id: 101, body: written[0]! }, `${body}\nPublic update.`, signal, () => ok(undefined), 24)).toEqual(ok(expect.objectContaining({ id: 101 })))
 
     expect(written).toHaveLength(2)
@@ -865,7 +1442,9 @@ describe('a review comment on a line', () => {
       expect(sent).not.toContain(identity)
     }
     expect(written[1]).toContain('Public update.')
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', occurrences: 1 })])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
+    ])
   })
 
   it('preserves a public identity and does not report a private detail', () => {
@@ -874,7 +1453,12 @@ describe('a review comment on a line', () => {
       impact: 42,
       summary: 'The cache leaks',
       nextAction: 'Reset the cache.',
-      details: { fingerprint: 'c'.repeat(64), identity: 'cache-leak', location: { path: 'src/cache.ts', line: 3 }, proof: 'Two tests share one cache.' },
+      details: {
+        fingerprint: 'c'.repeat(64),
+        identity: 'cache-leak',
+        location: { path: 'src/cache.ts', line: 3 },
+        proof: 'Two tests share one cache.',
+      },
     }
     const body = reviewFindingThreadBody(finding)
 
@@ -883,7 +1467,10 @@ describe('a review comment on a line', () => {
   })
 
   it('stays the Service thread for its finding after its heading line was removed', async () => {
-    const guard = { details, report: () => {} }
+    const guard = {
+      details,
+      report: () => {},
+    }
     const threads: ReviewFindingThread[] = []
     const posted: string[] = []
     const reports: ReviewFindingThreadsOutcome[] = []
@@ -894,9 +1481,18 @@ describe('a review comment on a line', () => {
           const body = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, comment.body).send(async sent => sent)
           posted.push(body)
           const fingerprint = reviewFindingThreadFingerprint(body)
-          if (fingerprint !== null)
-            threads.push({ threadId: `thread-${threads.length}`, fingerprint, resolved: false, comment: { id: 100 + threads.length, body } })
-          return ok({ _tag: 'Posted', comment: { id: 100 + threads.length, body } })
+          if (fingerprint !== null) {
+            threads.push({
+              threadId: `thread-${threads.length}`,
+              fingerprint,
+              resolved: false,
+              comment: { id: 100 + threads.length, body },
+            })
+          }
+          return ok({
+            _tag: 'Posted',
+            comment: { id: 100 + threads.length, body },
+          })
         },
         editReviewFindingComment: async (_repository, comment, bodyText) => {
           const body = publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, bodyText).text
@@ -911,11 +1507,19 @@ describe('a review comment on a line', () => {
       impact: 42,
       summary: 'The cache at ~/pkg/example/cache leaks between tests',
       nextAction: 'Reset the cache.',
-      details: { fingerprint: 'c'.repeat(64), identity: 'cache-leak', location: { path: 'src/cache.ts', line: 3 }, proof: 'Two tests share one cache.' },
+      details: {
+        fingerprint: 'c'.repeat(64),
+        identity: 'cache-leak',
+        location: { path: 'src/cache.ts', line: 3 },
+        proof: 'Two tests share one cache.',
+      },
     }
 
-    for (let pass = 0; pass < 2; pass++)
-      await mirrorReviewFindingThreads(mirror, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined), 'open', { controls: { repairOnHead: true } })
+    for (let pass = 0; pass < 2; pass++) {
+      await mirrorReviewFindingThreads(mirror, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined), 'open', {
+        controls: { repairOnHead: true },
+      })
+    }
 
     expect(posted).toHaveLength(1)
     expect(posted[0]).toContain(removed)
@@ -934,7 +1538,10 @@ describe('ported from the Service Repair 0b4efc07', () => {
     if (published._tag === 'Err')
       throw new Error(published.error)
     expect(host.comments[0]?.body).toBe(reviewBody(removed))
-    const restarted = { paths: [], hosts: ['other.tail1234.ts.net'] }
+    const restarted = {
+      paths: [],
+      hosts: ['other.tail1234.ts.net'],
+    }
 
     const edited = await agentSource(host.client, store, restarted).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\n${action}\n${action}`), new AbortController().signal)
 
@@ -959,18 +1566,43 @@ describe('review findings on #754, fourth round', () => {
   it('keeps a removed line removed when an inline review comment is rebuilt after the deny list changes', async () => {
     const store = journal()
     const written: string[] = []
-    const source = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: ['https://hogwild.tail1234.ts.net'] })
-    const restarted = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: [], serviceOrigins: ['https://other.tail1234.ts.net'] })
+    const source = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: ['https://hogwild.tail1234.ts.net'],
+    })
+    const restarted = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: [],
+      serviceOrigins: ['https://other.tail1234.ts.net'],
+    })
     const thread = '<!-- harlan-agent-kit:pr-triage -->\n**Minor (40/100): The cache leaks**\n\nSee https://hogwild.tail1234.ts.net/items/24 for the trace.\n\nReset the cache.'
-    const published = publicBody({ details: source, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, thread).text
+    const published = publicBody({
+      details: source,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, thread).text
     const client = {
-      rest: { pulls: {
-        getReviewComment: async () => ({ data: { id: 101, body: published, user: { login: 'harlan-github-agent[bot]' } } }),
-        updateReviewComment: async (input: { body: string }) => {
-          written.push(input.body)
-          return { data: { id: 101, body: input.body } }
+      rest: {
+        pulls: {
+          getReviewComment: async () => ({
+            data: {
+              id: 101,
+              body: published,
+              user: { login: 'harlan-github-agent[bot]' },
+            },
+          }),
+          updateReviewComment: async (input: { body: string }) => {
+            written.push(input.body)
+            return {
+              data: { id: 101, body: input.body },
+            }
+          },
         },
-      } },
+      },
     } as unknown as Octokit
 
     await agentSource(client, store, restarted).editReviewFindingComment!(repositoryMapping(), { id: 101, body: published }, `${thread}\n\n✅ Addressed in commit [abc1234](https://github.com/harlan-zw/example/commit/abc1234)`, new AbortController().signal, () => ok(undefined), 24)
@@ -997,7 +1629,13 @@ describe('review findings on #754, fourth round', () => {
   })
 
   it('protects a dedicated top-level worker home, and never a system directory', () => {
-    const topLevel = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: ['/worker-data', '/home', '/tmp'], serviceOrigins: [] })
+    const topLevel = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: ['/worker-data', '/home', '/tmp'],
+      serviceOrigins: [],
+    })
 
     expect(redactPrivateDetails('Cache at /worker-data/cache.', topLevel).text).toBe(removed)
     expect(redactPrivateDetails('Files in /home/other and /tmp/x stay.', topLevel).text).toBe('Files in /home/other and /tmp/x stay.')
@@ -1033,15 +1671,38 @@ describe('ported from the Service Repair 73c25d86', () => {
     expect(host.comments[0]?.body).toBe(reviewBody(`MERGED\n\nRead [evidence](\n${removed}\n).`))
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('keeps protected details after a Journal restart for %s', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('keeps protected details after a Journal restart for %s', async (writer) => {
     const directory = mkdtempSync(join(tmpdir(), 'private-details-'))
     const path = join(directory, 'journal.sqlite')
     const first = openJournalStore(path)
-    createPublicTextGuard({ log: () => {}, details, store: first, now: () => new Date() })
+    createPublicTextGuard({
+      log: () => {},
+      details,
+      store: first,
+      now: () => new Date(),
+    })
     first.close()
     const second = openJournalStore(path)
     try {
-      const guard = createPublicTextGuard({ log: () => {}, details: { paths: [], hosts: ['other.example'] }, store: second, now: () => new Date() })
+      const guard = createPublicTextGuard({
+        log: () => {},
+        details: {
+          paths: [],
+          hosts: ['other.example'],
+        },
+        store: second,
+        now: () => new Date(),
+      })
       const sent: string[] = []
       await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer }, 'https://hogwild.tail1234.ts.net/evidence\n~/notes/private.pdf').send(async (body) => {
         sent.push(body)
@@ -1057,23 +1718,64 @@ describe('ported from the Service Repair 73c25d86', () => {
   it('keeps a Logged finding private when the same finding syncs after a hostname change', async () => {
     const store = journal()
     let comment = { id: 51, body: '' }
-    const client = { rest: { pulls: {
-      createReviewComment: async (input: { body: string }) => {
-        comment = { id: 51, body: input.body }
-        return { data: comment }
+    const client = {
+      rest: {
+        pulls: {
+          createReviewComment: async (input: { body: string }) => {
+            comment = { id: 51, body: input.body }
+            return { data: comment }
+          },
+          getReviewComment: async () => ({
+            data: {
+              ...comment,
+              user: { login: 'harlan-github-agent[bot]' },
+            },
+          }),
+          updateReviewComment: async (input: { body: string }) => {
+            comment = { ...comment, body: input.body }
+            return { data: comment }
+          },
+        },
       },
-      getReviewComment: async () => ({ data: { ...comment, user: { login: 'harlan-github-agent[bot]' } } }),
-      updateReviewComment: async (input: { body: string }) => {
-        comment = { ...comment, body: input.body }
-        return { data: comment }
+    } as unknown as Octokit
+    const finding = {
+      _tag: 'Logged' as const,
+      impact: 40,
+      summary: 'Evidence needs attention.',
+      nextAction: 'Read the evidence.',
+      details: {
+        fingerprint: 'f'.repeat(64),
+        identity: 'private-evidence',
+        location: { path: 'src/a.ts', line: 3 },
+        proof: 'Read [evidence](https://hogwild.tail1234.ts.net/evidence).',
       },
-    } } } as unknown as Octokit
-    const finding = { _tag: 'Logged' as const, impact: 40, summary: 'Evidence needs attention.', nextAction: 'Read the evidence.', details: { fingerprint: 'f'.repeat(64), identity: 'private-evidence', location: { path: 'src/a.ts', line: 3 }, proof: 'Read [evidence](https://hogwild.tail1234.ts.net/evidence).' } }
-    await agentSource(client, store).postReviewFindingComment(repositoryMapping(), 24, { headSha: reviewHead, path: 'src/a.ts', line: 3, body: reviewFindingThreadBody(finding) }, new AbortController().signal, () => ok(undefined))
+    }
+    await agentSource(client, store).postReviewFindingComment(repositoryMapping(), 24, {
+      headSha: reviewHead,
+      path: 'src/a.ts',
+      line: 3,
+      body: reviewFindingThreadBody(finding),
+    }, new AbortController().signal, () => ok(undefined))
     expect(comment.body).toContain(removed)
-    const restarted = agentSource(client, store, { paths: [], hosts: ['other.example'] })
+    const restarted = agentSource(client, store, {
+      paths: [],
+      hosts: ['other.example'],
+    })
 
-    const result = await mirrorReviewFindingThreads({ source: { ...restarted, listReviewFindingThreads: async () => ok([{ threadId: 'thread', fingerprint: finding.details.fingerprint, resolved: false, comment }]) }, report: () => {} }, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined))
+    const result = await mirrorReviewFindingThreads({
+      source: {
+        ...restarted,
+        listReviewFindingThreads: async () => ok([
+          {
+            threadId: 'thread',
+            fingerprint: finding.details.fingerprint,
+            resolved: false,
+            comment,
+          },
+        ]),
+      },
+      report: () => {},
+    }, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined))
 
     expect(result._tag).toBe('Written')
     expect(comment.body).toContain(removed)
@@ -1089,16 +1791,34 @@ describe('ported from the Service Repair 73c25d86', () => {
     if (published._tag === 'Err')
       throw new Error(published.error)
 
-    const edited = await agentSource(host.client, store, { paths: [], hosts: ['other.example'] }).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\nRead ${url}.`), new AbortController().signal)
+    const edited = await agentSource(host.client, store, {
+      paths: [],
+      hosts: ['other.example'],
+    }).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\nRead ${url}.`), new AbortController().signal)
 
     expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
     expect(host.comments[0]?.body).toBe(reviewBody(`MERGED\n\n${removed}`))
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes emphasized and multiline destinations at the %s boundary', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes emphasized and multiline destinations at the %s boundary', async (writer) => {
     const input = '**https://hogwild.tail1234.ts.net** Read [evidence](\nhttps://hogwild.tail1234.ts.net/docs/report(final)/private.pdf\n).'
     const sent: string[] = []
-    await publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async (body) => {
+    await publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+      ? encodeEntities(input)
+      : input).send(async (body) => {
       sent.push(body)
     })
     expect(sent).toEqual([`${removed}\n${removed}\n).`])
@@ -1154,30 +1874,59 @@ describe('spellings GitHub renders, review findings on #754, final round', () =>
     const logged: string[] = []
     const guard = createPublicTextGuard({
       details,
-      store: { recordIncident: () => { throw new Error('database is locked') }, retainPrivateDetails: value => value },
+      store: {
+        recordIncident: () => { throw new Error('database is locked') },
+        retainPrivateDetails: value => value,
+      },
       now: () => new Date('2026-11-22T06:05:00.000Z'),
       log: message => logged.push(message),
     })
 
     expect(await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'comment' }, 'See ~/notes/a.md.').send(async () => 'written')).toBe('written')
-    expect(logged).toEqual([expect.stringContaining('database is locked')])
+    expect(logged).toEqual([
+      expect.stringContaining('database is locked'),
+    ])
   })
 
   it('names the issue number GitHub returns, and removes a private title', async () => {
     const store = journal()
     const created: Array<{ title: string, body: string }> = []
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { create: async (input: { title: string, body: string }) => {
-        created.push(input)
-        return { data: { number: 812, html_url: 'https://github.com/harlan-zw/example/issues/812' } }
-      } } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ details, store, now: () => new Date('2026-11-22T06:05:00.000Z'), log: () => {} }),
-      tokens: { getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: {
+            create: async (input: { title: string, body: string }) => {
+              created.push(input)
+              return {
+                data: { number: 812, html_url: 'https://github.com/harlan-zw/example/issues/812' },
+              }
+            },
+          },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+        log: () => {},
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
 
-    expect(await publisher.createIssue({ repository: repositoryMapping(), title: 'Fix the cache in ~/pkg/example/src', body: 'The cache in ~/pkg/example/src leaks.' })).toEqual(ok({ number: 812, url: 'https://github.com/harlan-zw/example/issues/812' }))
-    expect(created).toEqual([expect.objectContaining({ title: removed, body: removed })])
-    expect(store.listIncidents().map(incident => incident.message)).toEqual([expect.stringContaining('harlan-zw/example#812')])
+    expect(await publisher.createIssue({
+      repository: repositoryMapping(),
+      title: 'Fix the cache in ~/pkg/example/src',
+      body: 'The cache in ~/pkg/example/src leaks.',
+    })).toEqual(ok({ number: 812, url: 'https://github.com/harlan-zw/example/issues/812' }))
+    expect(created).toEqual([
+      expect.objectContaining({ title: removed, body: removed }),
+    ])
+    expect(store.listIncidents().map(incident => incident.message)).toEqual([
+      expect.stringContaining('harlan-zw/example#812'),
+    ])
   })
 })
 
@@ -1187,7 +1936,13 @@ describe('rendered views stay aligned and complete', () => {
   })
 
   it.each(['__/srv/agent_home/cache__', '_/srv/agent_home_', '/srv/**agent_home**/cache'])('removes a root that holds a formatting character: %s', (line) => {
-    const withUnderscore = privateDetailsFor({ home: '/home/harlan', storagePath: ':memory:', checkoutRoots: [], workerHomes: ['/srv/agent_home'], serviceOrigins: [] })
+    const withUnderscore = privateDetailsFor({
+      home: '/home/harlan',
+      storagePath: ':memory:',
+      checkoutRoots: [],
+      workerHomes: ['/srv/agent_home'],
+      serviceOrigins: [],
+    })
 
     expect(redactPrivateDetails(line, withUnderscore).text).toBe(removed)
   })
@@ -1224,7 +1979,9 @@ describe('review findings on #754, follow-ups', () => {
     for (const input of [text, `<!-- harlan-agent-kit:pr-triage -->\n${text}`]) {
       const redacted = redactPrivateDetails(input, details)
 
-      expect(redacted.text).toBe(input.startsWith('<!--') ? `<!-- harlan-agent-kit:pr-triage -->\n${withheld}` : withheld)
+      expect(redacted.text).toBe(input.startsWith('<!--')
+        ? `<!-- harlan-agent-kit:pr-triage -->\n${withheld}`
+        : withheld)
       expect(redacted.hits).not.toHaveLength(0)
     }
   })
@@ -1243,17 +2000,40 @@ describe('review findings on #754, follow-ups', () => {
     expect(redacted.hits).toContainEqual({ _tag: 'Link', entry: 'notes.localhost' })
   })
 
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes quoted split HTML hosts at the %s boundary, from the Service Repair 45bd9228', async (writer) => {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes quoted split HTML hosts at the %s boundary, from the Service Repair 45bd9228', async (writer) => {
     for (const input of [
       '> <a href="https://hogwild.tail1234.\n> ts.net/acquisition.pdf">evidence</a>',
       '<a\nhref="https://notes.\nlocalhost/acquisition.pdf">docs</a>',
       '<img\nsrc="https://harlan-github-agent.\nlocalhost/acquisition.png">',
     ]) {
       const reports: PrivateDetailLeak[] = []
-      const sent = await publicBody({ details, report: hit => reports.push(hit) }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review' ? encodeEntities(input) : input).send(async body => body)
-      const prefix = writer !== 'review' && input.startsWith('>') ? '> ' : ''
+      const sent = await publicBody({
+        details,
+        report: hit => reports.push(hit),
+      }, { repository: 'harlan-zw/example', itemNumber: 24, writer }, writer === 'review'
+        ? encodeEntities(input)
+        : input).send(async body => body)
+      const prefix = writer !== 'review' && input.startsWith('>')
+        ? '> '
+        : ''
       expect(sent).toBe(input.split('\n').map(() => `${prefix}${removed}`).join('\n'))
-      expect(reports).toEqual([expect.objectContaining({ hits: expect.arrayContaining([expect.objectContaining({ _tag: 'Link' })]) })])
+      expect(reports).toEqual([
+        expect.objectContaining({
+          hits: expect.arrayContaining([
+            expect.objectContaining({ _tag: 'Link' }),
+          ]),
+        }),
+      ])
     }
   })
   const signal = new AbortController().signal
@@ -1267,18 +2047,49 @@ describe('review findings on #754, follow-ups', () => {
     const written: Array<{ title: string, body: string }> = []
     const write = async (input: { title: string, body: string }) => {
       written.push({ title: input.title, body: input.body })
-      return { data: { number: 812, html_url: 'https://github.com/harlan-zw/example/issues/812' } }
+      return {
+        data: { number: 812, html_url: 'https://github.com/harlan-zw/example/issues/812' },
+      }
     }
     const publisher = createGitHubIssuePublisher({
-      createClient: () => ({ rest: { issues: { create: write, update: write } } }) as unknown as Octokit,
-      publicText: createPublicTextGuard({ details, store, now: () => new Date('2026-11-22T06:05:00.000Z'), log: () => {} }),
-      tokens: { getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }), invalidate: () => undefined },
+      createClient: () => ({
+        rest: {
+          issues: { create: write, update: write },
+        },
+      }) as unknown as Octokit,
+      publicText: createPublicTextGuard({
+        details,
+        store,
+        now: () => new Date('2026-11-22T06:05:00.000Z'),
+        log: () => {},
+      }),
+      tokens: {
+        getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
     })
 
-    expect(await publisher.createIssue({ repository: repositoryMapping(), title: 'Fix the docs link', body })).toEqual(ok({ number: 812, url: 'https://github.com/harlan-zw/example/issues/812' }))
-    expect(await publisher.updateIssue({ repository: repositoryMapping(), issueNumber: 812, title: 'Fix the docs link', body })).toEqual(ok(undefined))
-    expect(written).toEqual([{ title: 'Fix the docs link', body: expected }, { title: 'Fix the docs link', body: expected }])
-    expect(store.listIncidents()).toEqual([expect.objectContaining({ kind: 'private_detail', message: expect.stringContaining('harlan-zw/example#812') })])
+    expect(await publisher.createIssue({
+      repository: repositoryMapping(),
+      title: 'Fix the docs link',
+      body,
+    })).toEqual(ok({ number: 812, url: 'https://github.com/harlan-zw/example/issues/812' }))
+    expect(await publisher.updateIssue({
+      repository: repositoryMapping(),
+      issueNumber: 812,
+      title: 'Fix the docs link',
+      body,
+    })).toEqual(ok(undefined))
+    expect(written).toEqual([
+      { title: 'Fix the docs link', body: expected },
+      { title: 'Fix the docs link', body: expected },
+    ])
+    expect(store.listIncidents()).toEqual([
+      expect.objectContaining({
+        kind: 'private_detail',
+        message: expect.stringContaining('harlan-zw/example#812'),
+      }),
+    ])
   })
 
   it.each([
@@ -1290,7 +2101,10 @@ describe('review findings on #754, follow-ups', () => {
     ['a named line break', 'notes.&NewLine;localhost'],
   ])('removes an HTML link whose private host holds %s', (_name, host) => {
     for (const tag of [`<a href="https://${host}/acquisition.pdf">docs</a>`, `<img src='https://${host}/acquisition.pdf'>`, `<a href="ht\ttps:/\t/${host}/acquisition.pdf">docs</a>`]) {
-      for (const line of [`Read ${tag} now.`, encodeEntities(`Read ${tag} now.`)]) {
+      for (const line of [
+        `Read ${tag} now.`,
+        encodeEntities(`Read ${tag} now.`),
+      ]) {
         const redacted = redactPrivateDetails(line, details)
 
         expect(redacted.text).toBe(removed)
@@ -1305,11 +2119,23 @@ describe('review findings on #754, follow-ups', () => {
       pullRequestNumber: 24,
       commentId: 99,
       body: '',
-      plan: { _tag: 'Available', bump: 'patch', version: '1.0.1', previousVersion: '1.0.0', previousTag: 'v1.0.0', packageName: 'example', headSha: reviewHead, sourceSha: reviewHead, mergeSha: reviewHead },
+      plan: {
+        _tag: 'Available',
+        bump: 'patch',
+        version: '1.0.1',
+        previousVersion: '1.0.0',
+        previousTag: 'v1.0.0',
+        packageName: 'example',
+        headSha: reviewHead,
+        sourceSha: reviewHead,
+        mergeSha: reviewHead,
+      },
       state: { _tag: 'Completed', url: 'https://github.com/harlan-zw/example/releases/tag/v1.0.1' },
       policy: '',
     } as unknown as PackageReleaseRecord
-    const body = packageReleaseStatus(record, { state: { _tag: 'Drafted', text: 'Fixed the cache.\nSee ~/scratch/plan.md <!-- todo\nThanks to every contributor.' } } as ReleaseNote)
+    const body = packageReleaseStatus(record, {
+      state: { _tag: 'Drafted', text: 'Fixed the cache.\nSee ~/scratch/plan.md <!-- todo\nThanks to every contributor.' },
+    } as ReleaseNote)
     const redacted = redactPrivateDetails(body, details)
     const ticked = redacted.text.replace(/^- \[ \] Add this draft/m, '- [x] Add this draft')
 
@@ -1319,8 +2145,14 @@ describe('review findings on #754, follow-ups', () => {
       repository: { full_name: 'harlan-zw/example' },
       issue: { number: 24, pull_request: {} },
       sender: { login: 'harlan-zw' },
-      comment: { id: 99, user: { login: 'harlan-github-agent[bot]' }, body: ticked },
-      changes: { body: { from: redacted.text } },
+      comment: {
+        id: 99,
+        user: { login: 'harlan-github-agent[bot]' },
+        body: ticked,
+      },
+      changes: {
+        body: { from: redacted.text },
+      },
     })).not.toBeNull()
   })
 
@@ -1375,7 +2207,12 @@ describe('review findings on #754, follow-ups', () => {
   it('removes the rest of a multi-line tag when an edit keeps an earlier removal of its host line', async () => {
     const store = journal()
     const link = 'See <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.'
-    const host = commentHost([{ id: 5, body: reviewBody(`${removed}\nacquisition.pdf">docs</a>.`) }])
+    const host = commentHost([
+      {
+        id: 5,
+        body: reviewBody(`${removed}\nacquisition.pdf">docs</a>.`),
+      },
+    ])
 
     const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, 5, reviewBody(link), reviewBody(link, 'STOPPED'), signal)
 
@@ -1389,18 +2226,30 @@ describe('review findings on #754, follow-ups', () => {
     const thread = '<!-- harlan-agent-kit:pr-triage -->\n**Minor (40/100): The cache leaks**\n\nSee <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.'
     const published = thread.replace('See <a href="https://notes.localhost/', removed)
     const client = {
-      rest: { pulls: {
-        getReviewComment: async () => ({ data: { id: 101, body: published, user: { login: 'harlan-github-agent[bot]' } } }),
-        updateReviewComment: async (input: { body: string }) => {
-          written.push(input.body)
-          return { data: { id: 101, body: input.body } }
+      rest: {
+        pulls: {
+          getReviewComment: async () => ({
+            data: {
+              id: 101,
+              body: published,
+              user: { login: 'harlan-github-agent[bot]' },
+            },
+          }),
+          updateReviewComment: async (input: { body: string }) => {
+            written.push(input.body)
+            return {
+              data: { id: 101, body: input.body },
+            }
+          },
         },
-      } },
+      },
     } as unknown as Octokit
 
     await agentSource(client, store).editReviewFindingComment!(repositoryMapping(), { id: 101, body: published }, `${thread}\n\nResolved.`, signal, () => ok(undefined), 24)
 
-    expect(written).toEqual([thread.replace('See <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.', `${removed}\n${removed}`).concat('\n\nResolved.')])
+    expect(written).toEqual([
+      thread.replace('See <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.', `${removed}\n${removed}`).concat('\n\nResolved.'),
+    ])
     expectNoFragment(written[0]!)
   })
 
@@ -1422,11 +2271,31 @@ describe('review findings on #754, follow-ups', () => {
 })
 
 describe('review findings on #759', () => {
-  it.each<PublicTextWriter>(['automated review', 'automated triage', 'review comment', 'review', 'comment', 'issue', 'pull request description', 'release comment', 'GitHub release'])('removes a private multiline href inside raw HTML before sending a %s', async (writer) => {
-    for (const opening of ['<div>', '<custom>', '<pre>\n', '<div>\n>\n```html']) {
+  it.each<PublicTextWriter>([
+    'automated review',
+    'automated triage',
+    'review comment',
+    'review',
+    'comment',
+    'issue',
+    'pull request description',
+    'release comment',
+    'GitHub release',
+  ])('removes a private multiline href inside raw HTML before sending a %s', async (writer) => {
+    for (const opening of [
+      '<div>',
+      '<custom>',
+      '<pre>\n',
+      '<div>\n>\n```html',
+    ]) {
       const source = `${opening}\nPublic prose.\nSee <a href="https://notes.localhost/\n> acquisition.pdf">docs</a>.\n</div>`
-      const input = writer === 'review' ? encodeEntities(source) : source
-      const guard = { details, report: () => {} }
+      const input = writer === 'review'
+        ? encodeEntities(source)
+        : source
+      const guard = {
+        details,
+        report: () => {},
+      }
       const target = { repository: 'harlan-zw/example', itemNumber: 24, writer }
       const sent = await publicBody(guard, target, input).send(async body => body)
       const fields = await publicFields(guard, target, { title: 'Public title', body: input }).send(async fields => fields)
@@ -1440,7 +2309,12 @@ describe('review findings on #759', () => {
   it.each([false, true])('removes filenames exposed by newly redacted fence openers with kept removals: %s', async (keep) => {
     const source = 'Old private line.\n\n```html ~/notes\nSee <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.\n```'
     const published = source.replace('Old private line.', removed)
-    const outgoing = publicBody({ details, report: () => {} }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, source, keep ? removalsByPosition(published) : undefined)
+    const outgoing = publicBody({
+      details,
+      report: () => {},
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, source, keep
+      ? removalsByPosition(published)
+      : undefined)
     const sent = await outgoing.send(async body => body)
 
     expectNoFragment(sent)
@@ -1464,7 +2338,9 @@ describe('review findings on #759', () => {
     ['a blockquote', '> acquisition.pdf">docs</a>. `'],
     ['a nested blockquote', '> > acquisition.pdf">docs</a>. `'],
   ])('removes a private destination when a code span would have to cross into %s', (_name, continuation) => {
-    const quote = continuation.startsWith('> >') ? '> > ' : '> '
+    const quote = continuation.startsWith('> >')
+      ? '> > '
+      : '> '
     const redacted = redactPrivateDetails(`Run \`x\n${quote}See <a href="https://notes.localhost/\n${continuation}`, details)
 
     expect(redacted.text).toBe(`Run \`x\n${quote}${removed}\n${quote}${removed}`)
@@ -1477,7 +2353,9 @@ describe('review findings on #759', () => {
     ['a comment and a nested quote', '> See ~/notes/a.md <!--  literal\n> >   marker  -->'],
   ])('keeps a public blockquote line when %s would have to cross into it', (_name, text) => {
     const [, quoted] = text.split('\n')
-    const structure = text.startsWith('>') ? '> ' : ''
+    const structure = text.startsWith('>')
+      ? '> '
+      : ''
 
     expect(redactPrivateDetails(text, details).text).toBe(`${structure}${removed}\n${quoted}`)
   })
@@ -1526,13 +2404,23 @@ describe('review findings on #759', () => {
     const source = `${header}\n\`\`\`html\n<a href="https://notes.localhost/\nacquisition.pdf">docs</a>\n\`\`\``
     const reports: PrivateDetailLeak[] = []
 
-    const outgoing = publicBody({ details, report: leak => reports.push(leak) }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, source, removalsByPosition(published))
+    const outgoing = publicBody({
+      details,
+      report: leak => reports.push(leak),
+    }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, source, removalsByPosition(published))
 
     const sent = await outgoing.send(async body => body)
 
     expect(sent).toBe(`${header}\n${removed}\n${removed}\n${removed}\n\`\`\``)
     expectNoFragment(sent)
-    expect(reports).toEqual([expect.objectContaining({ itemNumber: 24, hits: [{ _tag: 'Link', entry: 'notes.localhost' }] })])
+    expect(reports).toEqual([
+      expect.objectContaining({
+        itemNumber: 24,
+        hits: [
+          { _tag: 'Link', entry: 'notes.localhost' },
+        ],
+      }),
+    ])
   })
 
   it.each([
@@ -1583,11 +2471,55 @@ function expectLinear(build: (size: number) => string): void {
 }
 
 describe('redaction time', () => {
-  it.each(['[', '](', '<https://', '`', '"', 'a.', '![x](', '[a', '&#96;', '//', '~/notes/a ', '\n', 'a\n', '~/notes/a\n', '](https://notes.localhost/a', '[x](https://notes.localhost/a)', '](https://notes.localhost/a)\n', '> - 1. ', '>\n', '> > a\n', '`` ```\n`', '> ```\n', '```\n<!--\n', '`<!--` ', '<b title="\n- ', '\t', '&#9;'])('scales linearly on repeated %j', (unit) => {
+  it.each([
+    '[',
+    '](',
+    '<https://',
+    '`',
+    '"',
+    'a.',
+    '![x](',
+    '[a',
+    '&#96;',
+    '//',
+    '~/notes/a ',
+    '\n',
+    'a\n',
+    '~/notes/a\n',
+    '](https://notes.localhost/a',
+    '[x](https://notes.localhost/a)',
+    '](https://notes.localhost/a)\n',
+    '> - 1. ',
+    '>\n',
+    '> > a\n',
+    '`` ```\n`',
+    '> ```\n',
+    '```\n<!--\n',
+    '`<!--` ',
+    '<b title="\n- ',
+    '\t',
+    '&#9;',
+  ])('scales linearly on repeated %j', (unit) => {
     expectLinear(size => unit.repeat(Math.ceil(size / unit.length)).slice(0, size))
   })
 
-  it.each(['<!--', '&#8203;', '%2F', '\\~', '&sol;', '<b ', '[[', '((', '%E2%80%8B', '<!-- ', '<!--\n- ', '`<!--', '`\n', '> <a href="https://notes.\n', '<a href="https://notes.\tlocalhost/'])('scales linearly on a private line followed by repeated %j', (unit) => {
+  it.each([
+    '<!--',
+    '&#8203;',
+    '%2F',
+    '\\~',
+    '&sol;',
+    '<b ',
+    '[[',
+    '((',
+    '%E2%80%8B',
+    '<!-- ',
+    '<!--\n- ',
+    '`<!--',
+    '`\n',
+    '> <a href="https://notes.\n',
+    '<a href="https://notes.\tlocalhost/',
+  ])('scales linearly on a private line followed by repeated %j', (unit) => {
     expectLinear(size => `~/notes/a ${unit.repeat(Math.ceil(size / unit.length))}`.slice(0, size))
   })
 })

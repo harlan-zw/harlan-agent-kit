@@ -14,14 +14,52 @@ afterEach(() => temporaryDirectories.splice(0).forEach(path => rmSync(path, { re
 
 describe('installedWithoutCheckout', () => {
   const installed = [
-    { github: 'harlan-zw/example', defaultBranch: 'main', archived: false, fork: false, private: false, topics: [], authentication: 'app' as const, owner: { login: 'harlan-zw', type: 'User' as const } },
-    { github: 'harlan-zw/unlighthouse.dev', defaultBranch: 'main', archived: false, fork: false, private: false, topics: [], authentication: 'app' as const, owner: { login: 'harlan-zw', type: 'User' as const } },
-    { github: 'harlan-zw/retired', defaultBranch: 'main', archived: true, fork: false, private: false, topics: [], authentication: 'app' as const, owner: { login: 'harlan-zw', type: 'User' as const } },
-    { github: 'someone-else/tool', defaultBranch: 'main', archived: false, fork: false, private: false, topics: [], authentication: 'app' as const, owner: { login: 'someone-else', type: 'User' as const } },
+    {
+      github: 'harlan-zw/example',
+      defaultBranch: 'main',
+      archived: false,
+      fork: false,
+      private: false,
+      topics: [],
+      authentication: 'app' as const,
+      owner: { login: 'harlan-zw', type: 'User' as const },
+    },
+    {
+      github: 'harlan-zw/unlighthouse.dev',
+      defaultBranch: 'main',
+      archived: false,
+      fork: false,
+      private: false,
+      topics: [],
+      authentication: 'app' as const,
+      owner: { login: 'harlan-zw', type: 'User' as const },
+    },
+    {
+      github: 'harlan-zw/retired',
+      defaultBranch: 'main',
+      archived: true,
+      fork: false,
+      private: false,
+      topics: [],
+      authentication: 'app' as const,
+      owner: { login: 'harlan-zw', type: 'User' as const },
+    },
+    {
+      github: 'someone-else/tool',
+      defaultBranch: 'main',
+      archived: false,
+      fork: false,
+      private: false,
+      topics: [],
+      authentication: 'app' as const,
+      owner: { login: 'someone-else', type: 'User' as const },
+    },
   ]
 
   it('names every granted repository that no agent can see', () => {
-    expect(installedWithoutCheckout(installed, [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }], ['harlan-zw']))
+    expect(installedWithoutCheckout(installed, [
+      { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+    ], ['harlan-zw']))
       .toEqual(['harlan-zw/unlighthouse.dev'])
   })
 
@@ -41,12 +79,42 @@ describe('repository discovery', () => {
     mkdirSync(join(checkout, '.github', 'workflows'), { recursive: true })
     writeFileSync(join(checkout, 'package.json'), JSON.stringify({ name: 'example', version: '1.2.3' }))
     writeFileSync(join(checkout, '.github', 'workflows', 'release.yml'), 'on:\n  push:\n    tags: ["v*"]\n')
-    const installed = [{ github: 'harlan-zw/example', defaultBranch: 'main', archived: false, fork: false, private: false, topics: [], authentication: 'app' as const, owner: { login: 'harlan-zw', type: 'User' as const } }]
-    const defaults = { owner: 'harlan-zw', checkoutRoot: root, policy: { manifest: 'package.json', versionFiles: ['package.json'], tagPrefix: 'v', workflow: 'release.yml', checks: 'all' as const, credential: { _tag: 'Repository' as const } } }
-    const map = (overrides: Parameters<typeof buildRepositoryMappings>[2] = []) => buildRepositoryMappings(installed, [{ github: 'harlan-zw/example', checkout }], overrides, ['harlan-zw'], defaults)
+    const installed = [
+      {
+        github: 'harlan-zw/example',
+        defaultBranch: 'main',
+        archived: false,
+        fork: false,
+        private: false,
+        topics: [],
+        authentication: 'app' as const,
+        owner: { login: 'harlan-zw', type: 'User' as const },
+      },
+    ]
+    const defaults = {
+      owner: 'harlan-zw',
+      checkoutRoot: root,
+      policy: {
+        manifest: 'package.json',
+        versionFiles: ['package.json'],
+        tagPrefix: 'v',
+        workflow: 'release.yml',
+        checks: 'all' as const,
+        credential: { _tag: 'Repository' as const },
+      },
+    }
+    const map = (overrides: Parameters<typeof buildRepositoryMappings>[2] = []) => buildRepositoryMappings(installed, [
+      { github: 'harlan-zw/example', checkout },
+    ], overrides, ['harlan-zw'], defaults)
 
     expect(map()[0]?.release).toEqual(defaults.policy)
-    expect(map([{ ...repositoryMapping(), github: 'harlan-zw/example', release: undefined }])[0]?.release).toBeUndefined()
+    expect(map([
+      {
+        ...repositoryMapping(),
+        github: 'harlan-zw/example',
+        release: undefined,
+      },
+    ])[0]?.release).toBeUndefined()
     writeFileSync(join(checkout, 'package.json'), JSON.stringify({ name: 'example', version: '1.2.3', private: true }))
     expect(map()[0]?.release).toBeUndefined()
     writeFileSync(join(checkout, 'package.json'), JSON.stringify({ name: 'example', version: '1.2.3' }))
@@ -59,21 +127,49 @@ describe('repository discovery', () => {
     temporaryDirectories.push(root)
     const checkout = join(root, 'example')
     execFileSync('git', ['init', checkout])
-    execFileSync('git', ['-C', checkout, 'config', 'user.name', 'Test Agent'])
-    execFileSync('git', ['-C', checkout, 'config', 'user.email', 'agent@example.com'])
-    execFileSync('git', ['-C', checkout, 'remote', 'add', 'origin', 'git@github.com:harlan-zw/example.git'])
+    execFileSync('git', [
+      '-C',
+      checkout,
+      'config',
+      'user.name',
+      'Test Agent',
+    ])
+    execFileSync('git', [
+      '-C',
+      checkout,
+      'config',
+      'user.email',
+      'agent@example.com',
+    ])
+    execFileSync('git', [
+      '-C',
+      checkout,
+      'remote',
+      'add',
+      'origin',
+      'git@github.com:harlan-zw/example.git',
+    ])
     writeFileSync(join(checkout, 'README.md'), 'test\n')
     execFileSync('git', ['-C', checkout, 'add', 'README.md'])
     execFileSync('git', ['-C', checkout, 'commit', '-m', 'test'])
     // Stands in for the service, so Worktrunk hooks read the same caller it does.
-    execFileSync('wt', ['-C', checkout, 'switch', '--create', 'fix/review', '--yes'], {
+    execFileSync('wt', [
+      '-C',
+      checkout,
+      'switch',
+      '--create',
+      'fix/review',
+      '--yes',
+    ], {
       env: { ...process.env, HARLAN_GITHUB_AGENT: '1' },
     })
 
-    expect(await discoverLocalCheckouts([root])).toEqual([{
-      github: 'harlan-zw/example',
-      checkout,
-    }])
+    expect(await discoverLocalCheckouts([root])).toEqual([
+      {
+        github: 'harlan-zw/example',
+        checkout,
+      },
+    ])
   })
 
   it('maps only explicitly allowed installation owners with trusted checkouts', () => {
@@ -127,16 +223,20 @@ describe('repository discovery', () => {
   })
 
   it('does not map a fork', () => {
-    const mappings = buildRepositoryMappings([{
-      github: 'harlan-zw/skills',
-      defaultBranch: 'main',
-      archived: false,
-      fork: true,
-      private: false,
-      topics: [],
-      authentication: 'app' as const,
-      owner: { login: 'harlan-zw', type: 'User' },
-    }], [{ github: 'harlan-zw/skills', checkout: '/home/harlan/pkg/skills' }], [], ['harlan-zw'])
+    const mappings = buildRepositoryMappings([
+      {
+        github: 'harlan-zw/skills',
+        defaultBranch: 'main',
+        archived: false,
+        fork: true,
+        private: false,
+        topics: [],
+        authentication: 'app' as const,
+        owner: { login: 'harlan-zw', type: 'User' },
+      },
+    ], [
+      { github: 'harlan-zw/skills', checkout: '/home/harlan/pkg/skills' },
+    ], [], ['harlan-zw'])
 
     expect(mappings).toEqual([])
   })
@@ -180,16 +280,20 @@ describe('repository discovery', () => {
     // way in. Policy that declared an installation sent every write to a token
     // that does not exist.
     const override = repositoryMapping({ github: 'nuxt/scripts', ownership: 'owned', issueWork: true })
-    const mappings = buildRepositoryMappings([{
-      github: 'nuxt/scripts',
-      defaultBranch: 'main',
-      archived: false,
-      fork: false,
-      private: false,
-      topics: [],
-      authentication: 'user' as const,
-      owner: { login: 'nuxt', type: 'Organization' },
-    }], [{ github: 'nuxt/scripts', checkout: '/home/harlan/pkg/nuxt-scripts' }], [override], ['nuxt'])
+    const mappings = buildRepositoryMappings([
+      {
+        github: 'nuxt/scripts',
+        defaultBranch: 'main',
+        archived: false,
+        fork: false,
+        private: false,
+        topics: [],
+        authentication: 'user' as const,
+        owner: { login: 'nuxt', type: 'Organization' },
+      },
+    ], [
+      { github: 'nuxt/scripts', checkout: '/home/harlan/pkg/nuxt-scripts' },
+    ], [override], ['nuxt'])
 
     expect(mappings[0]).toEqual(expect.objectContaining({
       github: 'nuxt/scripts',
@@ -205,16 +309,20 @@ describe('repository discovery', () => {
       defaultBranch: 'master',
       issueWork: false,
     })
-    const mappings = buildRepositoryMappings([{
-      github: 'harlan-zw/example',
-      defaultBranch: 'main',
-      archived: false,
-      fork: false,
-      private: false,
-      topics: [],
-      authentication: 'app' as const,
-      owner: { login: 'harlan-zw', type: 'User' },
-    }], [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }], [override], ['harlan-zw'])
+    const mappings = buildRepositoryMappings([
+      {
+        github: 'harlan-zw/example',
+        defaultBranch: 'main',
+        archived: false,
+        fork: false,
+        private: false,
+        topics: [],
+        authentication: 'app' as const,
+        owner: { login: 'harlan-zw', type: 'User' },
+      },
+    ], [
+      { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+    ], [override], ['harlan-zw'])
 
     expect(mappings[0]).toEqual(expect.objectContaining({
       checkout: '/home/harlan/pkg/example',
@@ -224,31 +332,39 @@ describe('repository discovery', () => {
   })
 
   it('disables archived repositories', () => {
-    const mappings = buildRepositoryMappings([{
-      github: 'harlan-zw/example',
-      defaultBranch: 'main',
-      archived: true,
-      fork: false,
-      private: false,
-      topics: [],
-      authentication: 'app' as const,
-      owner: { login: 'harlan-zw', type: 'User' },
-    }], [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }], [], ['harlan-zw'])
+    const mappings = buildRepositoryMappings([
+      {
+        github: 'harlan-zw/example',
+        defaultBranch: 'main',
+        archived: true,
+        fork: false,
+        private: false,
+        topics: [],
+        authentication: 'app' as const,
+        owner: { login: 'harlan-zw', type: 'User' },
+      },
+    ], [
+      { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+    ], [], ['harlan-zw'])
 
     expect(mappings[0]?.enabled).toBe(false)
   })
 
   it.each(['ci/self-hosted-runners', 'terminal/session-123'])('lets the controller repair %s without explicit policy', (headRef) => {
-    const mappings = buildRepositoryMappings([{
-      github: 'harlan-zw/example',
-      defaultBranch: 'main',
-      archived: false,
-      fork: false,
-      private: false,
-      topics: [],
-      authentication: 'app' as const,
-      owner: { login: 'harlan-zw', type: 'User' },
-    }], [{ github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' }], [], ['harlan-zw'])
+    const mappings = buildRepositoryMappings([
+      {
+        github: 'harlan-zw/example',
+        defaultBranch: 'main',
+        archived: false,
+        fork: false,
+        private: false,
+        topics: [],
+        authentication: 'app' as const,
+        owner: { login: 'harlan-zw', type: 'User' },
+      },
+    ], [
+      { github: 'harlan-zw/example', checkout: '/home/harlan/pkg/example' },
+    ], [], ['harlan-zw'])
 
     expect(canRepairPullRequestHead(mappings[0]!, pullRequestItem({
       headRef,

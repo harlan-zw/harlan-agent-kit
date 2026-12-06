@@ -102,7 +102,9 @@ function repairPrompt(schema: unknown, response: string, reason: string, context
 
 Previous answer:
 ${response.slice(0, 8_000)}
-${context === null ? '' : `\nTrusted correction context:\n${context}\n`}
+${context === null
+  ? ''
+  : `\nTrusted correction context:\n${context}\n`}
 
 Return one corrected JSON object that matches this schema and keeps every result you already decided:
 ${JSON.stringify(schema)}
@@ -113,11 +115,17 @@ Use no tool. Return no prose, no explanation, and no Markdown code fence.`
 
 function parsedJson(text: string): { _tag: 'Json', value: unknown } | { _tag: 'Text', text: string } {
   try {
-    return { _tag: 'Json', value: JSON.parse(text) }
+    return {
+      _tag: 'Json',
+      value: JSON.parse(text),
+    }
   }
   catch {
     // Not JSON, so the answers compare as trimmed text instead.
-    return { _tag: 'Text', text: text.trim() }
+    return {
+      _tag: 'Text',
+      text: text.trim(),
+    }
   }
 }
 
@@ -155,14 +163,26 @@ export async function runAgentTurn(
   const profile = roleProfile(runtime.profile, input.role)
   const startedAt = options.now().toISOString()
   const events = runtime.provider.runTurn({
-    ...(input.vitalsComparison === undefined ? {} : { vitalsComparison: input.vitalsComparison }),
-    ...(input.routineContext === undefined ? {} : { routineContext: input.routineContext }),
-    ...(input.toolPolicy === undefined ? {} : { toolPolicy: input.toolPolicy }),
-    ...(input.media === undefined ? {} : { media: input.media }),
-    ...(input.instructionPaths === undefined ? {} : { instructionPaths: input.instructionPaths }),
+    ...(input.vitalsComparison === undefined
+      ? {}
+      : { vitalsComparison: input.vitalsComparison }),
+    ...(input.routineContext === undefined
+      ? {}
+      : { routineContext: input.routineContext }),
+    ...(input.toolPolicy === undefined
+      ? {}
+      : { toolPolicy: input.toolPolicy }),
+    ...(input.media === undefined
+      ? {}
+      : { media: input.media }),
+    ...(input.instructionPaths === undefined
+      ? {}
+      : { instructionPaths: input.instructionPaths }),
     taskId: input.taskId,
     model: profile.model,
-    ...(profile.reasoningEffort === undefined ? {} : { reasoningEffort: profile.reasoningEffort }),
+    ...(profile.reasoningEffort === undefined
+      ? {}
+      : { reasoningEffort: profile.reasoningEffort }),
     outputSchema: input.schema,
     prompt: `${input.prompt}\n\nController production authority:\n${PRODUCTION_ACCESS_LINES}`,
     sessionId,
@@ -185,7 +205,10 @@ export async function runAgentTurn(
     ? { _tag: 'Unavailable' }
     : turnTokenUsage(lastUsage.usage, lastUsage.scope, sessionId === null
         ? { _tag: 'Fresh' }
-        : { _tag: 'Resumed', total: options.store.agentSessionTotal(sessionId) })
+        : {
+            _tag: 'Resumed',
+            total: options.store.agentSessionTotal(sessionId),
+          })
   let spent: AgentTokenUsage = { _tag: 'Unavailable' }
   try {
     for await (const event of events) {
@@ -223,7 +246,9 @@ export async function runAgentTurn(
         // A new phase restates the line. Otherwise the same phase restates it on
         // a slow beat, so the Dashboard can see the agent is alive without a
         // report for every file it touches.
-        const advanced = next === undefined ? undefined : advancedPhase(current, next)
+        const advanced = next === undefined
+          ? undefined
+          : advancedPhase(current, next)
         const stale = new Date(at).getTime() - new Date(reportedAt).getTime() >= PROGRESS_HEARTBEAT_MILLISECONDS
         if (advanced !== undefined || stale) {
           const phase = advanced ?? current
@@ -257,7 +282,9 @@ export async function runAgentTurn(
       completedAt: options.now().toISOString(),
       outcome: answered ? 'Answered' : 'Failed',
       usage: spent,
-      sessionTotal: lastUsage?.scope === 'Session' ? lastUsage.usage : null,
+      sessionTotal: lastUsage?.scope === 'Session'
+        ? lastUsage.usage
+        : null,
     })
   }
 
@@ -265,7 +292,20 @@ export async function runAgentTurn(
     return err(failure)
   if (response === undefined || currentSessionId === null)
     return err('The agent finished without a result.')
-  return ok({ response, sessionId: currentSessionId, usage: spent, ...(acceptHandoff === undefined ? {} : { acceptHandoff }), ...(input.vitalsComparison === undefined ? {} : { vitalsComparisonRequestId: input.vitalsComparison.id }), ...(vitalsComparison === undefined ? {} : { vitalsComparison, vitalsEvidenceDirectory: vitalsEvidenceDirectory ?? null }) })
+  return ok({
+    response,
+    sessionId: currentSessionId,
+    usage: spent,
+    ...(acceptHandoff === undefined
+      ? {}
+      : { acceptHandoff }),
+    ...(input.vitalsComparison === undefined
+      ? {}
+      : { vitalsComparisonRequestId: input.vitalsComparison.id }),
+    ...(vitalsComparison === undefined
+      ? {}
+      : { vitalsComparison, vitalsEvidenceDirectory: vitalsEvidenceDirectory ?? null }),
+  })
 }
 
 export interface ParsedAgentTurnOptions<Value> extends AgentTurnOptions {
@@ -304,14 +344,25 @@ export async function runRepairedAgentTurn<Value>(
   // The repair turn quotes the first answer, so both turns use one runtime even
   // when the Agent selection changes between them.
   const runtime = options.runtime(input.repository)
-  const frozen = { ...options, runtime: () => runtime }
+  const frozen = {
+    ...options,
+    runtime: () => runtime,
+  }
   const turn = await runAgentTurn(frozen, input, signal)
   if (turn._tag === 'Err')
     return turn
   const parsed = await parseTurnResponse(options, turn.value.response)
   if (parsed._tag === 'Ok') {
     turn.value.acceptHandoff?.()
-    return ok({ _tag: 'Parsed', value: parsed.value, sessionId: turn.value.sessionId, usage: turn.value.usage, ...(turn.value.vitalsComparison === undefined ? {} : { vitalsComparison: turn.value.vitalsComparison, vitalsEvidenceDirectory: turn.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: turn.value.vitalsComparisonRequestId }) })
+    return ok({
+      _tag: 'Parsed',
+      value: parsed.value,
+      sessionId: turn.value.sessionId,
+      usage: turn.value.usage,
+      ...(turn.value.vitalsComparison === undefined
+        ? {}
+        : { vitalsComparison: turn.value.vitalsComparison, vitalsEvidenceDirectory: turn.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: turn.value.vitalsComparisonRequestId }),
+    })
   }
 
   // The work is done, so this turn reports no progress of its own.
@@ -325,24 +376,56 @@ export async function runRepairedAgentTurn<Value>(
   }
   const repaired = await runAgentTurn(correctionOptions, {
     ...withoutProgress,
-    ...(input.vitalsComparison === undefined ? {} : { vitalsComparison: { ...input.vitalsComparison, id: randomUUID(), issuedAt: options.now().toISOString() } }),
+    ...(input.vitalsComparison === undefined
+      ? {}
+      : {
+          vitalsComparison: {
+            ...input.vitalsComparison,
+            id: randomUUID(),
+            issuedAt: options.now().toISOString(),
+          },
+        }),
     freshSession: false,
     prompt: repairPrompt(input.schema, turn.value.response, parsed.error, options.repairContext?.(parsed.error) ?? null),
   }, signal)
-  if (repaired._tag === 'Err')
-    return ok({ _tag: 'Unparsed', reason: parsed.error, response: turn.value.response, sessionId: turn.value.sessionId, usage: turn.value.usage })
+  if (repaired._tag === 'Err') {
+    return ok({
+      _tag: 'Unparsed',
+      reason: parsed.error,
+      response: turn.value.response,
+      sessionId: turn.value.sessionId,
+      usage: turn.value.usage,
+    })
+  }
   const reparsed = await parseTurnResponse(options, repaired.value.response)
   const usage = addAgentTokenUsage(turn.value.usage, repaired.value.usage)
   if (reparsed._tag === 'Ok') {
     repaired.value.acceptHandoff?.()
-    return ok({ _tag: 'Parsed', value: reparsed.value, sessionId: repaired.value.sessionId, usage, ...(repaired.value.vitalsComparison === undefined ? {} : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }) })
+    return ok({
+      _tag: 'Parsed',
+      value: reparsed.value,
+      sessionId: repaired.value.sessionId,
+      usage,
+      ...(repaired.value.vitalsComparison === undefined
+        ? {}
+        : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }),
+    })
   }
   // The correction named the broken rule and the agent gave the same answer.
   // Another turn would too, so the reason stops recovery instead of retrying.
   const reason = reparsed.error === parsed.error && sameAnswer(turn.value.response, repaired.value.response)
     ? repeatedAgentResultReason(reparsed.error)
     : reparsed.error
-  return ok({ _tag: 'Unparsed', reason, response: repaired.value.response, sessionId: repaired.value.sessionId, usage, ...(repaired.value.vitalsComparison === undefined ? {} : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }) })
+  return ok({
+    _tag: 'Unparsed',
+    reason,
+    response: repaired.value.response,
+    sessionId: repaired.value.sessionId,
+    usage,
+    ...(repaired.value.vitalsComparison === undefined
+      ? {}
+      : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }),
+  })
 }
 
 /**

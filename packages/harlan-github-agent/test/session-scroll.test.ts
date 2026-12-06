@@ -4,14 +4,33 @@ import { sessionCanFollow, sessionFollowOnScroll } from '../dashboard/app/utils/
 
 describe('kiroCrew follow policy adaptation', () => {
   it('does not let resize steal the viewport before the reader scroll event runs', () => {
-    expect(sessionCanFollow({ geometry: { scrollTop: 200, scrollHeight: 1300, clientHeight: 400 }, lastWriteTop: 600, following: true })).toBe(false)
+    expect(sessionCanFollow({
+      geometry: { scrollTop: 200, scrollHeight: 1300, clientHeight: 400 },
+      lastWriteTop: 600,
+      following: true,
+    })).toBe(false)
   })
   it('keeps follow for a programmatic scroll and releases it for an upward reader scroll', () => {
-    expect(sessionFollowOnScroll({ geometry: { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 }, lastWriteTop: 600, previousTop: 0, following: true })).toBe(true)
-    expect(sessionFollowOnScroll({ geometry: { scrollTop: 598, scrollHeight: 1000, clientHeight: 400 }, lastWriteTop: -1, previousTop: 600, following: true })).toBe(false)
+    expect(sessionFollowOnScroll({
+      geometry: { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 },
+      lastWriteTop: 600,
+      previousTop: 0,
+      following: true,
+    })).toBe(true)
+    expect(sessionFollowOnScroll({
+      geometry: { scrollTop: 598, scrollHeight: 1000, clientHeight: 400 },
+      lastWriteTop: -1,
+      previousTop: 600,
+      following: true,
+    })).toBe(false)
   })
   it('resumes following when the reader explicitly reaches the latest message', () => {
-    expect(sessionFollowOnScroll({ geometry: { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 }, lastWriteTop: -1, previousTop: 400, following: false })).toBe(true)
+    expect(sessionFollowOnScroll({
+      geometry: { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 },
+      lastWriteTop: -1,
+      previousTop: 400,
+      following: false,
+    })).toBe(true)
   })
   it('keeps explicit disclosure choices until the session changes', () => {
     const store = createSessionDisclosures()

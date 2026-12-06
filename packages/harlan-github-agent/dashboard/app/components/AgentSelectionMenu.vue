@@ -17,7 +17,9 @@ const { snapshot, loading, controlsUnavailable, controlPending, selectAgent } = 
 
 const profile = computed(() => agentProfileState(snapshot.value, loading.value))
 
-const pinned = computed(() => snapshot.value.agentSelection._tag === 'Pinned' ? snapshot.value.agentSelection : undefined)
+const pinned = computed(() => snapshot.value.agentSelection._tag === 'Pinned'
+  ? snapshot.value.agentSelection
+  : undefined)
 
 /** While the selection follows the configuration, the configured provider decides. */
 const provider = computed(() => pinned.value?.provider ?? snapshot.value.agentProfile.provider)
@@ -32,11 +34,18 @@ const triggerLabel = computed(() => {
   const name = providerLabels[profile.value.profile.provider]
   if (snapshot.value.agentSelection._tag === 'Automatic')
     return `Automatic · ${name}`
-  return pinned.value?.model ? `${name} · ${pinned.value.model}` : name
+  return pinned.value?.model
+    ? `${name} · ${pinned.value.model}`
+    : name
 })
 
 function pin(model: AgentModel | null, reasoningEffort: CodexReasoningEffort | null): AgentSelection {
-  return { _tag: 'Pinned', provider: provider.value, model, reasoningEffort }
+  return {
+    _tag: 'Pinned',
+    provider: provider.value,
+    model,
+    reasoningEffort,
+  }
 }
 
 const items = computed<DropdownMenuItem[][]>(() => {
@@ -56,13 +65,21 @@ const items = computed<DropdownMenuItem[][]>(() => {
         description: orderLabel.value,
         type: 'checkbox',
         checked: selection._tag === 'Automatic',
-        onUpdateChecked: () => selectAgent({ _tag: 'Automatic', order: [...snapshot.value.agentProviderOrder] }),
+        onUpdateChecked: () => selectAgent({
+          _tag: 'Automatic',
+          order: [...snapshot.value.agentProviderOrder],
+        }),
       },
       ...AGENT_PROVIDER_NAMES.map(candidate => ({
         label: providerLabels[candidate],
         type: 'checkbox' as const,
         checked: pinned.value?.provider === candidate,
-        onUpdateChecked: () => selectAgent({ _tag: 'Pinned', provider: candidate, model: null, reasoningEffort: null }),
+        onUpdateChecked: () => selectAgent({
+          _tag: 'Pinned',
+          provider: candidate,
+          model: null,
+          reasoningEffort: null,
+        }),
       })),
     ],
     [
@@ -104,7 +121,9 @@ const roles = computed(() => AGENT_ROLES.map((role) => {
   return {
     role,
     label: workChip(role).label,
-    model: roleProfile.reasoningEffort ? `${roleProfile.model} · ${roleProfile.reasoningEffort}` : roleProfile.model,
+    model: roleProfile.reasoningEffort
+      ? `${roleProfile.model} · ${roleProfile.reasoningEffort}`
+      : roleProfile.model,
   }
 }))
 </script>

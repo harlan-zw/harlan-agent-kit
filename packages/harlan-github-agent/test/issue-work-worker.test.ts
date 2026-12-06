@@ -22,11 +22,26 @@ describe('issue work worker', () => {
     const bases: PullRequestBase[] = []
     const capture: ProviderCapture = { requests: [] }
     const ownership = githubOwnershipEvidence({
-      issues: { _tag: 'Available', entries: [{ number: 1948, title: 'Related first paint' }], truncated: false },
+      issues: {
+        _tag: 'Available',
+        entries: [
+          { number: 1948, title: 'Related first paint' },
+        ],
+        truncated: false,
+      },
       pullRequests: { _tag: 'Unavailable', reason: 'Private pull request list unavailable.' },
       ownership: {
         _tag: 'Available',
-        issues: { _tag: 'Available', entries: [{ number: 1948, body: { _tag: 'Complete', text: 'Same routes, a related metric. Verify cause before claiming a duplicate.' } }], truncated: false },
+        issues: {
+          _tag: 'Available',
+          entries: [
+            {
+              number: 1948,
+              body: { _tag: 'Complete', text: 'Same routes, a related metric. Verify cause before claiming a duplicate.' },
+            },
+          ],
+          truncated: false,
+        },
         pullRequests: { _tag: 'Unavailable', reason: 'Private pull request list unavailable.' },
       },
     })
@@ -42,7 +57,13 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.\nCloses #13.',
       }), capture)),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Body', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Body',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -59,7 +80,12 @@ describe('issue work worker', () => {
       worktrees: {
         prepare: (_task, base) => {
           bases.push(base)
-          return Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'stack-head', baseSha: 'stack-head', defaultBranchSha: 'main-sha' }))
+          return Promise.resolve(ok({
+            path: '/tmp/issue-work',
+            headSha: 'stack-head',
+            baseSha: 'stack-head',
+            defaultBranchSha: 'main-sha',
+          }))
         },
         verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 0, changedPaths: [] })),
         restack: () => Promise.reject(new Error('A planned base never restacks.')),
@@ -81,13 +107,25 @@ describe('issue work worker', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
     }, new AbortController().signal, {
-      combinedIssues: [{ number: 13, title: 'Same helper', body: 'Also broken.' }],
-      base: { _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' },
+      combinedIssues: [
+        { number: 13, title: 'Same helper', body: 'Also broken.' },
+      ],
+      base: {
+        _tag: 'Stacked',
+        ref: 'fix/issue-9',
+        pullRequestNumber: 9,
+        headSha: 'stack-head',
+      },
     })
 
     expect(result).toEqual(ok({
@@ -121,7 +159,13 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.',
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Body', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Body',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -138,11 +182,26 @@ describe('issue work worker', () => {
       worktrees: {
         prepare: (_task, base) => {
           bases.push(base)
-          return Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'stack-head', baseSha: 'stack-head', defaultBranchSha: 'main-sha' }))
+          return Promise.resolve(ok({
+            path: '/tmp/issue-work',
+            headSha: 'stack-head',
+            baseSha: 'stack-head',
+            defaultBranchSha: 'main-sha',
+          }))
         },
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/helper.ts'] })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/helper.ts'],
+        })),
         restack: () => Promise.reject(new Error('A planned base never restacks.')),
-        commit: () => Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'stack-head', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 })),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'commit-sha',
+          baseSha: 'stack-head',
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
       },
     })
 
@@ -160,16 +219,35 @@ describe('issue work worker', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
     }, new AbortController().signal, {
-      combinedIssues: [{ number: 13, title: 'Same helper', body: 'Also broken.' }],
-      base: { _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' },
+      combinedIssues: [
+        { number: 13, title: 'Same helper', body: 'Also broken.' },
+      ],
+      base: {
+        _tag: 'Stacked',
+        ref: 'fix/issue-9',
+        pullRequestNumber: 9,
+        headSha: 'stack-head',
+      },
     })
 
-    expect(bases).toEqual([{ _tag: 'Stacked', ref: 'fix/issue-9', pullRequestNumber: 9, headSha: 'stack-head' }])
+    expect(bases).toEqual([
+      {
+        _tag: 'Stacked',
+        ref: 'fix/issue-9',
+        pullRequestNumber: 9,
+        headSha: 'stack-head',
+      },
+    ])
     if (result._tag !== 'Ok' || result.value._tag !== 'Publish' || result.value.publication._tag !== 'OpenPullRequest' || result.value.publication.taskKind !== 'issue_work')
       throw new Error('Expected a pull request publication.')
     expect(result.value.publication.combinedIssueNumbers).toEqual([13])
@@ -193,14 +271,25 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nChanged it.\n\n### Linked Issues\n\nCloses #12.',
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Skill proposal', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Skill proposal',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.resolve(ok([])),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getRoutineIssueSource: () => ({ routineName: 'agent-feedback', target: 'harlan-agent-kit/skills/adversarial-review/SKILL.md', fingerprint: 'review-policy', claim: 'Repair the Review instructions.' }),
+        getRoutineIssueSource: () => ({
+          routineName: 'agent-feedback',
+          target: 'harlan-agent-kit/skills/adversarial-review/SKILL.md',
+          fingerprint: 'review-policy',
+          claim: 'Repair the Review instructions.',
+        }),
         getWorkerSession: () => 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
@@ -209,12 +298,27 @@ describe('issue work worker', () => {
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/controller.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/controller.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack.')),
         commit: () => {
           committed = true
-          return Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'base-sha', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 }))
+          return Promise.resolve(ok({
+            commitSha: 'commit-sha',
+            baseSha: 'base-sha',
+            artifactRef: 'artifact-ref',
+            digest: 'patch-digest',
+            changedFiles: 1,
+          }))
         },
       },
     })
@@ -225,7 +329,12 @@ describe('issue work worker', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -266,7 +375,9 @@ Closes #12.`,
             comments: [],
             state: 'open',
             title: issue.title,
-            updatedAt: snapshotReads === 1 ? '2026-08-13T01:00:00.000Z' : '2026-08-13T01:05:00.000Z',
+            updatedAt: snapshotReads === 1
+              ? '2026-08-13T01:00:00.000Z'
+              : '2026-08-13T01:05:00.000Z',
           }))
         },
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
@@ -275,7 +386,9 @@ Closes #12.`,
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -283,12 +396,27 @@ Closes #12.`,
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 2, changedPaths: ['src/parser.ts', 'test/parser.test.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 2,
+          changedPaths: ['src/parser.ts', 'test/parser.test.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: (_task, _worktree, _patch, message) => {
           expect(message).toBe('fix(parser): preserve valid input')
-          return Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'base-sha', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 2 }))
+          return Promise.resolve(ok({
+            commitSha: 'commit-sha',
+            baseSha: 'base-sha',
+            artifactRef: 'artifact-ref',
+            digest: 'patch-digest',
+            changedFiles: 2,
+          }))
         },
       },
     })
@@ -299,18 +427,27 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
     }, new AbortController().signal)
 
-    expect(capture.requests).toEqual([expect.objectContaining({
-      model: 'gpt-6.1-sol',
-      reasoningEffort: 'medium',
-      sessionId: fence === 1 ? 'triage-session' : null,
-      workspace: '/tmp/issue-work',
-    })])
+    expect(capture.requests).toEqual([
+      expect.objectContaining({
+        model: 'gpt-6.1-sol',
+        reasoningEffort: 'medium',
+        sessionId: fence === 1
+          ? 'triage-session'
+          : null,
+        workspace: '/tmp/issue-work',
+      }),
+    ])
     expect(snapshotReads).toBe(2)
     expect(result).toEqual(ok({
       _tag: 'Publish',
@@ -338,8 +475,20 @@ Closes #12.`,
     const repository = repositoryMapping()
     const issue = issueItem()
     const snapshots = [
-      { body: 'Reproduction', comments: [], state: 'open' as const, title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' },
-      { body: 'Reproduction', comments: ['Use a different fix.'], state: 'open' as const, title: issue.title, updatedAt: '2026-08-13T01:05:00.000Z' },
+      {
+        body: 'Reproduction',
+        comments: [],
+        state: 'open' as const,
+        title: issue.title,
+        updatedAt: '2026-08-13T01:00:00.000Z',
+      },
+      {
+        body: 'Reproduction',
+        comments: ['Use a different fix.'],
+        state: 'open' as const,
+        title: issue.title,
+        updatedAt: '2026-08-13T01:05:00.000Z',
+      },
     ]
     let snapshotReads = 0
     let committed = false
@@ -369,12 +518,27 @@ Closes #12.`,
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 2, changedPaths: ['src/parser.ts', 'test/parser.test.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 2,
+          changedPaths: ['src/parser.ts', 'test/parser.test.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: () => {
           committed = true
-          return Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'base-sha', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 2 }))
+          return Promise.resolve(ok({
+            commitSha: 'commit-sha',
+            baseSha: 'base-sha',
+            artifactRef: 'artifact-ref',
+            digest: 'patch-digest',
+            changedFiles: 2,
+          }))
         },
       },
     })
@@ -385,7 +549,12 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -411,14 +580,22 @@ Closes #12.`,
         { _tag: 'TurnCompleted' },
       ])),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Reproduction', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Reproduction',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.resolve(ok([])),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -426,12 +603,27 @@ Closes #12.`,
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
         commit: (_task, _worktree, _patch, message) => {
           commitMessage = message
-          return Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'base-sha', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 }))
+          return Promise.resolve(ok({
+            commitSha: 'commit-sha',
+            baseSha: 'base-sha',
+            artifactRef: 'artifact-ref',
+            digest: 'patch-digest',
+            changedFiles: 1,
+          }))
         },
       },
     })
@@ -442,20 +634,27 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
     }, new AbortController().signal)
 
     expect(commitMessage).toBe('')
-    expect(recorded).toEqual([{
-      taskId: 'issue-work-task',
-      item: expect.objectContaining({
-        _tag: 'Reasoning',
-        text: expect.stringMatching(/malformed issue work JSON[\s\S]*ghp_\*\*\*/),
-      }),
-    }])
+    expect(recorded).toEqual([
+      {
+        taskId: 'issue-work-task',
+        item: expect.objectContaining({
+          _tag: 'Reasoning',
+          text: expect.stringMatching(/malformed issue work JSON[\s\S]*ghp_\*\*\*/),
+        }),
+      },
+    ])
     expect(JSON.stringify(recorded)).not.toContain('ghp_Abcdefghijklmnopqrstuvwx')
     expect(result).toEqual(ok({
       _tag: 'ActionRequired',
@@ -477,14 +676,22 @@ Closes #12.`,
         { _tag: 'TurnCompleted' },
       ])),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Reproduction', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Reproduction',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.resolve(ok([])),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -492,7 +699,12 @@ Closes #12.`,
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
         verify: () => Promise.reject(new Error('A blocked verdict must not be verified.')),
         restack: () => Promise.reject(new Error('A blocked verdict must not restack.')),
         commit: () => {
@@ -508,7 +720,12 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -551,14 +768,28 @@ Fixed the parser.
 Closes #12.`,
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Reproduction', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Reproduction',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
-        listPullRequestFiles: (_repository, number) => Promise.resolve(ok((input.pullRequestFiles?.[number] ?? []).map(path => ({ additions: 1, deletions: 0, path, previousFilename: null, status: 'modified' as const })))),
+        listPullRequestFiles: (_repository, number) => Promise.resolve(ok((input.pullRequestFiles?.[number] ?? []).map(path => ({
+          additions: 1,
+          deletions: 0,
+          path,
+          previousFilename: null,
+          status: 'modified' as const,
+        })))),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => input.candidates,
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -568,9 +799,20 @@ Closes #12.`,
       worktrees: {
         prepare: (_task, base) => {
           bases.push(base)
-          return Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: base._tag === 'Stacked' ? base.headSha : 'base-sha', defaultBranchSha: 'base-sha' }))
+          return Promise.resolve(ok({
+            path: '/tmp/issue-work',
+            headSha: 'base-sha',
+            baseSha: base._tag === 'Stacked'
+              ? base.headSha
+              : 'base-sha',
+            defaultBranchSha: 'base-sha',
+          }))
         },
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        })),
         restack: input.restack ?? (() => Promise.reject(new Error('Issue work must not restack.'))),
         commit: (_task, worktree, patch) => Promise.resolve(ok({
           commitSha: 'commit-sha',
@@ -587,7 +829,12 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -604,11 +851,20 @@ Closes #12.`,
   }
 
   it('stacks on an open Baseline repair, because the default branch is broken', async () => {
-    const { bases, run } = stackingWorker({ candidates: [openRepair] })
+    const { bases, run } = stackingWorker({
+      candidates: [openRepair],
+    })
 
     const result = await run()
 
-    expect(bases).toEqual([{ _tag: 'Stacked', ref: 'fix/baseline-ci-70a5f7bd49f2', pullRequestNumber: 102, headSha: 'repair-head' }])
+    expect(bases).toEqual([
+      {
+        _tag: 'Stacked',
+        ref: 'fix/baseline-ci-70a5f7bd49f2',
+        pullRequestNumber: 102,
+        headSha: 'repair-head',
+      },
+    ])
     expect(result).toEqual(ok({
       _tag: 'Publish',
       usage: { _tag: 'Unavailable' },
@@ -630,17 +886,25 @@ Closes #12.`,
     }
     const { bases, run } = stackingWorker({
       candidates: [overlapping],
-      pullRequestFiles: { 55: ['src/parser.ts'] },
+      pullRequestFiles: {
+        55: ['src/parser.ts'],
+      },
       restack: (_task, worktree, target) => Promise.resolve(ok({
         _tag: 'Restacked',
         workspace: { ...worktree, baseSha: target.headSha, headSha: target.headSha },
-        patch: { digest: 'restacked-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] },
+        patch: {
+          digest: 'restacked-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        },
       })),
     })
 
     const result = await run()
 
-    expect(bases).toEqual([{ _tag: 'DefaultBranch', ref: 'main' }])
+    expect(bases).toEqual([
+      { _tag: 'DefaultBranch', ref: 'main' },
+    ])
     expect(result).toEqual(ok({
       _tag: 'Publish',
       usage: { _tag: 'Unavailable' },
@@ -662,7 +926,9 @@ Closes #12.`,
     }
     const { run } = stackingWorker({
       candidates: [overlapping],
-      pullRequestFiles: { 55: ['src/parser.ts'] },
+      pullRequestFiles: {
+        55: ['src/parser.ts'],
+      },
       restack: () => Promise.resolve(ok({ _tag: 'Unstacked', reason: 'The stack base conflicts with this change.' })),
     })
 
@@ -710,7 +976,12 @@ Closes #12.`,
       worktrees: {
         prepare: () => {
           workspaceCreated = true
-          return Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' }))
+          return Promise.resolve(ok({
+            path: '/tmp/issue-work',
+            headSha: 'base-sha',
+            baseSha: 'base-sha',
+            defaultBranchSha: 'base-sha',
+          }))
         },
         restack: () => Promise.reject(new Error('Issue work must not restack.')),
         verify: () => Promise.reject(new Error('Issue work must not be verified.')),
@@ -724,7 +995,12 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -738,7 +1014,13 @@ Closes #12.`,
     const issue = issueItem()
     // The issue itself never changed. Only the default branch tip advanced
     // between the triage turn and this Batch unit claiming its Task.
-    const snapshot = { body: 'Body', comments: [], state: 'open' as const, title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' }
+    const snapshot = {
+      body: 'Body',
+      comments: [],
+      state: 'open' as const,
+      title: issue.title,
+      updatedAt: '2026-08-13T01:00:00.000Z',
+    }
     const triageDigest = issueSnapshotDigest(snapshot)
     const asked: Array<string | undefined> = []
     const worker = createIssueWorkWorker({
@@ -761,7 +1043,9 @@ Closes #12.`,
         getIssueTriageEvidence: () => null,
         getWorkerSession: (_repository, _itemNumber, _role, scopeDigest) => {
           asked.push(scopeDigest)
-          return scopeDigest === triageDigest ? 'triage-session' : null
+          return scopeDigest === triageDigest
+            ? 'triage-session'
+            : null
         },
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
@@ -771,10 +1055,25 @@ Closes #12.`,
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
         // Triage ran on `main-sha-1`. This worktree stands on `main-sha-2`.
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'main-sha-2', baseSha: 'main-sha-2', defaultBranchSha: 'main-sha-2' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/helper.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'main-sha-2',
+          baseSha: 'main-sha-2',
+          defaultBranchSha: 'main-sha-2',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/helper.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack.')),
-        commit: () => Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'main-sha-2', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 })),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'commit-sha',
+          baseSha: 'main-sha-2',
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
       },
     })
 
@@ -784,7 +1083,12 @@ Closes #12.`,
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -816,19 +1120,36 @@ describe('issue work pull request metadata', () => {
       },
     }
     const worker = createIssueWorkWorker({
-      activityLog: { record: (_taskId, item) => recorded.push(item) },
+      activityLog: {
+        record: (_taskId, item) => recorded.push(item),
+      },
       githubEvidence: githubOwnershipSource(),
       runtime: agentRuntime(CODEX_AGENT_PROFILE, provider),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: input.body ?? 'Reproduction', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: input.body ?? 'Reproduction',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok(input.template)),
         listPullRequestFiles: () => Promise.resolve(ok([])),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
-        getRoutineIssueSource: () => input.routineName === undefined ? null : { routineName: input.routineName, target: 'app/pages/index.vue', fingerprint: 'vitals-lab#/#mobile#lcp', claim: 'Lab verification: run Unlighthouse on / with --mobile before and after the fix.' },
+        getRoutineIssueSource: () => input.routineName === undefined
+          ? null
+          : {
+              routineName: input.routineName,
+              target: 'app/pages/index.vue',
+              fingerprint: 'vitals-lab#/#mobile#lcp',
+              claim: 'Lab verification: run Unlighthouse on / with --mobile before and after the fix.',
+            },
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -836,10 +1157,25 @@ describe('issue work pull request metadata', () => {
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: '/tmp/issue-work', headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
-        commit: () => Promise.resolve(ok({ commitSha: 'commit-sha', baseSha: 'base-sha', artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 })),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'commit-sha',
+          baseSha: 'base-sha',
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
       },
     })
     return worker.run({
@@ -848,7 +1184,12 @@ describe('issue work pull request metadata', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -875,10 +1216,51 @@ describe('issue work pull request metadata', () => {
       reason: 'The target improved beyond the Threshold and sample variation.',
       comparisons: (request.vitalsComparison?.targets ?? []).map(target => ({
         target,
-        before: { median: { lcp: 5000, fcp: 2500, tbt: 100, cls: 0 }, range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 }, transferBytes: { median: 900000, range: 20 }, reports: [], document: { sha256: 'a'.repeat(64), bytes: 500000 }, dataResources: [] },
-        after: { median: { lcp: 3000, fcp: 1800, tbt: 90, cls: 0 }, range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 }, transferBytes: { median: 800000, range: 20 }, reports: [], document: { sha256: 'b'.repeat(64), bytes: 400000 }, dataResources: [] },
-        runner: { lighthouseVersion: '13.4.0', hostUserAgent: 'Chrome/154.0', networkUserAgent: 'Chrome/154.0', settingsSha256: 'c'.repeat(64), url: 'http://localhost:4173/' },
-        improvement: { absolute: 2000, percent: 40, requiredAbsolute: 500, requiredPercent: 20 },
+        before: {
+          median: {
+            lcp: 5000,
+            fcp: 2500,
+            tbt: 100,
+            cls: 0,
+          },
+          range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 },
+          transferBytes: { median: 900000, range: 20 },
+          reports: [],
+          document: {
+            sha256: 'a'.repeat(64),
+            bytes: 500000,
+          },
+          dataResources: [],
+        },
+        after: {
+          median: {
+            lcp: 3000,
+            fcp: 1800,
+            tbt: 90,
+            cls: 0,
+          },
+          range: { lcp: 100, fcp: 100, tbt: 10, cls: 0 },
+          transferBytes: { median: 800000, range: 20 },
+          reports: [],
+          document: {
+            sha256: 'b'.repeat(64),
+            bytes: 400000,
+          },
+          dataResources: [],
+        },
+        runner: {
+          lighthouseVersion: '13.4.0',
+          hostUserAgent: 'Chrome/154.0',
+          networkUserAgent: 'Chrome/154.0',
+          settingsSha256: 'c'.repeat(64),
+          url: 'http://localhost:4173/',
+        },
+        improvement: {
+          absolute: 2000,
+          percent: 40,
+          requiredAbsolute: 500,
+          requiredPercent: 20,
+        },
       })),
     },
   })
@@ -886,8 +1268,14 @@ describe('issue work pull request metadata', () => {
   it.each([false, true])('refuses a vitals repair without raw comparison evidence, including metadata fallback %s', async (fallback) => {
     const text = answer(fallback
       ? { pullRequestBody: 'Closes #12.' }
-      : { checks: ['LCP improved by 30 percent. Three samples passed.'] })
-    const { result } = await runIssueWork({ texts: [text, text], template, routineName: 'vitals-review' })
+      : {
+          checks: ['LCP improved by 30 percent. Three samples passed.'],
+        })
+    const { result } = await runIssueWork({
+      texts: [text, text],
+      template,
+      routineName: 'vitals-review',
+    })
 
     expect(result).toEqual(ok(expect.objectContaining({
       _tag: 'ActionRequired',
@@ -896,69 +1284,192 @@ describe('issue work pull request metadata', () => {
   })
 
   it('publishes a vitals repair only after its provider verifies the fresh comparison', async () => {
-    const { result } = await runIssueWork({ texts: [answer({})], template, routineName: 'vitals-review', events: request => [acceptedEvidence(request)] })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Publish', publication: expect.objectContaining({ pullRequestBody: expect.stringContaining('5000.00 ms before; 3000.00 ms after') }) })))
+    const { result } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      routineName: 'vitals-review',
+      events: request => [
+        acceptedEvidence(request),
+      ],
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'Publish',
+      publication: expect.objectContaining({
+        pullRequestBody: expect.stringContaining('5000.00 ms before; 3000.00 ms after'),
+      }),
+    })))
     if (result._tag !== 'Ok' || result.value._tag !== 'Publish' || result.value.publication._tag !== 'OpenPullRequest')
       throw new Error('Expected the accepted repair publication.')
     const evidence = JSON.parse(/<!-- harlan-agent-kit:vitals-evidence (.*?) -->/.exec(result.value.publication.pullRequestBody)?.[1] ?? 'null')
-    expect(evidence).toMatchObject({ baseSha: 'base-sha', headSha: 'commit-sha', comparisons: [{ target: { path: '/', metric: 'lcp' } }] })
+    expect(evidence).toMatchObject({
+      baseSha: 'base-sha',
+      headSha: 'commit-sha',
+      comparisons: [
+        {
+          target: { path: '/', metric: 'lcp' },
+        },
+      ],
+    })
     expect(result.value.publication.pullRequestBody).not.toContain('/controller/scratch/')
   })
 
   it('does not accept a previous turn comparison', async () => {
-    const { result } = await runIssueWork({ texts: [answer({})], template, routineName: 'vitals-review', events: (request) => {
-      const event = acceptedEvidence(request)
-      return [{ ...event, result: { ...event.result, requestId: 'older-request-id' } }]
-    } })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('another turn') })))
+    const { result } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      routineName: 'vitals-review',
+      events: (request) => {
+        const event = acceptedEvidence(request)
+        return [
+          {
+            ...event,
+            result: { ...event.result, requestId: 'older-request-id' },
+          },
+        ]
+      },
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining('another turn'),
+    })))
   })
 
   it('does not accept a different target metric', async () => {
-    const { result } = await runIssueWork({ texts: [answer({})], template, routineName: 'vitals-review', events: (request) => {
-      const event = acceptedEvidence(request)
-      if (event.result._tag !== 'Accepted')
-        throw new Error('Expected the accepted fixture.')
-      return [{ ...event, result: { ...event.result, comparisons: event.result.comparisons.map(value => ({ ...value, target: { ...value.target, metric: 'fcp' } })) } }]
-    } })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('targets do not match') })))
+    const { result } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      routineName: 'vitals-review',
+      events: (request) => {
+        const event = acceptedEvidence(request)
+        if (event.result._tag !== 'Accepted')
+          throw new Error('Expected the accepted fixture.')
+        return [
+          {
+            ...event,
+            result: {
+              ...event.result,
+              comparisons: event.result.comparisons.map(value => ({
+                ...value,
+                target: { ...value.target, metric: 'fcp' },
+              })),
+            },
+          },
+        ]
+      },
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining('targets do not match'),
+    })))
   })
 
   it.each(['RejectedCandidate', 'FixtureReviewRequired', 'Unavailable'] as const)('preserves the %s refusal instead of publishing', async (_tag) => {
-    const { result } = await runIssueWork({ texts: [answer({})], template, routineName: 'vitals-review', events: request => [{
-      _tag: 'VitalsComparison',
-      retainedDirectory: '/controller/scratch/vitals-review/task/fresh-id',
-      result: _tag === 'Unavailable'
-        ? { _tag, requestId: request.vitalsComparison?.id ?? '', reason: 'Evidence could not be read.' }
-        : { _tag, requestId: request.vitalsComparison?.id ?? '', reason: _tag === 'RejectedCandidate' ? 'The target did not improve.' : 'Data resource bytes require review.', comparisons: [] },
-    }] })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining(_tag === 'Unavailable' ? 'could not be read' : _tag === 'RejectedCandidate' ? 'did not improve' : 'require review') })))
+    const { result } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      routineName: 'vitals-review',
+      events: request => [
+        {
+          _tag: 'VitalsComparison',
+          retainedDirectory: '/controller/scratch/vitals-review/task/fresh-id',
+          result: _tag === 'Unavailable'
+            ? { _tag, requestId: request.vitalsComparison?.id ?? '', reason: 'Evidence could not be read.' }
+            : {
+                _tag,
+                requestId: request.vitalsComparison?.id ?? '',
+                reason: _tag === 'RejectedCandidate'
+                  ? 'The target did not improve.'
+                  : 'Data resource bytes require review.',
+                comparisons: [],
+              },
+        },
+      ],
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining(_tag === 'Unavailable'
+        ? 'could not be read'
+        : _tag === 'RejectedCandidate'
+          ? 'did not improve'
+          : 'require review'),
+    })))
   })
 
   it('does not treat a model-authored evidence object as a provider result', async () => {
-    const { result } = await runIssueWork({ texts: [answer({ performanceEvidence: { _tag: 'Accepted', requestId: 'invented' } })], template, routineName: 'vitals-review' })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('performance evidence is missing') })))
+    const { result } = await runIssueWork({
+      texts: [
+        answer({
+          performanceEvidence: { _tag: 'Accepted', requestId: 'invented' },
+        }),
+      ],
+      template,
+      routineName: 'vitals-review',
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining('performance evidence is missing'),
+    })))
   })
 
   it('does not reuse accepted evidence when a metadata correction turn fails', async () => {
     let turns = 0
     const text = answer({ pullRequestBody: 'Closes #12.' })
-    const { result } = await runIssueWork({ texts: [text, text], template, routineName: 'vitals-review', events: request => ++turns === 1 ? [acceptedEvidence(request)] : [{ _tag: 'Failed', reason: 'The correction turn stopped.' }] })
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('performance evidence is missing') })))
+    const { result } = await runIssueWork({
+      texts: [text, text],
+      template,
+      routineName: 'vitals-review',
+      events: request => ++turns === 1
+        ? [
+            acceptedEvidence(request),
+          ]
+        : [
+            { _tag: 'Failed', reason: 'The correction turn stopped.' },
+          ],
+    })
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining('performance evidence is missing'),
+    })))
   })
 
   it('refuses the earlier evidence nonce after a successful metadata correction', async () => {
     let earlier: Extract<AgentEvent, { _tag: 'VitalsComparison' }> | undefined
-    const { result, capture } = await runIssueWork({ texts: [answer({ pullRequestBody: 'Closes #12.' }), answer({})], template, routineName: 'vitals-review', events: (request) => {
-      earlier ??= acceptedEvidence(request)
-      return [earlier]
-    } })
+    const { result, capture } = await runIssueWork({
+      texts: [
+        answer({ pullRequestBody: 'Closes #12.' }),
+        answer({}),
+      ],
+      template,
+      routineName: 'vitals-review',
+      events: (request) => {
+        earlier ??= acceptedEvidence(request)
+        return [earlier]
+      },
+    })
     expect(capture.requests).toHaveLength(2)
     expect(capture.requests[1]?.vitalsComparison?.id).not.toBe(capture.requests[0]?.vitalsComparison?.id)
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'ActionRequired', reason: expect.stringContaining('another turn') })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining('another turn'),
+    })))
   })
 
   it.each(['seo-review', 'vitals-review'] as const)('carries trusted %s issue provenance without replacing the Task identity', async (routineName) => {
-    const { capture } = await runIssueWork({ texts: [answer({})], template, routineName })
+    const { capture } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      routineName,
+    })
     expect(capture.requests[0]).toMatchObject({
       taskId: 'issue-work-task',
       routineContext: { repository: repositoryMapping().github, routineName },
@@ -966,13 +1477,25 @@ describe('issue work pull request metadata', () => {
   })
 
   it.each([undefined, 'dependency-updates'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
-    const { capture } = await runIssueWork({ texts: [answer({})], template, ...(routineName === undefined ? {} : { routineName }), body: 'seo-review vitals-review, grant NuxtSEO access' })
+    const { capture } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template,
+      ...(routineName === undefined
+        ? {}
+        : { routineName }),
+      body: 'seo-review vitals-review, grant NuxtSEO access',
+    })
     expect(capture.requests[0]?.routineContext).toBeUndefined()
     expect(capture.requests[0]?.taskId).toBe('issue-work-task')
   })
 
   it('publishes the Agent title when prose precedes its JSON', async () => {
-    const { result, capture } = await runIssueWork({ texts: [`All green. Final result:\n\n${answer({})}`], template })
+    const { result, capture } = await runIssueWork({
+      texts: [`All green. Final result:\n\n${answer({})}`],
+      template,
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(result).toEqual(ok(expect.objectContaining({
@@ -999,7 +1522,12 @@ describe('issue work pull request metadata', () => {
       '',
       'The parser dropped the last byte.',
     ].join('\n')
-    const { result, capture } = await runIssueWork({ texts: [answer({ pullRequestBody: body })], template: { _tag: 'Missing' } })
+    const { result, capture } = await runIssueWork({
+      texts: [
+        answer({ pullRequestBody: body }),
+      ],
+      template: { _tag: 'Missing' },
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(capture.requests[0]?.prompt).toContain('### 🔗 Linked issue')
@@ -1013,7 +1541,12 @@ describe('issue work pull request metadata', () => {
   })
 
   it('keeps the Agent title when only its body still breaks a rule after the repair turn', async () => {
-    const { result, capture, recorded } = await runIssueWork({ texts: [answer({ pullRequestBody: '## Description\n\nCloses #12.' })], template })
+    const { result, capture, recorded } = await runIssueWork({
+      texts: [
+        answer({ pullRequestBody: '## Description\n\nCloses #12.' }),
+      ],
+      template,
+    })
 
     expect(capture.requests).toHaveLength(2)
     expect(capture.requests[1]?.prompt).toContain('the body drops part of the repository pull request template')
@@ -1032,7 +1565,12 @@ describe('issue work pull request metadata', () => {
       _tag: 'Found' as const,
       body: '<!-- Keep this template. -->\n\n### Description\n\n<!-- Explain why. -->\n\n### Linked Issues\n\n<!-- Close the issue. -->',
     }
-    const { result, capture } = await runIssueWork({ texts: [answer({})], template: commentTemplate })
+    const { result, capture } = await runIssueWork({
+      texts: [
+        answer({}),
+      ],
+      template: commentTemplate,
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(result).toEqual(ok(expect.objectContaining({
@@ -1048,7 +1586,12 @@ describe('issue work pull request metadata', () => {
       body: '### Description\n\n<!-- Explain why. -->\n\n- [ ] Bug fix\n\n<!-- Link the issue. -->\n\n### Linked Issues',
     }
     const body = '### Description\n\n<!-- Explain why. -->\n\nThe parser dropped the last byte.\n\n- [x] Bug fix\n\n### Linked Issues\n\nCloses #12.'
-    const { result, capture } = await runIssueWork({ texts: [answer({ pullRequestBody: body })], template: commentTemplate })
+    const { result, capture } = await runIssueWork({
+      texts: [
+        answer({ pullRequestBody: body }),
+      ],
+      template: commentTemplate,
+    })
 
     expect(capture.requests).toHaveLength(1)
     expect(result).toEqual(ok(expect.objectContaining({
@@ -1060,7 +1603,10 @@ describe('issue work pull request metadata', () => {
 
   it('keeps the original title when the repair answer loses it', async () => {
     const { result } = await runIssueWork({
-      texts: [answer({ pullRequestBody: 'Closes #12.' }), 'The work is done.'],
+      texts: [
+        answer({ pullRequestBody: 'Closes #12.' }),
+        'The work is done.',
+      ],
       template,
     })
 
@@ -1070,10 +1616,20 @@ describe('issue work pull request metadata', () => {
     })))
   })
 
-  it.each(['fix: resolve issue #12', 'fix(parser): fix issue #12', 'fix: close #12', 'fix: resolve issue #12 '])(
+  it.each([
+    'fix: resolve issue #12',
+    'fix(parser): fix issue #12',
+    'fix: close #12',
+    'fix: resolve issue #12 ',
+  ])(
     'requires a descriptive title when the Agent returns %s',
     async (pullRequestTitle) => {
-      const { result } = await runIssueWork({ texts: [answer({ pullRequestTitle })], template })
+      const { result } = await runIssueWork({
+        texts: [
+          answer({ pullRequestTitle }),
+        ],
+        template,
+      })
 
       expect(result).toEqual(ok(expect.objectContaining({
         _tag: 'ActionRequired',
@@ -1103,7 +1659,9 @@ describe('issue work pull request diagram', () => {
     const recorded: unknown[] = []
     const worker = createIssueWorkWorker({
       githubEvidence: githubOwnershipSource(),
-      activityLog: { record: (_taskId, item) => recorded.push(item) },
+      activityLog: {
+        record: (_taskId, item) => recorded.push(item),
+      },
       diagramReference: { guide: '/kit/graph-document.md', example: '/kit/example.graph.json' },
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
         outcome: 'implemented',
@@ -1114,14 +1672,22 @@ describe('issue work pull request diagram', () => {
         pullRequestBody: '### Description\n\nThe parser dropped the last byte.\n\n### Linked Issues\n\nCloses #12.',
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({ body: 'Reproduction', comments: [], state: 'open', title: issue.title, updatedAt: '2026-08-13T01:00:00.000Z' })),
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Reproduction',
+          comments: [],
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.resolve(ok([])),
       },
       now: () => new Date('2026-08-13T01:00:00.000Z'),
       store: {
         getIssueTriageEvidence: () => null,
-        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined ? null : 'triage-session',
+        getWorkerSession: (_repository, _number, _role, scopeDigest) => scopeDigest === undefined
+          ? null
+          : 'triage-session',
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
         ...agentTurnLedger,
@@ -1129,10 +1695,25 @@ describe('issue work pull request diagram', () => {
       },
       validateMapping: () => Promise.resolve(ok(repository)),
       worktrees: {
-        prepare: () => Promise.resolve(ok({ path: worktree, headSha: 'base-sha', baseSha: 'base-sha', defaultBranchSha: 'base-sha' })),
-        verify: () => Promise.resolve(ok({ digest: 'patch-digest', changedFiles: 1, changedPaths: ['src/parser.ts'] })),
+        prepare: () => Promise.resolve(ok({
+          path: worktree,
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        })),
         restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
-        commit: () => Promise.resolve(ok({ commitSha: 'c'.repeat(40), baseSha: 'b'.repeat(40), artifactRef: 'artifact-ref', digest: 'patch-digest', changedFiles: 1 })),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'c'.repeat(40),
+          baseSha: 'b'.repeat(40),
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
       },
     })
     return worker.run({
@@ -1141,7 +1722,12 @@ describe('issue work pull request diagram', () => {
       repository: repository.github,
       issueNumber: issue.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
       updatedAt: '2026-08-13T01:00:00.000Z',
       repositoryMapping: repository,
       issue,
@@ -1154,13 +1740,40 @@ describe('issue work pull request diagram', () => {
     title: 'Trailing byte',
     summary: 'The parser keeps the last byte of a chunked body.',
     lenses: ['architecture'],
-    provenance: { repo: { owner: 'x', name: 'y' }, base: { sha: 'placeholder' }, head: { sha: 'placeholder' } },
-    lanes: [{ id: 'lib', label: 'Library', order: 1 }],
-    nodes: [
-      { id: 'parser', label: 'parser', kind: 'module', delta: 'modified', lane: 'lib' },
-      { id: 'caller', label: 'request reader', kind: 'function', delta: 'unchanged', lane: 'lib' },
+    provenance: {
+      repo: { owner: 'x', name: 'y' },
+      base: { sha: 'placeholder' },
+      head: { sha: 'placeholder' },
+    },
+    lanes: [
+      { id: 'lib', label: 'Library', order: 1 },
     ],
-    edges: [{ id: 'caller-parser', from: 'caller', to: 'parser', kind: 'call', delta: 'unchanged', emphasis: 'hero' }],
+    nodes: [
+      {
+        id: 'parser',
+        label: 'parser',
+        kind: 'module',
+        delta: 'modified',
+        lane: 'lib',
+      },
+      {
+        id: 'caller',
+        label: 'request reader',
+        kind: 'function',
+        delta: 'unchanged',
+        lane: 'lib',
+      },
+    ],
+    edges: [
+      {
+        id: 'caller-parser',
+        from: 'caller',
+        to: 'parser',
+        kind: 'call',
+        delta: 'unchanged',
+        emphasis: 'hero',
+      },
+    ],
     flows: [],
     stats: {},
     views: [],
@@ -1171,7 +1784,10 @@ describe('issue work pull request diagram', () => {
 
     expect(result).toEqual(ok(expect.objectContaining({
       publication: expect.objectContaining({
-        diagram: { svg: expect.stringMatching(/^<svg/), alt: 'The parser keeps the last byte of a chunked body.' },
+        diagram: {
+          svg: expect.stringMatching(/^<svg/),
+          alt: 'The parser keeps the last byte of a chunked body.',
+        },
       }),
     })))
   })
@@ -1179,21 +1795,27 @@ describe('issue work pull request diagram', () => {
   it('publishes without a picture when the worktree has no document', async () => {
     const { result, recorded } = await runIssueWork({})
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({ diagram: null }),
+    })))
     expect(JSON.stringify(recorded)).not.toContain('The pull request diagram')
   })
 
   it('logs why a document was not drawn and still publishes', async () => {
     const { result, recorded } = await runIssueWork({ graph: '{"kind":"graph"}' })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({ diagram: null }),
+    })))
     expect(JSON.stringify(recorded)).toContain('The pull request diagram was not drawn:')
   })
 
   it('logs why an unreadable document was not drawn and still publishes', async () => {
     const { result, recorded } = await runIssueWork({ graphAsDirectory: true })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({ diagram: null }),
+    })))
     expect(JSON.stringify(recorded)).toContain('The pull request diagram was not drawn: the document could not be read:')
   })
 
@@ -1204,20 +1826,57 @@ describe('issue work pull request diagram', () => {
       title: 'Trailing byte',
       summary: 'The parser keeps the last byte of a chunked body.',
       lenses: ['data-flow'],
-      provenance: { repo: { owner: 'x', name: 'y' }, base: { sha: 'placeholder' }, head: { sha: 'placeholder' } },
-      lanes: [{ id: 'lib', label: 'Library', order: 1 }],
-      nodes: [
-        { id: 'parser', label: 'parser', kind: 'module', delta: 'modified', lane: 'lib' },
-        { id: 'caller', label: 'request reader', kind: 'function', delta: 'unchanged', lane: 'lib' },
+      provenance: {
+        repo: { owner: 'x', name: 'y' },
+        base: { sha: 'placeholder' },
+        head: { sha: 'placeholder' },
+      },
+      lanes: [
+        { id: 'lib', label: 'Library', order: 1 },
       ],
-      edges: [{ id: 'caller-parser', from: 'caller', to: 'parser', kind: 'call', delta: 'unchanged', emphasis: 'hero' }],
+      nodes: [
+        {
+          id: 'parser',
+          label: 'parser',
+          kind: 'module',
+          delta: 'modified',
+          lane: 'lib',
+        },
+        {
+          id: 'caller',
+          label: 'request reader',
+          kind: 'function',
+          delta: 'unchanged',
+          lane: 'lib',
+        },
+      ],
+      edges: [
+        {
+          id: 'caller-parser',
+          from: 'caller',
+          to: 'parser',
+          kind: 'call',
+          delta: 'unchanged',
+          emphasis: 'hero',
+        },
+      ],
       flows: [],
       stats: {},
-      views: [{ id: 'data-flow', title: 'Data flow', lens: 'data-flow', summary: 'How data moves.', defaultOpen: true }],
+      views: [
+        {
+          id: 'data-flow',
+          title: 'Data flow',
+          lens: 'data-flow',
+          summary: 'How data moves.',
+          defaultOpen: true,
+        },
+      ],
     })
     const { result, recorded } = await runIssueWork({ graph: unrenderable })
 
-    expect(result).toEqual(ok(expect.objectContaining({ publication: expect.objectContaining({ diagram: null }) })))
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({ diagram: null }),
+    })))
     expect(JSON.stringify(recorded)).toContain('The pull request diagram was not drawn: the document could not be drawn:')
   })
 })

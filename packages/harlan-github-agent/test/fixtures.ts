@@ -13,16 +13,25 @@ import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
 
 /** One changed file in a GitHub comparison. Pass the old path for a rename. */
 export function comparedFile(path: string, previousPath: string | null = null): ChangedFile {
-  return { _tag: 'Changed', path, previousPath, added: new Set([1]) }
+  return {
+    _tag: 'Changed',
+    path,
+    previousPath,
+    added: new Set([1]),
+  }
 }
 
 /** A complete comparison of the fixture pull request's base and head. The default is one ordinary source file. */
-export function headChangedFiles(files: ChangedFile[] = [comparedFile('src/index.ts')], commits = { baseSha: 'base123', headSha: 'abc123' }): HeadChangedFiles {
+export function headChangedFiles(files: ChangedFile[] = [
+  comparedFile('src/index.ts'),
+], commits = { baseSha: 'base123', headSha: 'abc123' }): HeadChangedFiles {
   return comparedChangedFiles(commits, ok({ files, complete: true }))
 }
 
 /** A reader that finds the same changed files between any two commits. */
-export function changedLinesSource(files: ChangedFile[] = [comparedFile('src/index.ts')]): ChangedLinesReader {
+export function changedLinesSource(files: ChangedFile[] = [
+  comparedFile('src/index.ts'),
+]): ChangedLinesReader {
   return async () => ok({ files, complete: true })
 }
 
@@ -94,7 +103,9 @@ export function githubOwnershipEvidence(overrides: Partial<GitHubOwnershipEviden
 }
 
 export function githubOwnershipSource(evidence = githubOwnershipEvidence()) {
-  return { collectOwnership: async () => evidence }
+  return {
+    collectOwnership: async () => evidence,
+  }
 }
 
 export function pullRequestItem(overrides: Partial<GitHubPullRequestItem> = {}): GitHubPullRequestItem {
@@ -133,7 +144,12 @@ export function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): D
     mutationsEnabled: false,
     agentControl: { _tag: 'Running' },
     restartRequest: null,
-    serviceUpdate: { _tag: 'Current', deployedCommit: 'a'.repeat(40), latestCommit: 'a'.repeat(40), checkedAt: '2026-08-13T01:00:00.000Z' },
+    serviceUpdate: {
+      _tag: 'Current',
+      deployedCommit: 'a'.repeat(40),
+      latestCommit: 'a'.repeat(40),
+      checkedAt: '2026-08-13T01:00:00.000Z',
+    },
     selectionMode: 'auto',
     openPullRequests: 0,
     maxOpenPullRequests: 8,
@@ -148,7 +164,14 @@ export function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): D
       opencode: ['zai-coding-plan/glm-5.3-flash'],
       agy: ['gemini-3.8-flash-medium', 'gemini-4-hydrogen-high'],
     },
-    reasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    reasoningEfforts: [
+      'none',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ],
     providerCapacities: [],
     githubRateLimits: [],
     providerCircuits: [],
@@ -195,7 +218,10 @@ export function turnEvents(response: unknown, command = 'pnpm test'): AgentEvent
   return [
     { _tag: 'SessionStarted', sessionId: 'session-1' },
     { _tag: 'CommandStarted', command },
-    { _tag: 'Message', text: JSON.stringify(response) },
+    {
+      _tag: 'Message',
+      text: JSON.stringify(response),
+    },
     { _tag: 'TurnCompleted' },
   ]
 }

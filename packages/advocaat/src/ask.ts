@@ -67,11 +67,15 @@ export async function ask<const Q extends AskQuestions>(
     const own = states.get(q)
     if (own !== undefined)
       tagged.push([name, own])
-    wire[name] = q.type === 'if' ? noul(q.instructions) : q
+    wire[name] = q.type === 'if'
+      ? noul(q.instructions)
+      : q
   }
   // Interpolated objects of all tags go once each into `input`, and their slots become its paths.
   // A text or array state goes first among them.
-  const inputs: Json[] = [...new Set(tagged.flatMap(([, own]) => own.parts))]
+  const inputs: Json[] = [
+    ...new Set(tagged.flatMap(([, own]) => own.parts)),
+  ]
   let merged = state
   if (inputs.length > 0) {
     if (merged === null || typeof merged !== 'object' || Array.isArray(merged)) {
@@ -81,10 +85,19 @@ export async function ask<const Q extends AskQuestions>(
     }
     if (Object.hasOwn(merged, 'input'))
       throw new Error('state already has "input"')
-    merged = { ...merged, input: inputs.length > 1 ? inputs : inputs[0]! }
+    merged = {
+      ...merged,
+      input: inputs.length > 1
+        ? inputs
+        : inputs[0]!,
+    }
     const path = paths(inputs)
-    for (const [name, own] of tagged)
-      wire[name] = { ...wire[name]!, instructions: own.render(path) }
+    for (const [name, own] of tagged) {
+      wire[name] = {
+        ...wire[name]!,
+        instructions: own.render(path),
+      }
+    }
   }
   const { answers } = await jev(options).systemOne(
     { state: merged, questions: wire },
@@ -123,21 +136,33 @@ interface Parsed {
 // Path of a part sent under `input`: the whole of it when it is the only one.
 function paths(inputs: Json[]) {
   return (part: Part) =>
-    inputs.length > 1 ? `\`input[${inputs.indexOf(part)}]\`` : '`input`'
+    inputs.length > 1
+      ? `\`input[${inputs.indexOf(part)}]\``
+      : '`input`'
 }
 
 // Text values go into the question; objects and arrays are sent in the state and their slots become paths.
 function parse(strings: Strings, values: unknown[]): Parsed {
   const slots = values.map(value =>
-    typeof value === 'object' && value !== null ? (value as Part) : String(value),
+    typeof value === 'object' && value !== null
+      ? (value as Part)
+      : String(value),
   )
-  const parts = [...new Set(slots.filter((slot): slot is Part => typeof slot !== 'string'))]
+  const parts = [
+    ...new Set(slots.filter((slot): slot is Part => typeof slot !== 'string')),
+  ]
   const render: Parsed['render'] = path =>
     strings.reduce((out, s, i) => {
       const slot = slots[i - 1]!
-      return out + (typeof slot === 'string' ? slot : path(slot)) + s
+      return out + (typeof slot === 'string'
+        ? slot
+        : path(slot)) + s
     })
-  return { instructions: render(paths(parts)), parts, render }
+  return {
+    instructions: render(paths(parts)),
+    parts,
+    render,
+  }
 }
 
 // Adds a hidden `then` that sends the question alone under `input`, so the object stays a plain question.

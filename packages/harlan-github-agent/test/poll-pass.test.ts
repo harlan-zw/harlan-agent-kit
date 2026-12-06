@@ -32,10 +32,12 @@ describe('running one poll pass step', () => {
     }, ['fallback'], { onDefect, signal: new AbortController().signal })
 
     expect(result).toEqual(['fallback'])
-    expect(reported).toEqual([{
-      step: 'Review gate refresh',
-      reason: 'UNIQUE constraint failed: review_status_commands.task_id',
-    }])
+    expect(reported).toEqual([
+      {
+        step: 'Review gate refresh',
+        reason: 'UNIQUE constraint failed: review_status_commands.task_id',
+      },
+    ])
   })
 
   it('answers with the fallback when the step rejects', async () => {
@@ -46,7 +48,9 @@ describe('running one poll pass step', () => {
     }, [], { onDefect, signal: new AbortController().signal })
 
     expect(result).toEqual([])
-    expect(reported).toEqual([{ step: 'Queue position comments', reason: 'The store is closed.' }])
+    expect(reported).toEqual([
+      { step: 'Queue position comments', reason: 'The store is closed.' },
+    ])
   })
 
   it('reports nothing for a step the shutdown aborted', async () => {

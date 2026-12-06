@@ -67,7 +67,14 @@ async function completeStoppedReviewCheckRun(
   // check run that never completed reads READY, not neutral.
   const mirrored = checkRunBody(review, body, at)
   const update: ReviewCheckRunUpdate | null = reviewCheckRunUpdate(
-    { taskKind: review.taskKind, phase: 'terminal', desiredOutcome: canonicalCommentOutcome(mirrored) === 'READY' ? 'READY' : 'SKIPPED', body: mirrored },
+    {
+      taskKind: review.taskKind,
+      phase: 'terminal',
+      desiredOutcome: canonicalCommentOutcome(mirrored) === 'READY'
+        ? 'READY'
+        : 'SKIPPED',
+      body: mirrored,
+    },
     at,
   )
   if (update === null)
@@ -85,11 +92,16 @@ function stopCause(review: StoppedReview): string | null {
   if (review.reason === null)
     return null
   const cause = cleanLine(publicFailureCause(review.reason))
-  return cause === '' ? null : cause
+  return cause === ''
+    ? null
+    : cause
 }
 
 /** Reasons the controller itself writes, so their words are fixed and name nothing private. */
-const controllerReasons = new Set<string>([REVIEW_NOT_READY_REASON, ...Object.values(REVIEW_REPAIR_REFUSALS)])
+const controllerReasons = new Set<string>([
+  REVIEW_NOT_READY_REASON,
+  ...Object.values(REVIEW_REPAIR_REFUSALS),
+])
 
 /**
  * The cause's first sentence as a Status line detail, and the rest of it.
@@ -113,7 +125,12 @@ function causeDetail(review: StoppedReview): { detail: string | null, rest: stri
   if (first.length > 80)
     return { detail: null, rest: cause }
   const detail = first.replace(/[.!?]$/, '').replace(/^[A-Z](?=[a-z])/, letter => letter.toLowerCase())
-  return { detail, rest: others.length === 0 ? null : others.join(' ') }
+  return {
+    detail,
+    rest: others.length === 0
+      ? null
+      : others.join(' '),
+  }
 }
 
 /** True when the comment shows a Review verdict, which a close leaves standing. */
@@ -155,15 +172,23 @@ export function stoppedReviewComment(
     return withoutCommands(review.publishedBody)
   if (disposition._tag !== 'Stopped') {
     const workflow = JSON.stringify({
-      _tag: disposition._tag === 'Merged' ? 'PullRequestMerged' : 'PullRequestClosed',
+      _tag: disposition._tag === 'Merged'
+        ? 'PullRequestMerged'
+        : 'PullRequestClosed',
       workflowVersion: 2,
       headSha: review.currentHeadSha,
       baseSha: review.currentBaseSha,
     })
     const head = [AUTOMATED_REVIEW_MARKER, `<!-- reviewed-sha: ${review.currentHeadSha} -->`, `<!-- workflow-state: ${workflow} -->`]
     const footer = automatedDisclosure({ kind: 'review', at })
-    if (disposition._tag === 'Closed')
-      return [...head, statusLine('work', 'Closed', 'no further reviews'), '', footer].join('\n')
+    if (disposition._tag === 'Closed') {
+      return [
+        ...head,
+        statusLine('work', 'Closed', 'no further reviews'),
+        '',
+        footer,
+      ].join('\n')
+    }
     const open = review.findings.filter(finding => finding._tag === 'Open')
     const followUps = review.findings.filter(listedFollowUp)
     const mergedHead = review.currentHeadSha.toLowerCase()
@@ -178,7 +203,12 @@ export function stoppedReviewComment(
         : canonicalCommentHead(review.publishedBody)?.toLowerCase() === mergedHead
           ? 'reviewed with no issues'
           : `the merged commit ${commitLink(review.repository, review.currentHeadSha)} has no review`
-      return [...head, statusLine('done', 'Merged', detail), '', footer].join('\n')
+      return [
+        ...head,
+        statusLine('done', 'Merged', detail),
+        '',
+        footer,
+      ].join('\n')
     }
     const counted = open.length === 0
       ? plural(followUps.length, 'follow-up')
@@ -190,12 +220,27 @@ export function stoppedReviewComment(
       : `${counted} from the review of ${commitLink(review.repository, review.headSha)}`
     // An unfixed issue keeps its fix, as the verdict listed it. After merge this
     // comment is the only place a finding outside the diff shows one.
-    const above = [...head, statusLine('done', 'Merged', left), '', ...(open.length === 0 ? [] : [...issueRows(review.repository, review.headSha, open), ''])]
+    const above = [
+      ...head,
+      statusLine('done', 'Merged', left),
+      '',
+      ...(open.length === 0
+        ? []
+        : [
+            ...issueRows(review.repository, review.headSha, open),
+            '',
+          ]),
+    ]
     // The follow-ups take the room the rest leaves, so the comment fits GitHub's limit.
     const fitted = fitFollowUpRows(review.repository, review.headSha, followUps, followUpBudget([...above, footer]))
     return [
       ...above,
-      ...(fitted.rows.length === 0 ? [] : [...fitted.rows.flatMap(({ lines }) => lines), '']),
+      ...(fitted.rows.length === 0
+        ? []
+        : [
+            ...fitted.rows.flatMap(({ lines }) => lines),
+            '',
+          ]),
       ...fitNotes(fitted),
       footer,
     ].join('\n')
@@ -210,12 +255,25 @@ export function stoppedReviewComment(
       workflowStateLine({ _tag: 'RepairStopped', headSha: review.headSha }),
       statusLine('act', 'Blocked', 'repair stopped'),
       '',
-      ...(cause === null ? [] : [cause, '']),
-      ...(open.length === 0 ? [] : [...issueRows(review.repository, review.headSha, open), '']),
-      ...(fixed.length === 0 ? [] : [...fixed, '']),
+      ...(cause === null
+        ? []
+        : [cause, '']),
+      ...(open.length === 0
+        ? []
+        : [
+            ...issueRows(review.repository, review.headSha, open),
+            '',
+          ]),
+      ...(fixed.length === 0
+        ? []
+        : [...fixed, '']),
     ]
     const footer = automatedDisclosure({ kind: 'review', at, merge: true })
-    return [...above, ...followUpSection(review.repository, review.headSha, review.findings, review.baseRef ?? undefined, followUpBudget([...above, footer])), footer].join('\n')
+    return [
+      ...above,
+      ...followUpSection(review.repository, review.headSha, review.findings, review.baseRef ?? undefined, followUpBudget([...above, footer])),
+      footer,
+    ].join('\n')
   }
   // A draft, or a pull request no longer eligible, needs nobody: it reads as a skip.
   // The marker stays ReviewStopped, so no reader takes this head as reviewed.
@@ -235,7 +293,9 @@ export function stoppedReviewComment(
     workflowStateLine({ _tag: 'ReviewStopped', headSha: review.headSha }),
     statusLine('act', 'Stuck', detail ?? 'the review stopped'),
     '',
-    ...(rest === null ? [] : [rest, '']),
+    ...(rest === null
+      ? []
+      : [rest, '']),
     'Push a commit to start a new review, or comment `@harlan-agent rerun` to review this commit again.',
     '',
     automatedDisclosure({ kind: 'review', at }),
@@ -255,7 +315,10 @@ export async function publishStoppedReviews(
   options: ReviewStopSweepOptions,
   signal: AbortSignal,
 ): Promise<StoppedReviewSweep> {
-  const mappings = new Map(options.repositories.map(mapping => [mapping.github.toLowerCase(), mapping]))
+  const mappings = new Map(options.repositories.map(mapping => [
+    mapping.github.toLowerCase(),
+    mapping,
+  ]))
   const reviews = options.store.listStoppedReviews()
   const publish = async (review: StoppedReview): Promise<Result<StoppedReviewOutcome, string>> => {
     const mapping = mappings.get(review.repository.toLowerCase())
@@ -292,7 +355,9 @@ export async function publishStoppedReviews(
     const edited = await options.github.editReviewStatus(mapping, review.pullRequestNumber, review.commentId, review.publishedBody, body, signal)
     if (edited._tag === 'Err')
       return err(`${review.repository}#${review.pullRequestNumber}: ${edited.error}`)
-    const closure = disposition._tag === 'Stopped' ? null : disposition
+    const closure = disposition._tag === 'Stopped'
+      ? null
+      : disposition
     if (edited.value._tag === 'Missing') {
       // The comment is gone, but the check run it mirrored is not. Close it.
       // It gates nothing: a failure reaches a person through the report.
@@ -330,7 +395,9 @@ export async function publishStoppedReviews(
     // Both end this publication; the closure still records that the pull
     // request left, so the row stops asking.
     if (edited.value._tag === 'Changed' || edited.value._tag === 'Foreign') {
-      const foreign = edited.value._tag === 'Foreign' ? edited.value.reason : null
+      const foreign = edited.value._tag === 'Foreign'
+        ? edited.value.reason
+        : null
       if (closure !== null) {
         const labels = await options.github.clearAgentLabels(mapping, review.pullRequestNumber, signal)
         if (labels._tag === 'Err')
@@ -357,7 +424,12 @@ export async function publishStoppedReviews(
       })
       return ok(foreign === null
         ? { _tag: 'Superseded', repository: review.repository, pullRequestNumber: review.pullRequestNumber }
-        : { _tag: 'Retired', repository: review.repository, pullRequestNumber: review.pullRequestNumber, reason: foreign })
+        : {
+            _tag: 'Retired',
+            repository: review.repository,
+            pullRequestNumber: review.pullRequestNumber,
+            reason: foreign,
+          })
     }
     // The comment is closed. Close the check run it mirrored. It gates
     // nothing: a failure reaches a person through the report, and the row
@@ -388,7 +460,12 @@ export async function publishStoppedReviews(
         headSha: review.currentHeadSha,
         baseSha: review.currentBaseSha,
         disposition: closure,
-        result: { _tag: 'Published', body, commentId: edited.value.commentId, url: edited.value.url },
+        result: {
+          _tag: 'Published',
+          body,
+          commentId: edited.value.commentId,
+          url: edited.value.url,
+        },
         at,
       })
       if (!closureRecorded)
@@ -408,7 +485,9 @@ export async function publishStoppedReviews(
     // One row must not take the rest of the sweep with it. A throw here used
     // to abandon every row behind it, and the pass reported nothing at all.
     results.push(await publish(review).catch((error: unknown) =>
-      err(`${review.repository}#${review.pullRequestNumber}: ${error instanceof Error ? error.message : 'The stopped review comment failed unexpectedly.'}`)))
+      err(`${review.repository}#${review.pullRequestNumber}: ${error instanceof Error
+        ? error.message
+        : 'The stopped review comment failed unexpectedly.'}`)))
   }
   return { results, remaining: reviews.length - index }
 }

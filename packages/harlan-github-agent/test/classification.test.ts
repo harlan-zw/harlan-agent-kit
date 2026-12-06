@@ -20,12 +20,20 @@ describe('classification source', () => {
     const source = sourceWith(async () => Response.json({
       model: 'jev-1.13.0',
       answers: {
-        review: { type: 'choice', choice: 'ADVERSARIAL_REVIEW_SKIPPED', confidence: 0.93, probabilities: { ADVERSARIAL_REVIEW_REQUIRED: 0.07, ADVERSARIAL_REVIEW_SKIPPED: 0.93 } },
+        review: {
+          type: 'choice',
+          choice: 'ADVERSARIAL_REVIEW_SKIPPED',
+          confidence: 0.93,
+          probabilities: { ADVERSARIAL_REVIEW_REQUIRED: 0.07, ADVERSARIAL_REVIEW_SKIPPED: 0.93 },
+        },
       },
       usage: { input_tokens: 25, output_tokens: 0 },
     }))
 
-    const result = await source.classify({ state: { title: 'docs: fix a typo' }, questions })
+    const result = await source.classify({
+      state: { title: 'docs: fix a typo' },
+      questions,
+    })
 
     expect(result).toEqual(expect.objectContaining({
       _tag: 'Ok',
@@ -39,13 +47,21 @@ describe('classification source', () => {
   })
 
   it('maps a service failure to an Unavailable value', async () => {
-    const source = sourceWith(async () => Response.json({ success: false, errors: [{ message: 'authentication invalid' }] }))
+    const source = sourceWith(async () => Response.json({
+      success: false,
+      errors: [
+        { message: 'authentication invalid' },
+      ],
+    }))
 
     const result = await source.classify({ state: null, questions })
 
     expect(result).toEqual({
       _tag: 'Err',
-      error: { _tag: 'Unavailable', message: expect.stringContaining('authentication invalid') },
+      error: {
+        _tag: 'Unavailable',
+        message: expect.stringContaining('authentication invalid'),
+      },
     })
   })
 
@@ -65,9 +81,16 @@ describe('classification source', () => {
   it('maps a caller cancellation before the request to an Aborted value', async () => {
     const source = sourceWith(async () => Response.json({}))
 
-    const result = await source.classify({ state: null, questions, signal: AbortSignal.abort() })
+    const result = await source.classify({
+      state: null,
+      questions,
+      signal: AbortSignal.abort(),
+    })
 
-    expect(result).toEqual({ _tag: 'Err', error: { _tag: 'Aborted' } })
+    expect(result).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Aborted' },
+    })
   })
 
   it('maps a caller cancellation during the request to an Aborted value', async () => {
@@ -77,7 +100,10 @@ describe('classification source', () => {
     const pending = source.classify({ state: null, questions, signal: controller.signal })
     controller.abort()
 
-    expect(await pending).toEqual({ _tag: 'Err', error: { _tag: 'Aborted' } })
+    expect(await pending).toEqual({
+      _tag: 'Err',
+      error: { _tag: 'Aborted' },
+    })
   })
 
   it('maps an expired request window to an Unavailable value', async () => {
@@ -98,7 +124,10 @@ describe('classification source', () => {
 
     expect(result).toEqual({
       _tag: 'Err',
-      error: { _tag: 'Unavailable', message: expect.stringContaining('window expired') },
+      error: {
+        _tag: 'Unavailable',
+        message: expect.stringContaining('window expired'),
+      },
     })
   })
 })

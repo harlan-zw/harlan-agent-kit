@@ -23,7 +23,9 @@ interface PaybackRoutineRunRow {
 
 function routineWork(name: string): PaybackRoutineRunFact['work'] {
   const known = ROUTINE_NAMES.find(routine => routine === name)
-  return known === undefined ? { _tag: 'UnnamedRoutine' } : { _tag: 'Routine', name: known }
+  return known === undefined
+    ? { _tag: 'UnnamedRoutine' }
+    : { _tag: 'Routine', name: known }
 }
 
 interface PaybackTaskRow {

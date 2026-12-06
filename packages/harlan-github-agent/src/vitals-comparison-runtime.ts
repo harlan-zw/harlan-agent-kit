@@ -17,7 +17,9 @@ export const VITALS_COMPARISON_GUEST_SCRIPT = '/run/agent/vitals-comparison.ts'
 
 /** The standalone source and emitted entry use no repository imports at runtime. */
 export function vitalsComparisonScript(): string {
-  return fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './vitals-comparison.ts' : '../vitals-comparison.mjs', import.meta.url))
+  return fileURLToPath(new URL(import.meta.url.endsWith('.ts')
+    ? './vitals-comparison.ts'
+    : '../vitals-comparison.mjs', import.meta.url))
 }
 
 async function checkedDirectory(path: string): Promise<FileHandle> {
@@ -40,7 +42,12 @@ export async function createVitalsEvidenceDirectory(controllerHome: string, inpu
   let parent = await checkedDirectory(home)
   let path = home
   try {
-    for (const [index, segment] of ['scratch', 'vitals-review', request.taskId, request.id].entries()) {
+    for (const [index, segment] of [
+      'scratch',
+      'vitals-review',
+      request.taskId,
+      request.id,
+    ].entries()) {
       const child = `/proc/self/fd/${parent.fd}/${segment}`
       await mkdir(child, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'EEXIST' || index === 3)
@@ -69,7 +76,9 @@ export function vitalsEvidenceInstructions(request: VitalsComparisonRequest): st
 export async function inspectVitalsComparison(sandbox: AgentSandbox, request: VitalsComparisonRequest, signal: AbortSignal): Promise<VitalsComparisonResult> {
   // OpenCode's server still owns its scope, transport, and home layer. Keep its Task slice and namespace for the helper.
   const args = besideHomeLayer(sandbox.binary === '/usr/bin/systemd-run'
-    ? sandbox.args.map(argument => argument.startsWith('--unit=harlan-worker-') ? `--unit=harlan-worker-${randomUUID()}` : argument)
+    ? sandbox.args.map(argument => argument.startsWith('--unit=harlan-worker-')
+        ? `--unit=harlan-worker-${randomUUID()}`
+        : argument)
     : sandbox.args)
   const runtime = args.lastIndexOf('/run/agent/runtime.ts')
   if (runtime !== -1)
@@ -82,11 +91,27 @@ export async function inspectVitalsComparison(sandbox: AgentSandbox, request: Vi
     'verify',
     JSON.stringify(request),
     VITALS_EVIDENCE_GUEST_DIRECTORY,
-  ], { env: sandbox.environment, signal, timeout: 30_000, maxBuffer: 256 * 1024 })
+  ], {
+    env: sandbox.environment,
+    signal,
+    timeout: 30_000,
+    maxBuffer: 256 * 1024,
+  })
     .then(value => ({ _tag: 'Ok' as const, value }))
-    .catch((error: NodeJS.ErrnoException & { stderr?: unknown }) => ({ _tag: 'Err' as const, code: typeof error.code === 'string' || typeof error.code === 'number' ? String(error.code) : 'execution', detail: typeof error.stderr === 'string' ? redactSecrets(error.stderr).trim().slice(0, 500) : '' }))
-  if (executed._tag === 'Err')
-    return { _tag: 'Unavailable', requestId: request.id, reason: `The performance evidence validator could not run (${executed.code}).${executed.detail === '' ? '' : ` ${executed.detail}`}` }
+    .catch((error: NodeJS.ErrnoException & { stderr?: unknown }) => ({
+      _tag: 'Err' as const,
+      code: typeof error.code === 'string' || typeof error.code === 'number'
+        ? String(error.code)
+        : 'execution',
+      detail: typeof error.stderr === 'string'
+        ? redactSecrets(error.stderr).trim().slice(0, 500)
+        : '',
+    }))
+  if (executed._tag === 'Err') {
+    return { _tag: 'Unavailable', requestId: request.id, reason: `The performance evidence validator could not run (${executed.code}).${executed.detail === ''
+      ? ''
+      : ` ${executed.detail}`}` }
+  }
   return Promise.resolve()
     .then(() => parseVitalsComparisonResult(JSON.parse(executed.value.stdout)))
     .catch(() => ({ _tag: 'Unavailable' as const, requestId: request.id, reason: 'The performance evidence validator returned an invalid result.' }))

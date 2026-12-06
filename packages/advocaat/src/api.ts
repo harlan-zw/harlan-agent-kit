@@ -101,11 +101,21 @@ export function jev(options: JevOptions = {}) {
       const client = createJevHttpClient({
         accountId,
         apiToken,
-        ...(gatewayId === undefined ? {} : { gatewayId }),
-        ...(options.model === undefined ? {} : { model: options.model }),
-        ...(options.retries === undefined ? {} : { retries: options.retries }),
-        ...(options.baseURL === undefined ? {} : { baseURL: options.baseURL }),
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        ...(gatewayId === undefined
+          ? {}
+          : { gatewayId }),
+        ...(options.model === undefined
+          ? {}
+          : { model: options.model }),
+        ...(options.retries === undefined
+          ? {}
+          : { retries: options.retries }),
+        ...(options.baseURL === undefined
+          ? {}
+          : { baseURL: options.baseURL }),
+        ...(options.timeoutMs === undefined
+          ? {}
+          : { timeoutMs: options.timeoutMs }),
         fetcher: fetcher(options.fetch, init.headers, signal),
       })
       const sent: Promise<SystemOneResult<Q>> = client.systemOne(req).then(throwOnFailure)
@@ -150,8 +160,12 @@ function failureToError(failure: JevFailure): Error {
       200,
       {
         error: failure.message,
-        ...(failure.body === undefined ? {} : { body: failure.body }),
-        ...(failure.requestId === undefined ? {} : { requestId: failure.requestId }),
+        ...(failure.body === undefined
+          ? {}
+          : { body: failure.body }),
+        ...(failure.requestId === undefined
+          ? {}
+          : { requestId: failure.requestId }),
       },
       failure.requestId ?? '',
     )
@@ -201,10 +215,17 @@ function fetcher(
       // The client passes its own deadline signal. A caller's abort must
       // cancel the request on the wire, not just stop the caller waiting,
       // so both signals share one abort.
-      ...(merged === undefined ? {} : { signal: merged }),
+      ...(merged === undefined
+        ? {}
+        : { signal: merged }),
       ...(headers === undefined
         ? {}
-        : { headers: { ...(init?.headers as Record<string, string> | undefined), ...headers } }),
+        : {
+            headers: {
+              ...(init?.headers as Record<string, string> | undefined),
+              ...headers,
+            },
+          }),
     })
   }
 }

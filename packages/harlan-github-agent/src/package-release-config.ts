@@ -30,11 +30,15 @@ export function parsePackageReleaseConfig(value: unknown): Result<PackageRelease
     return err('Release credential must be user, or omitted to use the repository credential.')
   return ok({
     manifest,
-    ...(typeof changelog === 'string' ? { changelog } : {}),
+    ...(typeof changelog === 'string'
+      ? { changelog }
+      : {}),
     versionFiles: files,
     tagPrefix: prefix,
     workflow,
     checks: checks as string[] | 'all',
-    credential: credential === 'user' ? { _tag: 'User' } : { _tag: 'Repository' },
+    credential: credential === 'user'
+      ? { _tag: 'User' }
+      : { _tag: 'Repository' },
   })
 }

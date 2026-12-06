@@ -23,7 +23,11 @@ function pullRequest() {
     draft: false,
     labels: [],
     base: { sha: historicBaseSha, ref: 'main' },
-    head: { sha: headSha, ref: 'fix/thing', repo: { full_name: 'harlan-zw/example' } },
+    head: {
+      sha: headSha,
+      ref: 'fix/thing',
+      repo: { full_name: 'harlan-zw/example' },
+    },
     maintainer_can_modify: true,
     mergeable: true,
   }
@@ -41,10 +45,14 @@ describe('live pull request base', () => {
     let reads = 0
     const client = {
       rest: {
-        pulls: { get: () => {
-          reads += 1
-          return Promise.resolve({ data: pullRequest() })
-        } },
+        pulls: {
+          get: () => {
+            reads += 1
+            return Promise.resolve({
+              data: pullRequest(),
+            })
+          },
+        },
       },
     } as unknown as Octokit
     const source = createGitHubAgentSource({
@@ -66,8 +74,18 @@ describe('live pull request base', () => {
   it('observes the current base branch commit instead of GitHub pull history', async () => {
     const client = {
       rest: {
-        pulls: { get: () => Promise.resolve({ data: pullRequest() }) },
-        repos: { getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }) },
+        pulls: {
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
+        },
+        repos: {
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
+        },
       },
     } as unknown as Octokit
     const source = createGitHubSource({
@@ -91,8 +109,12 @@ describe('live pull request base', () => {
     }
     const client = {
       rest: {
-        pulls: { get: () => Promise.resolve({ data: closed }) },
-        repos: { getBranch: () => Promise.reject(new Error('Branch not found')) },
+        pulls: {
+          get: () => Promise.resolve({ data: closed }),
+        },
+        repos: {
+          getBranch: () => Promise.reject(new Error('Branch not found')),
+        },
       },
     } as unknown as Octokit
     const source = createGitHubSource({
@@ -119,22 +141,40 @@ describe('live pull request base', () => {
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')) },
-        checks: { listForRef: () => undefined },
-        issues: { listComments: () => undefined },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+        },
+        checks: {
+          listForRef: () => undefined,
+        },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
           getCombinedStatusForRef: (input: { ref: string }) => {
             checkedRefs.push(input.ref)
-            return Promise.resolve({ data: { statuses: [] } })
+            return Promise.resolve({
+              data: { statuses: [] },
+            })
           },
-          listCommits: () => Promise.resolve({ data: [{ sha: liveBaseSha }] }),
+          listCommits: () => Promise.resolve({
+            data: [
+              { sha: liveBaseSha },
+            ],
+          }),
         },
       },
     } as unknown as Octokit
@@ -160,23 +200,49 @@ describe('live pull request base', () => {
     const client = {
       paginate: (method: unknown) => Promise.resolve(method === listForRef
         ? [
-            { id: 1, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' } },
-            { id: 2, name: 'Vercel', status: 'completed', conclusion: 'failure', app: { id: 42, slug: 'vercel' } },
+            {
+              id: 1,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+            },
+            {
+              id: 2,
+              name: 'Vercel',
+              status: 'completed',
+              conclusion: 'failure',
+              app: { id: 42, slug: 'vercel' },
+            },
           ]
         : []),
       rest: {
-        actions: { listWorkflowRunsForRepo: () => undefined },
+        actions: {
+          listWorkflowRunsForRepo: () => undefined,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getCombinedStatusForRef: () => Promise.reject(new Error('Commit statuses must not be read.')),
-          listCommits: () => Promise.resolve({ data: [{ sha: liveBaseSha }] }),
+          listCommits: () => Promise.resolve({
+            data: [
+              { sha: liveBaseSha },
+            ],
+          }),
         },
       },
     } as unknown as Octokit
@@ -191,18 +257,58 @@ describe('live pull request base', () => {
     const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
-      checks: { _tag: 'Available', checks: [expect.objectContaining({ name: 'test' })] },
+      checks: {
+        _tag: 'Available',
+        checks: [
+          expect.objectContaining({ name: 'test' }),
+        ],
+      },
       findingDiscussions: [],
       requiredChecks: { _tag: 'None' },
     })))
   })
 
   it.each([
-    ['queued', null, 'completed', 'failure', 'completed', 'failure'],
-    ['in_progress', null, 'completed', 'cancelled', 'completed', 'cancelled'],
-    ['queued', null, 'completed', 'success', 'completed', 'success'],
-    ['completed', 'success', 'completed', 'failure', 'completed', 'success'],
-    ['queued', null, 'in_progress', null, 'queued', null],
+    [
+      'queued',
+      null,
+      'completed',
+      'failure',
+      'completed',
+      'failure',
+    ],
+    [
+      'in_progress',
+      null,
+      'completed',
+      'cancelled',
+      'completed',
+      'cancelled',
+    ],
+    [
+      'queued',
+      null,
+      'completed',
+      'success',
+      'completed',
+      'success',
+    ],
+    [
+      'completed',
+      'success',
+      'completed',
+      'failure',
+      'completed',
+      'success',
+    ],
+    [
+      'queued',
+      null,
+      'in_progress',
+      null,
+      'queued',
+      null,
+    ],
   ])('resolves check %s/%s against workflow %s/%s', async (status, conclusion, workflowStatus, workflowConclusion, expectedStatus, expectedConclusion) => {
     const listForRef = () => undefined
     const listWorkflowRunsForRepo = () => undefined
@@ -210,29 +316,55 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'build', status, conclusion, app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
+            {
+              id: 1,
+              name: 'build',
+              status,
+              conclusion,
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'push', status: workflowStatus, conclusion: workflowConclusion, check_suite_id: 7 },
+            {
+              id: 70,
+              event: 'push',
+              status: workflowStatus,
+              conclusion: workflowConclusion,
+              check_suite_id: 7,
+            },
           ])
         }
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -249,7 +381,9 @@ describe('live pull request base', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'build', status: expectedStatus, conclusion: expectedConclusion })],
+        checks: [
+          expect.objectContaining({ name: 'build', status: expectedStatus, conclusion: expectedConclusion }),
+        ],
       },
     })))
   })
@@ -261,8 +395,22 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'comment', status: 'in_progress', conclusion: null, app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
-            { id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } },
+            {
+              id: 1,
+              name: 'comment',
+              status: 'in_progress',
+              conclusion: null,
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
+            {
+              id: 2,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 8 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
@@ -274,18 +422,31 @@ describe('live pull request base', () => {
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -302,7 +463,9 @@ describe('live pull request base', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' })],
+        checks: [
+          expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' }),
+        ],
       },
     })))
   })
@@ -314,31 +477,68 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'cancel', status: 'queued', conclusion: null, app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
-            { id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } },
+            {
+              id: 1,
+              name: 'cancel',
+              status: 'queued',
+              conclusion: null,
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
+            {
+              id: 2,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 8 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'queued', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'queued',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -355,7 +555,9 @@ describe('live pull request base', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' })],
+        checks: [
+          expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' }),
+        ],
       },
     })))
   })
@@ -367,31 +569,68 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'Fuzz', status: 'completed', conclusion: 'failure', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
-            { id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } },
+            {
+              id: 1,
+              name: 'Fuzz',
+              status: 'completed',
+              conclusion: 'failure',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
+            {
+              id: 2,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 8 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'completed', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'completed',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -422,31 +661,68 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'cancel', status: 'queued', conclusion: null, app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
-            { id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } },
+            {
+              id: 1,
+              name: 'cancel',
+              status: 'queued',
+              conclusion: null,
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
+            {
+              id: 2,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 8 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
           return Promise.resolve([
-            { id: 70, event: 'schedule', status: 'requested', check_suite_id: 7 },
-            { id: 80, event: 'push', status: 'completed', check_suite_id: 8 },
+            {
+              id: 70,
+              event: 'schedule',
+              status: 'requested',
+              check_suite_id: 7,
+            },
+            {
+              id: 80,
+              event: 'push',
+              status: 'completed',
+              check_suite_id: 8,
+            },
           ])
         }
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -463,7 +739,9 @@ describe('live pull request base', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' })],
+        checks: [
+          expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' }),
+        ],
       },
     })))
   })
@@ -475,8 +753,22 @@ describe('live pull request base', () => {
       paginate: (method: unknown, input: { ref?: string, head_sha?: string }) => {
         if (method === listForRef && input.ref === liveBaseSha) {
           return Promise.resolve([
-            { id: 1, name: 'Dependabot', status: 'completed', conclusion: 'failure', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 7 } },
-            { id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } },
+            {
+              id: 1,
+              name: 'Dependabot',
+              status: 'completed',
+              conclusion: 'failure',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 7 },
+            },
+            {
+              id: 2,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+              check_suite: { id: 8 },
+            },
           ])
         }
         if (method === listWorkflowRunsForRepo && input.head_sha === liveBaseSha) {
@@ -488,18 +780,31 @@ describe('live pull request base', () => {
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: liveBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: liveBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
         },
       },
     } as unknown as Octokit
@@ -516,7 +821,9 @@ describe('live pull request base', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' })],
+        checks: [
+          expect.objectContaining({ name: 'test', status: 'completed', conclusion: 'success' }),
+        ],
       },
     })))
   })
@@ -540,21 +847,36 @@ describe('base checks behind a commit that ran no CI', () => {
         return Promise.resolve([])
       },
       rest: {
-        actions: { getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')), listWorkflowRunsForRepo: () => undefined },
+        actions: {
+          getJobForWorkflowRun: () => Promise.reject(new Error('Unexpected job lookup.')),
+          listWorkflowRunsForRepo: () => undefined,
+        },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: docsOnlyBaseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: docsOnlyBaseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
           listCommits: (input: { sha: string, per_page: number }) => {
             expect(input.sha).toBe(docsOnlyBaseSha)
-            return Promise.resolve({ data: history.slice(0, input.per_page).map(sha => ({ sha })) })
+            return Promise.resolve({
+              data: history.slice(0, input.per_page).map(sha => ({ sha })),
+            })
           },
         },
       },
@@ -564,14 +886,39 @@ describe('base checks behind a commit that ran no CI', () => {
   it('reads default branch CI without depending on a triggering pull request', async () => {
     const checkedRefs: string[] = []
     const client = clientReadingHistory({
-      [lastCodeBaseSha]: [{ id: 2, name: 'test', status: 'completed', conclusion: 'failure', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } }],
+      [lastCodeBaseSha]: [
+        {
+          id: 2,
+          name: 'test',
+          status: 'completed',
+          conclusion: 'failure',
+          app: { id: 15368, slug: 'github-actions' },
+          check_suite: { id: 8 },
+        },
+      ],
     }, checkedRefs)
-    Object.assign(client.rest.pulls, { get: () => {
-      throw new Error('The triggering pull request is unavailable.')
-    } })
-    const source = createGitHubAgentSource({ publicText: testPublicText, actorLogin: () => 'harlan-github-agent[bot]', ownAppId: 98114, createClient: () => client, tokens: tokens() })
+    Object.assign(client.rest.pulls, {
+      get: () => {
+        throw new Error('The triggering pull request is unavailable.')
+      },
+    })
+    const source = createGitHubAgentSource({
+      publicText: testPublicText,
+      actorLogin: () => 'harlan-github-agent[bot]',
+      ownAppId: 98114,
+      createClient: () => client,
+      tokens: tokens(),
+    })
     const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
-    expect(result).toEqual(ok({ baseSha: docsOnlyBaseSha, baseChecks: { _tag: 'Available', checks: [expect.objectContaining({ name: 'test', conclusion: 'failure' })] } }))
+    expect(result).toEqual(ok({
+      baseSha: docsOnlyBaseSha,
+      baseChecks: {
+        _tag: 'Available',
+        checks: [
+          expect.objectContaining({ name: 'test', conclusion: 'failure' }),
+        ],
+      },
+    }))
     expect(checkedRefs).toEqual([docsOnlyBaseSha, lastCodeBaseSha])
   })
 
@@ -581,7 +928,16 @@ describe('base checks behind a commit that ran no CI', () => {
     // is unavailable" with nothing left to wait for.
     const checkedRefs: string[] = []
     const client = clientReadingHistory({
-      [lastCodeBaseSha]: [{ id: 2, name: 'test', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } }],
+      [lastCodeBaseSha]: [
+        {
+          id: 2,
+          name: 'test',
+          status: 'completed',
+          conclusion: 'success',
+          app: { id: 15368, slug: 'github-actions' },
+          check_suite: { id: 8 },
+        },
+      ],
     }, checkedRefs)
     const source = createGitHubAgentSource({
       publicText: testPublicText,
@@ -596,7 +952,9 @@ describe('base checks behind a commit that ran no CI', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', conclusion: 'success' })],
+        checks: [
+          expect.objectContaining({ name: 'test', conclusion: 'success' }),
+        ],
       },
       pullRequest: expect.objectContaining({ baseSha: docsOnlyBaseSha }),
     })))
@@ -605,7 +963,16 @@ describe('base checks behind a commit that ran no CI', () => {
 
   it('keeps a red earlier base commit red', async () => {
     const client = clientReadingHistory({
-      [lastCodeBaseSha]: [{ id: 2, name: 'test', status: 'completed', conclusion: 'failure', app: { id: 15368, slug: 'github-actions' }, check_suite: { id: 8 } }],
+      [lastCodeBaseSha]: [
+        {
+          id: 2,
+          name: 'test',
+          status: 'completed',
+          conclusion: 'failure',
+          app: { id: 15368, slug: 'github-actions' },
+          check_suite: { id: 8 },
+        },
+      ],
     }, [])
     const source = createGitHubAgentSource({
       publicText: testPublicText,
@@ -620,7 +987,9 @@ describe('base checks behind a commit that ran no CI', () => {
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
         _tag: 'Available',
-        checks: [expect.objectContaining({ name: 'test', conclusion: 'failure' })],
+        checks: [
+          expect.objectContaining({ name: 'test', conclusion: 'failure' }),
+        ],
       },
     })))
   })

@@ -151,7 +151,11 @@ export default defineAppConfig({
     colors: { primary: 'stone', secondary: 'emerald', neutral: 'stone' },
     button: {
       slots: { base: 'rounded-sm font-medium shadow-zen-sm transition-all duration-300 ease-zen' },
-      variants: { size: { lg: { base: 'px-8 py-3 text-base tracking-wide' } } },
+      variants: {
+        size: {
+          lg: { base: 'px-8 py-3 text-base tracking-wide' }
+        }
+      },
       compoundVariants: [
         {
           color: 'primary',

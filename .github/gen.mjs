@@ -120,7 +120,9 @@ async function generateVariant(variant, isLight) {
     for (let i = 0; i < 50000; i++) {
       const angle = Math.random() * Math.PI * 2
       const r = Math.random() ** 2 * 0.5
-      const c = isLight ? [0.6, 0.4, 0.2] : [1, 0.9, 0.7]
+      const c = isLight
+        ? [0.6, 0.4, 0.2]
+        : [1, 0.9, 0.7]
       addPoint(Math.cos(angle) * r, Math.sin(angle) * r * 0.5, c[0], c[1], c[2], 0.02)
     }
   }
@@ -318,7 +320,9 @@ async function generateVariant(variant, isLight) {
       }
 
       // Vignette
-      const vig = isLight ? (1 - Math.sqrt(px * px + py * py) * 0.15) : (1 - Math.sqrt(px * px + py * py) * 0.4)
+      const vig = isLight
+        ? (1 - Math.sqrt(px * px + py * py) * 0.15)
+        : (1 - Math.sqrt(px * px + py * py) * 0.4)
       r *= vig
       g *= vig
       b *= vig
@@ -337,7 +341,9 @@ async function generateVariant(variant, isLight) {
 
   const suffix = isLight ? '-light' : '-dark'
   const filename = `.github/banner-v${variant}${suffix}.png`
-  await sharp(pixels, { raw: { width: W, height: H, channels: 3 } })
+  await sharp(pixels, {
+    raw: { width: W, height: H, channels: 3 },
+  })
     .png({ compressionLevel: 9 })
     .toFile(filename)
   console.log(`  Saved ${filename}`)

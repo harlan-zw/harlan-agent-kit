@@ -14,12 +14,20 @@ function harness(heading = '### 🤖 READY · 95/100') {
     html_url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
   }
   const comments = [comment]
-  const pull = { state: 'open', head: { sha: headSha }, base: { ref: 'main', sha: 'base-before-read' } }
+  const pull = {
+    state: 'open',
+    head: { sha: headSha },
+    base: { ref: 'main', sha: 'base-before-read' },
+  }
   const client = {
     paginate: () => Promise.resolve(comments),
     rest: {
-      issues: { listComments: () => undefined },
-      pulls: { get: () => Promise.resolve({ data: pull }) },
+      issues: {
+        listComments: () => undefined,
+      },
+      pulls: {
+        get: () => Promise.resolve({ data: pull }),
+      },
     },
   } as unknown as Octokit
   const source = createGitHubAgentSource({
@@ -32,7 +40,12 @@ function harness(heading = '### 🤖 READY · 95/100') {
       invalidate: () => undefined,
     },
   })
-  return { comment, comments, pull, read: () => source.readExistingReviewLabel(repositoryMapping(), 24, 42, headSha, 'main', AbortSignal.timeout(1000)) }
+  return {
+    comment,
+    comments,
+    pull,
+    read: () => source.readExistingReviewLabel(repositoryMapping(), 24, 42, headSha, 'main', AbortSignal.timeout(1000)),
+  }
 }
 
 describe('reading an existing review label', () => {
@@ -68,7 +81,12 @@ describe('reading an existing review label', () => {
 
   it('yields to a later review on the same head', async () => {
     const test = harness()
-    test.comments.push({ ...test.comment, id: 43, html_url: test.comment.html_url.replace('42', '43'), body: test.comment.body.replace('READY', 'REVIEWING') })
+    test.comments.push({
+      ...test.comment,
+      id: 43,
+      html_url: test.comment.html_url.replace('42', '43'),
+      body: test.comment.body.replace('READY', 'REVIEWING'),
+    })
     expect((await test.read())._tag).toBe('Err')
   })
 

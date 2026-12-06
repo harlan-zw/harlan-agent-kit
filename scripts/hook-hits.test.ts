@@ -11,7 +11,13 @@ const work = mkdtempSync(join(tmpdir(), 'hook-hits-'))
 afterAll(() => rmSync(work, { recursive: true, force: true }))
 
 function line(time: string, hook: string, surface: string, decision = 'deny'): string {
-  return JSON.stringify({ time, hook, decision, surface, reason: 'Use wt, not git worktree.' })
+  return JSON.stringify({
+    time,
+    hook,
+    decision,
+    surface,
+    reason: 'Use wt, not git worktree.',
+  })
 }
 
 describe('isoWeek', () => {
@@ -33,9 +39,26 @@ describe('parseHitLog', () => {
     const text = [
       line('2026-11-18T01:00:00Z', 'wt-only.sh', 'claude'),
       '{not json',
-      JSON.stringify({ time: '2026-11-18T01:00:00Z', hook: 'wt-only.sh', decision: 'allow', surface: 'claude', reason: '' }),
-      JSON.stringify({ time: 'yesterday', hook: 'wt-only.sh', decision: 'deny', surface: 'claude', reason: '' }),
-      JSON.stringify({ time: '2026-11-18T01:00:00Z', decision: 'deny', surface: 'claude', reason: '' }),
+      JSON.stringify({
+        time: '2026-11-18T01:00:00Z',
+        hook: 'wt-only.sh',
+        decision: 'allow',
+        surface: 'claude',
+        reason: '',
+      }),
+      JSON.stringify({
+        time: 'yesterday',
+        hook: 'wt-only.sh',
+        decision: 'deny',
+        surface: 'claude',
+        reason: '',
+      }),
+      JSON.stringify({
+        time: '2026-11-18T01:00:00Z',
+        decision: 'deny',
+        surface: 'claude',
+        reason: '',
+      }),
       '',
       line('2026-11-18T02:00:00Z', 'pnpm-only.sh', 'codex', 'rewrite'),
       '',
@@ -63,12 +86,42 @@ describe('summariseHits', () => {
       line('2026-11-10T00:00:00Z', 'wt-only.sh', 'antigravity'),
     ].join('\n'))
     expect(summariseHits(hits)).toEqual([
-      { week: '2026-W46', hook: 'github-read-routing.sh', surface: 'opencode', hits: 1 },
-      { week: '2026-W46', hook: 'wt-only.sh', surface: 'antigravity', hits: 1 },
-      { week: '2026-W47', hook: 'pnpm-only.sh', surface: 'claude', hits: 3 },
-      { week: '2026-W47', hook: 'wt-only.sh', surface: 'claude', hits: 2 },
-      { week: '2026-W47', hook: 'wt-only.sh', surface: 'codex', hits: 1 },
-      { week: '2026-W48', hook: 'wt-only.sh', surface: 'claude', hits: 1 },
+      {
+        week: '2026-W46',
+        hook: 'github-read-routing.sh',
+        surface: 'opencode',
+        hits: 1,
+      },
+      {
+        week: '2026-W46',
+        hook: 'wt-only.sh',
+        surface: 'antigravity',
+        hits: 1,
+      },
+      {
+        week: '2026-W47',
+        hook: 'pnpm-only.sh',
+        surface: 'claude',
+        hits: 3,
+      },
+      {
+        week: '2026-W47',
+        hook: 'wt-only.sh',
+        surface: 'claude',
+        hits: 2,
+      },
+      {
+        week: '2026-W47',
+        hook: 'wt-only.sh',
+        surface: 'codex',
+        hits: 1,
+      },
+      {
+        week: '2026-W48',
+        hook: 'wt-only.sh',
+        surface: 'claude',
+        hits: 1,
+      },
     ])
   })
 })
@@ -83,9 +136,18 @@ describe('hitLogPath', () => {
 
 describe('hook-hits CLI', () => {
   function run(args: string[], env: NodeJS.ProcessEnv = {}): { status: number | null, stdout: string, stderr: string } {
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', script, ...args], {
+    const result = spawnSync(process.execPath, [
+      '--experimental-strip-types',
+      '--no-warnings',
+      script,
+      ...args,
+    ], {
       encoding: 'utf8',
-      env: { PATH: process.env.PATH, HOME: join(work, 'home'), ...env },
+      env: {
+        PATH: process.env.PATH,
+        HOME: join(work, 'home'),
+        ...env,
+      },
     })
     return { status: result.status, stdout: result.stdout, stderr: result.stderr }
   }

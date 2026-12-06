@@ -9,23 +9,60 @@ describe('parseBatchPlan', () => {
     expect(parseBatchPlan(JSON.stringify({
       summary: 'Two units.\nOne stacks.',
       units: [
-        { issueNumbers: [101, 102], dependsOn: null, rationale: 'Same helper.' },
-        { issueNumbers: [103], dependsOn: 0, rationale: 'Needs the helper.' },
+        {
+          issueNumbers: [101, 102],
+          dependsOn: null,
+          rationale: 'Same helper.',
+        },
+        {
+          issueNumbers: [103],
+          dependsOn: 0,
+          rationale: 'Needs the helper.',
+        },
       ],
-    }))).toEqual({ _tag: 'Ok', value: {
-      summary: 'Two units. One stacks.',
-      units: [
-        { issueNumbers: [101, 102], dependsOn: null, rationale: 'Same helper.' },
-        { issueNumbers: [103], dependsOn: 0, rationale: 'Needs the helper.' },
-      ],
-    } })
+    }))).toEqual({
+      _tag: 'Ok',
+      value: {
+        summary: 'Two units. One stacks.',
+        units: [
+          {
+            issueNumbers: [101, 102],
+            dependsOn: null,
+            rationale: 'Same helper.',
+          },
+          {
+            issueNumbers: [103],
+            dependsOn: 0,
+            rationale: 'Needs the helper.',
+          },
+        ],
+      },
+    })
   })
 
   it('names the broken field', () => {
     expect(parseBatchPlan('not json')).toEqual({ _tag: 'Err', error: 'The agent returned malformed Batch plan JSON.' })
-    expect(parseBatchPlan(JSON.stringify({ summary: 'x', units: [{ issueNumbers: ['101'], dependsOn: null, rationale: '' }] })))
+    expect(parseBatchPlan(JSON.stringify({
+      summary: 'x',
+      units: [
+        {
+          issueNumbers: ['101'],
+          dependsOn: null,
+          rationale: '',
+        },
+      ],
+    })))
       .toEqual({ _tag: 'Err', error: 'The agent returned a Batch plan unit without valid issue numbers.' })
-    expect(parseBatchPlan(JSON.stringify({ summary: 'x', units: [{ issueNumbers: [101], dependsOn: -1, rationale: '' }] })))
+    expect(parseBatchPlan(JSON.stringify({
+      summary: 'x',
+      units: [
+        {
+          issueNumbers: [101],
+          dependsOn: -1,
+          rationale: '',
+        },
+      ],
+    })))
       .toEqual({ _tag: 'Err', error: 'The agent returned a Batch plan unit with an invalid dependsOn.' })
   })
 })
@@ -35,8 +72,24 @@ describe('batchPlanPrompt', () => {
     const prompt = batchPlanPrompt({
       repository: 'harlan-zw/example',
       issues: [
-        { taskId: 't1', issueNumber: 101, title: 'A', body: 'Body A', triageSummary: 'Summary A', relatedIssues: [102], target: 'src/a.ts' },
-        { taskId: 't2', issueNumber: 102, title: 'B', body: 'Body B', triageSummary: null, relatedIssues: [], target: null },
+        {
+          taskId: 't1',
+          issueNumber: 101,
+          title: 'A',
+          body: 'Body A',
+          triageSummary: 'Summary A',
+          relatedIssues: [102],
+          target: 'src/a.ts',
+        },
+        {
+          taskId: 't2',
+          issueNumber: 102,
+          title: 'B',
+          body: 'Body B',
+          triageSummary: null,
+          relatedIssues: [],
+          target: null,
+        },
       ],
     })
     expect(prompt).toContain('"number":101')
@@ -66,10 +119,17 @@ describe('batch worker unit failures', () => {
     }
     const worker = createBatchWorker({
       canClaimIssueWork: () => true,
-      github: { getIssueTriageSnapshot: () => Promise.reject(new Error('The Batch reads no snapshot here.')) },
-      issueWork: { run: () => Promise.reject(new Error('No unit Task is ever claimed.')) },
+      github: {
+        getIssueTriageSnapshot: () => Promise.reject(new Error('The Batch reads no snapshot here.')),
+      },
+      issueWork: {
+        run: () => Promise.reject(new Error('No unit Task is ever claimed.')),
+      },
       leaseMilliseconds: 60_000,
-      logger: { info: () => undefined, error: error => errors.push(error) },
+      logger: {
+        info: () => undefined,
+        error: error => errors.push(error),
+      },
       now: () => new Date('2026-09-04T06:03:11.000Z'),
       runtime: {} as never,
       store: {
@@ -82,21 +142,40 @@ describe('batch worker unit failures', () => {
       } as never,
       validateMapping: () => Promise.resolve(ok(repository)),
       workerId: 'worker-1',
-      workspaces: { prepareBatch: () => Promise.reject(new Error('The Batch prepares no workspace here.')) },
+      workspaces: {
+        prepareBatch: () => Promise.reject(new Error('The Batch prepares no workspace here.')),
+      },
     })
 
     const result = await worker.run({
       id: 'batch-1',
       repository: repository.github,
       repositoryMapping: repository,
-      issues: [{ taskId: 'task-1', issueNumber: 12, title: 'Broken', body: '', triageSummary: null, relatedIssues: [], target: null }],
+      issues: [
+        {
+          taskId: 'task-1',
+          issueNumber: 12,
+          title: 'Broken',
+          body: '',
+          triageSummary: null,
+          relatedIssues: [],
+          target: null,
+        },
+      ],
       units: [unit],
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-09-04T10:03:11.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-09-04T10:03:11.000Z',
+      },
       createdAt: '2026-09-04T05:14:15.000Z',
       updatedAt: '2026-09-04T05:14:15.000Z',
     } as never, new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
-    expect(errors.map(error => error instanceof Error ? error.message : String(error))).toContain('database is not open')
+    expect(errors.map(error => error instanceof Error
+      ? error.message
+      : String(error))).toContain('database is not open')
   })
 })

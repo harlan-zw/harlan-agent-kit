@@ -12,7 +12,10 @@ export const d1QueryReview: RoutineDefinition = {
     : err('D1 query review requires an approved production site.'),
   schema: {
     ...candidateRoutine.schema,
-    properties: { ...candidateRoutine.schema.properties, report: { type: 'string', maxLength: MAXIMUM_REPORT_DETAIL_LENGTH } },
+    properties: {
+      ...candidateRoutine.schema.properties,
+      report: { type: 'string', maxLength: MAXIMUM_REPORT_DETAIL_LENGTH },
+    },
   },
   scanPrompt: input => candidateScanPrompt(input, `Read the installed harlan-agent-kit:d1-query-review Skill before collection.
 Review every production D1 database used by this site. Include runtime-created tenant databases and shared bindings.

@@ -22,7 +22,12 @@ function reviewTask(): ClaimedAdversarialReviewTask {
     repository: mapping.github,
     pullRequestNumber: pullRequest.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'review-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'review-worker',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     pullRequest,
@@ -53,7 +58,12 @@ function issueTriageTask(): ClaimedIssueTriageTask {
     repository: mapping.github,
     issueNumber: issue.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'triage-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'triage-worker',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     issue,
@@ -68,7 +78,12 @@ function conflictTask(): ClaimedConflictResolutionTask {
     repository: mapping.github,
     pullRequestNumber: 24,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'conflict-worker', fence: 1, leaseExpiresAt: '2026-08-13T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'conflict-worker',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     pullRequest: pullRequestItem({ baseSha: 'previous-base' }),
@@ -83,15 +98,17 @@ const conflictWorktree: PreparedConflictWorktree = {
   writablePaths: ['src/a.ts'],
 }
 
-const batchIssues = [{
-  taskId: 't1',
-  issueNumber: 101,
-  title: 'A',
-  body: 'Body A',
-  triageSummary: 'Summary A',
-  relatedIssues: [],
-  target: 'src/a.ts',
-}]
+const batchIssues = [
+  {
+    taskId: 't1',
+    issueNumber: 101,
+    title: 'A',
+    body: 'Body A',
+    triageSummary: 'Summary A',
+    relatedIssues: [],
+    target: 'src/a.ts',
+  },
+]
 
 /**
  * Every prompt builder that may receive the project memory index.
@@ -148,7 +165,12 @@ describe('project memory in Agent prompts', () => {
   })
 
   it('withholds memory from a Routine scan, which proposes new work', () => {
-    const prompt = getRoutine('pr-triage').scanPrompt({ mode: 'propose', name: 'pr-triage', priorCandidates: [], repository: 'harlan-zw/example' })
+    const prompt = getRoutine('pr-triage').scanPrompt({
+      mode: 'propose',
+      name: 'pr-triage',
+      priorCandidates: [],
+      repository: 'harlan-zw/example',
+    })
 
     expect(prompt).not.toContain('MEMORY.md')
     expect(prompt).toContain('These proposals were rejected before.')

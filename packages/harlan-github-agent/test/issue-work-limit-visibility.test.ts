@@ -17,10 +17,20 @@ it.each([
   { scope: 'global', batch: false },
   { scope: 'global', batch: true },
 ])('surfaces the $scope limit for issue work, batch=$batch, and clears it when capacity returns', ({ scope, batch }) => {
-  const store = openJournalStore(':memory:', false, undefined, scope === 'global' ? 1 : 8)
+  const store = openJournalStore(':memory:', false, undefined, scope === 'global'
+    ? 1
+    : 8)
   stores.push(store)
-  store.syncRepositories([repositoryMapping({ maxOpenPullRequests: scope === 'repository' ? 1 : null })], at)
-  const numbers = batch ? [101, 102] : [101]
+  store.syncRepositories([
+    repositoryMapping({
+      maxOpenPullRequests: scope === 'repository'
+        ? 1
+        : null,
+    }),
+  ], at)
+  const numbers = batch
+    ? [101, 102]
+    : [101]
   for (const number of numbers) {
     store.recordObservation({
       externalId: `issue-${number}`,
@@ -34,13 +44,27 @@ it.each([
       workerId: triage.state.workerId,
       fence: triage.state.fence,
       at,
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT', difficulty: 1, impact: 3, hasReproduction: true, needsCodebaseReview: false, summary: 'Fix the issue.', nextAction: 'Apply the fix.', relatedIssues: [] }),
+      evidence: JSON.stringify({
+        _tag: 'READY_TO_IMPLEMENT',
+        difficulty: 1,
+        impact: 3,
+        hasReproduction: true,
+        needsCodebaseReview: false,
+        summary: 'Fix the issue.',
+        nextAction: 'Apply the fix.',
+        relatedIssues: [],
+      }),
     })
   }
   if (batch)
     store.planBatches(at)
   const pullRequest = pullRequestItem({ controllerOwned: true, mergeState: 'clean' })
-  store.recordObservation({ externalId: 'open', observedAt: at, source: 'poll', subject: pullRequest })
+  store.recordObservation({
+    externalId: 'open',
+    observedAt: at,
+    source: 'poll',
+    subject: pullRequest,
+  })
 
   expect(store.claimNextIssueWorkTask('work', at, 60_000)).toBeNull()
   const blocked = store.getDashboardSnapshot(at)
@@ -56,7 +80,9 @@ it.each([
   expect(queueAttention(entry, blocked)).toMatchObject({
     owner: 'You',
     blocker: 'Open pull request limit',
-    summary: entry.state._tag === 'ActionRequired' ? entry.state.reason : '',
+    summary: entry.state._tag === 'ActionRequired'
+      ? entry.state.reason
+      : '',
   })
 
   store.setSelectionMode('manual')
@@ -64,7 +90,12 @@ it.each([
   store.setSelectionMode('auto')
 
   // The limit is a live condition. Clearing it needs no Approval or Task reset.
-  store.recordObservation({ externalId: 'closed', observedAt: later, source: 'poll', subject: { ...pullRequest, state: 'closed', updatedAt: later } })
+  store.recordObservation({
+    externalId: 'closed',
+    observedAt: later,
+    source: 'poll',
+    subject: { ...pullRequest, state: 'closed', updatedAt: later },
+  })
   expect(humanDecisionEntries(store.getDashboardSnapshot(later)).filter(entry => entry.kind === 'issue')).toEqual([])
   if (batch)
     expect(store.claimNextBatch('batch', later, 60_000)?.repository).toBe(repository)

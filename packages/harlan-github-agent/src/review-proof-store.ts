@@ -34,7 +34,9 @@ export function createReviewProofStore(database: DatabaseSync) {
   )`)
   const getReviewProofReceipt = (taskId: string): ReviewProofReceipt | null => {
     const row = database.prepare('SELECT receipt FROM review_proof_reservations WHERE task_id=?').get(taskId) as { receipt: string | null } | undefined
-    return row?.receipt ? JSON.parse(row.receipt) as ReviewProofReceipt : null
+    return row?.receipt
+      ? JSON.parse(row.receipt) as ReviewProofReceipt
+      : null
   }
   return {
     getReviewProofReceipt,
@@ -61,7 +63,13 @@ export function createReviewProofStore(database: DatabaseSync) {
       if (changed)
         return { _tag: 'Reserved', reservationId }
       const receipt = getReviewProofReceipt(input.taskId)
-      return { _tag: 'Refused', reason: 'This Review already spent its one proof invocation.', ...(receipt === null ? {} : { receipt }) }
+      return {
+        _tag: 'Refused',
+        reason: 'This Review already spent its one proof invocation.',
+        ...(receipt === null
+          ? {}
+          : { receipt }),
+      }
     },
     finishReviewProof(input: FinishInput): boolean {
       const receipt = input.receipt
@@ -71,8 +79,14 @@ export function createReviewProofStore(database: DatabaseSync) {
       const safeReceipt: ReviewProofReceipt = {
         ...receipt,
         outcome: outcome._tag === 'LaunchFailed'
-          ? { ...outcome, reason: redactSecrets(outcome.reason).slice(0, 500) }
-          : { ...outcome, output: redactSecrets(outcome.output).slice(-12_000) },
+          ? {
+              ...outcome,
+              reason: redactSecrets(outcome.reason).slice(0, 500),
+            }
+          : {
+              ...outcome,
+              output: redactSecrets(outcome.output).slice(-12_000),
+            },
       }
       return database.prepare(`UPDATE review_proof_reservations SET receipt=?
         WHERE task_id=? AND reservation_id=? AND head_sha=? AND worker_id=? AND fence=?

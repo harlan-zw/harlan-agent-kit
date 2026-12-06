@@ -67,29 +67,39 @@ export function syncReviewRerunRequests(
           requestedBy: request.author,
           at,
         })
-        return stopped ? [{ _tag: 'Stopped', pullRequestNumber: request.pullRequestNumber, headSha: subject.headSha }] : []
+        return stopped
+          ? [
+              { _tag: 'Stopped', pullRequestNumber: request.pullRequestNumber, headSha: subject.headSha },
+            ]
+          : []
       }
       if (request.origin === 'ChangeRequest') {
-        return [dependencies.store.requestPullRequestChange({
+        return [
+          dependencies.store.requestPullRequestChange({
+            repository: repository.github,
+            pullRequestNumber: request.pullRequestNumber,
+            revisionId: subject.revisionId,
+            requestId: `github-change:${repository.github}:${request.commentId}:${request.updatedAt}`,
+            instruction: request.instruction,
+            requestedBy: request.author,
+            at,
+          }),
+        ]
+      }
+      return [
+        dependencies.store.requestReviewRerun({
           repository: repository.github,
           pullRequestNumber: request.pullRequestNumber,
           revisionId: subject.revisionId,
-          requestId: `github-change:${repository.github}:${request.commentId}:${request.updatedAt}`,
-          instruction: request.instruction,
+          // Conversation and review comment ids are separate GitHub sequences.
+          requestId: `${request.origin === 'Command'
+            ? 'github-comment'
+            : 'github-review-comment'}:${repository.github}:${request.commentId}:${request.updatedAt}`,
+          source: 'github_comment',
           requestedBy: request.author,
           at,
-        })]
-      }
-      return [dependencies.store.requestReviewRerun({
-        repository: repository.github,
-        pullRequestNumber: request.pullRequestNumber,
-        revisionId: subject.revisionId,
-        // Conversation and review comment ids are separate GitHub sequences.
-        requestId: `${request.origin === 'Command' ? 'github-comment' : 'github-review-comment'}:${repository.github}:${request.commentId}:${request.updatedAt}`,
-        source: 'github_comment',
-        requestedBy: request.author,
-        at,
-      })]
+        }),
+      ]
     })
     return ok({ repository: repository.github, results })
   })

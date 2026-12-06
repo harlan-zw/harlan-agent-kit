@@ -21,15 +21,26 @@ function diff(files: ChangedLines['files'], complete = true): ChangedLines {
   return { files, complete }
 }
 
-const changed = diff([{ _tag: 'Changed', path: 'src/parser.ts', previousPath: null, added: addedHeadLines(patch) }])
+const changed = diff([
+  {
+    _tag: 'Changed',
+    path: 'src/parser.ts',
+    previousPath: null,
+    added: addedHeadLines(patch),
+  },
+])
 
 describe('the head lines one patch adds', () => {
   it('counts only added lines on the head side, across hunks', () => {
-    expect([...addedHeadLines(patch)]).toEqual([11, 12, 42])
+    expect([
+      ...addedHeadLines(patch),
+    ]).toEqual([11, 12, 42])
   })
 
   it('adds nothing for a patch that only removes lines', () => {
-    expect([...addedHeadLines('@@ -1,2 +0,0 @@\n-one\n-two')]).toEqual([])
+    expect([
+      ...addedHeadLines('@@ -1,2 +0,0 @@\n-one\n-two'),
+    ]).toEqual([])
   })
 })
 
@@ -55,14 +66,23 @@ describe('finding scope', () => {
   })
 
   it('reads a renamed file by its new path, and leaves its old path unknown', () => {
-    const renamed = diff([{ _tag: 'Changed', path: 'src/reader.ts', previousPath: 'src/parser.ts', added: new Set([5]) }])
+    const renamed = diff([
+      {
+        _tag: 'Changed',
+        path: 'src/reader.ts',
+        previousPath: 'src/parser.ts',
+        added: new Set([5]),
+      },
+    ])
     expect(findingScope({ path: 'src/reader.ts', line: 5 }, renamed)).toBe('change')
     expect(findingScope({ path: 'src/reader.ts', line: 6 }, renamed)).toBe('existing')
     expect(findingScope({ path: 'src/parser.ts', line: 5 }, renamed)).toBeUndefined()
   })
 
   it('leaves a file unknown when GitHub sent no patch for its additions', () => {
-    expect(findingScope({ path: 'src/huge.ts', line: 5 }, diff([{ _tag: 'Unreadable', path: 'src/huge.ts' }]))).toBeUndefined()
+    expect(findingScope({ path: 'src/huge.ts', line: 5 }, diff([
+      { _tag: 'Unreadable', path: 'src/huge.ts' },
+    ]))).toBeUndefined()
   })
 
   it('leaves a missing path unknown when the file list may be cut', () => {
@@ -70,18 +90,32 @@ describe('finding scope', () => {
   })
 
   it('leaves a removed file unknown', () => {
-    expect(findingScope({ path: 'src/gone.ts', line: 3 }, diff([{ _tag: 'Removed', path: 'src/gone.ts' }]))).toBeUndefined()
+    expect(findingScope({ path: 'src/gone.ts', line: 3 }, diff([
+      { _tag: 'Removed', path: 'src/gone.ts' },
+    ]))).toBeUndefined()
   })
 })
 
 describe('gitHub comparison', () => {
   it('parses a rename without a patch as a file with no added lines', () => {
-    const parsed = changedLinesFromComparison({ files: [
-      { filename: 'src/reader.ts', previous_filename: 'src/parser.ts', status: 'renamed', additions: 0 },
-      { filename: 'src/parser.test.ts', status: 'modified', additions: 2, patch: '@@ -1 +1,2 @@\n one\n+two' },
-      { filename: 'src/image.png', status: 'modified', additions: 1 },
-      { filename: 'src/gone.ts', status: 'removed', additions: 0 },
-    ] })
+    const parsed = changedLinesFromComparison({
+      files: [
+        {
+          filename: 'src/reader.ts',
+          previous_filename: 'src/parser.ts',
+          status: 'renamed',
+          additions: 0,
+        },
+        {
+          filename: 'src/parser.test.ts',
+          status: 'modified',
+          additions: 2,
+          patch: '@@ -1 +1,2 @@\n one\n+two',
+        },
+        { filename: 'src/image.png', status: 'modified', additions: 1 },
+        { filename: 'src/gone.ts', status: 'removed', additions: 0 },
+      ],
+    })
     expect(parsed._tag).toBe('Ok')
     if (parsed._tag !== 'Ok')
       return
@@ -93,7 +127,12 @@ describe('gitHub comparison', () => {
   })
 
   it('marks a list of 300 files as possibly cut', () => {
-    const files = Array.from({ length: 300 }, (_, index) => ({ filename: `src/${index}.ts`, status: 'added', additions: 1, patch: '@@ -0,0 +1 @@\n+one' }))
+    const files = Array.from({ length: 300 }, (_, index) => ({
+      filename: `src/${index}.ts`,
+      status: 'added',
+      additions: 1,
+      patch: '@@ -0,0 +1 @@\n+one',
+    }))
     const parsed = changedLinesFromComparison({ files })
     expect(parsed._tag === 'Ok' && parsed.value.complete).toBe(false)
   })
@@ -109,12 +148,27 @@ describe('scoped follow-ups', () => {
     impact: 50,
     summary: 'Buffered bytes drop',
     nextAction: 'Keep them.',
-    details: { fingerprint: 'f'.repeat(64), identity: 'bytes', location: { path, line }, proof: 'A split loses bytes.' },
+    details: {
+      fingerprint: 'f'.repeat(64),
+      identity: 'bytes',
+      location: { path, line },
+      proof: 'A split loses bytes.',
+    },
   })
 
   it('stores the scope on Logged findings only, and stores none when it is unknown', () => {
-    const open: ReviewFinding = { _tag: 'Open', impact: 90, summary: 'Crash', nextAction: 'Fix it.' }
-    const [added, unchanged, unknown, blocking] = withFindingScopes([logged('src/parser.ts', 11), logged('src/parser.ts', 10), logged('src/parser.ts', null), open], changed)
+    const open: ReviewFinding = {
+      _tag: 'Open',
+      impact: 90,
+      summary: 'Crash',
+      nextAction: 'Fix it.',
+    }
+    const [added, unchanged, unknown, blocking] = withFindingScopes([
+      logged('src/parser.ts', 11),
+      logged('src/parser.ts', 10),
+      logged('src/parser.ts', null),
+      open,
+    ], changed)
     expect(added?._tag === 'Logged' && added.details.scope).toBe('change')
     expect(unchanged?._tag === 'Logged' && unchanged.details.scope).toBe('existing')
     expect(unknown?._tag === 'Logged' && 'scope' in unknown.details).toBe(false)

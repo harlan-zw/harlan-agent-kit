@@ -85,9 +85,21 @@ function malformedAware(provider: AgentProvider) {
 }
 
 describe('factory production authority', () => {
-  it.each<AgentRole>(['conflict_resolution', 'review_fix', 'baseline_repair', 'adversarial_review', 'issue_triage', 'issue_work', 'batch_plan', 'routine_scan', 'routine_fix'])('delivers the production boundary to %s', async (role) => {
+  it.each<AgentRole>([
+    'conflict_resolution',
+    'review_fix',
+    'baseline_repair',
+    'adversarial_review',
+    'issue_triage',
+    'issue_work',
+    'batch_plan',
+    'routine_scan',
+    'routine_fix',
+  ])('delivers the production boundary to %s', async (role) => {
     const capture = { prompts: [] as string[] }
-    await runAgentTurn(options(replies([{ outcome: 'resolved' }], capture)), { ...input, role }, new AbortController().signal)
+    await runAgentTurn(options(replies([
+      { outcome: 'resolved' },
+    ], capture)), { ...input, role }, new AbortController().signal)
 
     expect(capture.prompts[0]).toContain('Production access is read only for this Agent turn.')
     expect(capture.prompts[0]).toContain('A read-only POST query is allowed.')
@@ -97,7 +109,10 @@ describe('factory production authority', () => {
 
   it('preserves the production boundary during result correction', async () => {
     const capture = { prompts: [] as string[] }
-    await runParsedAgentTurn(options(replies([{ outcome: 'invalid' }, { outcome: 'resolved' }], capture)), input, new AbortController().signal)
+    await runParsedAgentTurn(options(replies([
+      { outcome: 'invalid' },
+      { outcome: 'resolved' },
+    ], capture)), input, new AbortController().signal)
 
     expect(capture.prompts[1]).toContain('Production access is read only for this Agent turn.')
     expect(capture.prompts[1]).toContain('Use no tool.')
@@ -111,7 +126,11 @@ describe('runParsedAgentTurn', () => {
 
     const result = await runParsedAgentTurn(malformedAware(provider), input, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(capture.prompts).toHaveLength(1)
   })
 
@@ -121,7 +140,11 @@ describe('runParsedAgentTurn', () => {
 
     const result = await runParsedAgentTurn(malformedAware(provider), input, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(capture.prompts).toHaveLength(1)
   })
 
@@ -131,7 +154,11 @@ describe('runParsedAgentTurn', () => {
 
     const result = await runParsedAgentTurn(malformedAware(provider), input, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(capture.prompts).toHaveLength(1)
   })
 
@@ -152,14 +179,29 @@ describe('runParsedAgentTurn', () => {
       runTurn: (request) => {
         requests.push(request)
         return (async function* () {
-          yield* turnEvents({ outcome: requests.length === 1 ? 'nearly' : 'resolved' })
+          yield* turnEvents({
+            outcome: requests.length === 1
+              ? 'nearly'
+              : 'resolved',
+          })
         })()
       },
     }
 
-    const result = await runParsedAgentTurn({ ...options(provider), store: { getWorkerSession: () => 'other-session', saveWorkerSession: () => undefined, ...agentTurnLedger } }, { ...input, freshSession: true }, new AbortController().signal)
+    const result = await runParsedAgentTurn({
+      ...options(provider),
+      store: {
+        getWorkerSession: () => 'other-session',
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+      },
+    }, { ...input, freshSession: true }, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(requests.map(request => request.sessionId)).toEqual([null, 'session-1'])
     expect(requests[1]?.prompt).toContain('Use no tool.')
     expect(requests[1]?.prompt).not.toContain('Resolve the conflict.')
@@ -178,11 +220,18 @@ describe('runParsedAgentTurn', () => {
 
   it('asks once for a corrected result, keeping the work behind it', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'nearly' }, { outcome: 'resolved' }], capture)
+    const provider = replies([
+      { outcome: 'nearly' },
+      { outcome: 'resolved' },
+    ], capture)
 
     const result = await runParsedAgentTurn(options(provider), input, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(capture.prompts).toHaveLength(2)
     expect(capture.prompts[1]).toContain('The agent returned an invalid conflict resolution result.')
     expect(capture.prompts[1]).toContain('Use no tool.')
@@ -190,7 +239,10 @@ describe('runParsedAgentTurn', () => {
 
   it('reports the first rejection when the correction fails too', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'nearly' }, { outcome: 'still wrong' }], capture)
+    const provider = replies([
+      { outcome: 'nearly' },
+      { outcome: 'still wrong' },
+    ], capture)
 
     const result = await runParsedAgentTurn(options(provider), input, new AbortController().signal)
 
@@ -200,12 +252,17 @@ describe('runParsedAgentTurn', () => {
 
   it('stops retrying a result the agent repeats after the named correction', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'nearly' }, { outcome: 'nearly' }], capture)
+    const provider = replies([
+      { outcome: 'nearly' },
+      { outcome: 'nearly' },
+    ], capture)
 
     const result = await runParsedAgentTurn(options(provider), input, new AbortController().signal)
 
     expect(result._tag).toBe('Err')
-    const reason = result._tag === 'Err' ? result.error : ''
+    const reason = result._tag === 'Err'
+      ? result.error
+      : ''
     expect(reason).toContain('The agent returned an invalid conflict resolution result.')
     expect(classifyFailure({ message: reason })).toEqual({ _tag: 'Permanent', kind: 'agent_result' })
     expect(mayRetryFailure({ message: reason })).toBe(false)
@@ -213,7 +270,10 @@ describe('runParsedAgentTurn', () => {
 
   it('keeps retrying a result the correction changed but did not fix', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'nearly' }, { outcome: 'still wrong' }], capture)
+    const provider = replies([
+      { outcome: 'nearly' },
+      { outcome: 'still wrong' },
+    ], capture)
 
     const result = await runParsedAgentTurn(options(provider), input, new AbortController().signal)
 
@@ -222,11 +282,17 @@ describe('runParsedAgentTurn', () => {
 
   it('never asks twice for a result that already fits', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'resolved' }], capture)
+    const provider = replies([
+      { outcome: 'resolved' },
+    ], capture)
 
     const result = await runParsedAgentTurn(options(provider), input, new AbortController().signal)
 
-    expect(result).toEqual(ok({ value: { outcome: 'resolved' }, sessionId: 'session-1', usage: { _tag: 'Unavailable' } }))
+    expect(result).toEqual(ok({
+      value: { outcome: 'resolved' },
+      sessionId: 'session-1',
+      usage: { _tag: 'Unavailable' },
+    }))
     expect(capture.prompts).toHaveLength(1)
   })
 })
@@ -238,14 +304,26 @@ describe('review usage', () => {
       name: 'codex',
       runTurn: (request) => {
         capture.prompts.push(request.prompt)
-        const response = capture.prompts.length === 1 ? { outcome: 'nearly' } : { outcome: 'resolved' }
+        const response = capture.prompts.length === 1
+          ? { outcome: 'nearly' }
+          : { outcome: 'resolved' }
         return (async function* () {
           yield { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent
-          yield { _tag: 'Message', text: JSON.stringify(response) } as AgentEvent
+          yield {
+            _tag: 'Message',
+            text: JSON.stringify(response),
+          } as AgentEvent
           yield {
             _tag: 'Usage',
             scope: 'Turn',
-            usage: { _tag: 'Available', input: 100, cachedInput: 500, cacheWrite: 10, output: 20, reasoning: 5 },
+            usage: {
+              _tag: 'Available',
+              input: 100,
+              cachedInput: 500,
+              cacheWrite: 10,
+              output: 20,
+              reasoning: 5,
+            },
           } as AgentEvent
           yield { _tag: 'TurnCompleted' } as AgentEvent
         })()
@@ -257,7 +335,14 @@ describe('review usage', () => {
     expect(result).toEqual(ok({
       value: { outcome: 'resolved' },
       sessionId: 'session-1',
-      usage: { _tag: 'Available', input: 200, cachedInput: 1_000, cacheWrite: 20, output: 40, reasoning: 10 },
+      usage: {
+        _tag: 'Available',
+        input: 200,
+        cachedInput: 1_000,
+        cacheWrite: 20,
+        output: 40,
+        reasoning: 10,
+      },
     }))
   })
 })
@@ -310,7 +395,10 @@ describe('agent turn progress', () => {
         }
       })(),
     }
-    return { provider, now: () => new Date(nowMilliseconds) }
+    return {
+      provider,
+      now: () => new Date(nowMilliseconds),
+    }
   }
 
   function reportingInput(reported: AgentPhase[]) {
@@ -330,14 +418,47 @@ describe('agent turn progress', () => {
   it('restates one unchanged phase on a slow beat', async () => {
     const reported: AgentPhase[] = []
     const { provider, now } = scriptedTurn([
-      { afterMilliseconds: 0, event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'FileChanged', changes: [{ path: 'a.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 60_000, event: { _tag: 'FileChanged', changes: [{ path: 'b.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 40 * 60_000, event: { _tag: 'FileChanged', changes: [{ path: 'c.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent },
+      {
+        afterMilliseconds: 0,
+        event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'a.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 60_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'b.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 40 * 60_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'c.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent,
+      },
     ])
 
-    const result = await runAgentTurn({ ...options(provider), now }, reportingInput(reported), new AbortController().signal)
+    const result = await runAgentTurn({
+      ...options(provider),
+      now,
+    }, reportingInput(reported), new AbortController().signal)
 
     expect(result._tag).toBe('Ok')
     // The first edit advances the phase. The second is inside the beat, so it
@@ -351,13 +472,33 @@ describe('agent turn progress', () => {
   it('names the phase the agent goes back to, so a long turn never freezes its label', async () => {
     const reported: AgentPhase[] = []
     const { provider, now } = scriptedTurn([
-      { afterMilliseconds: 0, event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'CommandStarted', command: 'pnpm test' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'FileChanged', changes: [{ path: 'a.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent },
+      {
+        afterMilliseconds: 0,
+        event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: { _tag: 'CommandStarted', command: 'pnpm test' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'a.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent,
+      },
     ])
 
-    await runAgentTurn({ ...options(provider), now }, reportingInput(reported), new AbortController().signal)
+    await runAgentTurn({
+      ...options(provider),
+      now,
+    }, reportingInput(reported), new AbortController().signal)
 
     // Editing ranks below the checks, so the rank holds while the label moves.
     expect(reported.map(phase => [phase.label, phase.percent])).toEqual([
@@ -369,12 +510,24 @@ describe('agent turn progress', () => {
   it('reports the phase the agent named over one guessed from its commands', async () => {
     const reported: AgentPhase[] = []
     const { provider, now } = scriptedTurn([
-      { afterMilliseconds: 0, event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'Progress', percent: 40, text: 'disproving the retry path' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent },
+      {
+        afterMilliseconds: 0,
+        event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: { _tag: 'Progress', percent: 40, text: 'disproving the retry path' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent,
+      },
     ])
 
-    await runAgentTurn({ ...options(provider), now }, reportingInput(reported), new AbortController().signal)
+    await runAgentTurn({
+      ...options(provider),
+      now,
+    }, reportingInput(reported), new AbortController().signal)
 
     expect(reported).toEqual([
       { _tag: 'Reported', percent: 55, label: 'disproving the retry path' },
@@ -384,13 +537,38 @@ describe('agent turn progress', () => {
   it('says nothing extra while one phase stays inside the beat', async () => {
     const reported: AgentPhase[] = []
     const { provider, now } = scriptedTurn([
-      { afterMilliseconds: 0, event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent },
-      { afterMilliseconds: 1_000, event: { _tag: 'FileChanged', changes: [{ path: 'a.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 60_000, event: { _tag: 'FileChanged', changes: [{ path: 'b.ts', kind: 'update' }] } as AgentEvent },
-      { afterMilliseconds: 60_000, event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent },
+      {
+        afterMilliseconds: 0,
+        event: { _tag: 'SessionStarted', sessionId: 'session-1' } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 1_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'a.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 60_000,
+        event: {
+          _tag: 'FileChanged',
+          changes: [
+            { path: 'b.ts', kind: 'update' },
+          ],
+        } as AgentEvent,
+      },
+      {
+        afterMilliseconds: 60_000,
+        event: { _tag: 'Message', text: '{"outcome":"resolved"}' } as AgentEvent,
+      },
     ])
 
-    await runAgentTurn({ ...options(provider), now }, reportingInput(reported), new AbortController().signal)
+    await runAgentTurn({
+      ...options(provider),
+      now,
+    }, reportingInput(reported), new AbortController().signal)
 
     expect(reported).toHaveLength(1)
   })
@@ -399,7 +577,10 @@ describe('agent turn progress', () => {
 describe('runRepairedAgentTurn', () => {
   it('names the answer that still did not fit after one repair, with both turns counted', async () => {
     const capture = { prompts: [] as string[] }
-    const provider = replies([{ outcome: 'nearly' }, { outcome: 'still wrong' }], capture)
+    const provider = replies([
+      { outcome: 'nearly' },
+      { outcome: 'still wrong' },
+    ], capture)
 
     const result = await runRepairedAgentTurn(options(provider), input, new AbortController().signal)
 

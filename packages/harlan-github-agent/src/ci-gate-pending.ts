@@ -92,7 +92,9 @@ export interface CiGateReadingInput {
 }
 
 function boundMilliseconds(cause: CiGateCause): number {
-  return cause._tag === 'CheckRunning' || cause._tag === 'CheckQueued' ? RUNNING_CHECK_BOUND_MILLISECONDS : IDLE_GATE_BOUND_MILLISECONDS
+  return cause._tag === 'CheckRunning' || cause._tag === 'CheckQueued'
+    ? RUNNING_CHECK_BOUND_MILLISECONDS
+    : IDLE_GATE_BOUND_MILLISECONDS
 }
 
 /**
@@ -118,7 +120,13 @@ export function readCiGate(input: CiGateReadingInput): CiGateReading {
   const elapsedMilliseconds = input.now.getTime() - since
   if (elapsedMilliseconds <= bound)
     return { _tag: 'Within', elapsedMilliseconds, boundMilliseconds: bound }
-  return { _tag: 'Overdue', cause: input.cause, pendingSince: input.pendingSince, elapsedMilliseconds, boundMilliseconds: bound }
+  return {
+    _tag: 'Overdue',
+    cause: input.cause,
+    pendingSince: input.pendingSince,
+    elapsedMilliseconds,
+    boundMilliseconds: bound,
+  }
 }
 
 function causeSentence(cause: CiGateCause): string {

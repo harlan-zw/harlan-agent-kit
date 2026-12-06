@@ -19,11 +19,31 @@ export async function prepareReviewEvidence(input: { root: string, request: Agen
   const source = import.meta.url.endsWith('.ts')
   const entry = join(root, source ? 'review-evidence-cli.ts' : 'review-evidence-cli.mjs')
   await copyFile(fileURLToPath(new URL(source ? './review-evidence-cli.ts' : '../review-evidence-cli.mjs', import.meta.url)), entry)
-  const sandbox = await prepareAgentSandbox({ workspace: request.workspace, provider: input.provider, environment: input.environment, reviewHome: home, readOnlyPaths: [entry], readOnly: true })
+  const sandbox = await prepareAgentSandbox({
+    workspace: request.workspace,
+    provider: input.provider,
+    environment: input.environment,
+    reviewHome: home,
+    readOnlyPaths: [entry],
+    readOnly: true,
+  })
   let value: string
   try {
     value = await new Promise<string>((resolve, reject) => {
-      const child = spawn(sandbox.binary, [...sandbox.args, '/run/agent/node', '--experimental-strip-types', entry, '--review-evidence', request.workspace, request.toolPolicy!.baseSha, request.toolPolicy!.headSha], { detached: true, env: sandbox.environment, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(sandbox.binary, [
+        ...sandbox.args,
+        '/run/agent/node',
+        '--experimental-strip-types',
+        entry,
+        '--review-evidence',
+        request.workspace,
+        request.toolPolicy!.baseSha,
+        request.toolPolicy!.headSha,
+      ], {
+        detached: true,
+        env: sandbox.environment,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
       const chunks: Buffer[] = []
       let bytes = 0
       let failure: string | undefined
@@ -72,7 +92,9 @@ export async function prepareReviewEvidence(input: { root: string, request: Agen
       child.once('close', (code) => {
         clearTimeout(timer)
         request.signal.removeEventListener('abort', abort)
-        resolve(failure !== undefined || code !== 0 ? JSON.stringify({ _tag: 'Unavailable', reason: failure ?? `Exact revision evidence failed: ${stderr}` }) : Buffer.concat(chunks).toString('utf8'))
+        resolve(failure !== undefined || code !== 0
+          ? JSON.stringify({ _tag: 'Unavailable', reason: failure ?? `Exact revision evidence failed: ${stderr}` })
+          : Buffer.concat(chunks).toString('utf8'))
       })
     })
   }

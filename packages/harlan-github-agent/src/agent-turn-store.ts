@@ -76,7 +76,13 @@ interface AgentTurnRow {
   session_total: string | null
 }
 
-const usageKeys = ['input', 'cachedInput', 'cacheWrite', 'output', 'reasoning'] as const
+const usageKeys = [
+  'input',
+  'cachedInput',
+  'cacheWrite',
+  'output',
+  'reasoning',
+] as const
 
 function parseUsage(value: string): AgentTokenUsage {
   const usage = JSON.parse(value) as Record<string, unknown>
@@ -116,7 +122,9 @@ function turnFromRow(row: AgentTurnRow): AgentTurnRecord {
     completedAt: row.completed_at,
     outcome: row.outcome_tag,
     usage: parseUsage(row.usage),
-    sessionTotal: row.session_total === null ? null : parseSessionTotal(row.session_total),
+    sessionTotal: row.session_total === null
+      ? null
+      : parseSessionTotal(row.session_total),
   }
 }
 
@@ -154,12 +162,16 @@ export function createAgentTurnStore(database: DatabaseSync): AgentTurnStore {
         turn.completedAt,
         turn.outcome,
         JSON.stringify(turn.usage),
-        turn.sessionTotal === null ? null : JSON.stringify(turn.sessionTotal),
+        turn.sessionTotal === null
+          ? null
+          : JSON.stringify(turn.sessionTotal),
       )
     },
     agentSessionTotal: (sessionId) => {
       const row = latestTotal.get(sessionId) as { session_total: string } | undefined
-      return row === undefined ? null : parseSessionTotal(row.session_total)
+      return row === undefined
+        ? null
+        : parseSessionTotal(row.session_total)
     },
     listAgentTurns: range => (inRange.all(range.from, range.to) as unknown as AgentTurnRow[]).map(turnFromRow),
   }

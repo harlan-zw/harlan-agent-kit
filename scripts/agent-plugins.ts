@@ -29,16 +29,48 @@ export function planPluginSync(checkout: string, states: Record<Provider, Provid
       return []
     const moved = state.marketplaceRoot !== checkout
     const steps: Step[] = []
-    if (moved && state.marketplaceRoot !== undefined)
-      steps.push({ provider, args: ['plugin', 'marketplace', 'remove', marketplace] })
-    if (moved)
-      steps.push({ provider, args: ['plugin', 'marketplace', 'add', checkout] })
+    if (moved && state.marketplaceRoot !== undefined) {
+      steps.push({
+        provider,
+        args: [
+          'plugin',
+          'marketplace',
+          'remove',
+          marketplace,
+        ],
+      })
+    }
+    if (moved) {
+      steps.push({
+        provider,
+        args: [
+          'plugin',
+          'marketplace',
+          'add',
+          checkout,
+        ],
+      })
+    }
     // Claude Code reads a directory marketplace in place, so it needs only the install.
-    if (provider === 'claude' && (moved || state.plugin === 'Missing'))
-      steps.push({ provider, args: ['plugin', 'install', pluginId, '--scope', 'user'] })
+    if (provider === 'claude' && (moved || state.plugin === 'Missing')) {
+      steps.push({
+        provider,
+        args: [
+          'plugin',
+          'install',
+          pluginId,
+          '--scope',
+          'user',
+        ],
+      })
+    }
     // Codex copies the plugin, so every sync refreshes the copy. Trust survives an unchanged hook.
-    if (provider === 'codex')
-      steps.push({ provider, args: ['plugin', 'add', pluginId] })
+    if (provider === 'codex') {
+      steps.push({
+        provider,
+        args: ['plugin', 'add', pluginId],
+      })
+    }
     return steps
   })
 }
@@ -58,22 +90,36 @@ async function readState(provider: Provider): Promise<ProviderState> {
   if (!present)
     return { _tag: 'Absent' }
   if (provider === 'claude') {
-    const marketplaces = JSON.parse(await cli(provider, ['plugin', 'marketplace', 'list', '--json'])) as { name: string, path?: string }[]
+    const marketplaces = JSON.parse(await cli(provider, [
+      'plugin',
+      'marketplace',
+      'list',
+      '--json',
+    ])) as { name: string, path?: string }[]
     const plugins = JSON.parse(await cli(provider, ['plugin', 'list', '--json'])) as { id: string, enabled: boolean, scope: string }[]
     const plugin = plugins.find(entry => entry.id === pluginId && entry.scope === 'user')
     return {
       _tag: 'Present',
       marketplaceRoot: marketplaces.find(entry => entry.name === marketplace)?.path,
-      plugin: plugin === undefined ? 'Missing' : plugin.enabled ? 'Enabled' : 'Disabled',
+      plugin: plugin === undefined
+        ? 'Missing'
+        : plugin.enabled ? 'Enabled' : 'Disabled',
     }
   }
-  const marketplaces = JSON.parse(await cli(provider, ['plugin', 'marketplace', 'list', '--json'])) as { marketplaces: { name: string, root: string }[] }
+  const marketplaces = JSON.parse(await cli(provider, [
+    'plugin',
+    'marketplace',
+    'list',
+    '--json',
+  ])) as { marketplaces: { name: string, root: string }[] }
   const plugins = JSON.parse(await cli(provider, ['plugin', 'list', '--json'])) as { installed?: { pluginId: string, enabled: boolean }[] }
   const plugin = plugins.installed?.find(entry => entry.pluginId === pluginId)
   return {
     _tag: 'Present',
     marketplaceRoot: marketplaces.marketplaces.find(entry => entry.name === marketplace)?.root,
-    plugin: plugin === undefined ? 'Missing' : plugin.enabled ? 'Enabled' : 'Disabled',
+    plugin: plugin === undefined
+      ? 'Missing'
+      : plugin.enabled ? 'Enabled' : 'Disabled',
   }
 }
 
@@ -88,7 +134,12 @@ async function fastForward(checkout: string): Promise<void> {
     return
   }
   await git(['fetch', '--quiet', 'origin', 'main'])
-  await git(['merge', '--ff-only', '--quiet', 'origin/main'])
+  await git([
+    'merge',
+    '--ff-only',
+    '--quiet',
+    'origin/main',
+  ])
 }
 
 /**
@@ -122,7 +173,14 @@ async function check(checkout: string, states: Record<Provider, ProviderState>):
     const manifest = JSON.parse(await readFile(join(checkout, 'harlan-agent-kit/.codex-plugin/plugin.json'), 'utf8')) as { version: string }
     const cache = join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'plugins/cache', marketplace, 'harlan-agent-kit', manifest.version)
     // Compare tracked files only. Test caches in the checkout are not drift.
-    const tracked = (await exec('git', ['-C', checkout, 'ls-files', '-z', '--', 'harlan-agent-kit'], { maxBuffer: 16 * 1024 * 1024 })).stdout.split('\0').filter(path => path !== '')
+    const tracked = (await exec('git', [
+      '-C',
+      checkout,
+      'ls-files',
+      '-z',
+      '--',
+      'harlan-agent-kit',
+    ], { maxBuffer: 16 * 1024 * 1024 })).stdout.split('\0').filter(path => path !== '')
     const stale: string[] = []
     for (const path of tracked) {
       const source = await readFile(join(checkout, path))
@@ -142,7 +200,9 @@ async function check(checkout: string, states: Record<Provider, ProviderState>):
 
 async function main(argv: string[]): Promise<number> {
   const checkoutIndex = argv.indexOf('--checkout')
-  const checkout = checkoutIndex === -1 ? undefined : argv[checkoutIndex + 1]
+  const checkout = checkoutIndex === -1
+    ? undefined
+    : argv[checkoutIndex + 1]
   if (checkout === undefined)
     throw new Error('Pass --checkout PATH, the primary Harlan Agent Kit checkout.')
   if (argv.includes('--update-checkout'))
@@ -152,7 +212,9 @@ async function main(argv: string[]): Promise<number> {
     const problems = await check(checkout, states)
     for (const problem of problems)
       process.stdout.write(`FAIL  ${problem} Run pnpm sync:context.\n`)
-    return problems.length === 0 ? 0 : 1
+    return problems.length === 0
+      ? 0
+      : 1
   }
   for (const step of planPluginSync(checkout, states))
     await cli(step.provider, step.args)

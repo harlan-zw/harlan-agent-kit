@@ -20,39 +20,109 @@ const now = new Date('2026-11-25T04:45:00Z')
 it('keeps Handoff desktop turns private while allowing the machine client to claim them', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'desktop-handoff-access-'))
   const journal = openJournalStore(':memory:', false)
-  const authStores = [openBrowserAuthStore(join(directory, 'public.sqlite')), openBrowserAuthStore(join(directory, 'private.sqlite'))]
-  const authorities = authStores.map(store => createBrowserAuth({ origin, rpId: 'localhost', store, now: () => now.getTime(), surface: { _tag: 'Dashboard' }, bootstrapKind: 'passkey', bootstrap: () => false }))
+  const authStores = [
+    openBrowserAuthStore(join(directory, 'public.sqlite')),
+    openBrowserAuthStore(join(directory, 'private.sqlite')),
+  ]
+  const authorities = authStores.map(store => createBrowserAuth({
+    origin,
+    rpId: 'localhost',
+    store,
+    now: () => now.getTime(),
+    surface: { _tag: 'Dashboard' },
+    bootstrapKind: 'passkey',
+    bootstrap: () => false,
+  }))
   const publicAuth = authorities[0]!
   const privateAuth = authorities[1]!
-  const desktop = createDesktopBroker({ now: () => now.getTime() })
-  const handoffs = createHandoffController({ store: journal, repositories: [repository], now: () => now })
-  const app = createAgentApp({ store: journal, handoffs, desktop, allowedOrigin: origin, dashboardPassword: password, now: () => now, browserAuth: { public: publicAuth, private: privateAuth } })
+  const desktop = createDesktopBroker({
+    now: () => now.getTime(),
+  })
+  const handoffs = createHandoffController({
+    store: journal,
+    repositories: [repository],
+    now: () => now,
+  })
+  const app = createAgentApp({
+    store: journal,
+    handoffs,
+    desktop,
+    allowedOrigin: origin,
+    dashboardPassword: password,
+    now: () => now,
+    browserAuth: { public: publicAuth, private: privateAuth },
+  })
   const send = (path: string, credentials: Record<string, string>, method = 'POST') => app.request(`${origin}${path}`, {
     method,
     headers: { host: 'localhost:3210', origin, ...credentials },
-    ...(method === 'POST' ? { body: '{}' } : {}),
+    ...(method === 'POST'
+      ? { body: '{}' }
+      : {}),
   })
   const signal = new AbortController()
   let stopped: Promise<unknown> | undefined
   try {
     const message = 'Private Handoff: migration witness 798.'
-    expect(handoffs.postControl({ repository, agent: 'fixture', requestId: 'fixture', message })._tag).toBe('Ok')
+    expect(handoffs.postControl({
+      repository,
+      agent: 'fixture',
+      requestId: 'fixture',
+      message,
+    })._tag).toBe('Ok')
     const git = (args: string[]) => desktopCommand('git', ['-c', 'core.hooksPath=/dev/null', ...args], directory)
     await git(['init', '-b', 'main'])
-    await git(['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'test: seed'])
-    await git(['remote', 'add', 'origin', 'https://github.com/harlan-zw/nuxtseo.com.git'])
-    desktop.report({ protocol: DESKTOP_PROTOCOL, memoryGiB: 16, reservedGiB: 0, agents: 0, actions: 0 })
-    const provider = withRepositoryHandoffs(desktop.provider('codex'), { handoffs, now: () => now, log: () => {}, readTask: () => ({
-      id: 'task',
-      repository,
-      issueNumber: 42,
-      kind: 'issue_work',
-      revisionId: 'revision',
-      updatedAt: now.toISOString(),
-      progress: { percent: 0, label: 'Starting' },
-      state: { _tag: 'Running', workerId: 'fixture', fence: 1, leaseExpiresAt: '2026-11-25T04:46:00Z' },
-    }) })
-    const iterator = provider.runTurn({ model: 'fixture', taskId: 'task', workspace: directory, prompt: 'Implement.', outputSchema: { type: 'object', properties: {}, required: [] }, sessionId: null, signal: signal.signal })[Symbol.asyncIterator]()
+    await git([
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'test: seed',
+    ])
+    await git([
+      'remote',
+      'add',
+      'origin',
+      'https://github.com/harlan-zw/nuxtseo.com.git',
+    ])
+    desktop.report({
+      protocol: DESKTOP_PROTOCOL,
+      memoryGiB: 16,
+      reservedGiB: 0,
+      agents: 0,
+      actions: 0,
+    })
+    const provider = withRepositoryHandoffs(desktop.provider('codex'), {
+      handoffs,
+      now: () => now,
+      log: () => {},
+      readTask: () => ({
+        id: 'task',
+        repository,
+        issueNumber: 42,
+        kind: 'issue_work',
+        revisionId: 'revision',
+        updatedAt: now.toISOString(),
+        progress: { percent: 0, label: 'Starting' },
+        state: {
+          _tag: 'Running',
+          workerId: 'fixture',
+          fence: 1,
+          leaseExpiresAt: '2026-11-25T04:46:00Z',
+        },
+      }),
+    })
+    const iterator = provider.runTurn({
+      model: 'fixture',
+      taskId: 'task',
+      workspace: directory,
+      prompt: 'Implement.',
+      outputSchema: { type: 'object', properties: {}, required: [] },
+      sessionId: null,
+      signal: signal.signal,
+    })[Symbol.asyncIterator]()
     stopped = expect(iterator.next()).rejects.toThrow()
     // Wait for the real Git export, then return the turn to the queue.
     await expect.poll(() => {
@@ -73,8 +143,26 @@ it('keeps Handoff desktop turns private while allowing the machine client to cla
       expect(response.status).toBe(401)
       expect(await response.text()).not.toContain(message)
     }
-    for (const credentials of [...browsers, { authorization, 'x-harlan-agent-ingress': 'public' }]) {
-      for (const action of ['capacity', 'report', 'claim', 'defer', 'heartbeat', 'events', 'proof', 'complete', 'sessions/report', 'sessions/claim', 'sessions/heartbeat', 'sessions/defer', 'sessions/events', 'sessions/complete'])
+    for (const credentials of [
+      ...browsers,
+      { authorization, 'x-harlan-agent-ingress': 'public' },
+    ]) {
+      for (const action of [
+        'capacity',
+        'report',
+        'claim',
+        'defer',
+        'heartbeat',
+        'events',
+        'proof',
+        'complete',
+        'sessions/report',
+        'sessions/claim',
+        'sessions/heartbeat',
+        'sessions/defer',
+        'sessions/events',
+        'sessions/complete',
+      ])
         expect((await send(`/api/desktop/${action}`, credentials)).status, action).toBe(401)
       for (const method of ['GET', 'POST'])
         expect((await send('/api/handoffs', credentials, method)).status).toBe(401)
@@ -82,7 +170,11 @@ it('keeps Handoff desktop turns private while allowing the machine client to cla
     const response = await send('/api/desktop/claim', { authorization })
     expect(response.status).toBe(200)
     const claimed = await readDesktopResponse(response)
-    expect(claimed).toMatchObject({ request: { prompt: expect.stringContaining('Implement.') } })
+    expect(claimed).toMatchObject({
+      request: {
+        prompt: expect.stringContaining('Implement.'),
+      },
+    })
     expect(JSON.stringify(claimed)).not.toContain(message)
   }
   finally {

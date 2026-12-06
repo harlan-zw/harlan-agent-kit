@@ -24,21 +24,43 @@ describe('agent provider circuit boundary', () => {
     const provider = createCircuitProtectedProvider({
       credential: 'test',
       now: () => new Date(),
-      provider: { name: 'opencode', async* runTurn() { yield { _tag: 'Failed', reason: 'The host stopped the turn.', cause } } },
+      provider: {
+        name: 'opencode',
+        async* runTurn() { yield { _tag: 'Failed', reason: 'The host stopped the turn.', cause } },
+      },
       store: {
         renewProviderStart: () => true,
         releaseProviderStart: (input) => {
           released.push(input)
           return true
         },
-        reserveProviderStart: () => ({ _tag: 'Allowed', canary: { circuitId: 'canary', workerId: 'worker', fence: 7 } }),
+        reserveProviderStart: () => ({
+          _tag: 'Allowed',
+          canary: { circuitId: 'canary', workerId: 'worker', fence: 7 },
+        }),
         recordProviderFailure: input => failures.push(input),
         recordProviderSuccess: input => successes.push(input),
       },
     })
-    expect(await events(provider.runTurn({ model: 'test', outputSchema: {}, prompt: '', sessionId: null, signal: new AbortController().signal, workspace: '/tmp/test' }))).toEqual([{ _tag: 'Failed', reason: 'The host stopped the turn.', cause }])
+    expect(await events(provider.runTurn({
+      model: 'test',
+      outputSchema: {},
+      prompt: '',
+      sessionId: null,
+      signal: new AbortController().signal,
+      workspace: '/tmp/test',
+    }))).toEqual([
+      { _tag: 'Failed', reason: 'The host stopped the turn.', cause },
+    ])
     expect({ failures, successes }).toEqual({ failures: [], successes: [] })
-    expect(released).toEqual([{ circuitId: 'canary', workerId: 'worker', fence: 7, at: expect.any(String) }])
+    expect(released).toEqual([
+      {
+        circuitId: 'canary',
+        workerId: 'worker',
+        fence: 7,
+        at: expect.any(String),
+      },
+    ])
   })
   it('removes random request identifiers from the failure class', () => {
     expect(stableProviderFailureClass('Network error request-id-abcd1234')).toBe('network')
@@ -74,14 +96,18 @@ describe('agent provider circuit boundary', () => {
       sessionId: null,
       signal: new AbortController().signal,
       workspace: '/tmp/worktree',
-    }))).toMatchObject([{ _tag: 'Failed' }])
-    expect(recorded).toMatchObject([{
-      provider: 'opencode',
-      credential: 'opencode-go',
-      model: 'zai-coding-plan/glm-5.3-flash',
-      failureClass: 'network',
-      workerId: 'task-1',
-    }])
+    }))).toMatchObject([
+      { _tag: 'Failed' },
+    ])
+    expect(recorded).toMatchObject([
+      {
+        provider: 'opencode',
+        credential: 'opencode-go',
+        model: 'zai-coding-plan/glm-5.3-flash',
+        failureClass: 'network',
+        workerId: 'task-1',
+      },
+    ])
   })
 
   it('records one failure when a provider repeats its terminal event', async () => {
@@ -141,7 +167,13 @@ describe('agent provider circuit boundary', () => {
         recordProviderSuccess: () => successes += 1,
       },
     })
-    const request = { taskId: 'task-1', model: 'model', outputSchema: {}, sessionId: null, workspace: '/tmp/worktree' }
+    const request = {
+      taskId: 'task-1',
+      model: 'model',
+      outputSchema: {},
+      sessionId: null,
+      workspace: '/tmp/worktree',
+    }
 
     await events(protectedProvider.runTurn({ ...request, prompt: '', signal: new AbortController().signal }))
     await events(protectedProvider.runTurn({ ...request, prompt: 'abort', signal: controller.signal }))

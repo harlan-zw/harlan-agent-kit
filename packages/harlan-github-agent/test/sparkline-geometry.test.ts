@@ -2,7 +2,12 @@ import type { SparklineFrame } from '../dashboard/app/utils/sparkline.ts'
 import { describe, expect, it } from 'vitest'
 import { buildBars } from '../dashboard/app/utils/sparkline.ts'
 
-const frame: SparklineFrame = { width: 160, height: 36, strokeWidth: 1.5, inverted: false }
+const frame: SparklineFrame = {
+  width: 160,
+  height: 36,
+  strokeWidth: 1.5,
+  inverted: false,
+}
 
 describe('sparkline bar geometry', () => {
   it('draws a single datum as one centered bar instead of a NaN rect SVG drops', () => {

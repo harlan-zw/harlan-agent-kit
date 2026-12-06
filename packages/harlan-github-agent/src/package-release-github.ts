@@ -80,7 +80,9 @@ export function createPackageReleaseSource(options: {
   const config = repository.release
   if (config === undefined)
     throw new Error('Package releases are disabled.')
-  const actor = config.credential._tag === 'User' ? options.actors.user : options.actors.repository
+  const actor = config.credential._tag === 'User'
+    ? options.actors.user
+    : options.actors.repository
   const [owner = '', repo = ''] = repository.github.split('/')
   const scope = { owner, repo }
   const request = { signal, timeout: 30_000 }
@@ -99,10 +101,15 @@ export function createPackageReleaseSource(options: {
       signal,
       responseCache,
       assertRequest: assertLease,
-      ...(options.createClient === undefined ? {} : { createClient: options.createClient }),
+      ...(options.createClient === undefined
+        ? {}
+        : { createClient: options.createClient }),
     })
     octokit.hook.before('request', (requestOptions) => {
-      requestOptions.request = { ...requestOptions.request, ...request }
+      requestOptions.request = {
+        ...requestOptions.request,
+        ...request,
+      }
     })
     return octokit
   }
@@ -145,11 +152,27 @@ export function createPackageReleaseSource(options: {
         return null
       throw error
     })
-    const [oldSource, newSource] = await Promise.all([read(file.previous_filename ?? file.filename, before), read(file.filename, after)])
-    return { filename: file.filename, patch, ...(oldSource === null || newSource === null ? {} : { source: { before: oldSource, after: newSource } }) }
+    const [oldSource, newSource] = await Promise.all([
+      read(file.previous_filename ?? file.filename, before),
+      read(file.filename, after),
+    ])
+    return {
+      filename: file.filename,
+      patch,
+      ...(oldSource === null || newSource === null
+        ? {}
+        : {
+            source: { before: oldSource, after: newSource },
+          }),
+    }
   }))
   const registry = async (name: string): Promise<{ 'versions': Record<string, { version: string, gitHead?: string }>, 'dist-tags': Record<string, string> } | null> => {
-    const response = await (options.fetch ?? globalThis.fetch)(`https://registry.npmjs.org/${encodeURIComponent(name)}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
+    const response = await (options.fetch ?? globalThis.fetch)(`https://registry.npmjs.org/${encodeURIComponent(name)}`, {
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(30_000),
+      ]),
+    })
     if (response.status === 404)
       return null
     if (!response.ok)
@@ -161,10 +184,23 @@ export function createPackageReleaseSource(options: {
   }
   const checkRunsPassed = async (sha: string, defaultBranch = false): Promise<boolean> => {
     const api = await client('checks_read')
-    const checks = await api.paginate(api.rest.checks.listForRef, { ...scope, ref: sha, per_page: 100, filter: defaultBranch || config.checks === 'all' ? 'all' : 'latest' })
+    const checks = await api.paginate(api.rest.checks.listForRef, {
+      ...scope,
+      ref: sha,
+      per_page: 100,
+      filter: defaultBranch || config.checks === 'all'
+        ? 'all'
+        : 'latest',
+    })
     // A passing pull request check on the same SHA is not default branch CI evidence.
     const runs = defaultBranch
-      ? await api.paginate(api.rest.actions.listWorkflowRunsForRepo, { ...scope, head_sha: sha, event: 'push', branch: repository.defaultBranch, per_page: 100 })
+      ? await api.paginate(api.rest.actions.listWorkflowRunsForRepo, {
+          ...scope,
+          head_sha: sha,
+          event: 'push',
+          branch: repository.defaultBranch,
+          per_page: 100,
+        })
       : []
     const pushRuns = runs.filter(run => run.head_sha === sha && run.event === 'push'
       && run.head_branch === repository.defaultBranch)
@@ -217,7 +253,9 @@ export function createPackageReleaseSource(options: {
     if (workflowText === null)
       return unavailable('The release workflow is missing from the default branch.')
     const workflow: unknown = parse(workflowText)
-    const triggers = typeof workflow === 'object' && workflow !== null && 'on' in workflow ? workflow.on : null
+    const triggers = typeof workflow === 'object' && workflow !== null && 'on' in workflow
+      ? workflow.on
+      : null
     if (typeof triggers !== 'object' || triggers === null || !('push' in triggers))
       return unavailable('The release workflow must publish from a tag push.')
     const push = triggers.push
@@ -251,10 +289,27 @@ export function createPackageReleaseSource(options: {
         || current.state !== pull.state || current.draft !== pull.draft || current.merged !== pull.merged) {
         return unavailable('The pull request changed while reading its release range.')
       }
-      return planPackageReleaseBeforeMerge({ ...common, commits: [...common.commits, ...commits.map(commit => commit.commit.message)], files: [...common.files, ...await releaseFiles(files, pull.base.sha, pull.head.sha)], complete: common.complete && commits.length === pull.commits && commits.length < 250
-        && files.length === pull.changed_files && files.length < 300 && files.every(hasReleasePatch) })
+      return planPackageReleaseBeforeMerge({
+        ...common,
+        commits: [
+          ...common.commits,
+          ...commits.map(commit => commit.commit.message),
+        ],
+        files: [
+          ...common.files,
+          ...await releaseFiles(files, pull.base.sha, pull.head.sha),
+        ],
+        complete: common.complete && commits.length === pull.commits && commits.length < 250
+          && files.length === pull.changed_files && files.length < 300 && files.every(hasReleasePatch),
+      })
     }
-    return planPackageRelease({ ...common, merged: true, sourceIncluded: pull.merge_commit_sha !== null && range.commits.some(commit => commit.sha === pull.merge_commit_sha), sourceSha: sha, mergeSha: pull.merge_commit_sha ?? '' })
+    return planPackageRelease({
+      ...common,
+      merged: true,
+      sourceIncluded: pull.merge_commit_sha !== null && range.commits.some(commit => commit.sha === pull.merge_commit_sha),
+      sourceSha: sha,
+      mergeSha: pull.merge_commit_sha ?? '',
+    })
   }
 
   const comment: PackageReleaseSource['comment'] = async (number, bodyText, commentId) => {
@@ -293,9 +348,21 @@ export function createPackageReleaseSource(options: {
       const api = await client('read')
       const numbers: number[] = []
       const cutoff = options.now().getTime() - 7 * 86_400_000
-      const open = await api.paginate(api.rest.pulls.list, { ...scope, state: 'open', base: repository.defaultBranch, per_page: 100 })
+      const open = await api.paginate(api.rest.pulls.list, {
+        ...scope,
+        state: 'open',
+        base: repository.defaultBranch,
+        per_page: 100,
+      })
       numbers.push(...open.filter(pull => !pull.draft && releaseTitle.test(pull.title)).map(pull => pull.number))
-      for await (const response of api.paginate.iterator(api.rest.pulls.list, { ...scope, state: 'closed', base: repository.defaultBranch, sort: 'updated', direction: 'desc', per_page: 100 })) {
+      for await (const response of api.paginate.iterator(api.rest.pulls.list, {
+        ...scope,
+        state: 'closed',
+        base: repository.defaultBranch,
+        sort: 'updated',
+        direction: 'desc',
+        per_page: 100,
+      })) {
         for (const pull of response.data) {
           if (Date.parse(pull.updated_at) < cutoff)
             return numbers
@@ -321,14 +388,24 @@ export function createPackageReleaseSource(options: {
         const value = await manifest(path, plan.sourceSha)
         if (value.version !== plan.previousVersion)
           throw new Error(`Release file ${path} has a different version.`)
-        return { path, mode: '100644' as const, type: 'blob' as const, content: `${JSON.stringify({ ...value, version: plan.version }, null, 2)}\n` }
+        return {
+          path,
+          mode: '100644' as const,
+          type: 'blob' as const,
+          content: `${JSON.stringify({ ...value, version: plan.version }, null, 2)}\n`,
+        }
       }))
       if (config.changelog !== undefined) {
         const reader = await client('read')
         const range = (await reader.rest.repos.compareCommits({ ...scope, base: plan.previousTag, head: plan.sourceSha })).data
         const changes = range.commits.map(commit => `- ${commit.commit.message.split('\n')[0]?.replace(/[[\]<>]/g, '')} ([${commit.sha.slice(0, 7)}](https://github.com/${repository.github}/commit/${commit.sha}))`).join('\n')
         const section = `## ${plan.version}\n\n[Compare changes](https://github.com/${repository.github}/compare/${plan.previousTag}...${tag})\n\n${changes}\n\n`
-        files.push({ path: config.changelog, mode: '100644', type: 'blob', content: `${section}${await content(config.changelog, plan.sourceSha)}` })
+        files.push({
+          path: config.changelog,
+          mode: '100644',
+          type: 'blob',
+          content: `${section}${await content(config.changelog, plan.sourceSha)}`,
+        })
       }
       const api = await client('contents_write')
       const base = (await api.rest.git.getCommit({ ...scope, commit_sha: plan.sourceSha })).data
@@ -336,7 +413,12 @@ export function createPackageReleaseSource(options: {
       const branch = `release/${record.pullRequestNumber}-${plan.version}`
       let headSha = await getRef(`heads/${branch}`)
       if (headSha === null) {
-        const commit = (await api.rest.git.createCommit({ ...scope, tree: tree.sha, parents: [plan.sourceSha], message: `chore(release): prepare ${tag}` })).data
+        const commit = (await api.rest.git.createCommit({
+          ...scope,
+          tree: tree.sha,
+          parents: [plan.sourceSha],
+          message: `chore(release): prepare ${tag}`,
+        })).data
         if (await sourceSha() !== plan.sourceSha)
           return blocked('The default branch advanced. Request a release from its latest merged pull request.')
         await api.rest.git.createRef({ ...scope, ref: `refs/heads/${branch}`, sha: commit.sha })
@@ -351,7 +433,12 @@ export function createPackageReleaseSource(options: {
       const template = (await options.template()).replace(/^- \[ \] 🧹 Chore$/m, '- [x] 🧹 Chore').replace(/^> 🤖 AI disclosure:.*$/gm, '').trimEnd()
       const body = `${template}\n\n${description}\n\n> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).`
       const writer = await client('item_write')
-      const existing = (await writer.rest.pulls.list({ ...scope, state: 'all', head: `${owner}:${branch}`, base: repository.defaultBranch })).data
+      const existing = (await writer.rest.pulls.list({
+        ...scope,
+        state: 'all',
+        head: `${owner}:${branch}`,
+        base: repository.defaultBranch,
+      })).data
       const pull = existing[0] ?? (await publicBody(options.publicText, { repository: repository.github, itemNumber: null, writer: 'pull request description' }, body).send(sent => writer.rest.pulls.create({
         ...scope,
         head: branch,
@@ -359,7 +446,12 @@ export function createPackageReleaseSource(options: {
         title: `chore(release): prepare ${tag}`,
         body: sent,
       }), created => created.data.number)).data
-      return { _tag: 'Prepared', pullRequestNumber: pull.number, headSha, branch }
+      return {
+        _tag: 'Prepared',
+        pullRequestNumber: pull.number,
+        headSha,
+        branch,
+      }
     },
     async merge(record) {
       const api = await client('read')
@@ -393,7 +485,12 @@ export function createPackageReleaseSource(options: {
       if (await sourceSha() !== record.plan.sourceSha)
         return blocked('The default branch advanced. Request a release from its latest merged pull request.')
       const writer = await client('pull_request_merge')
-      const merged = (await writer.rest.pulls.merge({ ...scope, pull_number: pull.number, sha: record.state.headSha, merge_method: 'squash' })).data
+      const merged = (await writer.rest.pulls.merge({
+        ...scope,
+        pull_number: pull.number,
+        sha: record.state.headSha,
+        merge_method: 'squash',
+      })).data
       if (!merged.merged)
         throw new Error('GitHub did not merge the release pull request.')
       // Re-read on the next pass to verify the merge tree, including any concurrent base movement.
@@ -416,7 +513,13 @@ export function createPackageReleaseSource(options: {
         await writer.rest.git.createRef({ ...scope, ref: `refs/tags/${tag}`, sha })
       }
       const reader = await client('checks_read')
-      const runs = (await reader.rest.actions.listWorkflowRuns({ ...scope, workflow_id: config.workflow, head_sha: sha, event: 'push', per_page: 100 })).data.workflow_runs.filter(run => run.head_branch === tag).sort((a, b) => b.id - a.id)
+      const runs = (await reader.rest.actions.listWorkflowRuns({
+        ...scope,
+        workflow_id: config.workflow,
+        head_sha: sha,
+        event: 'push',
+        per_page: 100,
+      })).data.workflow_runs.filter(run => run.head_branch === tag).sort((a, b) => b.id - a.id)
       const run = runs[0]
       if (run === undefined || run.status !== 'completed')
         return null
@@ -427,7 +530,7 @@ export function createPackageReleaseSource(options: {
         if (pkg.private)
           continue
         if (typeof pkg.name !== 'string')
-          throw new Error('A public release package has no npm name.')
+          throw new TypeError('A public release package has no npm name.')
         const npm = await registry(pkg.name)
         // A later release can move latest before this receipt reconciles.
         // Verify the pinned version without moving any npm tag backwards.
@@ -461,10 +564,16 @@ export function createPackageReleaseSource(options: {
       const api = await client('read')
       const range = (await api.rest.repos.compareCommits({ ...scope, base: record.plan.previousTag, head: record.state.sha })).data
       // Squash merges name their pull request at the end of the subject.
-      const numbers = [...new Set(range.commits.flatMap((commit) => {
-        const number = /\(#(\d+)\)$/.exec(commit.commit.message.split('\n')[0]?.trim() ?? '')?.[1]
-        return number === undefined ? [] : [Number(number)]
-      }))].slice(0, MAXIMUM_RELEASE_NOTE_PULL_REQUESTS)
+      const numbers = [
+        ...new Set(range.commits.flatMap((commit) => {
+          const number = /\(#(\d+)\)$/.exec(commit.commit.message.split('\n')[0]?.trim() ?? '')?.[1]
+          return number === undefined
+            ? []
+            : [
+                Number(number),
+              ]
+        })),
+      ].slice(0, MAXIMUM_RELEASE_NOTE_PULL_REQUESTS)
       const pulls = await Promise.all(numbers.map(number => api.rest.pulls.get({ ...scope, pull_number: number }).then(result => result.data).catch((error: unknown) => {
         // A subject can name an issue instead of a pull request. It adds no draft evidence.
         if (typeof error === 'object' && error !== null && 'status' in error && error.status === 404)
@@ -473,7 +582,13 @@ export function createPackageReleaseSource(options: {
       })))
       return pulls.flatMap(pull => pull === null || pull.merged_at === null || /^chore\(release\)/i.test(pull.title)
         ? []
-        : [{ number: pull.number, title: pull.title, body: (pull.body ?? '').slice(0, MAXIMUM_RELEASE_NOTE_BODY) }])
+        : [
+            {
+              number: pull.number,
+              title: pull.title,
+              body: (pull.body ?? '').slice(0, MAXIMUM_RELEASE_NOTE_BODY),
+            },
+          ])
     },
   }
 }

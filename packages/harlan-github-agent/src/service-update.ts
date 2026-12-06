@@ -37,8 +37,18 @@ export function createServiceUpdateSource(options: {
       .then((latestCommit) => {
         const checkedAt = options.now().toISOString()
         status = latestCommit === options.deployedCommit
-          ? { _tag: 'Current', deployedCommit: options.deployedCommit, latestCommit, checkedAt }
-          : { _tag: 'Available', deployedCommit: options.deployedCommit, latestCommit, checkedAt }
+          ? {
+              _tag: 'Current',
+              deployedCommit: options.deployedCommit,
+              latestCommit,
+              checkedAt,
+            }
+          : {
+              _tag: 'Available',
+              deployedCommit: options.deployedCommit,
+              latestCommit,
+              checkedAt,
+            }
       })
       .catch((error: unknown) => {
         options.onError(error)
@@ -79,14 +89,25 @@ export function createServiceUpdateSource(options: {
 }
 
 function readDeployedCommit(repositoryRoot: string): string {
-  const commit = execFileSync('git', ['-C', repositoryRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const commit = execFileSync('git', [
+    '-C',
+    repositoryRoot,
+    'rev-parse',
+    'HEAD',
+  ], { encoding: 'utf8' }).trim()
   if (!COMMIT_PATTERN.test(commit))
     throw new Error('The deployed Git commit is invalid.')
   return commit
 }
 
 async function readLatestCommit(repositoryRoot: string): Promise<string> {
-  const { stdout } = await execFileAsync('git', ['-C', repositoryRoot, 'ls-remote', 'origin', 'refs/heads/main'], {
+  const { stdout } = await execFileAsync('git', [
+    '-C',
+    repositoryRoot,
+    'ls-remote',
+    'origin',
+    'refs/heads/main',
+  ], {
     encoding: 'utf8',
     timeout: 5_000,
   })
@@ -101,13 +122,22 @@ export function createGitServiceUpdateSource(options: {
   now: () => Date
   onError: (error: unknown) => void
 }): ServiceUpdateSource {
-  const repositoryRoot = execFileSync('git', ['-C', options.repositoryRoot, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
+  const repositoryRoot = execFileSync('git', [
+    '-C',
+    options.repositoryRoot,
+    'rev-parse',
+    '--show-toplevel',
+  ], { encoding: 'utf8' }).trim()
   return createServiceUpdateSource({
     deployedCommit: readDeployedCommit(repositoryRoot),
     now: options.now,
     readLatestCommit: () => readLatestCommit(repositoryRoot),
     prepareCommit: async (targetCommit) => {
-      return execFileAsync('bash', [join(repositoryRoot, 'scripts/service.sh'), 'prepare-update', targetCommit], {
+      return execFileAsync('bash', [
+        join(repositoryRoot, 'scripts/service.sh'),
+        'prepare-update',
+        targetCommit,
+      ], {
         cwd: repositoryRoot,
         encoding: 'utf8',
         env: { ...process.env, HARLAN_GITHUB_AGENT_CHECKOUT: repositoryRoot },

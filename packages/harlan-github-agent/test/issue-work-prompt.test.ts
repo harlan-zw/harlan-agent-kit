@@ -14,7 +14,12 @@ function task(): ClaimedIssueWorkTask {
     repository: mapping.github,
     issueNumber: issue.number,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-13T01:10:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+    },
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     issue,
@@ -41,7 +46,9 @@ describe('issueWorkPrompt', () => {
       routineSource: null,
       triage: parseStoredIssueTriage(JSON.stringify({
         ...JSON.parse(storedTriage),
-        relatedPullRequests: [{ number: 25, reason: 'Changes the parser branch.' }],
+        relatedPullRequests: [
+          { number: 25, reason: 'Changes the parser branch.' },
+        ],
       })),
       instructionFiles: [],
     })
@@ -104,8 +111,29 @@ describe('issueWorkPrompt', () => {
 describe('parseStoredIssueTriage', () => {
   it.each([
     ['malformed JSON', '{'],
-    ['an unknown route', JSON.stringify({ _tag: 'DONE', summary: 's', nextAction: 'n', difficulty: 1, impact: 1, hasReproduction: true, needsCodebaseReview: false })],
-    ['a missing next action', JSON.stringify({ _tag: 'NEEDS_INFO', summary: 's', difficulty: 1, impact: 1, hasReproduction: true, needsCodebaseReview: false })],
+    [
+      'an unknown route',
+      JSON.stringify({
+        _tag: 'DONE',
+        summary: 's',
+        nextAction: 'n',
+        difficulty: 1,
+        impact: 1,
+        hasReproduction: true,
+        needsCodebaseReview: false,
+      }),
+    ],
+    [
+      'a missing next action',
+      JSON.stringify({
+        _tag: 'NEEDS_INFO',
+        summary: 's',
+        difficulty: 1,
+        impact: 1,
+        hasReproduction: true,
+        needsCodebaseReview: false,
+      }),
+    ],
   ])('rejects %s', (_label, evidence) => {
     expect(parseStoredIssueTriage(evidence)).toBeNull()
   })

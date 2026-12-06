@@ -62,7 +62,15 @@ export function createTerminalSystemdHost(
   path = process.env.PATH ?? '',
   run: typeof execute = execute,
 ): TerminalProcessHost {
-  const helperPath = [...new Set([dirname(nodePath), ...path.split(':').filter(isAbsolute), '/usr/local/bin', '/usr/bin', '/bin'])].join(':')
+  const helperPath = [
+    ...new Set([
+      dirname(nodePath),
+      ...path.split(':').filter(isAbsolute),
+      '/usr/local/bin',
+      '/usr/bin',
+      '/bin',
+    ]),
+  ].join(':')
   async function inspect(unit: string): Promise<TerminalScope> {
     if (!/^harlan-terminal-[a-f\d]{24}\.service$/.test(unit))
       throw new Error('Invalid terminal unit')

@@ -18,8 +18,25 @@ async function fixture(machine = false, race = false, state = 'Running') {
   const store = openBrowserAuthStore(join(directory, 'auth.sqlite'))
   let now = 1000
   const origin = 'http://localhost:43829'
-  const auth = createBrowserAuth({ origin, rpId: 'localhost', store, now: () => now, surface: { _tag: 'TerminalHost' }, bootstrapKind: 'pairing', bootstrap: () => false })
-  store.addCredential({ id: 'credential', label: 'Fixture', created: now, credential: { id: 'credential', publicKey: new Uint8Array([1]), counter: 0 } })
+  const auth = createBrowserAuth({
+    origin,
+    rpId: 'localhost',
+    store,
+    now: () => now,
+    surface: { _tag: 'TerminalHost' },
+    bootstrapKind: 'pairing',
+    bootstrap: () => false,
+  })
+  store.addCredential({
+    id: 'credential',
+    label: 'Fixture',
+    created: now,
+    credential: {
+      id: 'credential',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
+  })
   const cookie = auth.issueSession('credential').split(';')[0]!
   const forwarded: string[] = []
   let peer: Socket | undefined
@@ -34,26 +51,40 @@ async function fixture(machine = false, race = false, state = 'Running') {
   })
   helper.listen(join(directory, 'sessions', id, 'owner.sock'))
   await once(helper, 'listening')
-  const action = async (name: string, body: unknown = {}) => auth.handle(new Request(`${origin}/api/browser-auth/${name}`, { method: 'POST', headers: { host: 'localhost:43829', origin, cookie }, body: JSON.stringify(body) }))
+  const action = async (name: string, body: unknown = {}) => auth.handle(new Request(`${origin}/api/browser-auth/${name}`, {
+    method: 'POST',
+    headers: { host: 'localhost:43829', origin, cookie },
+    body: JSON.stringify(body),
+  }))
   const api = createTerminalServer({
-    manager: { directory, intent: () => ({ session: { id, state }, helperToken: 'fixture' }) } as never,
+    manager: {
+      directory,
+      intent: () => ({
+        session: { id, state },
+        helperToken: 'fixture',
+      }),
+    } as never,
     origin,
     browserAuth: auth,
     now: () => now,
     log: () => {},
     ...(machine || race
-      ? { authorize: async () => {
-          if (race)
-            await action('logout')
-          return machine
-        } }
+      ? {
+          authorize: async () => {
+            if (race)
+              await action('logout')
+            return machine
+          },
+        }
       : {}),
   })
   // The origin names the public host. The server takes any free port, so suites that share a host never collide.
   api.server.listen(0, '127.0.0.1')
   await once(api.server, 'listening')
   const port = (api.server.address() as AddressInfo).port
-  const socket = new WebSocket(`ws://localhost:${port}/api/terminal/sessions/${id}/stream`, { headers: { origin, cookie, host: new URL(origin).host } })
+  const socket = new WebSocket(`ws://localhost:${port}/api/terminal/sessions/${id}/stream`, {
+    headers: { origin, cookie, host: new URL(origin).host },
+  })
   return {
     socket,
     forwarded,
@@ -77,16 +108,48 @@ it('restores a saved history page after its helper has stopped', async () => {
   mkdirSync(join(directory, 'sessions', id), { recursive: true })
   writeFileSync(
     join(directory, 'sessions', id, 'history.json'),
-    JSON.stringify({ snapshots: [{ id: 'saved-copy', generation, expiresAt: Date.now() + 60000, lines: ['line 100', 'line 101', 'line 102'] }] }),
+    JSON.stringify({
+      snapshots: [
+        {
+          id: 'saved-copy',
+          generation,
+          expiresAt: Date.now() + 60000,
+          lines: ['line 100', 'line 101', 'line 102'],
+        },
+      ],
+    }),
     { mode: 0o600 },
   )
   const store = openBrowserAuthStore(join(directory, 'auth.sqlite'))
   const origin = 'http://localhost:43830'
-  const auth = createBrowserAuth({ origin, rpId: 'localhost', store, now: Date.now, surface: { _tag: 'TerminalHost' }, bootstrapKind: 'pairing', bootstrap: () => false })
-  store.addCredential({ id: 'credential', label: 'Fixture', created: Date.now(), credential: { id: 'credential', publicKey: new Uint8Array([1]), counter: 0 } })
+  const auth = createBrowserAuth({
+    origin,
+    rpId: 'localhost',
+    store,
+    now: Date.now,
+    surface: { _tag: 'TerminalHost' },
+    bootstrapKind: 'pairing',
+    bootstrap: () => false,
+  })
+  store.addCredential({
+    id: 'credential',
+    label: 'Fixture',
+    created: Date.now(),
+    credential: {
+      id: 'credential',
+      publicKey: new Uint8Array([1]),
+      counter: 0,
+    },
+  })
   const cookie = auth.issueSession('credential').split(';')[0]!
   const api = createTerminalServer({
-    manager: { directory, intent: () => ({ session: { id, generation, state: 'Exited' }, helperToken: 'fixture' }) } as never,
+    manager: {
+      directory,
+      intent: () => ({
+        session: { id, generation, state: 'Exited' },
+        helperToken: 'fixture',
+      }),
+    } as never,
     origin,
     browserAuth: auth,
     now: Date.now,
@@ -95,17 +158,36 @@ it('restores a saved history page after its helper has stopped', async () => {
   api.server.listen(0, '127.0.0.1')
   await once(api.server, 'listening')
   const port = (api.server.address() as AddressInfo).port
-  const socket = new WebSocket(`ws://localhost:${port}/api/terminal/sessions/${id}/stream`, { headers: { origin, cookie, host: new URL(origin).host } })
+  const socket = new WebSocket(`ws://localhost:${port}/api/terminal/sessions/${id}/stream`, {
+    headers: { origin, cookie, host: new URL(origin).host },
+  })
   const received: unknown[] = []
   socket.on('message', bytes => received.push(JSON.parse(bytes.toString())))
   try {
     await once(socket, 'open')
-    socket.send(JSON.stringify({ type: 'Attach', protocol: 1, viewId: 'reader', generation }))
-    socket.send(JSON.stringify({ type: 'History', requestId: 'restore', snapshot: 'saved-copy', offset: 1, limit: 2 }))
+    socket.send(JSON.stringify({
+      type: 'Attach',
+      protocol: 1,
+      viewId: 'reader',
+      generation,
+    }))
+    socket.send(JSON.stringify({
+      type: 'History',
+      requestId: 'restore',
+      snapshot: 'saved-copy',
+      offset: 1,
+      limit: 2,
+    }))
     await expect.poll(() => received).toContainEqual(expect.objectContaining({
       type: 'History',
       requestId: 'restore',
-      result: { _tag: 'Page', snapshot: 'saved-copy', total: 3, offset: 1, lines: ['line 101', 'line 102'] },
+      result: {
+        _tag: 'Page',
+        snapshot: 'saved-copy',
+        total: 3,
+        offset: 1,
+        lines: ['line 101', 'line 102'],
+      },
     }))
   }
   finally {

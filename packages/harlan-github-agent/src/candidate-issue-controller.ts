@@ -33,7 +33,9 @@ export function candidateFingerprintMarker(fingerprint: string): string {
 const maximumClaimLength = 20_000
 
 function displayableClaim(claim: string): string {
-  return claim.length <= maximumClaimLength ? claim : `${claim.slice(0, maximumClaimLength)}…`
+  return claim.length <= maximumClaimLength
+    ? claim
+    : `${claim.slice(0, maximumClaimLength)}…`
 }
 
 // GitHub refuses a title longer than 256 characters.
@@ -49,7 +51,9 @@ const maximumTitleLength = 256
  */
 export function candidateIssueTitle(candidate: Pick<Candidate, 'title' | 'claim'>): string {
   const written = candidate.title.replace(/\s+/g, ' ').trim()
-  const title = written.length > 0 ? written : candidate.claim.replace(/\s+/g, ' ').trim()
+  const title = written.length > 0
+    ? written
+    : candidate.claim.replace(/\s+/g, ' ').trim()
   return title.slice(0, maximumTitleLength)
 }
 
@@ -68,7 +72,9 @@ export function candidateIssueBody(candidate: Candidate, routine: CandidateIssue
 
 **Verify with:** \`${candidate.verification}\`
 
-Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1 ? 'file' : 'files'}.
+Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1
+  ? 'file'
+  : 'files'}.
 
 <!-- harlan-agent-kit:routine ${routine.name} -->
 ${candidateFingerprintMarker(candidate.fingerprint)}
@@ -173,7 +179,9 @@ export function createCandidateIssueController(options: CandidateIssueController
           repository: command.repositoryMapping,
           title: command.title,
           body: command.body,
-          labels: [routineIssueLabel(command.routineName)],
+          labels: [
+            routineIssueLabel(command.routineName),
+          ],
         }, signal)
         if (created._tag === 'Err') {
           // An aborted pass is a shutdown, not a refusal. Leaving the command

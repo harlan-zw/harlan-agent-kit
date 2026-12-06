@@ -25,7 +25,9 @@ function createStore(path = ':memory:') {
 
 /** One clean pull request from an author who can write here, so only the mode gates it. */
 function observePullRequest(store: ReturnType<typeof openJournalStore>) {
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'selection-observation',
     observedAt: '2026-08-13T01:00:00.000Z',
@@ -61,7 +63,9 @@ describe('selection mode', () => {
     observePullRequest(store)
     const snapshot = store.getDashboardSnapshot('2026-08-13T01:01:00.000Z')
     expect(snapshot.selectionMode).toBe('manual')
-    expect(snapshot.queue.map(entry => entry.state)).toEqual([{ _tag: 'AwaitingApproval', kind: 'review' }])
+    expect(snapshot.queue.map(entry => entry.state)).toEqual([
+      { _tag: 'AwaitingApproval', kind: 'review' },
+    ])
   })
 
   it('reviews the pull request once it is selected in Manual', () => {
@@ -88,7 +92,10 @@ describe('selection mode', () => {
       revisionId,
       kind: 'review',
       at: '2026-08-13T01:01:00.000Z',
-    })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ApprovalNotRequired' } })
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ApprovalNotRequired' },
+    })
   })
 
   it('drops a queued review when Manual takes over, on the next observation', () => {
@@ -145,7 +152,10 @@ describe('selection mode approval controller', () => {
         hasPullRequestApproval: () => false,
         approvePullRequest: () => {
           calls.push('approve')
-          return { _tag: 'Approved', approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:00:00.000Z' } }
+          return {
+            _tag: 'Approved',
+            approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:00:00.000Z' },
+          }
         },
       },
     }).reconcile(
@@ -203,12 +213,27 @@ describe('selection mode route', () => {
         listIncidents: () => [],
         getOpenPullRequest: () => null,
         finishUpdatePreparation: () => null,
-        resolveIncident: () => ({ _tag: 'Ok', value: { _tag: 'Resolved' } }),
-        requestIssueTriageRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        resolveIncident: () => ({
+          _tag: 'Ok',
+          value: { _tag: 'Resolved' },
+        }),
+        requestIssueTriageRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         getOpenIssueStatus: () => null,
-        approveIssue: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        approvePullRequest: () => ({ _tag: 'Rejected', reason: { _tag: 'RevisionMismatch' } }),
-        cancelTask: () => ({ _tag: 'Rejected', reason: { _tag: 'TaskNotFound' } }),
+        approveIssue: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        approvePullRequest: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'RevisionMismatch' },
+        }),
+        cancelTask: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'TaskNotFound' },
+        }),
         stopReviewForHead: () => ({ _tag: 'Stopped' }),
         listRoutines: () => [],
         openRoutineRun: () => null,
@@ -225,9 +250,21 @@ describe('selection mode route', () => {
           throw new Error('Selection mode never reads the Timeline.')
         },
         pauseAgents: (at: string) => ({ _tag: 'Paused' as const, pausedAt: at }),
-        recordAgentFeedback: () => ({ _tag: 'Rejected', reason: { _tag: 'ReviewRunNotFound' } }),
-        requestRestart: input => ({ _tag: 'Requested', id: input.id, source: input.source, operation: input.operation, requestedAt: input.at }),
-        requestReviewRerun: () => ({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }),
+        recordAgentFeedback: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ReviewRunNotFound' },
+        }),
+        requestRestart: input => ({
+          _tag: 'Requested',
+          id: input.id,
+          source: input.source,
+          operation: input.operation,
+          requestedAt: input.at,
+        }),
+        requestReviewRerun: () => ({
+          _tag: 'Rejected',
+          reason: { _tag: 'ItemNotFound' },
+        }),
         listTrustedContributors: () => [],
         setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
         removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
@@ -248,7 +285,12 @@ describe('selection mode route', () => {
   function request(app: ReturnType<typeof createAgentApp>, body: unknown) {
     return app.request(`http://${allowedHost}/api/agents/selection-mode`, {
       method: 'POST',
-      headers: { authorization, 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' },
+      headers: {
+        authorization,
+        'host': allowedHost,
+        'origin': allowedOrigin,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify(body),
     })
   }

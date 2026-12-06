@@ -5,17 +5,25 @@ import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { PULL_REQUEST_SUMMARY_SKILL, refreshWorkerSkills, WORKER_DIRECT_SKILLS, WORKER_SKILL_STORE } from './worker-skills.ts'
 
-const { values } = parseArgs({ options: {
-  'source-home': { type: 'string' },
-  'worker-home': { type: 'string' },
-  'config': { type: 'string' },
-  'codex': { type: 'string' },
-  'opencode': { type: 'string' },
-  'agy': { type: 'string' },
-  'tool-dir': { type: 'string', multiple: true, default: [] },
-  'read-only': { type: 'string', multiple: true, default: [] },
-} })
-for (const key of ['source-home', 'worker-home', 'config', 'codex', 'opencode'] as const) {
+const { values } = parseArgs({
+  options: {
+    'source-home': { type: 'string' },
+    'worker-home': { type: 'string' },
+    'config': { type: 'string' },
+    'codex': { type: 'string' },
+    'opencode': { type: 'string' },
+    'agy': { type: 'string' },
+    'tool-dir': { type: 'string', multiple: true, default: [] },
+    'read-only': { type: 'string', multiple: true, default: [] },
+  },
+})
+for (const key of [
+  'source-home',
+  'worker-home',
+  'config',
+  'codex',
+  'opencode',
+] as const) {
   if (!values[key] || !isAbsolute(values[key]))
     throw new Error(`Provide an absolute --${key} path.`)
 }
@@ -35,7 +43,11 @@ const summarySource = await lstat(managedSummary).catch((error: NodeJS.ErrnoExce
   throw error
 })
 if (summarySource !== undefined) {
-  const result = await refreshWorkerSkills({ sourceRoot: managedSkills, workerHome: home, skills: [PULL_REQUEST_SUMMARY_SKILL] })
+  const result = await refreshWorkerSkills({
+    sourceRoot: managedSkills,
+    workerHome: home,
+    skills: [PULL_REQUEST_SUMMARY_SKILL],
+  })
   if (result._tag === 'Err')
     throw new Error(result.error)
 }
@@ -95,11 +107,17 @@ const configured = (JSON.parse(providerConfig) as { providers?: Record<string, {
 const providers: Record<string, { settings: { apiKey: string } }> = {}
 for (const id of ['zai-coding-plan', 'opencode-go']) {
   const apiKey = configured?.[id]?.settings?.apiKey
-  if (typeof apiKey === 'string' && apiKey.trim() !== '')
-    providers[id] = { settings: { apiKey } }
+  if (typeof apiKey === 'string' && apiKey.trim() !== '') {
+    providers[id] = {
+      settings: { apiKey },
+    }
+  }
 }
 await mkdir(join(home, '.config/opencode'), { recursive: true, mode: 0o700 })
-await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({ providers, plugins: ['./plugins/harlan-hooks.ts'] }), { mode: 0o600 })
+await writeFile(join(home, '.config/opencode/opencode.json'), JSON.stringify({
+  providers,
+  plugins: ['./plugins/harlan-hooks.ts'],
+}), { mode: 0o600 })
 await writeFile(join(home, '.gitconfig'), '[user]\n name = Harlan Agent Kit\n email = agent@harlanzw.com\n', { mode: 0o600 })
 const codex = await realpath(values.codex!)
 const opencode = await realpath(values.opencode!)
@@ -109,9 +127,29 @@ const agy = await realpath(agyCandidate).catch((error: NodeJS.ErrnoException) =>
     return undefined
   throw error
 })
-const tools = [...new Set([...values['tool-dir'], dirname(codex), dirname(opencode), ...(agy === undefined ? [] : [dirname(agy)])])]
+const tools = [
+  ...new Set([
+    ...values['tool-dir'],
+    dirname(codex),
+    dirname(opencode),
+    ...(agy === undefined
+      ? []
+      : [
+          dirname(agy),
+        ]),
+  ]),
+]
 const config = values.config!
 await mkdir(dirname(config), { recursive: true, mode: 0o700 })
-await writeFile(config, JSON.stringify({ home, codex, opencode, ...(agy === undefined ? {} : { agy }), tools, readOnlyPaths: values['read-only'] }, null, 2), { mode: 0o600 })
+await writeFile(config, JSON.stringify({
+  home,
+  codex,
+  opencode,
+  ...(agy === undefined
+    ? {}
+    : { agy }),
+  tools,
+  readOnlyPaths: values['read-only'],
+}, null, 2), { mode: 0o600 })
 process.stdout.write(`Agent worker configuration created: ${config}\n`)
 process.stdout.write('Run the credential isolation smoke before restarting the Service.\n')

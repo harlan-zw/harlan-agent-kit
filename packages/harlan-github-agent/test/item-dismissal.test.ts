@@ -11,7 +11,9 @@ afterEach(() => {
 function createStore() {
   const store = openJournalStore(':memory:')
   stores.push(store)
-  store.syncRepositories([repositoryMapping()], '2026-08-13T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
   return store
 }
 
@@ -94,6 +96,9 @@ describe('item dismissal', () => {
 
   it('refuses an item it does not track', () => {
     const store = createStore()
-    expect(store.dismissItem({ ...dismiss, itemNumber: 999 })).toEqual({ _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } })
+    expect(store.dismissItem({ ...dismiss, itemNumber: 999 })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'ItemNotFound' },
+    })
   })
 })

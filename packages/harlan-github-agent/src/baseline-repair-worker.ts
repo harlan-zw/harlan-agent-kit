@@ -89,11 +89,24 @@ export interface BaselineRepairWorker {
 const outputSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['outcome', 'summary', 'checks', 'commitMessage', 'pullRequestTitle', 'pullRequestBody'],
+  required: [
+    'outcome',
+    'summary',
+    'checks',
+    'commitMessage',
+    'pullRequestTitle',
+    'pullRequestBody',
+  ],
   properties: {
-    outcome: { type: 'string', enum: ['repaired', 'blocked'] },
+    outcome: {
+      type: 'string',
+      enum: ['repaired', 'blocked'],
+    },
     summary: { type: 'string' },
-    checks: { type: 'array', items: { type: 'string' } },
+    checks: {
+      type: 'array',
+      items: { type: 'string' },
+    },
     commitMessage: { type: 'string' },
     pullRequestTitle: { type: 'string' },
     pullRequestBody: { type: 'string' },
@@ -101,7 +114,14 @@ const outputSchema = {
 }
 
 const disclosure = '> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
-const failedConclusions = new Set(['action_required', 'cancelled', 'error', 'failure', 'stale', 'timed_out'])
+const failedConclusions = new Set([
+  'action_required',
+  'cancelled',
+  'error',
+  'failure',
+  'stale',
+  'timed_out',
+])
 
 function failedChecks(snapshot: GitHubChecksSnapshot): GitHubCheck[] {
   return snapshot._tag === 'Available'
@@ -121,8 +141,15 @@ export type FailedCheckContext
 
 /** Each failing check and its failed step. Run ids and logs change on every run, so they stay out. */
 function failureKey(contexts: FailedCheckContext[]): string {
-  const entries = contexts.map(context => JSON.stringify([context.check.name, context._tag === 'Available' ? context.job.failedStep : null]))
-  return `[${[...new Set(entries)].sort().join(',')}]`
+  const entries = contexts.map(context => JSON.stringify([
+    context.check.name,
+    context._tag === 'Available'
+      ? context.job.failedStep
+      : null,
+  ]))
+  return `[${[
+    ...new Set(entries),
+  ].sort().join(',')}]`
 }
 
 const nodeOptionsPattern = /^\s*NODE_OPTIONS:\s*(?:"([^"]*)"|'([^']*)'|([^#\n]*))/m
@@ -146,7 +173,10 @@ export function inspectWorkspaceFiles(path: string): Promise<WorkspaceFacts> {
   const files: WorkspaceFile[] = existsSync(workflows)
     ? readdirSync(workflows)
         .filter(name => /\.ya?ml$/.test(name))
-        .map(name => ({ path: `.github/workflows/${name}`, content: readFileSync(join(workflows, name), 'utf8') }))
+        .map(name => ({
+          path: `.github/workflows/${name}`,
+          content: readFileSync(join(workflows, name), 'utf8'),
+        }))
     : []
   if (existsSync(join(path, 'AGENTS.md')))
     files.push({ path: 'AGENTS.md', content: '' })
@@ -198,7 +228,9 @@ function parseResponse(text: string): Promise<Result<AgentResponse, string>> {
           summary: typeof value.summary === 'string' && cleanLine(value.summary).length > 0
             ? value.summary
             : 'The Agent reported that it could not safely repair Baseline CI.',
-          checks: Array.isArray(value.checks) ? value.checks.filter((check): check is string => typeof check === 'string') : [],
+          checks: Array.isArray(value.checks)
+            ? value.checks.filter((check): check is string => typeof check === 'string')
+            : [],
         })
       }
       if (typeof value.summary !== 'string' || !Array.isArray(value.checks) || !value.checks.every(check => typeof check === 'string'))
@@ -231,7 +263,9 @@ function checkBlock(context: FailedCheckContext): string {
   const head = `- Check "${context.check.name}", conclusion ${context.check.conclusion ?? 'unknown'}.`
   if (context._tag === 'Unavailable')
     return `${head}\n  Run id, job, step, and log: unavailable (${context.reason}).`
-  const step = context.job.failedStep === null ? 'no step reports failure' : `failed step "${context.job.failedStep}"`
+  const step = context.job.failedStep === null
+    ? 'no step reports failure'
+    : `failed step "${context.job.failedStep}"`
   const log = context.job.logTail.length === 0
     ? '  Log: unavailable (the job log is empty).'
     : `  Last ${context.job.logTail.length} log lines:\n  \`\`\`\n${context.job.logTail.map(line => `  ${line}`).join('\n')}\n  \`\`\``
@@ -277,7 +311,9 @@ export function baselineRepairPrompt(input: BaselineRepairPromptInput): string {
     ? 'Read AGENTS.md in this worktree before you change code.\n'
     : ''
   const memory = repositoryMemoryLine(input.memory ?? null)
-  const memoryBlock = memory === '' ? '' : `${memory}\n`
+  const memoryBlock = memory === ''
+    ? ''
+    : `${memory}\n`
   const nodeOptions = input.workspace.nodeOptions === null
     ? ''
     : `The workflow sets NODE_OPTIONS=${input.workspace.nodeOptions}. Use the same value for every local command.\n`
@@ -370,17 +406,34 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
             name: context.check.name,
             conclusion: context.check.conclusion,
             runnerLost: context.check.failure._tag === 'RunnerLost',
-            failedStep: context._tag === 'Available' ? context.job.failedStep : null,
-            logTail: context._tag === 'Available' ? context.job.logTail : [],
+            failedStep: context._tag === 'Available'
+              ? context.job.failedStep
+              : null,
+            logTail: context._tag === 'Available'
+              ? context.job.logTail
+              : [],
           },
           classification: options.classification ?? null,
           abort: signal,
         }),
       })))
-      const infrastructure = classified.flatMap(entry => entry.failure._tag === 'Infrastructure' ? [{ check: entry.context.check, reason: entry.failure.reason }] : [])
-      const repairable = classified.flatMap(entry => entry.failure._tag === 'Repairable' ? [entry.context] : [])
+      const infrastructure = classified.flatMap(entry => entry.failure._tag === 'Infrastructure'
+        ? [
+            { check: entry.context.check, reason: entry.failure.reason },
+          ]
+        : [])
+      const repairable = classified.flatMap(entry => entry.failure._tag === 'Repairable'
+        ? [entry.context]
+        : [])
       const indeterminate = classified.flatMap(entry => entry.failure._tag === 'Indeterminate'
-        ? [{ check: entry.context.check.name, reason: entry.context._tag === 'Unavailable' ? entry.context.reason : entry.failure.reason }]
+        ? [
+            {
+              check: entry.context.check.name,
+              reason: entry.context._tag === 'Unavailable'
+                ? entry.context.reason
+                : entry.failure.reason,
+            },
+          ]
         : [])
       // A known failed step cannot explain another cancelled or unreadable check.
       // Resolve every unknown cause before authorizing repository changes.
@@ -427,9 +480,17 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: validated.value.checkout })
       const turn = await runRepairedAgentTurn({ ...options, parse: parseResponse }, {
         freshSession: task.state.fence > 1,
-        ...(memory === null ? {} : { instructionPaths: [memory.indexPath] }),
+        ...(memory === null
+          ? {}
+          : {
+              instructionPaths: [memory.indexPath],
+            }),
         number: task.pullRequestNumber,
-        progress: { current: agentPhase('WorktreeReady', 'Git worktree ready'), report: progress, work: 'baseline' },
+        progress: {
+          current: agentPhase('WorktreeReady', 'Git worktree ready'),
+          report: progress,
+          work: 'baseline',
+        },
         prompt: baselineRepairPrompt({
           repository: task.repository,
           baseSha: task.pullRequest.baseSha,
@@ -461,8 +522,16 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
       else {
         if (turn.value.value.outcome === 'blocked') {
           const reason = cleanLine(turn.value.value.summary)
-          if (!options.store.recordBaselineRepairBlocker({ taskId: task.id, workerId: task.state.workerId, fence: task.state.fence, at: options.now().toISOString(), failure, reason }))
+          if (!options.store.recordBaselineRepairBlocker({
+            taskId: task.id,
+            workerId: task.state.workerId,
+            fence: task.state.fence,
+            at: options.now().toISOString(),
+            failure,
+            reason,
+          })) {
             return err('This agent is no longer assigned to the Baseline repair.')
+          }
           return ok({
             _tag: 'ActionRequired',
             reason,

@@ -23,9 +23,17 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
     html_url: `https://github.com/harlan-zw/example/pull/${number}`,
     created_at: '2026-08-01T00:00:00.000Z',
     updated_at: '2026-08-13T00:00:00.000Z',
-    labels: number === 26 ? [{ name: 'harlan-agent-review' }] : [],
+    labels: number === 26
+      ? [
+          { name: 'harlan-agent-review' },
+        ]
+      : [],
     base: { ref: 'main' },
-    head: { sha: `head-${number}`, ref: `fix/change-${number}`, repo: { full_name: 'harlan-zw/example' } },
+    head: {
+      sha: `head-${number}`,
+      ref: `fix/change-${number}`,
+      repo: { full_name: 'harlan-zw/example' },
+    },
     merged_at: null,
     draft: false,
     mergeable: true,
@@ -33,7 +41,9 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
   const client = {
     paginate: (method: unknown, parameters?: { issue_number?: number }) => method === listComments && parameters?.issue_number === 24 && commentsFailure !== null
       ? new Promise((resolve, reject) => { setTimeout(() => reject(Object.assign(new Error('Comments unavailable.'), { status: commentsFailure })), 0) })
-      : Promise.resolve(method === listPulls ? [24, 25, 26].map(pull) : []),
+      : Promise.resolve(method === listPulls
+          ? [24, 25, 26].map(pull)
+          : []),
     rest: {
       issues: { listForRepo: listIssues, listComments },
       pulls: {
@@ -44,10 +54,18 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
             beforeFailure()
           return number === 24 && failure !== null
             ? Promise.reject(Object.assign(new Error('Pull request detail unavailable.'), { status: failure }))
-            : Promise.resolve({ data: pull(number) })
+            : Promise.resolve({
+                data: pull(number),
+              })
         },
       },
-      repos: { getBranch: async () => ({ data: { commit: { sha: 'base123' } } }) },
+      repos: {
+        getBranch: async () => ({
+          data: {
+            commit: { sha: 'base123' },
+          },
+        }),
+      },
     },
   } as unknown as Octokit
   const source = createGitHubSource({
@@ -71,7 +89,12 @@ it('returns healthy pull snapshots and an explicit unavailable identity after on
   const fixture = partialPoll()
   const result = await fixture.source.listOpenItems(repositoryMapping())
   expect(result).toEqual(ok([
-    { kind: 'unavailable', itemKind: 'pull_request', number: 24, error: { repository: 'harlan-zw/example', status: 404, message: 'Pull request detail unavailable.' } },
+    {
+      kind: 'unavailable',
+      itemKind: 'pull_request',
+      number: 24,
+      error: { repository: 'harlan-zw/example', status: 404, message: 'Pull request detail unavailable.' },
+    },
     expect.objectContaining({ kind: 'pull_request', number: 25, headSha: 'head-25' }),
     expect.objectContaining({ kind: 'pull_request', number: 26, headSha: 'head-26' }),
   ]))
@@ -113,8 +136,15 @@ it.each([
   store.setSelectionMode('manual')
   store.recordPollSuccess(repository.github, before)
   store.recordPollObservation({ observedAt: before, subject: previous })
-  if (approved)
-    expect(store.approvePullRequest({ repository: repository.github, pullRequestNumber: 24, revisionId: revisionIdFor(previous), kind: 'review', at: before })._tag).toBe('Approved')
+  if (approved) {
+    expect(store.approvePullRequest({
+      repository: repository.github,
+      pullRequestNumber: 24,
+      revisionId: revisionIdFor(previous),
+      kind: 'review',
+      at: before,
+    })._tag).toBe('Approved')
+  }
   if (dismissed)
     expect(store.dismissItem({ repository: repository.github, itemNumber: 24, at: before })._tag).toBe('Dismissed')
   const originalTasks = store.listTasks()
@@ -129,10 +159,20 @@ it.each([
     },
   })
   try {
-    const poll = (time: string) => reconcileRepository(repository, { approvals, github: fixture.source, store, now: () => new Date(time) })
+    const poll = (time: string) => reconcileRepository(repository, {
+      approvals,
+      github: fixture.source,
+      store,
+      now: () => new Date(time),
+    })
     expect(await poll(at)).toEqual(err({ repository: repository.github, message: 'Pull request detail unavailable.' }))
     expect(store.getDashboardSnapshot(at).items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'pull_request', number: 24, state: 'open', revisionId: revisionIdFor(previous) }),
+      expect.objectContaining({
+        kind: 'pull_request',
+        number: 24,
+        state: 'open',
+        revisionId: revisionIdFor(previous),
+      }),
       expect.objectContaining({ kind: 'pull_request', number: 25, state: 'open' }),
       expect.objectContaining({ kind: 'pull_request', number: 26, state: 'open' }),
     ]))
@@ -149,7 +189,10 @@ it.each([
     fixture.failWith(null)
     const recoveredAt = '2026-08-13T01:00:01.000Z'
     expect((await poll(recoveredAt))._tag).toBe('Ok')
-    expect(store.getPullRequestWatchState(repository.github, 24)).toMatchObject({ _tag: dismissed ? 'Dismissed' : 'Open', pullRequest: { headSha: 'head-24' } })
+    expect(store.getPullRequestWatchState(repository.github, 24)).toMatchObject({
+      _tag: dismissed ? 'Dismissed' : 'Open',
+      pullRequest: { headSha: 'head-24' },
+    })
     expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
     expect(store.claimNextAdversarialReviewTask('still-unapproved', recoveredAt, 10_000)).toBeNull()
     expect(store.getDashboardSnapshot(recoveredAt).repositories[0]).toMatchObject({ lastError: null, lastSuccessAt: recoveredAt })

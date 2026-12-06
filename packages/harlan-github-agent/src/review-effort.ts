@@ -19,7 +19,11 @@ export interface ReviewReasoningEffortBand {
 
 /** Ranks the three values so the more expensive of two always wins. */
 export function reviewReasoningEffortRank(effort: ReviewReasoningEffort): number {
-  return effort === 'low' ? 0 : effort === 'medium' ? 1 : 2
+  return effort === 'low'
+    ? 0
+    : effort === 'medium'
+      ? 1
+      : 2
 }
 
 export interface ReviewReasoningEffortPolicy {
@@ -97,5 +101,7 @@ export function applyReviewReasoningEffortBand(
 ): CodexReasoningEffort | undefined {
   if (agentDefault !== 'low' && agentDefault !== 'medium' && agentDefault !== 'high')
     return agentDefault
-  return reviewReasoningEffortRank(band) < reviewReasoningEffortRank(agentDefault) ? band : agentDefault
+  return reviewReasoningEffortRank(band) < reviewReasoningEffortRank(agentDefault)
+    ? band
+    : agentDefault
 }

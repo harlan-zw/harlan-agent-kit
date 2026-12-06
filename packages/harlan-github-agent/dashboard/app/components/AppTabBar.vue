@@ -14,9 +14,15 @@ const reference = navigationItems.filter(item => item.group === 'reference')
 const moreActive = computed(() => reference.some(item => item.to === route.path) || route.path === '/flow')
 const moreItems = computed<DropdownMenuItem[][]>(() => [
   reference.map(item => ({ label: item.label, icon: item.icon, to: item.to })),
-  [{ label: 'How it works', icon: 'i-octicon-workflow-16', to: '/flow' }],
+  [
+    { label: 'How it works', icon: 'i-octicon-workflow-16', to: '/flow' },
+  ],
 ])
-const needsYou = (to: string): number => to === '/' || to === '/timeline' ? decisions.value.length : 0
+function needsYou(to: string): number {
+  return to === '/' || to === '/timeline'
+    ? decisions.value.length
+    : 0
+}
 </script>
 
 <template>

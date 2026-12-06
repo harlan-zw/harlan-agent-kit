@@ -18,12 +18,28 @@ function finding(identity?: string): Extract<ReviewFinding, { _tag: 'Open' }> & 
     _tag: 'Open',
     summary: 'Lane tests share the isolate lock',
     nextAction: 'Reset the module state',
-    details: { fingerprint, ...(identity === undefined ? {} : { identity }), location: { path: 'a.ts', line: 7 }, proof: 'Two tests hold it.', regressionTest: null },
+    details: {
+      fingerprint,
+      ...(identity === undefined
+        ? {}
+        : { identity }),
+      location: { path: 'a.ts', line: 7 },
+      proof: 'Two tests hold it.',
+      regressionTest: null,
+    },
   }
 }
 
 function comment(id: number, author: string, body: string, inReplyToId: number | null = null): InlineReviewComment {
-  return { id, inReplyToId, author, body, path: 'a.ts', line: 7, updatedAt: `2026-09-29T0${id}:00:00Z` }
+  return {
+    id,
+    inReplyToId,
+    author,
+    body,
+    path: 'a.ts',
+    line: 7,
+    updatedAt: `2026-09-29T0${id}:00:00Z`,
+  }
 }
 
 describe('finding discussions', () => {
@@ -34,17 +50,29 @@ describe('finding discussions', () => {
       root,
       comment(3, 'harlan-zw', 'Still wrong, see line 12.', 1),
       comment(2, 'harlan-zw', 'The lock resets in afterEach.', 1),
-    ], bot)).toEqual([{
-      fingerprint,
-      identity: 'shared isolate --> lock',
-      summary: 'Lane tests share the isolate lock.',
-      path: 'a.ts',
-      line: 7,
-      replies: [
-        { commentId: 2, author: 'harlan-zw', body: 'The lock resets in afterEach.', updatedAt: '2026-09-29T02:00:00Z' },
-        { commentId: 3, author: 'harlan-zw', body: 'Still wrong, see line 12.', updatedAt: '2026-09-29T03:00:00Z' },
-      ],
-    }])
+    ], bot)).toEqual([
+      {
+        fingerprint,
+        identity: 'shared isolate --> lock',
+        summary: 'Lane tests share the isolate lock.',
+        path: 'a.ts',
+        line: 7,
+        replies: [
+          {
+            commentId: 2,
+            author: 'harlan-zw',
+            body: 'The lock resets in afterEach.',
+            updatedAt: '2026-09-29T02:00:00Z',
+          },
+          {
+            commentId: 3,
+            author: 'harlan-zw',
+            body: 'Still wrong, see line 12.',
+            updatedAt: '2026-09-29T03:00:00Z',
+          },
+        ],
+      },
+    ])
   })
 
   it('ignores its own replies, other threads, and forged finding markers', () => {
@@ -84,7 +112,12 @@ describe('finding replies as Review input', () => {
       repository: mapping.github,
       pullRequestNumber: snapshot.pullRequest.number,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'review-worker', fence: 1, leaseExpiresAt: '2026-09-29T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'review-worker',
+        fence: 1,
+        leaseExpiresAt: '2026-09-29T02:00:00.000Z',
+      },
       updatedAt: '2026-09-29T01:00:00.000Z',
       repositoryMapping: mapping,
       pullRequest: snapshot.pullRequest,
@@ -104,13 +137,42 @@ describe('finding replies as rerun requests', () => {
     const pullRequestUrl = 'https://api.github.com/repos/harlan-zw/example/pulls/24'
     const client = {
       rest: {
-        issues: { listCommentsForRepo: () => Promise.resolve({ data: [] }) },
+        issues: {
+          listCommentsForRepo: () => Promise.resolve({ data: [] }),
+        },
         pulls: {
-          listReviewCommentsForRepo: () => Promise.resolve({ data: [
-            { id: 1, user: { login: bot }, body: reviewFindingThreadBody(finding('x')), path: 'a.ts', line: 7, updated_at: '2026-09-29T01:00:00Z', pull_request_url: pullRequestUrl },
-            { id: 2, in_reply_to_id: 1, user: { login: 'harlan-zw' }, body: 'This is fine.', path: 'a.ts', line: 7, updated_at: '2026-09-29T02:00:00Z', pull_request_url: pullRequestUrl },
-            { id: 3, user: { login: 'harlan-zw' }, body: 'Unrelated note.', path: 'b.ts', line: 1, updated_at: '2026-09-29T03:00:00Z', pull_request_url: pullRequestUrl },
-          ] }),
+          listReviewCommentsForRepo: () => Promise.resolve({
+            data: [
+              {
+                id: 1,
+                user: { login: bot },
+                body: reviewFindingThreadBody(finding('x')),
+                path: 'a.ts',
+                line: 7,
+                updated_at: '2026-09-29T01:00:00Z',
+                pull_request_url: pullRequestUrl,
+              },
+              {
+                id: 2,
+                in_reply_to_id: 1,
+                user: { login: 'harlan-zw' },
+                body: 'This is fine.',
+                path: 'a.ts',
+                line: 7,
+                updated_at: '2026-09-29T02:00:00Z',
+                pull_request_url: pullRequestUrl,
+              },
+              {
+                id: 3,
+                user: { login: 'harlan-zw' },
+                body: 'Unrelated note.',
+                path: 'b.ts',
+                line: 1,
+                updated_at: '2026-09-29T03:00:00Z',
+                pull_request_url: pullRequestUrl,
+              },
+            ],
+          }),
         },
       },
     } as unknown as Octokit
@@ -124,17 +186,21 @@ describe('finding replies as rerun requests', () => {
       },
     })
 
-    expect(await source.listReviewRerunRequests(repositoryMapping())).toEqual(ok([{
-      author: 'harlan-zw',
-      commentId: 2,
-      origin: 'FindingReply',
-      pullRequestNumber: 24,
-      updatedAt: '2026-09-29T02:00:00Z',
-    }]))
+    expect(await source.listReviewRerunRequests(repositoryMapping())).toEqual(ok([
+      {
+        author: 'harlan-zw',
+        commentId: 2,
+        origin: 'FindingReply',
+        pullRequestNumber: 24,
+        updatedAt: '2026-09-29T02:00:00Z',
+      },
+    ]))
   })
 
   it('wakes the service when someone comments on the code', () => {
-    expect(webhookHint('pull_request_review_comment', { repository: { full_name: 'harlan-zw/example' } }, ['harlan-zw']))
+    expect(webhookHint('pull_request_review_comment', {
+      repository: { full_name: 'harlan-zw/example' },
+    }, ['harlan-zw']))
       .toEqual({ _tag: 'Reconcile', repository: 'harlan-zw/example' })
   })
 })

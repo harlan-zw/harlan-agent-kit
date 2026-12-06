@@ -30,7 +30,9 @@ export function createClassificationSource(options: ClassificationSourceOptions)
       try {
         const result = await options.client.systemOne(
           { state: input.state, questions: input.questions },
-          input.signal === undefined ? {} : { signal: input.signal },
+          input.signal === undefined
+            ? {}
+            : { signal: input.signal },
         )
         return ok(result)
       }
@@ -39,7 +41,9 @@ export function createClassificationSource(options: ClassificationSourceOptions)
           return err({ _tag: 'Aborted' })
         return err({
           _tag: 'Unavailable',
-          message: error instanceof Error ? error.message : 'The classification service failed.',
+          message: error instanceof Error
+            ? error.message
+            : 'The classification service failed.',
         })
       }
     },

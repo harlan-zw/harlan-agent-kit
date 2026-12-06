@@ -14,7 +14,13 @@ const looseScope: RepositoryAutoMergeScope = {
   _tag: 'Contained',
   labelOverridesRisk: true,
   minimumConfidence: 90,
-  policy: { containedPaths: [], maximumChangedFiles: 12, maximumChangedLines: 300, requireTestChange: false, sensitivePaths: [] },
+  policy: {
+    containedPaths: [],
+    maximumChangedFiles: 12,
+    maximumChangedLines: 300,
+    requireTestChange: false,
+    sensitivePaths: [],
+  },
 }
 const tightScope: RepositoryAutoMergeScope = {
   ...looseScope,
@@ -25,9 +31,33 @@ const policy: AutoMergePolicy = { _tag: 'Enabled', method: 'squash', minimumConf
 
 function readyGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
@@ -41,7 +71,9 @@ describe('a Contained verdict recorded under one policy', () => {
   it('stops merging once the repository tightens that policy', () => {
     const store = openJournalStore(':memory:')
     stores.push(store)
-    store.syncRepositories([repositoryMapping({ autoMerge: looseScope })], '2026-09-16T00:00:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ autoMerge: looseScope }),
+    ], '2026-09-16T00:00:00.000Z')
     store.setRepositoryWritesEnabled('harlan-zw/example', true)
     const observed = store.recordObservation({
       externalId: 'policy-change-merge-risk',
@@ -115,7 +147,9 @@ describe('a Contained verdict recorded under one policy', () => {
     })
     expect(decide()._tag).toBe('Merge')
 
-    store.syncRepositories([repositoryMapping({ autoMerge: tightScope })], '2026-09-16T00:10:00.000Z')
+    store.syncRepositories([
+      repositoryMapping({ autoMerge: tightScope }),
+    ], '2026-09-16T00:10:00.000Z')
 
     expect(store.storedReviewForHead('harlan-zw/example', 24, 'abc123')._tag).toBe('Stale')
     const decision = decide()
@@ -139,8 +173,16 @@ function preUpgradeDigest(mapping: ReturnType<typeof repositoryMapping>): string
 
 describe('reviewPolicyDigest', () => {
   it('keeps the pre-upgrade digest for a repository that never opted in', () => {
-    expect(reviewPolicyDigest(repositoryMapping({ autoMerge: { _tag: 'Labelled', minimumConfidence: null } }))).toBe(preUpgradeDigest(repositoryMapping({ autoMerge: { _tag: 'Labelled', minimumConfidence: null } })))
-    expect(reviewPolicyDigest(repositoryMapping({ autoMerge: { _tag: 'Every', minimumConfidence: 80 } }))).toBe(preUpgradeDigest(repositoryMapping({ autoMerge: { _tag: 'Every', minimumConfidence: 80 } })))
+    expect(reviewPolicyDigest(repositoryMapping({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    }))).toBe(preUpgradeDigest(repositoryMapping({
+      autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    })))
+    expect(reviewPolicyDigest(repositoryMapping({
+      autoMerge: { _tag: 'Every', minimumConfidence: 80 },
+    }))).toBe(preUpgradeDigest(repositoryMapping({
+      autoMerge: { _tag: 'Every', minimumConfidence: 80 },
+    })))
   })
 
   it('moves the digest once a repository carries a Contained policy', () => {

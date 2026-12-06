@@ -16,7 +16,11 @@ export default defineEventHandler(async (event) => {
     operation: { _tag: 'Update' as const, targetCommit: update.latestCommit },
     requestedAt: new Date().toISOString(),
   }
-  updateMock(current => ({ ...current, restartRequest: request, agentStart: { _tag: 'RestartRequested' } }))
+  updateMock(current => ({
+    ...current,
+    restartRequest: request,
+    agentStart: { _tag: 'RestartRequested' },
+  }))
   setResponseStatus(event, 202)
   return request
 })

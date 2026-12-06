@@ -18,7 +18,14 @@ const cleanReview = {
 }
 
 function check(id: number, name: string, conclusion: string, failure: GitHubCheck['failure'] = { _tag: 'NotAsked' }): GitHubCheck {
-  return { id, failure, source: { _tag: 'CheckRun', appId: 15368 }, name, status: 'completed', conclusion }
+  return {
+    id,
+    failure,
+    source: { _tag: 'CheckRun', appId: 15368 },
+    name,
+    status: 'completed',
+    conclusion,
+  }
 }
 
 /** GitHub reports a lost container as a failed job whose steps never finished. */
@@ -31,7 +38,12 @@ function reviewTask(pullRequest: GitHubPullRequestItem): ClaimedAdversarialRevie
     repository: 'harlan-zw/example',
     pullRequestNumber: 24,
     revisionId: 'revision-1',
-    state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-08-19T02:00:00.000Z' },
+    state: {
+      _tag: 'Running',
+      workerId: 'worker-1',
+      fence: 1,
+      leaseExpiresAt: '2026-08-19T02:00:00.000Z',
+    },
     updatedAt: '2026-08-19T01:00:00.000Z',
     repositoryMapping: repositoryMapping(),
     pullRequest,
@@ -55,14 +67,19 @@ function reviewWith(input: { headChecks: GitHubCheck[], baseChecks?: GitHubCheck
   const runs: RecordReviewRunInput[] = []
   let baselineRepairs = 0
   const snapshot: PullRequestReviewSnapshot = {
-    baseChecks: { _tag: 'Available', checks: input.baseChecks ?? [check(1, 'ci / test', 'success')] },
+    baseChecks: { _tag: 'Available', checks: input.baseChecks ?? [
+      check(1, 'ci / test', 'success'),
+    ] },
     body: 'Fixes the bug.',
     checks: { _tag: 'Available', checks: input.headChecks },
     comments: [],
     findingDiscussions: [],
     priorAutomatedReview: { _tag: 'None' },
     pullRequest,
-    requiredChecks: { _tag: 'Declared', contexts: ['ci / test'] },
+    requiredChecks: {
+      _tag: 'Declared',
+      contexts: ['ci / test'],
+    },
     reviews: [],
   }
   const options: ReviewWorkerOptions = {
@@ -80,7 +97,15 @@ function reviewWith(input: { headChecks: GitHubCheck[], baseChecks?: GitHubCheck
       getFailedJobContext: () => Promise.reject(new Error('Unexpected job log read.')),
       getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue request.')),
       // Every Review reads the changed files: the Reasoning effort band needs them.
-      listPullRequestFiles: () => Promise.resolve(ok([{ path: 'src/parser.ts', status: 'modified' as const, additions: 4, deletions: 2, previousFilename: null }])),
+      listPullRequestFiles: () => Promise.resolve(ok([
+        {
+          path: 'src/parser.ts',
+          status: 'modified' as const,
+          additions: 4,
+          deletions: 2,
+          previousFilename: null,
+        },
+      ])),
       getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
       getPullRequestReviewSnapshot: () => Promise.resolve(ok(snapshot)),
       upsertIssueTriageComment: () => Promise.reject(new Error('Review must not post issue triage.')),
@@ -99,7 +124,13 @@ function reviewWith(input: { headChecks: GitHubCheck[], baseChecks?: GitHubCheck
       supersedeReviewRun: input => ({ _tag: 'Inserted', reviewRunId: input.id }),
       recordIncident: (incident) => {
         incidents.push(incident)
-        return { ...incident, id: 'incident-1', occurrences: 1, firstSeenAt: incident.at, lastSeenAt: incident.at } satisfies Incident
+        return {
+          ...incident,
+          id: 'incident-1',
+          occurrences: 1,
+          firstSeenAt: incident.at,
+          lastSeenAt: incident.at,
+        } satisfies Incident
       },
       queueBaselineRepairForReview: () => {
         baselineRepairs += 1
@@ -124,7 +155,9 @@ function reviewWith(input: { headChecks: GitHubCheck[], baseChecks?: GitHubCheck
         return Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' }))
       },
     },
-    triageStatus: { publish: () => Promise.reject(new Error('Review must not publish issue triage.')) },
+    triageStatus: {
+      publish: () => Promise.reject(new Error('Review must not publish issue triage.')),
+    },
     workspaces: {
       prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
       prepareReview: () => Promise.resolve(ok({ path: '/tmp/review-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
@@ -150,8 +183,12 @@ function terminal(comments: string[]): string {
 describe('baseline repair classification', () => {
   it('reviews a pull request whose head already fixes the failed base check', async () => {
     const probe = reviewWith({
-      baseChecks: [check(1, 'ci / test', 'failure')],
-      headChecks: [check(2, 'ci / test', 'success')],
+      baseChecks: [
+        check(1, 'ci / test', 'failure'),
+      ],
+      headChecks: [
+        check(2, 'ci / test', 'success'),
+      ],
     })
 
     await probe.run()
@@ -190,14 +227,18 @@ describe('a failing job with no failed step', () => {
   })
 
   it('refuses to guess when no step failed and no step is incomplete', () => {
-    expect(classifyFailedJob([{ conclusion: 'success' }])._tag).toBe('Unknown')
+    expect(classifyFailedJob([
+      { conclusion: 'success' },
+    ])._tag).toBe('Unknown')
     expect(classifyFailedJob([])._tag).toBe('Unknown')
   })
 })
 
 describe('a required check that lost its runner', () => {
   it('waits instead of blocking the pull request', async () => {
-    const test = reviewWith({ headChecks: [lostRunner] })
+    const test = reviewWith({
+      headChecks: [lostRunner],
+    })
 
     await test.run()
 
@@ -206,7 +247,9 @@ describe('a required check that lost its runner', () => {
   })
 
   it('says the check lost its runner', async () => {
-    const test = reviewWith({ headChecks: [lostRunner] })
+    const test = reviewWith({
+      headChecks: [lostRunner],
+    })
 
     await test.run()
 
@@ -214,25 +257,33 @@ describe('a required check that lost its runner', () => {
   })
 
   it('raises one warning Incident against the repository', async () => {
-    const test = reviewWith({ headChecks: [lostRunner] })
+    const test = reviewWith({
+      headChecks: [lostRunner],
+    })
 
     await test.run()
 
-    expect(test.incidents).toEqual([{
-      scope: { _tag: 'Repository', repository: 'harlan-zw/example' },
-      kind: 'runner_lost',
-      severity: 'warning',
-      operation: 'read_checks',
-      message: RUNNER_LOST_INCIDENT_MESSAGE,
-      recovery: { _tag: 'OnNextOperation' },
-      at: '2026-08-19T01:00:00.000Z',
-    }])
+    expect(test.incidents).toEqual([
+      {
+        scope: { _tag: 'Repository', repository: 'harlan-zw/example' },
+        kind: 'runner_lost',
+        severity: 'warning',
+        operation: 'read_checks',
+        message: RUNNER_LOST_INCIDENT_MESSAGE,
+        recovery: { _tag: 'OnNextOperation' },
+        at: '2026-08-19T01:00:00.000Z',
+      },
+    ])
   })
 
   it('does not queue a Baseline repair for a base check that lost its runner', async () => {
     const test = reviewWith({
-      headChecks: [check(3, 'ci / test', 'success')],
-      baseChecks: [check(1, 'ci / test', 'failure', { _tag: 'RunnerLost', incompleteSteps: 4 })],
+      headChecks: [
+        check(3, 'ci / test', 'success'),
+      ],
+      baseChecks: [
+        check(1, 'ci / test', 'failure', { _tag: 'RunnerLost', incompleteSteps: 4 }),
+      ],
     })
 
     await test.run()
@@ -244,7 +295,11 @@ describe('a required check that lost its runner', () => {
 
 describe('a required check that really failed', () => {
   it('blocks when a step reports failure', async () => {
-    const test = reviewWith({ headChecks: [check(2, 'ci / test', 'failure', { _tag: 'StepFailed' })] })
+    const test = reviewWith({
+      headChecks: [
+        check(2, 'ci / test', 'failure', { _tag: 'StepFailed' }),
+      ],
+    })
 
     await test.run()
 
@@ -254,7 +309,11 @@ describe('a required check that really failed', () => {
   })
 
   it('blocks when GitHub does not answer what the steps say', async () => {
-    const test = reviewWith({ headChecks: [check(2, 'ci / test', 'failure', { _tag: 'Unknown', reason: 'GitHub returned 500.' })] })
+    const test = reviewWith({
+      headChecks: [
+        check(2, 'ci / test', 'failure', { _tag: 'Unknown', reason: 'GitHub returned 500.' }),
+      ],
+    })
 
     await test.run()
 
@@ -264,7 +323,11 @@ describe('a required check that really failed', () => {
   })
 
   it('blocks when the controller never read the steps', async () => {
-    const test = reviewWith({ headChecks: [check(2, 'ci / test', 'failure')] })
+    const test = reviewWith({
+      headChecks: [
+        check(2, 'ci / test', 'failure'),
+      ],
+    })
 
     await test.run()
 

@@ -34,11 +34,15 @@ function join(...parts: (string | false | null | undefined)[]): string {
 
 const containerClass = computed(() => {
   const length = data.length
-  const gridIndex = length > 0 && length < gridCols.length ? length - 1 : 0
+  const gridIndex = length > 0 && length < gridCols.length
+    ? length - 1
+    : 0
   const isGrid = layout === 'grid' || variant === 'cards'
   return join(
     'justify-around',
-    isGrid ? `grid grid-cols-1 sm:grid-cols-2 ${gridCols[gridIndex]}` : 'flex flex-col md:flex-row',
+    isGrid
+      ? `grid grid-cols-1 sm:grid-cols-2 ${gridCols[gridIndex]}`
+      : 'flex flex-col md:flex-row',
     wrap && 'flex-wrap',
     variant === 'card' && 'divide-y md:divide-y-0 md:divide-x divide-default rounded-lg border border-default py-4',
     variant === 'cards' && 'gap-4',

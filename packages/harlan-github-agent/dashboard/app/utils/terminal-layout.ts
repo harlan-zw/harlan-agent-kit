@@ -9,7 +9,10 @@ export function emptyTerminalLayout(): TerminalLayout {
   return { projectId: '', projects: {} }
 }
 export function emptyTerminalProjectLayout(): TerminalProjectLayout {
-  return { tabs: [], view: { _tag: 'Empty' } }
+  return {
+    tabs: [],
+    view: { _tag: 'Empty' },
+  }
 }
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -41,17 +44,38 @@ export function parseTerminalLayout(value: unknown): TerminalResult<TerminalLayo
     }
     else if (view._tag === 'Split' && id(view.left) && id(view.right) && view.left !== view.right
       && item.tabs.includes(view.left) && item.tabs.includes(view.right) && (view.active === 'left' || view.active === 'right')) {
-      parsed = { _tag: 'Split', left: view.left, right: view.right, active: view.active }
+      parsed = {
+        _tag: 'Split',
+        left: view.left,
+        right: view.right,
+        active: view.active,
+      }
     }
     else {
       return invalid()
     }
-    projects.push([projectId, { tabs: [...item.tabs], view: parsed }])
+    projects.push([
+      projectId,
+      {
+        tabs: [...item.tabs],
+        view: parsed,
+      },
+    ])
   }
-  return { _tag: 'Ok', value: { projectId: value.projectId, projects: Object.fromEntries(projects) } }
+  return {
+    _tag: 'Ok',
+    value: {
+      projectId: value.projectId,
+      projects: Object.fromEntries(projects),
+    },
+  }
 }
 export function activeTerminalSession(layout: TerminalProjectLayout): string | undefined {
-  return layout.view._tag === 'Empty' ? undefined : layout.view._tag === 'Single' ? layout.view.sessionId : layout.view[layout.view.active]
+  return layout.view._tag === 'Empty'
+    ? undefined
+    : layout.view._tag === 'Single'
+      ? layout.view.sessionId
+      : layout.view[layout.view.active]
 }
 /** Display-only metadata. Launches must use the original host Project inventory. */
 export function terminalDisplayProjects(projects: readonly TerminalProject[], sessions: readonly TerminalSession[]): TerminalProject[] {
@@ -71,48 +95,122 @@ export function reconcileTerminalSessions(startedWith: readonly TerminalSession[
   const changed = new Map(current.filter(session => previous.get(session.id) !== session).map(session => [session.id, session]))
   const next = incoming.map(session => changed.get(session.id) ?? session)
   const received = new Set(incoming.map(session => session.id))
-  return [...next, ...[...changed.values()].filter(session => !received.has(session.id))]
+  return [
+    ...next,
+    ...[
+      ...changed.values(),
+    ].filter(session => !received.has(session.id)),
+  ]
 }
 export function reconcileTerminalLayout(layout: TerminalLayout, projects: readonly TerminalProject[], sessions: readonly TerminalSession[]): TerminalLayout {
   const validSessions = new Map(sessions.map(session => [session.id, session.projectId]))
   const next = projects.map((project): [string, TerminalProjectLayout] => {
-    const prior = Object.hasOwn(layout.projects, project.id) ? layout.projects[project.id]! : emptyTerminalProjectLayout()
+    const prior = Object.hasOwn(layout.projects, project.id)
+      ? layout.projects[project.id]!
+      : emptyTerminalProjectLayout()
     const tabs = prior.tabs.filter(sessionId => validSessions.get(sessionId) === project.id)
     const view = prior.view
-    let result: TerminalProjectView = tabs.length ? { _tag: 'Single', sessionId: tabs[0]! } : { _tag: 'Empty' }
+    let result: TerminalProjectView = tabs.length
+      ? { _tag: 'Single', sessionId: tabs[0]! }
+      : { _tag: 'Empty' }
     if (view._tag === 'Single' && tabs.includes(view.sessionId))
       result = view
     if (view._tag === 'Split') {
-      if (tabs.includes(view.left) && tabs.includes(view.right))
+      if (tabs.includes(view.left) && tabs.includes(view.right)) {
         result = view
-      else if (tabs.includes(view.left) || tabs.includes(view.right))
-        result = { _tag: 'Single', sessionId: tabs.includes(view.left) ? view.left : view.right }
+      }
+      else if (tabs.includes(view.left) || tabs.includes(view.right)) {
+        result = {
+          _tag: 'Single',
+          sessionId: tabs.includes(view.left)
+            ? view.left
+            : view.right,
+        }
+      }
     }
-    return [project.id, { tabs, view: result }]
+    return [
+      project.id,
+      { tabs, view: result },
+    ]
   })
-  return { projectId: projects.some(project => project.id === layout.projectId) ? layout.projectId : projects[0]?.id ?? '', projects: Object.fromEntries(next) }
+  return {
+    projectId: projects.some(project => project.id === layout.projectId)
+      ? layout.projectId
+      : projects[0]?.id ?? '',
+    projects: Object.fromEntries(next),
+  }
 }
 export function updateTerminalProjectLayout(layout: TerminalProjectLayout, action: TerminalLayoutAction): TerminalProjectLayout {
   const active = activeTerminalSession(layout)
   if (action._tag === 'Open') {
-    const tabs = layout.tabs.includes(action.sessionId) ? layout.tabs : [...layout.tabs, action.sessionId]
+    const tabs = layout.tabs.includes(action.sessionId)
+      ? layout.tabs
+      : [...layout.tabs, action.sessionId]
     const view = layout.view
-    if (view._tag !== 'Split')
-      return { tabs, view: { _tag: 'Single', sessionId: action.sessionId } }
-    if (view.left === action.sessionId || view.right === action.sessionId)
-      return { tabs, view: { ...view, active: view.left === action.sessionId ? 'left' : 'right' } }
-    return { tabs, view: { ...view, [view.active]: action.sessionId } }
+    if (view._tag !== 'Split') {
+      return {
+        tabs,
+        view: { _tag: 'Single', sessionId: action.sessionId },
+      }
+    }
+    if (view.left === action.sessionId || view.right === action.sessionId) {
+      return {
+        tabs,
+        view: {
+          ...view,
+          active: view.left === action.sessionId
+            ? 'left'
+            : 'right',
+        },
+      }
+    }
+    return {
+      tabs,
+      view: { ...view, [view.active]: action.sessionId },
+    }
   }
   if (action._tag === 'Split') {
     const other = layout.tabs.find(sessionId => sessionId !== active)
-    return active && other ? { tabs: layout.tabs, view: { _tag: 'Split', left: active, right: other, active: 'left' } } : layout
+    return active && other
+      ? {
+          tabs: layout.tabs,
+          view: {
+            _tag: 'Split',
+            left: active,
+            right: other,
+            active: 'left',
+          },
+        }
+      : layout
   }
-  if (action._tag === 'Unsplit')
-    return active ? { tabs: layout.tabs, view: { _tag: 'Single', sessionId: active } } : layout
+  if (action._tag === 'Unsplit') {
+    return active
+      ? {
+          tabs: layout.tabs,
+          view: { _tag: 'Single', sessionId: active },
+        }
+      : layout
+  }
   const index = layout.tabs.indexOf(action.sessionId)
   const tabs = layout.tabs.filter(sessionId => sessionId !== action.sessionId)
-  if (layout.view._tag === 'Split' && (layout.view.left === action.sessionId || layout.view.right === action.sessionId))
-    return { tabs, view: { _tag: 'Single', sessionId: layout.view.left === action.sessionId ? layout.view.right : layout.view.left } }
+  if (layout.view._tag === 'Split' && (layout.view.left === action.sessionId || layout.view.right === action.sessionId)) {
+    return {
+      tabs,
+      view: {
+        _tag: 'Single',
+        sessionId: layout.view.left === action.sessionId
+          ? layout.view.right
+          : layout.view.left,
+      },
+    }
+  }
   const next = tabs[Math.min(Math.max(index, 0), tabs.length - 1)]
-  return { tabs, view: active === action.sessionId ? next ? { _tag: 'Single', sessionId: next } : { _tag: 'Empty' } : layout.view }
+  return {
+    tabs,
+    view: active === action.sessionId
+      ? next
+        ? { _tag: 'Single', sessionId: next }
+        : { _tag: 'Empty' }
+      : layout.view,
+  }
 }

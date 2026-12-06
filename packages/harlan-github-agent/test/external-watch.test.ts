@@ -5,7 +5,12 @@ import { dashboardSnapshot } from './fixtures.ts'
 describe('external repository watches', () => {
   it('observes only exact public issues without adding executable Queue work', async () => {
     const controller = createExternalWatchController({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now: () => new Date('2026-08-13T13:00:00.000Z'),
       requestIssue: (_repository, number) => Promise.resolve({
@@ -38,7 +43,12 @@ describe('external repository watches', () => {
 
   it('shows public GitHub failures in repository health', async () => {
     const controller = createExternalWatchController({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now: () => new Date('2026-08-13T13:00:00.000Z'),
       requestIssue: () => Promise.reject(new Error('GitHub rate limit reached.')),
@@ -54,7 +64,12 @@ describe('external repository watches', () => {
 
   it('surfaces a failed watch on a repository the snapshot also maintains', async () => {
     const controller = createExternalWatchController({
-      watches: [{ github: 'harlan-zw/example', issues: [12] }],
+      watches: [
+        {
+          github: 'harlan-zw/example',
+          issues: [12],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now: () => new Date('2026-08-13T13:00:00.000Z'),
       requestIssue: () => Promise.reject(new Error('GitHub rate limit reached.')),
@@ -84,7 +99,9 @@ describe('external repository watches', () => {
 
   it('lists all current human issues for a repository watch', async () => {
     const controller = createExternalWatchController({
-      watches: [{ github: 'nuxt-modules/robots', issues: 'all' }],
+      watches: [
+        { github: 'nuxt-modules/robots', issues: 'all' },
+      ],
       issueCutoff: '2026-07-14',
       now: () => new Date('2026-08-13T13:00:00.000Z'),
       requestIssues: () => Promise.resolve([
@@ -129,7 +146,12 @@ describe('external repository watches', () => {
       isPullRequest: false,
     }
     const controller = createReloadableExternalWatchController({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now,
       requestIssue: () => Promise.resolve(issue),
@@ -137,7 +159,9 @@ describe('external repository watches', () => {
     await controller.poll()
 
     const result = await controller.reload({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: 'all' }],
+      watches: [
+        { github: 'nuxt-modules/sitemap', issues: 'all' },
+      ],
       issueCutoff: '2026-07-14',
       now,
       requestIssues: () => Promise.reject(new Error('GitHub rate limit reached.')),
@@ -152,7 +176,12 @@ describe('external repository watches', () => {
     let releaseFirstPoll: (() => void) | undefined
     const firstPoll = new Promise<void>(resolve => (releaseFirstPoll = resolve))
     const controller = createReloadableExternalWatchController({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now,
       requestIssue: () => Promise.resolve({
@@ -169,22 +198,31 @@ describe('external repository watches', () => {
     await controller.poll()
 
     const first = controller.reload({
-      watches: [{ github: 'nuxt-modules/robots', issues: 'all' }],
+      watches: [
+        { github: 'nuxt-modules/robots', issues: 'all' },
+      ],
       issueCutoff: '2026-07-14',
       now,
-      requestIssues: () => firstPoll.then(() => [{
-        number: 658,
-        state: 'open',
-        title: 'In-flight issue',
-        author: 'contributor',
-        url: 'https://github.com/nuxt-modules/robots/issues/658',
-        createdAt: '2026-09-26T00:00:00.000Z',
-        updatedAt: '2026-09-26T00:00:00.000Z',
-        isPullRequest: false,
-      }]),
+      requestIssues: () => firstPoll.then(() => [
+        {
+          number: 658,
+          state: 'open',
+          title: 'In-flight issue',
+          author: 'contributor',
+          url: 'https://github.com/nuxt-modules/robots/issues/658',
+          createdAt: '2026-09-26T00:00:00.000Z',
+          updatedAt: '2026-09-26T00:00:00.000Z',
+          isPullRequest: false,
+        },
+      ]),
     })
     const second = controller.reload({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658, 659] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658, 659],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now,
       requestIssue: (_repository, number) => Promise.resolve({
@@ -200,15 +238,26 @@ describe('external repository watches', () => {
     })
     releaseFirstPoll?.()
 
-    expect(await second).toEqual({ _tag: 'Ok', value: { repositories: 1, issues: 2 } })
-    expect(await first).toEqual({ _tag: 'Ok', value: { repositories: 1, issues: 1 } })
+    expect(await second).toEqual({
+      _tag: 'Ok',
+      value: { repositories: 1, issues: 2 },
+    })
+    expect(await first).toEqual({
+      _tag: 'Ok',
+      value: { repositories: 1, issues: 1 },
+    })
     expect(controller.snapshot().items.map(item => item.number)).toEqual([658, 659])
   })
 
   it('shows the new public issues after a successful reload', async () => {
     const now = () => new Date('2026-09-28T04:00:00.000Z')
     const controller = createReloadableExternalWatchController({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: [658] }],
+      watches: [
+        {
+          github: 'nuxt-modules/sitemap',
+          issues: [658],
+        },
+      ],
       issueCutoff: '2026-07-14',
       now,
       requestIssue: () => Promise.resolve({
@@ -225,25 +274,35 @@ describe('external repository watches', () => {
     await controller.poll()
 
     const result = await controller.reload({
-      watches: [{ github: 'nuxt-modules/sitemap', issues: 'all' }],
+      watches: [
+        { github: 'nuxt-modules/sitemap', issues: 'all' },
+      ],
       issueCutoff: '2026-07-14',
       now,
-      requestIssues: () => Promise.resolve([{
-        number: 676,
-        state: 'open',
-        title: 'New issue',
-        author: 'contributor',
-        url: 'https://github.com/nuxt-modules/sitemap/issues/676',
-        createdAt: '2026-09-26T00:00:00.000Z',
-        updatedAt: '2026-09-26T00:00:00.000Z',
-        isPullRequest: false,
-      }]),
+      requestIssues: () => Promise.resolve([
+        {
+          number: 676,
+          state: 'open',
+          title: 'New issue',
+          author: 'contributor',
+          url: 'https://github.com/nuxt-modules/sitemap/issues/676',
+          createdAt: '2026-09-26T00:00:00.000Z',
+          updatedAt: '2026-09-26T00:00:00.000Z',
+          isPullRequest: false,
+        },
+      ]),
     })
 
-    expect(result).toEqual({ _tag: 'Ok', value: { repositories: 1, issues: 1 } })
+    expect(result).toEqual({
+      _tag: 'Ok',
+      value: { repositories: 1, issues: 1 },
+    })
     expect(controller.snapshot().items.map(item => item.number)).toEqual([676])
     const existing = dashboardSnapshot()
-    existing.repositories.push({ ...controller.snapshot().repositories[0]!, ownership: 'maintained' })
+    existing.repositories.push({
+      ...controller.snapshot().repositories[0]!,
+      ownership: 'maintained',
+    })
     const merged = mergeExternalWatchSnapshot(existing, controller.snapshot())
     expect(merged.items.map(item => item.number)).toEqual([676])
     expect(merged.repositories.filter(repository => repository.github === 'nuxt-modules/sitemap')).toHaveLength(1)

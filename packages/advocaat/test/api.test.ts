@@ -38,8 +38,15 @@ describe('jev api', () => {
       accountId: 'acc-1',
       apiToken: 'k',
       fetch: async (url, init) => {
-        calls.push({ url: String(url), init: init! })
-        return json({ model: 'jev-1.13.0', answers, usage: { input_tokens: 1, output_tokens: 2 } })
+        calls.push({
+          url: String(url),
+          init: init!,
+        })
+        return json({
+          model: 'jev-1.13.0',
+          answers,
+          usage: { input_tokens: 1, output_tokens: 2 },
+        })
       },
     })
 
@@ -67,12 +74,26 @@ describe('jev api', () => {
       gatewayId: 'jev-prod',
       model: 'typesafe/jev@jev-1.13.0',
       fetch: async (url, init) => {
-        seen = { url: String(url), init: init! }
-        return json({ model: 'jev-1.13.0', answers: { q: { type: 'noul', noul: 0.5 } }, usage: { input_tokens: 0, output_tokens: 0 } })
+        seen = {
+          url: String(url),
+          init: init!,
+        }
+        return json({
+          model: 'jev-1.13.0',
+          answers: {
+            q: { type: 'noul', noul: 0.5 },
+          },
+          usage: { input_tokens: 0, output_tokens: 0 },
+        })
       },
     })
 
-    await client.systemOne({ state: null, questions: { q: noul('Q?') } })
+    await client.systemOne({
+      state: null,
+      questions: {
+        q: noul('Q?'),
+      },
+    })
 
     expect((seen!.init.headers as Record<string, string>)['cf-aig-gateway-id']).toBe('jev-prod')
     expect(JSON.parse(seen!.init.body as string).model).toBe('typesafe/jev@jev-1.13.0')
@@ -82,10 +103,24 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ success: true, result: { model: 'jev-1.13.0', answers: { q: { type: 'noul', noul: 0.5 } }, usage: { input_tokens: 0, output_tokens: 0 } } }),
+      fetch: async () => json({
+        success: true,
+        result: {
+          model: 'jev-1.13.0',
+          answers: {
+            q: { type: 'noul', noul: 0.5 },
+          },
+          usage: { input_tokens: 0, output_tokens: 0 },
+        },
+      }),
     })
 
-    const result = await client.systemOne({ state: null, questions: { q: noul('Q?') } })
+    const result = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul('Q?'),
+      },
+    })
 
     expect(result.model).toBe('jev-1.13.0')
   })
@@ -99,7 +134,9 @@ describe('jev api', () => {
           state: 'Completed',
           result: {
             model: 'jev-1.13.0',
-            answers: { q: { type: 'noul', noul: 0.95 } },
+            answers: {
+              q: { type: 'noul', noul: 0.95 },
+            },
             usage: { input_tokens: 396, output_tokens: 53 },
           },
           gatewayMetadata: { keySource: 'Unified' },
@@ -110,11 +147,18 @@ describe('jev api', () => {
       }),
     })
 
-    const result = await client.systemOne({ state: null, questions: { q: noul('Is this urgent?') } })
+    const result = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul('Is this urgent?'),
+      },
+    })
 
     expect(result).toEqual({
       model: 'jev-1.13.0',
-      answers: { q: { type: 'noul', noul: 0.95 } },
+      answers: {
+        q: { type: 'noul', noul: 0.95 },
+      },
       usage: { input_tokens: 396, output_tokens: 53 },
     })
   })
@@ -123,10 +167,21 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ success: true, result: { state: 'Completed', result: { model: 'jev-1.13.0', answers: null } } }),
+      fetch: async () => json({
+        success: true,
+        result: {
+          state: 'Completed',
+          result: { model: 'jev-1.13.0', answers: null },
+        },
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
   })
@@ -135,10 +190,21 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ model: 'jev-1.13.0', answers: { tone: { type: 'choice', choice: 'furious', confidence: 0.9 } }, usage: { input_tokens: 0, output_tokens: 0 } }),
+      fetch: async () => json({
+        model: 'jev-1.13.0',
+        answers: {
+          tone: { type: 'choice', choice: 'furious', confidence: 0.9 },
+        },
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { tone: choice('Tone?', { calm: null, angry: null }) } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        tone: choice('Tone?', { calm: null, angry: null }),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.message).toContain('criteria')
@@ -148,10 +214,21 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ model: 'jev-1.13.0', answers: { tone: { type: 'choice', choice: 'calm', confidence: 5 } }, usage: { input_tokens: 0, output_tokens: 0 } }),
+      fetch: async () => json({
+        model: 'jev-1.13.0',
+        answers: {
+          tone: { type: 'choice', choice: 'calm', confidence: 5 },
+        },
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { tone: choice('Tone?', { calm: null, angry: null }) } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        tone: choice('Tone?', { calm: null, angry: null }),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.message).toContain('confidence')
@@ -161,10 +238,19 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ model: 'jev-1.13.0', answers: { q: null }, usage: { input_tokens: 0, output_tokens: 0 } }),
+      fetch: async () => json({
+        model: 'jev-1.13.0',
+        answers: { q: null },
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul('Q?') } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul('Q?'),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.message).toContain('typed answer')
@@ -174,10 +260,18 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ success: true, result: { state: 'Completed' } }),
+      fetch: async () => json({
+        success: true,
+        result: { state: 'Completed' },
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.status).toBe(200)
@@ -187,10 +281,20 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ success: false, errors: [{ message: 'authentication invalid' }] }),
+      fetch: async () => json({
+        success: false,
+        errors: [
+          { message: 'authentication invalid' },
+        ],
+      }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.status).toBe(200)
@@ -201,17 +305,32 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ success: false, errors: [{ message: 'authentication invalid' }] }, 200, { 'cf-ray': 'ray-9' }),
+      fetch: async () => json({
+        success: false,
+        errors: [
+          { message: 'authentication invalid' },
+        ],
+      }, 200, { 'cf-ray': 'ray-9' }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.status).toBe(200)
     expect(failure.requestId).toBe('ray-9')
     expect(failure.body).toEqual({
       error: 'cf envelope failed: [{"message":"authentication invalid"}]',
-      body: { success: false, errors: [{ message: 'authentication invalid' }] },
+      body: {
+        success: false,
+        errors: [
+          { message: 'authentication invalid' },
+        ],
+      },
       requestId: 'ray-9',
     })
   })
@@ -220,10 +339,17 @@ describe('jev api', () => {
     const client = jev({
       accountId: 'acc-1',
       apiToken: 'k',
-      fetch: async () => json({ error: { message: 'bad token' } }, 401, { 'cf-ray': 'ray-1' }),
+      fetch: async () => json({
+        error: { message: 'bad token' },
+      }, 401, { 'cf-ray': 'ray-1' }),
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.status).toBe(401)
@@ -243,7 +369,12 @@ describe('jev api', () => {
       },
     })
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul() } }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(error => error)
 
     expect(failure).toBeInstanceOf(APIError)
     expect(failure.status).toBe(429)
@@ -260,11 +391,22 @@ describe('jev api', () => {
         calls++
         return calls === 1
           ? json({ error: 'overloaded' }, 529, { 'retry-after': '0' })
-          : json({ model: 'jev-1.13.0', answers: { q: { type: 'noul', noul: 0.5 } }, usage: { input_tokens: 0, output_tokens: 0 } })
+          : json({
+              model: 'jev-1.13.0',
+              answers: {
+                q: { type: 'noul', noul: 0.5 },
+              },
+              usage: { input_tokens: 0, output_tokens: 0 },
+            })
       },
     })
 
-    const result = await client.systemOne({ state: null, questions: { q: noul() } })
+    const result = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    })
 
     expect(calls).toBe(2)
     expect(result.answers.q.noul).toBe(0.5)
@@ -281,7 +423,12 @@ describe('jev api', () => {
       },
     })
 
-    await client.systemOne({ state: null, questions: { q: noul() } }).catch(() => undefined)
+    await client.systemOne({
+      state: null,
+      questions: {
+        q: noul(),
+      },
+    }).catch(() => undefined)
 
     expect(calls).toBe(1)
   })
@@ -289,20 +436,38 @@ describe('jev api', () => {
   it('reads CLOUDFLARE_* environment variables when options are omitted', async () => {
     const g = globalThis as { process?: { env?: Record<string, string | undefined> } }
     const saved = g.process
-    g.process = { env: { CLOUDFLARE_ACCOUNT_ID: ' env-account ', CLOUDFLARE_API_TOKEN: 'env-token' } }
+    g.process = {
+      env: { CLOUDFLARE_ACCOUNT_ID: ' env-account ', CLOUDFLARE_API_TOKEN: 'env-token' },
+    }
     try {
       let seen: { url: string, init: RequestInit } | undefined
       const client = jev({
         fetch: async (url, init) => {
-          seen = { url: String(url), init: init! }
-          return json({ model: 'jev-1.13.0', answers: { q: { type: 'noul', noul: 0.5 } }, usage: { input_tokens: 0, output_tokens: 0 } })
+          seen = {
+            url: String(url),
+            init: init!,
+          }
+          return json({
+            model: 'jev-1.13.0',
+            answers: {
+              q: { type: 'noul', noul: 0.5 },
+            },
+            usage: { input_tokens: 0, output_tokens: 0 },
+          })
         },
       })
-      await client.systemOne({ state: null, questions: { q: noul('Q?') } })
+      await client.systemOne({
+        state: null,
+        questions: {
+          q: noul('Q?'),
+        },
+      })
       expect(seen!.url).toBe('https://api.cloudflare.com/client/v4/accounts/env-account/ai/run')
       expect((seen!.init.headers as Record<string, string>).Authorization).toBe('Bearer env-token')
 
-      g.process = { env: { CLOUDFLARE_ACCOUNT_ID: '  ' } }
+      g.process = {
+        env: { CLOUDFLARE_ACCOUNT_ID: '  ' },
+      }
       expect(() => jev()).toThrow(/CLOUDFLARE_ACCOUNT_ID/)
     }
     finally {
@@ -314,18 +479,32 @@ describe('jev api', () => {
   })
 
   it('validates questions before sending', () => {
-    const client = jev({ accountId: 'a', apiToken: 'k', fetch: () => Promise.reject(new Error('no')) })
+    const client = jev({
+      accountId: 'a',
+      apiToken: 'k',
+      fetch: () => Promise.reject(new Error('no')),
+    })
     expect(() => client.systemOne({ state: null, questions: {} })).toThrow(/at least one/i)
     expect(() =>
       client.systemOne({
         state: null,
-        questions: { s: { type: 'score', criteria: ['one'] as never } },
+        questions: {
+          s: {
+            type: 'score',
+            criteria: ['one'] as never,
+          },
+        },
       }),
     ).toThrow(/2 to 10 levels/)
     expect(() =>
       client.systemOne({
         state: null,
-        questions: { c: { type: 'choice', criteria: { a: null } } },
+        questions: {
+          c: {
+            type: 'choice',
+            criteria: { a: null },
+          },
+        },
       }),
     ).toThrow(/2 to 255 options/)
   })
@@ -337,13 +516,24 @@ describe('jev api', () => {
       apiToken: 'k',
       fetch: async () => {
         calls++
-        return json({ model: 'jev-1.13.0', answers: { q: { type: 'noul', noul: 0.5 } }, usage: { input_tokens: 0, output_tokens: 0 } })
+        return json({
+          model: 'jev-1.13.0',
+          answers: {
+            q: { type: 'noul', noul: 0.5 },
+          },
+          usage: { input_tokens: 0, output_tokens: 0 },
+        })
       },
     })
     const controller = new AbortController()
     controller.abort()
 
-    const failure = await client.systemOne({ state: null, questions: { q: noul('Q?') } }, { signal: controller.signal }).catch(error => error)
+    const failure = await client.systemOne({
+      state: null,
+      questions: {
+        q: noul('Q?'),
+      },
+    }, { signal: controller.signal }).catch(error => error)
 
     expect(failure).toBeInstanceOf(DOMException)
     expect(failure.name).toBe('AbortError')
@@ -367,7 +557,12 @@ describe('jev api', () => {
     })
     try {
       const controller = new AbortController()
-      const pending = client.systemOne({ state: null, questions: { q: noul('Q?') } }, { signal: controller.signal })
+      const pending = client.systemOne({
+        state: null,
+        questions: {
+          q: noul('Q?'),
+        },
+      }, { signal: controller.signal })
       await new Promise(resolve => setTimeout(resolve, 0))
       controller.abort()
       const failure = await pending.catch(error => error)
@@ -398,7 +593,12 @@ describe('jev api', () => {
     })
     try {
       const controller = new AbortController()
-      const pending = client.systemOne({ state: null, questions: { q: noul('Q?') } }, { signal: controller.signal })
+      const pending = client.systemOne({
+        state: null,
+        questions: {
+          q: noul('Q?'),
+        },
+      }, { signal: controller.signal })
       controller.abort()
       const failure = await pending.catch(error => error)
       expect(failure.name).toBe('AbortError')

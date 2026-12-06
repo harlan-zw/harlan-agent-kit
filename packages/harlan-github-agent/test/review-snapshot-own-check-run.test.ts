@@ -23,7 +23,11 @@ function pullRequest() {
     draft: false,
     labels: [],
     base: { sha: baseSha, ref: 'main' },
-    head: { sha: headSha, ref: 'fix/thing', repo: { full_name: 'harlan-github-example' } },
+    head: {
+      sha: headSha,
+      ref: 'fix/thing',
+      repo: { full_name: 'harlan-github-example' },
+    },
     maintainer_can_modify: true,
     mergeable: true,
   }
@@ -37,8 +41,20 @@ describe('review snapshot own check runs', () => {
       paginate: (method: unknown, input: { ref?: string }) => {
         if (method === listForRef && input.ref === headSha) {
           return Promise.resolve([
-            { id: 1, name: 'build', status: 'completed', conclusion: 'success', app: { id: 15368, slug: 'github-actions' } },
-            { id: 2, name: REVIEW_CHECK_RUN_NAME, status: 'in_progress', conclusion: null, app: { id: ownAppId, slug: 'harlan-github-agent' } },
+            {
+              id: 1,
+              name: 'build',
+              status: 'completed',
+              conclusion: 'success',
+              app: { id: 15368, slug: 'github-actions' },
+            },
+            {
+              id: 2,
+              name: REVIEW_CHECK_RUN_NAME,
+              status: 'in_progress',
+              conclusion: null,
+              app: { id: ownAppId, slug: 'harlan-github-agent' },
+            },
           ])
         }
         return Promise.resolve([])
@@ -46,17 +62,31 @@ describe('review snapshot own check runs', () => {
       rest: {
         actions: { listWorkflowRunsForRepo },
         checks: { listForRef },
-        issues: { listComments: () => undefined },
+        issues: {
+          listComments: () => undefined,
+        },
         pulls: {
-          get: () => Promise.resolve({ data: pullRequest() }),
+          get: () => Promise.resolve({
+            data: pullRequest(),
+          }),
           listReviewComments: () => undefined,
           listReviews: () => undefined,
         },
         repos: {
-          getBranch: () => Promise.resolve({ data: { commit: { sha: baseSha } } }),
+          getBranch: () => Promise.resolve({
+            data: {
+              commit: { sha: baseSha },
+            },
+          }),
           getBranchRules: () => Promise.resolve({ data: [] }),
-          getCombinedStatusForRef: () => Promise.resolve({ data: { statuses: [] } }),
-          listCommits: () => Promise.resolve({ data: [{ sha: baseSha }] }),
+          getCombinedStatusForRef: () => Promise.resolve({
+            data: { statuses: [] },
+          }),
+          listCommits: () => Promise.resolve({
+            data: [
+              { sha: baseSha },
+            ],
+          }),
         },
       },
     } as unknown as Octokit
@@ -74,9 +104,13 @@ describe('review snapshot own check runs', () => {
     const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
 
     expect(result).toEqual(expect.objectContaining({ _tag: 'Ok' }))
-    expect(result._tag === 'Ok' ? result.value.checks : null).toEqual({
+    expect(result._tag === 'Ok'
+      ? result.value.checks
+      : null).toEqual({
       _tag: 'Available',
-      checks: [expect.objectContaining({ id: 1, name: 'build' })],
+      checks: [
+        expect.objectContaining({ id: 1, name: 'build' }),
+      ],
     })
   })
 })

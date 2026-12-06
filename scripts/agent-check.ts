@@ -31,7 +31,10 @@ export function parseCheckPlan(input: unknown): { _tag: 'Ok', value: CheckPlan }
     || !('logDirectory' in input) || typeof input.logDirectory !== 'string' || input.logDirectory === '' || input.logDirectory.includes('\0')) {
     return { _tag: 'Err', reason: 'Set prerequisites, check argv, and logDirectory in the JSON plan.' }
   }
-  return { _tag: 'Ok', value: { prerequisites: input.prerequisites, check: input.check, logDirectory: input.logDirectory } }
+  return {
+    _tag: 'Ok',
+    value: { prerequisites: input.prerequisites, check: input.check, logDirectory: input.logDirectory },
+  }
 }
 
 export async function runCheckPlan(plan: CheckPlan, cwd: string): Promise<{ commands: CheckCommandResult[], outcome: CheckOutcome }> {
@@ -43,7 +46,11 @@ export async function runCheckPlan(plan: CheckPlan, cwd: string): Promise<{ comm
     const log = join(directory, `${commands.length + 1}.log`)
     const file = await open(log, 'wx', 0o600)
     const outcome = await new Promise<CheckOutcome>((resolveOutcome, reject) => {
-      const child = spawn(argv[0], argv.slice(1), { cwd, shell: false, stdio: ['ignore', file.fd, file.fd] })
+      const child = spawn(argv[0], argv.slice(1), {
+        cwd,
+        shell: false,
+        stdio: ['ignore', file.fd, file.fd],
+      })
       child.once('error', reject)
       child.once('exit', (exitCode, signal) => {
         if (signal !== null)
@@ -58,7 +65,10 @@ export async function runCheckPlan(plan: CheckPlan, cwd: string): Promise<{ comm
     if (outcome._tag === 'Signaled' || outcome.exitCode !== 0)
       return { commands, outcome }
   }
-  return { commands, outcome: { _tag: 'Exited', exitCode: 0 } }
+  return {
+    commands,
+    outcome: { _tag: 'Exited', exitCode: 0 },
+  }
 }
 
 async function main(): Promise<void> {
@@ -70,7 +80,9 @@ async function main(): Promise<void> {
     throw new Error(parsed.reason)
   const result = await runCheckPlan(parsed.value, process.cwd())
   console.log(JSON.stringify(result, null, 2))
-  process.exitCode = result.outcome._tag === 'Exited' ? result.outcome.exitCode : 1
+  process.exitCode = result.outcome._tag === 'Exited'
+    ? result.outcome.exitCode
+    : 1
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

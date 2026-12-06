@@ -100,7 +100,9 @@ function createDashboard() {
   } = useEventSource<['state', 'heartbeat'], DashboardSnapshot | string>(computed(() => controllerPath('/api/events')), ['state', 'heartbeat'], {
     immediate: false,
     autoReconnect: { delay: 1_500 },
-    serializer: { read: value => JSON.parse(value ?? '{}') as DashboardSnapshot | string },
+    serializer: {
+      read: value => JSON.parse(value ?? '{}') as DashboardSnapshot | string,
+    },
   })
 
   const activeAgents = computed(() => snapshot.value.agents.filter((agent): agent is ActiveAgent => agent._tag === 'ActiveAgent'))
@@ -131,16 +133,22 @@ function createDashboard() {
   }
 
   function relativeTime(value: string | null): string {
-    return value === null || value.length === 0 ? 'Never' : formatTimeAgo(new Date(value), {}, now.value)
+    return value === null || value.length === 0
+      ? 'Never'
+      : formatTimeAgo(new Date(value), {}, now.value)
   }
 
   function duration(startedAt: string, completedAt?: string): string {
-    const end = completedAt === undefined ? now.value.getTime() : new Date(completedAt).getTime()
+    const end = completedAt === undefined
+      ? now.value.getTime()
+      : new Date(completedAt).getTime()
     const seconds = Math.max(0, Math.floor((end - new Date(startedAt).getTime()) / 1_000))
     if (seconds < 60)
       return `${seconds}s`
     const minutes = Math.floor(seconds / 60)
-    return seconds < 3_600 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+    return seconds < 3_600
+      ? `${minutes}m ${seconds % 60}s`
+      : `${Math.floor(minutes / 60)}h ${minutes % 60}m`
   }
 
   async function loadState(): Promise<void> {
@@ -171,7 +179,9 @@ function createDashboard() {
   }
 
   function failed(error: unknown): string {
-    return error instanceof Error ? error.message : 'The request failed.'
+    return error instanceof Error
+      ? error.message
+      : 'The request failed.'
   }
 
   function without(errors: Record<string, string>, key: string): Record<string, string> {
@@ -195,16 +205,28 @@ function createDashboard() {
   }
 
   const setAgentControl = (action: 'pause' | 'resume'): Promise<void> =>
-    control(() => $fetch(`/api/agents/${action}`, { method: 'POST', body: { source: 'dashboard', confirmGlobal: action === 'pause' } }))
+    control(() => $fetch(`/api/agents/${action}`, {
+      method: 'POST',
+      body: { source: 'dashboard', confirmGlobal: action === 'pause' },
+    }))
 
   const setSelectionMode = (mode: SelectionMode): Promise<void> =>
-    control(() => $fetch('/api/agents/selection-mode', { method: 'POST', body: { mode } }))
+    control(() => $fetch('/api/agents/selection-mode', {
+      method: 'POST',
+      body: { mode },
+    }))
 
   const requestRestart = (): Promise<void> =>
-    control(() => $fetch('/api/service/restart', { method: 'POST', body: { source: 'dashboard' } }))
+    control(() => $fetch('/api/service/restart', {
+      method: 'POST',
+      body: { source: 'dashboard' },
+    }))
 
   const requestUpdate = (): Promise<void> =>
-    control(() => $fetch('/api/service/update', { method: 'POST', body: { source: 'dashboard' } }))
+    control(() => $fetch('/api/service/update', {
+      method: 'POST',
+      body: { source: 'dashboard' },
+    }))
 
   /** A switch starts the next agent turn. Work already running keeps its model. */
   const selectAgent = (selection: AgentSelection): Promise<void> =>
@@ -213,21 +235,30 @@ function createDashboard() {
   async function runRoutine(routineId: string, agentSelection: PinnedAgentSelection): Promise<RoutineRun | undefined> {
     if (refuseUnavailableControl())
       return undefined
-    const run = await $fetch<RoutineRun>('/api/routines/run', { method: 'POST', body: { routineId, agentSelection } })
+    const run = await $fetch<RoutineRun>('/api/routines/run', {
+      method: 'POST',
+      body: { routineId, agentSelection },
+    })
     await loadState()
     return run
   }
 
   /** Agent slots apply to the next turn. Running Agents finish. */
   const setAgentSlots = (host: 'hogwild' | 'desktop', slots: number): Promise<void> =>
-    control(() => $fetch('/api/agents/slots', { method: 'POST', body: { host, slots } }))
+    control(() => $fetch('/api/agents/slots', {
+      method: 'POST',
+      body: { host, slots },
+    }))
 
   async function setRepositoryPaused(repository: string, paused: boolean): Promise<void> {
     if (refuseUnavailableControl())
       return
     repositoryPending.value = repository
     controlError.value = undefined
-    return $fetch(`/api/repositories/${paused ? 'pause' : 'resume'}`, { method: 'POST', body: { repository } })
+    return $fetch(`/api/repositories/${paused ? 'pause' : 'resume'}`, {
+      method: 'POST',
+      body: { repository },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         controlError.value = failed(error)
@@ -242,7 +273,10 @@ function createDashboard() {
       return
     repositoryPending.value = repository
     controlError.value = undefined
-    return $fetch(`/api/repositories/writes/${writesEnabled ? 'enable' : 'disable'}`, { method: 'POST', body: { repository } })
+    return $fetch(`/api/repositories/writes/${writesEnabled ? 'enable' : 'disable'}`, {
+      method: 'POST',
+      body: { repository },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         controlError.value = failed(error)
@@ -262,7 +296,10 @@ function createDashboard() {
     const key = itemKey(repository, pullRequestNumber, revisionId)
     rerunPending.value = key
     rerunErrors.value = without(rerunErrors.value, key)
-    return $fetch('/api/reviews/rerun', { method: 'POST', body: { repository, pullRequestNumber, revisionId } })
+    return $fetch('/api/reviews/rerun', {
+      method: 'POST',
+      body: { repository, pullRequestNumber, revisionId },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         rerunErrors.value = { ...rerunErrors.value, [key]: `${failed(error)} Refresh and retry.` }
@@ -277,10 +314,16 @@ function createDashboard() {
       return
     feedbackPending.value = reviewRunId
     feedbackErrors.value = without(feedbackErrors.value, reviewRunId)
-    return $fetch('/api/reviews/feedback', { method: 'POST', body: { reviewRunId, feedback } })
+    return $fetch('/api/reviews/feedback', {
+      method: 'POST',
+      body: { reviewRunId, feedback },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
-        feedbackErrors.value = { ...feedbackErrors.value, [reviewRunId]: failed(error) }
+        feedbackErrors.value = {
+          ...feedbackErrors.value,
+          [reviewRunId]: failed(error),
+        }
       })
       .finally(() => {
         feedbackPending.value = undefined
@@ -292,7 +335,10 @@ function createDashboard() {
       return
     cancelPending.value = taskId
     cancelErrors.value = without(cancelErrors.value, taskId)
-    return $fetch('/api/tasks/cancel', { method: 'POST', body: { taskId } })
+    return $fetch('/api/tasks/cancel', {
+      method: 'POST',
+      body: { taskId },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         cancelErrors.value = { ...cancelErrors.value, [taskId]: `${failed(error)} Refresh and retry.` }
@@ -364,7 +410,10 @@ function createDashboard() {
     const key = `${repository}#${itemNumber}`
     dismissPending.value = key
     dismissErrors.value = without(dismissErrors.value, key)
-    return $fetch(`/api/items/${action}`, { method: 'POST', body: { repository, itemNumber } })
+    return $fetch(`/api/items/${action}`, {
+      method: 'POST',
+      body: { repository, itemNumber },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         dismissErrors.value = { ...dismissErrors.value, [key]: `${failed(error)} Refresh and retry.` }

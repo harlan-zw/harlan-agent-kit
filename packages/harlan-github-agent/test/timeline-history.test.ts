@@ -21,13 +21,20 @@ afterEach(() => stores.splice(0).forEach(store => store.close()))
 function createStore(at: string): JournalStore {
   const store = openJournalStore(':memory:', true)
   stores.push(store)
-  store.syncRepositories([repositoryMapping()], at)
+  store.syncRepositories([
+    repositoryMapping(),
+  ], at)
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
   return store
 }
 
 function timelineApp(store: JournalStore, now: string) {
-  return createAgentApp({ allowedOrigin: origin, dashboardPassword: password, now: () => new Date(now), store })
+  return createAgentApp({
+    allowedOrigin: origin,
+    dashboardPassword: password,
+    now: () => new Date(now),
+    store,
+  })
 }
 
 async function readTimeline(store: JournalStore, now: string, query = '') {
@@ -42,13 +49,18 @@ async function readTimeline(store: JournalStore, now: string, query = '') {
 function webhookApp(store: JournalStore, now: () => number) {
   return createWebhookApp({
     allowedOwners: ['harlan-zw'],
-    logger: { info: () => {} },
+    logger: {
+      info: () => {},
+    },
     onHint: () => {},
     secret,
     appId: 77,
     now,
     recordDelivery: delivery => store.recordDelivery(delivery),
-    reviewCancellation: { actorLogin: () => 'harlan-github-agent[bot]', apply: () => {} },
+    reviewCancellation: {
+      actorLogin: () => 'harlan-github-agent[bot]',
+      apply: () => {},
+    },
   })
 }
 
@@ -92,19 +104,30 @@ describe('the Timeline API window', () => {
   it('counts in one minute buckets for any window, so adjacent windows join', async () => {
     const now = '2026-10-13T12:00:00.000Z'
     const store = createStore(now)
-    await deliver(webhookApp(store, () => Date.parse('2026-10-01T08:30:20.000Z')), 'push', { ref: 'refs/heads/main', repository: { full_name: 'harlan-zw/example' } }, 'push-1')
+    await deliver(webhookApp(store, () => Date.parse('2026-10-01T08:30:20.000Z')), 'push', {
+      ref: 'refs/heads/main',
+      repository: { full_name: 'harlan-zw/example' },
+    }, 'push-1')
     const month = await readTimeline(store, now, '?from=2026-09-13T12:00:00.000Z&to=2026-10-13T12:00:00.000Z')
     const day = await readTimeline(store, now, '?from=2026-10-01T00:00:00.000Z&to=2026-10-02T00:00:00.000Z')
 
     const minuteOf = (series: typeof month.deliveries) => Date.parse(series.start) + series.counts.findIndex(count => count > 0) * series.bucketSeconds * 1000
     expect([month.deliveries.bucketSeconds, day.deliveries.bucketSeconds]).toEqual([60, 60])
     expect(month.deliveries.counts).toHaveLength(30 * 24 * 60)
-    expect([minuteOf(month.deliveries), minuteOf(day.deliveries)]).toEqual([Date.parse('2026-10-01T08:30:00.000Z'), Date.parse('2026-10-01T08:30:00.000Z')])
+    expect([
+      minuteOf(month.deliveries),
+      minuteOf(day.deliveries),
+    ]).toEqual([
+      Date.parse('2026-10-01T08:30:00.000Z'),
+      Date.parse('2026-10-01T08:30:00.000Z'),
+    ])
   })
 
   it('keeps dashboard authentication', async () => {
     const now = '2026-10-13T12:00:00.000Z'
-    const response = await timelineApp(createStore(now), now).request(`${origin}/api/timeline`, { headers: { host: 'agent.example.test' } })
+    const response = await timelineApp(createStore(now), now).request(`${origin}/api/timeline`, {
+      headers: { host: 'agent.example.test' },
+    })
 
     expect(response.status).toBe(401)
   })
@@ -113,25 +136,36 @@ describe('the Timeline API window', () => {
 describe('tasks on the Timeline', () => {
   it('draws a finished Task from its last claim to its end, with the item it worked on', async () => {
     const store = createStore('2026-10-13T00:00:00.000Z')
-    store.recordPollObservation({ observedAt: '2026-10-13T00:00:00.000Z', subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: '2026-10-13T00:00:00.000Z',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('agent-1', '2026-10-13T01:00:00.000Z', 60 * minute)
     if (task === null)
       throw new Error('Expected a conflict Task.')
-    store.completeTask({ taskId: task.id, workerId: 'agent-1', fence: task.state.fence, at: '2026-10-13T01:20:00.000Z', evidence: 'Resolved.' })
+    store.completeTask({
+      taskId: task.id,
+      workerId: 'agent-1',
+      fence: task.state.fence,
+      at: '2026-10-13T01:20:00.000Z',
+      evidence: 'Resolved.',
+    })
 
     const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
 
-    expect(history.tasks).toEqual([{
-      id: task.id,
-      repository: 'harlan-zw/example',
-      number: 24,
-      kind: 'pull_request',
-      title: 'Fix the broken thing',
-      work: 'conflict_resolution',
-      startedAt: '2026-10-13T01:00:00.000Z',
-      endedAt: '2026-10-13T01:20:00.000Z',
-      outcome: 'Completed',
-    }])
+    expect(history.tasks).toEqual([
+      {
+        id: task.id,
+        repository: 'harlan-zw/example',
+        number: 24,
+        kind: 'pull_request',
+        title: 'Fix the broken thing',
+        work: 'conflict_resolution',
+        startedAt: '2026-10-13T01:00:00.000Z',
+        endedAt: '2026-10-13T01:20:00.000Z',
+        outcome: 'Completed',
+      },
+    ])
   })
 
   it('draws one Review per Review Task, capped with its gate outcome', async () => {
@@ -162,28 +196,45 @@ describe('tasks on the Timeline', () => {
       confidence: 95,
       findings: [],
     })
-    store.completeWorkerTask({ taskId: review.id, workerId: review.state.workerId, fence: review.state.fence, at: '2026-10-13T02:06:02.000Z', evidence: 'timeline-review-run' })
+    store.completeWorkerTask({
+      taskId: review.id,
+      workerId: review.state.workerId,
+      fence: review.state.fence,
+      at: '2026-10-13T02:06:02.000Z',
+      evidence: 'timeline-review-run',
+    })
 
     const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
 
-    expect(history.tasks).toEqual([expect.objectContaining({
-      id: review.id,
-      number: 31,
-      title: 'feat: add the Timeline API',
-      work: 'adversarial_review',
-      startedAt: '2026-10-13T02:00:00.000Z',
-      endedAt: '2026-10-13T02:06:02.000Z',
-      outcome: 'READY',
-    })])
+    expect(history.tasks).toEqual([
+      expect.objectContaining({
+        id: review.id,
+        number: 31,
+        title: 'feat: add the Timeline API',
+        work: 'adversarial_review',
+        startedAt: '2026-10-13T02:00:00.000Z',
+        endedAt: '2026-10-13T02:06:02.000Z',
+        outcome: 'READY',
+      }),
+    ])
   })
 
   it('leaves out a Task that ended before the window', async () => {
     const store = createStore('2026-10-01T00:00:00.000Z')
-    store.recordPollObservation({ observedAt: '2026-10-01T00:00:00.000Z', subject: pullRequestItem() })
+    store.recordPollObservation({
+      observedAt: '2026-10-01T00:00:00.000Z',
+      subject: pullRequestItem(),
+    })
     const task = store.claimNextConflictTask('agent-1', '2026-10-01T01:00:00.000Z', 60 * minute)
     if (task === null)
       throw new Error('Expected a conflict Task.')
-    store.completeTask({ taskId: task.id, workerId: 'agent-1', fence: task.state.fence, at: '2026-10-01T01:20:00.000Z', evidence: 'Resolved.' })
+    store.completeTask({
+      taskId: task.id,
+      workerId: 'agent-1',
+      fence: task.state.fence,
+      at: '2026-10-01T01:20:00.000Z',
+      evidence: 'Resolved.',
+    })
 
     const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
 
@@ -194,26 +245,84 @@ describe('tasks on the Timeline', () => {
 describe('routines on the Timeline', () => {
   it('shows finished runs in the window and the next instants of each enabled Routine', async () => {
     const store = createStore('2026-10-10T00:00:00.000Z')
-    store.syncRoutines({ repository: 'harlan-zw/example', specSha: 'a', at: '2026-10-10T00:00:00.000Z', entries: [
-      { name: 'daily-checkin', crons: ['0 7 * * *'], timeZone: 'UTC', mode: 'report', enabled: true },
-      { name: 'ci-review', crons: ['0 8 * * *'], timeZone: 'UTC', mode: 'report', enabled: false },
-    ] })
-    store.openRoutineRun({ routineId: 'harlan-zw/example:daily-checkin', scheduledFor: '2026-10-12T07:00:00.000Z', specSha: 'a', at: '2026-10-12T07:00:00.000Z' })
+    store.syncRoutines({
+      repository: 'harlan-zw/example',
+      specSha: 'a',
+      at: '2026-10-10T00:00:00.000Z',
+      entries: [
+        {
+          name: 'daily-checkin',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+        {
+          name: 'ci-review',
+          crons: ['0 8 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: false,
+        },
+      ],
+    })
+    store.openRoutineRun({
+      routineId: 'harlan-zw/example:daily-checkin',
+      scheduledFor: '2026-10-12T07:00:00.000Z',
+      specSha: 'a',
+      at: '2026-10-12T07:00:00.000Z',
+    })
     const run = store.claimNextRoutineRun('worker-1', '2026-10-12T07:00:05.000Z', 60 * minute)
     if (run === null)
       throw new Error('Expected a Routine run.')
-    store.completeRoutineRun({ taskId: run.id, workerId: 'worker-1', fence: run.state.fence, at: '2026-10-12T07:09:00.000Z', evidence: 'daily-checkin on harlan-zw/example | 0 found | 0 new' })
-    store.skipRoutineRun({ routineId: 'harlan-zw/example:daily-checkin', scheduledFor: '2026-10-11T07:00:00.000Z', specSha: 'a', reason: 'This run was due more than 6 hours ago, so it was skipped.', at: '2026-10-11T20:00:00.000Z' })
+    store.completeRoutineRun({
+      taskId: run.id,
+      workerId: 'worker-1',
+      fence: run.state.fence,
+      at: '2026-10-12T07:09:00.000Z',
+      evidence: 'daily-checkin on harlan-zw/example | 0 found | 0 new',
+    })
+    store.skipRoutineRun({
+      routineId: 'harlan-zw/example:daily-checkin',
+      scheduledFor: '2026-10-11T07:00:00.000Z',
+      specSha: 'a',
+      reason: 'This run was due more than 6 hours ago, so it was skipped.',
+      at: '2026-10-11T20:00:00.000Z',
+    })
 
     const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
 
     expect(history.routineRuns).toEqual([
-      { routineId: 'harlan-zw/example:daily-checkin', repository: 'harlan-zw/example', name: 'daily-checkin', scheduledFor: '2026-10-11T07:00:00.000Z', endedAt: null, result: 'Skipped' },
-      { routineId: 'harlan-zw/example:daily-checkin', repository: 'harlan-zw/example', name: 'daily-checkin', scheduledFor: '2026-10-12T07:00:00.000Z', endedAt: '2026-10-12T07:09:00.000Z', result: 'Clear' },
+      {
+        routineId: 'harlan-zw/example:daily-checkin',
+        repository: 'harlan-zw/example',
+        name: 'daily-checkin',
+        scheduledFor: '2026-10-11T07:00:00.000Z',
+        endedAt: null,
+        result: 'Skipped',
+      },
+      {
+        routineId: 'harlan-zw/example:daily-checkin',
+        repository: 'harlan-zw/example',
+        name: 'daily-checkin',
+        scheduledFor: '2026-10-12T07:00:00.000Z',
+        endedAt: '2026-10-12T07:09:00.000Z',
+        result: 'Clear',
+      },
     ])
     expect(history.upcoming).toEqual([
-      { routineId: 'harlan-zw/example:daily-checkin', repository: 'harlan-zw/example', name: 'daily-checkin', at: '2026-10-14T07:00:00.000Z' },
-      { routineId: 'harlan-zw/example:daily-checkin', repository: 'harlan-zw/example', name: 'daily-checkin', at: '2026-10-15T07:00:00.000Z' },
+      {
+        routineId: 'harlan-zw/example:daily-checkin',
+        repository: 'harlan-zw/example',
+        name: 'daily-checkin',
+        at: '2026-10-14T07:00:00.000Z',
+      },
+      {
+        routineId: 'harlan-zw/example:daily-checkin',
+        repository: 'harlan-zw/example',
+        name: 'daily-checkin',
+        at: '2026-10-15T07:00:00.000Z',
+      },
     ])
   })
 })
@@ -225,18 +334,46 @@ describe('deliveries on the Timeline', () => {
     const app = webhookApp(store, () => Date.parse(now) - 2 * minute)
     const repository = { full_name: 'Harlan-ZW/Example' }
 
-    expect(await deliver(app, 'pull_request', { action: 'synchronize', number: 24, pull_request: { number: 24 }, repository }, 'delivery-1')).toBe(204)
-    expect(await deliver(app, 'pull_request', { action: 'synchronize', number: 24, pull_request: { number: 24 }, repository }, 'delivery-1')).toBe(204)
-    expect(await deliver(app, 'check_run', { action: 'completed', check_run: { app: { id: 77 } }, repository }, 'delivery-2')).toBe(204)
+    expect(await deliver(app, 'pull_request', {
+      action: 'synchronize',
+      number: 24,
+      pull_request: { number: 24 },
+      repository,
+    }, 'delivery-1')).toBe(204)
+    expect(await deliver(app, 'pull_request', {
+      action: 'synchronize',
+      number: 24,
+      pull_request: { number: 24 },
+      repository,
+    }, 'delivery-1')).toBe(204)
+    expect(await deliver(app, 'check_run', {
+      action: 'completed',
+      check_run: {
+        app: { id: 77 },
+      },
+      repository,
+    }, 'delivery-2')).toBe(204)
     expect(await deliver(app, 'push', { ref: 'refs/heads/main', repository }, 'delivery-3')).toBe(204)
-    expect(await deliver(app, 'issue_comment', { action: 'created', issue: { number: 5 }, comment: { body: 'Looks good.' }, repository }, 'delivery-4')).toBe(204)
+    expect(await deliver(app, 'issue_comment', {
+      action: 'created',
+      issue: { number: 5 },
+      comment: { body: 'Looks good.' },
+      repository,
+    }, 'delivery-4')).toBe(204)
 
     const history = await readTimeline(store, now)
 
     expect(history.deliveries.counts.at(-3)).toBe(4)
     expect(history.deliveries.counts.reduce((total, count) => total + count, 0)).toBe(4)
     // The item takes the repository as the Service maps it, so it joins its Task row.
-    expect(history.itemEvents).toEqual([{ repository: 'harlan-zw/example', number: 24, at: '2026-10-13T11:58:30.000Z', event: 'pull_request · synchronize' }])
+    expect(history.itemEvents).toEqual([
+      {
+        repository: 'harlan-zw/example',
+        number: 24,
+        at: '2026-10-13T11:58:30.000Z',
+        event: 'pull_request · synchronize',
+      },
+    ])
   })
 
   it('keeps a comment command on its item only when the Service ran it', async () => {
@@ -244,7 +381,20 @@ describe('deliveries on the Timeline', () => {
     const store = createStore(now)
     const app = webhookApp(store, () => Date.parse(now) - minute)
     const before = `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${'a'.repeat(40)} -->\n${REVIEW_CANCEL_CONTROL}`
-    const click = (sender: string) => ({ action: 'edited', repository: { full_name: 'harlan-zw/example' }, issue: { number: 24, pull_request: {} }, sender: { login: sender }, comment: { id: 42, user: { login: 'harlan-github-agent[bot]' }, body: before.replace('[ ]', '[x]') }, changes: { body: { from: before } } })
+    const click = (sender: string) => ({
+      action: 'edited',
+      repository: { full_name: 'harlan-zw/example' },
+      issue: { number: 24, pull_request: {} },
+      sender: { login: sender },
+      comment: {
+        id: 42,
+        user: { login: 'harlan-github-agent[bot]' },
+        body: before.replace('[ ]', '[x]'),
+      },
+      changes: {
+        body: { from: before },
+      },
+    })
 
     expect(await deliver(app, 'issue_comment', click('contributor'), 'click-by-contributor')).toBe(204)
     expect(await deliver(app, 'issue_comment', click('harlan-zw'), 'click-by-owner')).toBe(204)
@@ -252,7 +402,14 @@ describe('deliveries on the Timeline', () => {
     const history = await readTimeline(store, now)
 
     expect(history.deliveries.counts.at(-2)).toBe(2)
-    expect(history.itemEvents).toEqual([{ repository: 'harlan-zw/example', number: 24, at: '2026-10-13T11:59:30.000Z', event: 'issue_comment · edited' }])
+    expect(history.itemEvents).toEqual([
+      {
+        repository: 'harlan-zw/example',
+        number: 24,
+        at: '2026-10-13T11:59:30.000Z',
+        event: 'issue_comment · edited',
+      },
+    ])
   })
 
   it('keeps delivery counts for 90 days and item deliveries for 30', async () => {
@@ -261,7 +418,11 @@ describe('deliveries on the Timeline', () => {
     let at = start
     const app = webhookApp(store, () => at)
     const repository = { full_name: 'harlan-zw/example' }
-    const opened = (delivery: string) => deliver(app, 'issues', { action: 'opened', issue: { number: 9 }, repository }, delivery)
+    const opened = (delivery: string) => deliver(app, 'issues', {
+      action: 'opened',
+      issue: { number: 9 },
+      repository,
+    }, delivery)
 
     await opened('day-0')
     at = start + 31 * day
@@ -281,14 +442,33 @@ describe('deliveries on the Timeline', () => {
 describe('the cap a finished run shows', () => {
   it('reads a Routine run the way the Routines page labels it', () => {
     const completed = { end: 'Completed' as const, evidence: 'daily-checkin | 0 found', proposedCandidates: 0 }
-    expect(routineResult({ ...completed, verdict: { severity: 'GREEN', coverage: 'complete' } })).toBe('Clear')
+    expect(routineResult({
+      ...completed,
+      verdict: { severity: 'GREEN', coverage: 'complete' },
+    })).toBe('Clear')
     expect(routineResult({ ...completed, verdict: null })).toBe('Clear')
-    expect(routineResult({ ...completed, verdict: { severity: 'AMBER', coverage: 'incomplete' } })).toBe('Blocked')
-    expect(routineResult({ ...completed, verdict: { severity: 'RED', coverage: 'complete' } })).toBe('Action required')
+    expect(routineResult({
+      ...completed,
+      verdict: { severity: 'AMBER', coverage: 'incomplete' },
+    })).toBe('Blocked')
+    expect(routineResult({
+      ...completed,
+      verdict: { severity: 'RED', coverage: 'complete' },
+    })).toBe('Action required')
     expect(routineResult({ ...completed, verdict: null, proposedCandidates: 2 })).toBe('Action required')
     expect(routineResult({ ...completed, evidence: 'unchanged since run 2026-10-12', verdict: null })).toBe('Unchanged')
-    expect(routineResult({ end: 'Failed', evidence: null, verdict: null, proposedCandidates: 0 })).toBe('Blocked')
-    expect(routineResult({ end: 'Superseded', evidence: null, verdict: null, proposedCandidates: 0 })).toBe('Skipped')
+    expect(routineResult({
+      end: 'Failed',
+      evidence: null,
+      verdict: null,
+      proposedCandidates: 0,
+    })).toBe('Blocked')
+    expect(routineResult({
+      end: 'Superseded',
+      evidence: null,
+      verdict: null,
+      proposedCandidates: 0,
+    })).toBe('Skipped')
   })
 
   it('never shows replaced work as a failure, and names an Issue triage that asked for information', () => {

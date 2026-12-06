@@ -44,7 +44,7 @@ export function parseTerminalLocalConfig(value: unknown): TerminalLocalConfig {
     }
   }
   if (typeof input.origin !== 'string')
-    throw new Error('Terminal origin is required')
+    throw new TypeError('Terminal origin is required')
   const origin = new URL(input.origin)
   if (
     origin.protocol !== 'http:'
@@ -130,7 +130,9 @@ export function parseTerminalLocalConfig(value: unknown): TerminalLocalConfig {
     directory: input.directory as string,
     origin: origin.origin,
     hostLabel:
-      typeof input.hostLabel === 'string' ? input.hostLabel : hostname(),
+      typeof input.hostLabel === 'string'
+        ? input.hostLabel
+        : hostname(),
     projects,
     providers,
     helperSource: input.helperSource as string,
@@ -141,7 +143,9 @@ export function parseTerminalLocalConfig(value: unknown): TerminalLocalConfig {
     ...(input.protectedPaths
       ? { protectedPaths: input.protectedPaths as string[] }
       : {}),
-    ...(controller?._tag === 'Ok' ? { controller: controller.value } : {}),
+    ...(controller?._tag === 'Ok'
+      ? { controller: controller.value }
+      : {}),
   }
 }
 export async function serveLocalTerminals(config: TerminalLocalConfig) {
@@ -154,7 +158,9 @@ export async function serveLocalTerminals(config: TerminalLocalConfig) {
         log: (message, cause) =>
           console.error(
             message,
-            cause instanceof Error ? cause.message : String(cause),
+            cause instanceof Error
+              ? cause.message
+              : String(cause),
           ),
       })
     : undefined
@@ -166,7 +172,9 @@ export async function serveLocalTerminals(config: TerminalLocalConfig) {
     diff: createTerminalDiffRequests(Date.now),
     protectedPaths: [
       ...(config.protectedPaths ?? []),
-      ...(config.controller ? [config.controller.passwordFile] : []),
+      ...(config.controller
+        ? [config.controller.passwordFile]
+        : []),
     ],
   })
   const api = runtime.routes
@@ -200,7 +208,9 @@ async function main() {
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   void main().catch((cause) => {
-    console.error(cause instanceof Error ? cause.message : String(cause))
+    console.error(cause instanceof Error
+      ? cause.message
+      : String(cause))
     process.exitCode = 1
   })
 }

@@ -33,7 +33,9 @@ export function queuedReviewHistoryLine(history: QueuedReviewHistory): string | 
 /** A failure reason on one line, short enough to read in a comment. */
 function oneLineReason(reason: string): string {
   const line = reason.replace(/\s+/g, ' ').trim()
-  return line.length > 280 ? `${line.slice(0, 279).trimEnd()}…` : line
+  return line.length > 280
+    ? `${line.slice(0, 279).trimEnd()}…`
+    : line
 }
 
 /** `2026-10-21T02:37:00.000Z` → `02:37 UTC`. The Dashboard carries the date. */
@@ -53,12 +55,16 @@ export function reviewAttemptLine(attempt: ReviewAttemptState): string | null {
     return null
   // A provider error reads as its cause. The raw reason stays in the Dashboard.
   const reason = oneLineReason(publicFailureCause(attempt.reason))
-  return attempt._tag === 'Stuck' ? reason : `Last attempt: ${reason}`
+  return attempt._tag === 'Stuck'
+    ? reason
+    : `Last attempt: ${reason}`
 }
 
 /** When a retry starts, after the Status line's dot. Either half can be unknown. */
 function retryDetail(attempt: Extract<ReviewAttemptState, { _tag: 'Retrying' }>, work: string): string {
-  const when = attempt.nextAttemptAt === null ? 'when an agent is free' : `at ${utcClock(attempt.nextAttemptAt)}`
+  const when = attempt.nextAttemptAt === null
+    ? 'when an agent is free'
+    : `at ${utcClock(attempt.nextAttemptAt)}`
   return attempt.retry === null
     ? `${work} restarts ${when}`
     : `retry ${attempt.retry.spent} of ${attempt.retry.limit} ${when}`
@@ -77,11 +83,21 @@ function retryDetail(attempt: Extract<ReviewAttemptState, { _tag: 'Retrying' }>,
 export function queuePositionComment(status: QueuedReviewStatus): string {
   const work = workLabel[status.taskKind]
   const { attempt } = status
-  const footer = automatedDisclosure({ kind: status.taskKind === 'review_fix' ? 'repair' : 'review' })
+  const footer = automatedDisclosure({
+    kind: status.taskKind === 'review_fix'
+      ? 'repair'
+      : 'review',
+  })
   const head = [
     AUTOMATED_REVIEW_MARKER,
     `<!-- reviewed-sha: ${status.headSha} -->`,
-    workflowStateLine({ _tag: attempt._tag === 'Stuck' ? 'Stuck' : 'Queued', headSha: status.headSha, taskKind: status.taskKind }),
+    workflowStateLine({
+      _tag: attempt._tag === 'Stuck'
+        ? 'Stuck'
+        : 'Queued',
+      headSha: status.headSha,
+      taskKind: status.taskKind,
+    }),
   ]
   const attemptLine = reviewAttemptLine(attempt)
   if (attempt._tag === 'Stuck') {
@@ -149,7 +165,10 @@ export async function publishQueuePositions(
   options: QueuePositionSweepOptions,
   signal: AbortSignal,
 ): Promise<Array<Result<QueuePositionOutcome, string>>> {
-  const mappings = new Map(options.repositories.map(mapping => [mapping.github.toLowerCase(), mapping]))
+  const mappings = new Map(options.repositories.map(mapping => [
+    mapping.github.toLowerCase(),
+    mapping,
+  ]))
   const changed = options.store.listQueuedReviewStatuses()
     .filter(status => queuePositionComment(status) !== status.publishedBody)
   const publish = async (status: QueuedReviewStatus): Promise<Result<QueuePositionOutcome, string>> => {
@@ -204,7 +223,12 @@ export async function publishQueuePositions(
         at,
         reason: edited.value.reason,
       })
-      return ok({ _tag: 'Retired', repository: status.repository, pullRequestNumber: status.pullRequestNumber, reason: edited.value.reason })
+      return ok({
+        _tag: 'Retired',
+        repository: status.repository,
+        pullRequestNumber: status.pullRequestNumber,
+        reason: edited.value.reason,
+      })
     }
     if (edited.value._tag === 'Changed')
       return ok({ _tag: 'Superseded', repository: status.repository, pullRequestNumber: status.pullRequestNumber })

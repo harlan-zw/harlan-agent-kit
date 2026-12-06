@@ -14,14 +14,44 @@ const containedScope: RepositoryAutoMergeScope = {
   _tag: 'Contained',
   labelOverridesRisk: true,
   minimumConfidence: 90,
-  policy: { containedPaths: [], maximumChangedFiles: 12, maximumChangedLines: 300, requireTestChange: false, sensitivePaths: [] },
+  policy: {
+    containedPaths: [],
+    maximumChangedFiles: 12,
+    maximumChangedLines: 300,
+    requireTestChange: false,
+    sensitivePaths: [],
+  },
 }
 
 function passedGates(): ReviewGates {
   return {
-    merge: { _tag: 'Passed', evidence: [{ label: 'mergeability', sha256: 'b'.repeat(64) }] },
-    review: { _tag: 'Passed', evidence: [{ label: 'review', sha256: 'c'.repeat(64) }] },
-    ci: { _tag: 'Passed', evidence: [{ label: 'required-ci', sha256: 'e'.repeat(64) }] },
+    merge: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'mergeability',
+          sha256: 'b'.repeat(64),
+        },
+      ],
+    },
+    review: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'review',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    },
+    ci: {
+      _tag: 'Passed',
+      evidence: [
+        {
+          label: 'required-ci',
+          sha256: 'e'.repeat(64),
+        },
+      ],
+    },
   }
 }
 
@@ -32,7 +62,9 @@ const containedRisk: MergeRiskRecord = {
 }
 
 function reviewWithVerdict(store: ReturnType<typeof openJournalStore>): void {
-  store.syncRepositories([repositoryMapping({ autoMerge: containedScope })], '2026-09-16T00:00:00.000Z')
+  store.syncRepositories([
+    repositoryMapping({ autoMerge: containedScope }),
+  ], '2026-09-16T00:00:00.000Z')
   const observed = store.recordObservation({
     externalId: 'dashboard-merge-risk',
     observedAt: '2026-09-16T00:01:00.000Z',
@@ -83,8 +115,24 @@ describe('a recorded Merge risk verdict stays visible', () => {
   })
 
   it('prints a Merge risk line only when a person must read the merge', () => {
-    const contained = terminalComment({ headSha: 'abc123', baseSha: 'base123', gates: passedGates(), findings: [], confidence: 100, reportedChecks: [], mergeRisk: containedRisk.combined })
-    const reviewable = terminalComment({ headSha: 'abc123', baseSha: 'base123', gates: passedGates(), findings: [], confidence: 100, reportedChecks: [], mergeRisk: { _tag: 'Reviewable', reason: 'The diff touches a shared default.' } })
+    const contained = terminalComment({
+      headSha: 'abc123',
+      baseSha: 'base123',
+      gates: passedGates(),
+      findings: [],
+      confidence: 100,
+      reportedChecks: [],
+      mergeRisk: containedRisk.combined,
+    })
+    const reviewable = terminalComment({
+      headSha: 'abc123',
+      baseSha: 'base123',
+      gates: passedGates(),
+      findings: [],
+      confidence: 100,
+      reportedChecks: [],
+      mergeRisk: { _tag: 'Reviewable', reason: 'The diff touches a shared default.' },
+    })
     expect(contained).not.toContain('Merge risk')
     expect(reviewable).toContain('Merge risk: **Reviewable**. The diff touches a shared default.')
   })
@@ -94,7 +142,14 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
   it('keeps a Contained verdict out of the first terminal comment', async () => {
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const comments: string[] = []
-    const passingCheck = { id: 1, failure: { _tag: 'NotAsked' as const }, source: { _tag: 'CheckRun' as const, appId: 15368 }, name: 'test', status: 'completed', conclusion: 'success' }
+    const passingCheck = {
+      id: 1,
+      failure: { _tag: 'NotAsked' as const },
+      source: { _tag: 'CheckRun' as const, appId: 15368 },
+      name: 'test',
+      status: 'completed',
+      conclusion: 'success',
+    }
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
         checked: 'the changed files',
@@ -117,11 +172,25 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
         getFailedJobContext: () => Promise.reject(new Error('Unexpected job log read.')),
         getIssueTriageSnapshot: () => Promise.reject(new Error('Unexpected issue request.')),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
-        listPullRequestFiles: () => Promise.resolve(ok([{ path: 'src/parser.ts', status: 'modified', additions: 4, deletions: 2, previousFilename: null }])),
+        listPullRequestFiles: () => Promise.resolve(ok([
+          {
+            path: 'src/parser.ts',
+            status: 'modified',
+            additions: 4,
+            deletions: 2,
+            previousFilename: null,
+          },
+        ])),
         getPullRequestReviewSnapshot: () => Promise.resolve(ok({
-          baseChecks: { _tag: 'Available', checks: [passingCheck] },
+          baseChecks: {
+            _tag: 'Available',
+            checks: [passingCheck],
+          },
           body: 'Fixes the bug.',
-          checks: { _tag: 'Available', checks: [passingCheck] },
+          checks: {
+            _tag: 'Available',
+            checks: [passingCheck],
+          },
           comments: [],
           priorAutomatedReview: { _tag: 'None' },
           pullRequest,
@@ -161,7 +230,9 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
           return Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' }))
         },
       },
-      triageStatus: { publish: () => Promise.reject(new Error('Review must not publish issue triage.')) },
+      triageStatus: {
+        publish: () => Promise.reject(new Error('Review must not publish issue triage.')),
+      },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
         prepareReview: () => Promise.resolve(ok({ path: '/tmp/review-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
@@ -175,7 +246,12 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-09-16T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-09-16T02:00:00.000Z',
+      },
       updatedAt: '2026-09-16T01:00:00.000Z',
       repositoryMapping: repositoryMapping({ autoMerge: containedScope }),
       pullRequest,
@@ -193,7 +269,14 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
   it('computes the floor from the recorded files without reading GitHub', async () => {
     const pullRequest = pullRequestItem({ mergeState: 'clean' })
     const comments: string[] = []
-    const passingCheck = { id: 1, failure: { _tag: 'NotAsked' as const }, source: { _tag: 'CheckRun' as const, appId: 15368 }, name: 'test', status: 'completed', conclusion: 'success' }
+    const passingCheck = {
+      id: 1,
+      failure: { _tag: 'NotAsked' as const },
+      source: { _tag: 'CheckRun' as const, appId: 15368 },
+      name: 'test',
+      status: 'completed',
+      conclusion: 'success',
+    }
     const worker = createReviewWorker({
       runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
         checked: 'the changed files',
@@ -218,9 +301,15 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
         listPullRequestFiles: () => Promise.reject(new Error('The recorded files must answer the Merge risk floor.')),
         getPullRequestReviewSnapshot: () => Promise.resolve(ok({
-          baseChecks: { _tag: 'Available', checks: [passingCheck] },
+          baseChecks: {
+            _tag: 'Available',
+            checks: [passingCheck],
+          },
           body: 'Fixes the bug.',
-          checks: { _tag: 'Available', checks: [passingCheck] },
+          checks: {
+            _tag: 'Available',
+            checks: [passingCheck],
+          },
           comments: [],
           priorAutomatedReview: { _tag: 'None' },
           pullRequest,
@@ -240,7 +329,18 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
         repairRoundPlan: () => ({ _tag: 'Allowed' as const, number: 1 }),
         getWorkerSession: () => null,
         storedReviewForHead: () => ({ _tag: 'None' }),
-        getRevisionFiles: () => ({ files: [{ path: 'src/parser.ts', status: 'modified', additions: 4, deletions: 2, previousFilename: null }], headSha: 'abc123' }),
+        getRevisionFiles: () => ({
+          files: [
+            {
+              path: 'src/parser.ts',
+              status: 'modified',
+              additions: 4,
+              deletions: 2,
+              previousFilename: null,
+            },
+          ],
+          headSha: 'abc123',
+        }),
         supersedeReviewRun: input => ({ _tag: 'Inserted', reviewRunId: input.id }),
         recordIncident: () => { throw new Error('Unexpected Incident.') },
         queueBaselineRepairForReview: () => { throw new Error('Healthy base CI must not queue Baseline repair.') },
@@ -260,7 +360,9 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
           return Promise.resolve(ok({ commentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' }))
         },
       },
-      triageStatus: { publish: () => Promise.reject(new Error('Review must not publish issue triage.')) },
+      triageStatus: {
+        publish: () => Promise.reject(new Error('Review must not publish issue triage.')),
+      },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
         prepareReview: () => Promise.resolve(ok({ path: '/tmp/review-worktree', baseSha: pullRequest.baseSha, headSha: pullRequest.headSha })),
@@ -274,7 +376,12 @@ describe('a fresh Review publishes its Merge risk verdict', () => {
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
       revisionId: 'revision-1',
-      state: { _tag: 'Running', workerId: 'worker-1', fence: 1, leaseExpiresAt: '2026-09-16T02:00:00.000Z' },
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-09-16T02:00:00.000Z',
+      },
       updatedAt: '2026-09-16T01:00:00.000Z',
       repositoryMapping: repositoryMapping({ autoMerge: containedScope }),
       pullRequest,

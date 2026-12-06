@@ -15,13 +15,28 @@ async function run(source: string, timeoutMilliseconds = 1000) {
   roots.push(root)
   const sourcePath = join(root, 'proof.ts')
   await writeFile(sourcePath, source)
-  const nodeArguments = ['--experimental-strip-types', '--permission', `--allow-fs-read=${sourcePath}`, sourcePath]
+  const nodeArguments = [
+    '--experimental-strip-types',
+    '--permission',
+    `--allow-fs-read=${sourcePath}`,
+    sourcePath,
+  ]
   let released = false
   // This fixture checks Node restrictions. Production preparation must also supply the OS namespace.
-  const launch = createReviewProofLauncher(async () => ({ binary: process.execPath, arguments: nodeArguments, environment: {}, release: async () => {
-    released = true
-  } }))
-  const outcome = await launch({ workspace: root, sourcePath, nodeArguments, timeoutMilliseconds })
+  const launch = createReviewProofLauncher(async () => ({
+    binary: process.execPath,
+    arguments: nodeArguments,
+    environment: {},
+    release: async () => {
+      released = true
+    },
+  }))
+  const outcome = await launch({
+    workspace: root,
+    sourcePath,
+    nodeArguments,
+    timeoutMilliseconds,
+  })
   expect(released).toBe(true)
   return outcome
 }
@@ -50,10 +65,20 @@ it('kills an infinite probe and retains bounded output', async () => {
 })
 
 it('retains process evidence when cleanup fails', async () => {
-  const launch = createReviewProofLauncher(async () => ({ binary: process.execPath, arguments: ['-e', 'console.log("assertion evidence"); process.exit(7)'], environment: {}, release: async () => {
-    throw new Error('scope cleanup failed')
-  } }))
-  const result = await launch({ workspace: tmpdir(), sourcePath: '/unused', nodeArguments: [], timeoutMilliseconds: 1000 })
+  const launch = createReviewProofLauncher(async () => ({
+    binary: process.execPath,
+    arguments: ['-e', 'console.log("assertion evidence"); process.exit(7)'],
+    environment: {},
+    release: async () => {
+      throw new Error('scope cleanup failed')
+    },
+  }))
+  const result = await launch({
+    workspace: tmpdir(),
+    sourcePath: '/unused',
+    nodeArguments: [],
+    timeoutMilliseconds: 1000,
+  })
   expect(result._tag).toBe('Exited')
   if (result._tag === 'Exited') {
     expect(result.exitCode).toBe(7)

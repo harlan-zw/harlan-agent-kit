@@ -12,5 +12,7 @@ export function canResolveThread(rootBody: string, response: unknown, authorType
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const root = JSON.parse(readFileSync(0, 'utf8')) as { body?: unknown, user?: { type?: unknown } | null } | null
-  process.exitCode = typeof root?.body === 'string' && canResolveThread(root.body, process.argv[2], root.user?.type) ? 0 : 1
+  process.exitCode = typeof root?.body === 'string' && canResolveThread(root.body, process.argv[2], root.user?.type)
+    ? 0
+    : 1
 }

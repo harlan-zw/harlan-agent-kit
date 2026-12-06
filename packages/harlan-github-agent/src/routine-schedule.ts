@@ -41,7 +41,9 @@ function parseField(text: string, range: FieldRange): Result<Set<number>, string
     const [spec, stepText, ...extra] = part.split('/')
     if (extra.length > 0 || spec === undefined)
       return err(`Write one step for each ${range.name} in the cron expression.`)
-    const step = stepText === undefined ? 1 : Number(stepText)
+    const step = stepText === undefined
+      ? 1
+      : Number(stepText)
     if (!Number.isInteger(step) || step < 1)
       return err(`Write a whole step above zero for the ${range.name}.`)
 
@@ -56,7 +58,11 @@ function parseField(text: string, range: FieldRange): Result<Set<number>, string
       if (rest.length > 0)
         return err(`Write one range for the ${range.name}.`)
       low = Number(lowText)
-      high = highText === undefined ? (stepText === undefined ? low : range.max) : Number(highText)
+      high = highText === undefined
+        ? (stepText === undefined
+            ? low
+            : range.max)
+        : Number(highText)
       if (!Number.isInteger(low) || !Number.isInteger(high))
         return err(`Write whole numbers for the ${range.name}.`)
       if (low < range.min || high > range.max || low > high)
@@ -91,7 +97,9 @@ export function parseCron(text: string): Result<CronExpression, string> {
   }
 
   const [minutes, hours, daysOfMonth, months, rawDaysOfWeek] = parsed as [Set<number>, Set<number>, Set<number>, Set<number>, Set<number>]
-  const daysOfWeek = new Set([...rawDaysOfWeek].map(day => day === 7 ? 0 : day))
+  const daysOfWeek = new Set([...rawDaysOfWeek].map(day => day === 7
+    ? 0
+    : day))
   return ok({
     minutes,
     hours,
@@ -161,7 +169,9 @@ function matchesCronDate(expression: CronExpression, parts: ReturnType<typeof wa
     return false
   const dayOfMonth = expression.daysOfMonth.has(parts.dayOfMonth)
   const dayOfWeek = expression.daysOfWeek.has(parts.dayOfWeek)
-  return expression.restrictsBothDayFields ? dayOfMonth || dayOfWeek : dayOfMonth && dayOfWeek
+  return expression.restrictsBothDayFields
+    ? dayOfMonth || dayOfWeek
+    : dayOfMonth && dayOfWeek
 }
 
 /** Whether one instant matches the expression, read in the Routine's time zone. */
@@ -321,7 +331,10 @@ export interface CronSchedule {
 export function cronInstants(input: { schedules: readonly CronSchedule[], from: number, to: number, limit: number }): Date[][] {
   const instants = input.schedules.map((): Date[] => [])
   const byTimeZone = new Map<string, number[]>()
-  input.schedules.forEach((schedule, index) => byTimeZone.set(schedule.timeZone, [...(byTimeZone.get(schedule.timeZone) ?? []), index]))
+  input.schedules.forEach((schedule, index) => byTimeZone.set(schedule.timeZone, [
+    ...(byTimeZone.get(schedule.timeZone) ?? []),
+    index,
+  ]))
   for (const [timeZone, indexes] of byTimeZone) {
     for (let quarter = Math.floor(input.from / QUARTER_HOUR) * QUARTER_HOUR; quarter < input.to; quarter += QUARTER_HOUR) {
       const open = indexes.filter(index => instants[index]!.length < input.limit)
