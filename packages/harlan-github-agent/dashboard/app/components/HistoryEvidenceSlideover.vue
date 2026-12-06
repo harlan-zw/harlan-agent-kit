@@ -27,6 +27,11 @@ import {
   historyRowWork,
   reviewCommentUrl,
 } from '../utils/history.ts'
+import {
+  deriveIssueScoringFace,
+  derivePullRequestScoringFace,
+  resolveRepositoryProfileForName,
+} from '../utils/scoring-face.ts'
 
 /**
  * Everything a History row leaves out. For a Review run: the gates, the
@@ -67,6 +72,38 @@ const review = computed(() => row?._tag === 'Review' ? row.agent : undefined)
 const badge = computed(() => row === undefined ? undefined : historyRowBadge(row))
 const work = computed(() => row === undefined ? undefined : historyRowWork(row))
 const url = computed(() => row === undefined ? undefined : historyRowUrl(row, snapshot.value))
+const scoring = computed(() => {
+  if (row === undefined)
+    return undefined
+  if (row._tag === 'Review') {
+    return derivePullRequestScoringFace({
+      repository: row.agent.repository,
+      number: row.agent.pullRequestNumber,
+      revisionId: row.agent.revisionId,
+      headSha: row.agent.headSha,
+    }, snapshot.value)
+  }
+  if (row._tag === 'Task' && row.task.kind === 'issue_triage') {
+    return deriveIssueScoringFace({
+      repository: row.task.repository,
+      number: row.task.issueNumber,
+      revisionId: row.task.revisionId,
+    }, snapshot.value)
+  }
+  return undefined
+})
+const repositoryProfile = computed(() => {
+  if (row === undefined)
+    return undefined
+  const repository = row._tag === 'Review'
+    ? row.agent.repository
+    : row._tag === 'Task'
+      ? row.task.repository
+      : row._tag === 'TriageSkip'
+        ? row.skip.repository
+        : row.run.repository
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() => {
   if (row === undefined)
@@ -230,6 +267,12 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
         <p v-if="outcome" class="text-sm text-default">
           {{ outcome }}
         </p>
+
+        <ScoringBreakdownSection
+          v-if="repositoryProfile && (review || scoring)"
+          :face="scoring"
+          :profile="repositoryProfile"
+        />
         <div v-if="row?._tag === 'Routine' && row.run.report" class="flex flex-col gap-2">
           <p class="text-sm text-muted">
             {{ row.run.state._tag === 'Completed' ? 'Scan completed' : row.run.state._tag }}

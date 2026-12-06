@@ -15,6 +15,7 @@ import {
   taskStateDetail,
 } from '../utils/dashboard.ts'
 import { recommendationTask } from '../utils/recommendation.ts'
+import { deriveBoardCardScoringFace, resolveRepositoryProfileForName } from '../utils/scoring-face.ts'
 
 /**
  * Everything a card face leaves out: the full reason, identifiers, the
@@ -84,6 +85,11 @@ async function copyTask(): Promise<void> {
 
 const badge = computed(() => boardCardBadge(card))
 const work = computed(() => boardCardWork(card))
+const scoring = computed(() => deriveBoardCardScoringFace(card, snapshot.value, { includeDone: true }))
+const repositoryProfile = computed(() => {
+  const repository = identity?.repository ?? (card._tag === 'Done' && card.record._tag === 'Task' ? card.record.task.repository : undefined)
+  return resolveRepositoryProfileForName(repository, snapshot.value.repositories)
+})
 
 const title = computed(() => identity === undefined
   ? card._tag === 'Done' && card.record._tag === 'Task' ? card.record.task.repository : 'Details'
@@ -200,6 +206,12 @@ const actionLabels: Record<CardAction, string> = {
         <p v-if="text.length > 0 && recommendation?._tag !== 'Inspect'" class="text-sm text-default whitespace-pre-wrap">
           {{ text }}
         </p>
+
+        <ScoringBreakdownSection
+          v-if="repositoryProfile"
+          :face="scoring"
+          :profile="repositoryProfile"
+        />
 
         <DetailList :items="details" />
 

@@ -22,6 +22,7 @@ import type {
 } from '../../../src/types.ts'
 import { hasSpendableCapacity } from '../../../src/capacity.ts'
 import { queueAttention } from './attention.ts'
+import { deriveQueueEntryScoringFace, sortByScoringKey } from './scoring-face.ts'
 
 /** A progress label older than this means the agent may be wedged, not working. */
 export const stalledProgressSeconds = 120
@@ -906,7 +907,10 @@ export function boardColumns(snapshot: DashboardSnapshot, filter: AgentRole | 'a
   const finished = finishedRecords(snapshot)
   const done = finished.map((record): BoardCard => ({ _tag: 'Done', key: record.key, record })).filter(keep)
   return {
-    needsYou: humanDecisionEntries(snapshot).map((entry): BoardCard => ({ _tag: 'NeedsYou', key: entryKey(entry), entry })).filter(keep),
+    needsYou: sortByScoringKey(
+      humanDecisionEntries(snapshot),
+      entry => deriveQueueEntryScoringFace(entry, snapshot)?.sortKey,
+    ).map((entry): BoardCard => ({ _tag: 'NeedsYou', key: entryKey(entry), entry })).filter(keep),
     agentTasks: decisionEntries(snapshot.queue).flatMap((entry): BoardCard[] => {
       const attention = queueAttention(entry, snapshot)
       if (attention?.owner !== 'Agent')
