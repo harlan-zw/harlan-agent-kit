@@ -1,6 +1,6 @@
 import type { MergeRisk, MergeRiskPolicy, PullRequestFile } from '../src/merge-risk.ts'
 import { describe, expect, it } from 'vitest'
-import { combineMergeRisk, matchesGlob, mergeRiskFloor } from '../src/merge-risk.ts'
+import { combineMergeRisk, evaluateMergeRiskFloor, matchesGlob, mergeRiskFloor } from '../src/merge-risk.ts'
 
 const policy: MergeRiskPolicy = {
   containedPaths: [],
@@ -99,6 +99,56 @@ describe('the deterministic floor', () => {
 
   it('refuses an empty pull request rather than containing it', () => {
     expect(mergeRiskFloor([], policy)._tag).toBe('Reviewable')
+  })
+
+  it('excludes pure test files and lockfiles from production file and line limits', () => {
+    const files = [
+      file('src/feature.ts', { additions: 40, deletions: 10 }),
+      file('test/feature.test.ts', { additions: 450, deletions: 50 }),
+      file('pnpm-lock.yaml', { additions: 1200, deletions: 800 }),
+    ]
+    const result = evaluateMergeRiskFloor(files, policy)
+    expect(result.risk._tag).toBe('Contained')
+    expect(result.prodFiles).toBe(1)
+    expect(result.prodLines).toBe(50)
+    expect(result.testFiles).toBe(1)
+    expect(result.lockFiles).toBe(1)
+    expect(result.easeFloor).toBe(5)
+  })
+
+  it('catches renames from production into test/ and renames away from sensitive paths', () => {
+    const renamedToTest = evaluateMergeRiskFloor([
+      file('test/auth.test.ts', { previousFilename: 'src/auth.ts', status: 'renamed', additions: 5, deletions: 5 }),
+    ], policy)
+    expect(renamedToTest.risk._tag).toBe('Reviewable')
+    expect(renamedToTest.prodFiles).toBe(1)
+
+    const renamedSensitive = evaluateMergeRiskFloor([
+      file('docs/old.sql', { previousFilename: 'migrations/001.sql', status: 'renamed' }),
+    ], { ...policy, sensitivePaths: ['migrations/**'] })
+    expect(renamedSensitive.risk).toEqual({
+      _tag: 'Sensitive',
+      reason: '`migrations/001.sql` is a sensitive path for this repository.',
+    })
+    expect(renamedSensitive.easeFloor).toBe(2)
+  })
+
+  it('exempts pure prose changes from requireTestChange while still checking production files', () => {
+    const strict = { ...policy, requireTestChange: true }
+    expect(mergeRiskFloor([file('README.md'), file('docs/guide.md')], strict)._tag).toBe('Contained')
+    expect(mergeRiskFloor([file('src/app.ts')], strict)._tag).toBe('Reviewable')
+  })
+
+  it('caps Ease and blocks Contained when a pull request only deletes tests or has conflicts/binaries', () => {
+    const deletedTests = evaluateMergeRiskFloor([file('test/old.test.ts', { status: 'removed', additions: 0, deletions: 40 })], policy)
+    expect(deletedTests.risk._tag).toBe('Reviewable')
+    expect(deletedTests.easeFloor).toBe(3)
+
+    const binary = evaluateMergeRiskFloor([file('assets/logo.png')], policy, { hasBinaryFiles: true })
+    expect(binary.easeFloor).toBe(2)
+
+    const conflict = evaluateMergeRiskFloor([file('src/a.ts')], policy, { hasMergeConflicts: true })
+    expect(conflict.easeFloor).toBe(0)
   })
 })
 

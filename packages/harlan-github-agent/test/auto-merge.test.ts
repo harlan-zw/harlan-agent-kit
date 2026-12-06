@@ -371,4 +371,64 @@ describe('auto merge and Protected paths', () => {
     })
     expect(sanityOnly).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
   })
+
+  it('allows sanity-only gate proof on Contained and Every scopes when not skipped or short-circuited', () => {
+    const sanityPlan = {
+      checksRun: ['sanity' as const],
+      skippedByGate: false,
+      skipReason: null,
+      shortCircuitedByDirection: false,
+      mergeProofEligible: false,
+    }
+    const mergeRiskPolicy = {
+      containedPaths: [],
+      maximumChangedFiles: 12,
+      maximumChangedLines: 300,
+      requireTestChange: false,
+      sensitivePaths: [],
+    }
+
+    const containedPass = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: sanityPlan,
+        mergeRisk: { floor: { _tag: 'Contained' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Contained' } },
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Contained', minimumConfidence: 90, policy: mergeRiskPolicy, labelOverridesRisk: false } },
+    })
+    expect(containedPass._tag).toBe('Merge')
+
+    const everyPass = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 85 } }),
+        plan: sanityPlan,
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Every', minimumConfidence: 80 } },
+    })
+    expect(everyPass._tag).toBe('Merge')
+
+    const reviewableStillHolds = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: sanityPlan,
+        mergeRisk: { floor: { _tag: 'Reviewable', reason: 'Large diff' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Reviewable', reason: 'Large diff' } },
+      }],
+      pullRequest: { autoMerge: true },
+      repository: { autoMerge: { _tag: 'Contained', minimumConfidence: 90, policy: mergeRiskPolicy, labelOverridesRisk: true } },
+    })
+    expect(reviewableStillHolds).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
+
+    const skippedByGateStillHolds = decide({
+      attempts: [{
+        ...attempt({ outcome: { _tag: 'Ready', confidence: 95 } }),
+        plan: { ...sanityPlan, skippedByGate: true, skipReason: 'trivial' },
+        mergeRisk: { floor: { _tag: 'Contained' }, claim: { _tag: 'Contained' }, combined: { _tag: 'Contained' } },
+      }],
+      pullRequest: { autoMerge: false },
+      repository: { autoMerge: { _tag: 'Every', minimumConfidence: 80 } },
+    })
+    expect(skippedByGateStillHolds).toEqual(expect.objectContaining({ _tag: 'Hold', cause: 'GateNotMergeProof' }))
+  })
 })

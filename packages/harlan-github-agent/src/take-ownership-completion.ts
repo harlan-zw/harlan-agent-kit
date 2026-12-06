@@ -74,15 +74,16 @@ export async function verifyCompletion(repository: RepositoryMapping, target: Co
   if (!repository.enabled || repository.ownership !== 'owned' || policy._tag === 'Disabled')
     return { _tag: 'ActionRequired', reason: 'Take Ownership is disabled for this repository.' }
   const evidence: CompletionEvidence = { mergeSha: target.mergeSha, workflows: [], smoke: [] }
+  let skipRevisionCheck = false
   if (policy.requiredWorkflows.length > 0) {
     const read = await source.workflows(repository, target, signal)
     if (read._tag === 'Err')
       return { _tag: 'Pending', reason: read.error }
     for (const name of policy.requiredWorkflows) {
-      const matches = read.value.filter(run => run.source.sha === target.mergeSha
-        && run.source.branch === repository.defaultBranch
+      const sameWorkflow = read.value.filter(run => run.source.branch === repository.defaultBranch
         && (run.source._tag === 'Push' || run.source.repository.toLowerCase() === repository.github.toLowerCase())
         && (run.name === name || run.path.split('@')[0] === `.github/workflows/${name}` || run.path.split('@')[0] === name))
+      const matches = sameWorkflow.filter(run => run.source.sha === target.mergeSha)
       if (new Set(matches.map(run => run.path.split('@')[0])).size > 1)
         return { _tag: 'ActionRequired', reason: `Workflow ${name} matches multiple workflow files. Use one workflow filename.` }
       const run = matches.sort((a, b) => b.id - a.id)[0]
@@ -90,6 +91,31 @@ export async function verifyCompletion(repository: RepositoryMapping, target: Co
         return { _tag: 'Pending', reason: `Workflow ${name} has no delivery run for ${target.mergeSha}.` }
       if (run.status !== 'completed')
         return { _tag: 'Pending', reason: `Workflow ${name} is ${run.status ?? 'pending'}.` }
+      if (run.conclusion === 'skipped') {
+        // Non-app commits (such as docs or CI config) legitimately skip deploy.
+        // Skip the revision SHA header check while still running HTTP 200 + BodyText smoke.
+        skipRevisionCheck = true
+        evidence.workflows.push({ name, url: run.url })
+        continue
+      }
+      if (run.conclusion === 'cancelled') {
+        // Concurrency (`cancel-in-progress: true`) cancels an older deploy when a newer commit
+        // lands on defaultBranch and deploys both commits together.
+        const runFile = run.path.split('@')[0]
+        const newerRuns = sameWorkflow
+          .filter(candidate => candidate.id > run.id && candidate.path.split('@')[0] === runFile)
+          .sort((a, b) => b.id - a.id)
+        const newerSuccess = newerRuns.find(candidate => candidate.status === 'completed' && candidate.conclusion === 'success')
+        if (newerSuccess !== undefined) {
+          skipRevisionCheck = true
+          evidence.workflows.push({ name, url: newerSuccess.url })
+          continue
+        }
+        const newerPending = newerRuns.find(candidate => candidate.status !== 'completed')
+        if (newerPending !== undefined)
+          return { _tag: 'Pending', reason: `Workflow ${name} was superseded and a newer run is ${newerPending.status ?? 'pending'}.` }
+        return { _tag: 'ActionRequired', reason: `GitHub reported cancelled for ${name}.`, workflowUrl: run.url }
+      }
       if (run.conclusion !== 'success')
         return { _tag: 'ActionRequired', reason: `GitHub reported ${run.conclusion ?? 'no result'} for ${name}.`, workflowUrl: run.url }
       evidence.workflows.push({ name, url: run.url })
@@ -115,6 +141,8 @@ export async function verifyCompletion(repository: RepositoryMapping, target: Co
       const checked: SmokeEvidence[] = []
       for (const assertion of assertions) {
         if (assertion._tag === 'Revision') {
+          if (skipRevisionCheck)
+            continue
           const served = response.headers.get(assertion.header)?.trim().toLowerCase()
           if (served === undefined || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(served))
             return { _tag: 'Pending', reason: `Waiting for a valid ${assertion.header} header at ${url.href}.` }

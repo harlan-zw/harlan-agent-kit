@@ -144,3 +144,72 @@ it.each([['foreign repository', 'harlan-zw/other', 'main', 'merge'], ['foreign b
   expect(result._tag).toBe('Pending')
   expect(requests).toBe(0)
 })
+
+it('completes a skipped deploy workflow by running HTTP and BodyText smoke without failing Revision SHA', async () => {
+  const mergeSha = 'a'.repeat(40)
+  const previousSha = 'b'.repeat(40)
+  const checked = repositoryMapping({
+    takeOwnership: {
+      _tag: 'Enabled',
+      productionUrl: 'https://example.com',
+      requiredWorkflows: ['deploy.yml'],
+      smokePaths: ['/guides'],
+      smokeChecks: [{
+        path: '/guides',
+        assertions: [
+          { _tag: 'Revision', header: 'x-release-sha' },
+          { _tag: 'BodyText', text: 'Find a guide' },
+        ],
+      }],
+    },
+  })
+  const result = await verifyCompletion(checked, { ...target, mergeSha }, {
+    workflows: async () => ok([{ ...run, conclusion: 'skipped', source: { _tag: 'Push', sha: mergeSha, branch: 'main' } }]),
+    smoke: async () => ok(new Response('<h1>Find a guide</h1>', { headers: { 'x-release-sha': previousSha } })),
+  }, new AbortController().signal)
+  expect(result._tag).toBe('Completed')
+  if (result._tag === 'Completed')
+    expect(result.evidence.smoke[0]?.assertions).toEqual([{ _tag: 'BodyText' }])
+})
+
+it('completes a cancelled deploy workflow when superseded by a newer successful deploy on defaultBranch', async () => {
+  const mergeSha = 'a'.repeat(40)
+  const newerSha = 'c'.repeat(40)
+  const checked = repositoryMapping({
+    takeOwnership: {
+      _tag: 'Enabled',
+      productionUrl: 'https://example.com',
+      requiredWorkflows: ['deploy.yml'],
+      smokePaths: ['/health'],
+      smokeChecks: [{
+        path: '/health',
+        assertions: [
+          { _tag: 'Revision', header: 'x-release-sha' },
+          { _tag: 'BodyText', text: 'ok' },
+        ],
+      }],
+    },
+  })
+  const cancelled = { ...run, id: 10, conclusion: 'cancelled', source: { _tag: 'Push' as const, sha: mergeSha, branch: 'main' }, url: 'https://github.com/run/10' }
+  const superseded = { ...run, id: 11, conclusion: 'success', source: { _tag: 'Push' as const, sha: newerSha, branch: 'main' }, url: 'https://github.com/run/11' }
+
+  const completed = await verifyCompletion(checked, { ...target, mergeSha }, {
+    workflows: async () => ok([cancelled, superseded]),
+    smoke: async () => ok(new Response('ok', { headers: { 'x-release-sha': newerSha } })),
+  }, new AbortController().signal)
+  expect(completed._tag).toBe('Completed')
+  if (completed._tag === 'Completed')
+    expect(completed.evidence.workflows).toEqual([{ name: 'deploy.yml', url: 'https://github.com/run/11' }])
+
+  const stillRunning = await verifyCompletion(checked, { ...target, mergeSha }, {
+    workflows: async () => ok([cancelled, { ...superseded, status: 'in_progress', conclusion: null }]),
+    smoke: async () => ok(new Response('ok')),
+  }, new AbortController().signal)
+  expect(stillRunning._tag).toBe('Pending')
+
+  const noSuperseding = await verifyCompletion(checked, { ...target, mergeSha }, {
+    workflows: async () => ok([cancelled]),
+    smoke: async () => ok(new Response('ok')),
+  }, new AbortController().signal)
+  expect(noSuperseding._tag).toBe('ActionRequired')
+})
