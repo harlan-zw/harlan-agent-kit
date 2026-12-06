@@ -1465,8 +1465,8 @@ describe('issue triage snapshot guard', () => {
   })
 })
 
-describe('gated Octorun Service review', () => {
-  it.each(['main', 'fix/parent'])('routes createReviewWorker through pinned Octorun policy for %s and persists Direction + plan', async (baseRef) => {
+describe('gated Pulld Service review', () => {
+  it.each(['main', 'fix/parent'])('routes createReviewWorker through pinned Pulld policy for %s and persists Direction + plan', async (baseRef) => {
     const headSha = 'a'.repeat(40)
     const baseSha = 'b'.repeat(40)
     const policySha = baseRef === 'main' ? baseSha : 'c'.repeat(40)
@@ -1483,13 +1483,13 @@ describe('gated Octorun Service review', () => {
         images: [{ mime: 'image/png', data: 'iVBORw0KGgo=', label: 'PR screenshot', source: 'https://example.com/a.png' }],
         unavailable: [],
       }),
-      loadOctorunGateContext: async (_workspace, trustedRef) => {
+      loadPulldGateContext: async (_workspace, trustedRef) => {
         trustedRefRequested = trustedRef
         return ok({
           repoContext: {
             config: {
               version: 1,
-              review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.octorun/learnings.md', readAgentsMd: false },
+              review: { ignorePaths: [], roles: ['correctness'], proofMode: 'off', mergeRisk: { maximumChangedFiles: 20, maximumChangedLines: 500, sensitivePaths: [], containedPaths: [], requireTestChange: false }, learningsPath: '.pulld/learnings.md', readAgentsMd: false },
               repair: { enabled: false, maxRounds: 3, allowedBranches: [] },
               gate: { enabled: true, skipProseOnly: true, sanityMaxFiles: 3, sanityMaxLines: 40, directionMode: 'live', directionMinLines: 80, directionAlways: false },
               checks: [{ id: 'bundle-cpu', paths: ['packages/**'], mode: 'live', always: false, metrics: ['bundle-size', 'cpu-time'] }],
@@ -1506,7 +1506,7 @@ describe('gated Octorun Service review', () => {
           },
         })
       },
-      buildOctorunSnapshot: async (_workspace, input) => {
+      buildPulldSnapshot: async (_workspace, input) => {
         expect(input.body).toContain('PR screenshot')
         return ok({
           headSha,
@@ -1617,7 +1617,7 @@ describe('gated Octorun Service review', () => {
       },
       workspaces: {
         prepareIssue: () => Promise.reject(new Error('Unexpected issue workspace.')),
-        prepareReview: () => Promise.resolve(ok({ path: '/tmp/octorun-gated-review', baseSha, headSha, trustedPolicySha: policySha })),
+        prepareReview: () => Promise.resolve(ok({ path: '/tmp/pulld-gated-review', baseSha, headSha, trustedPolicySha: policySha })),
         verifyReview: () => Promise.resolve(ok(undefined)),
       },
     })

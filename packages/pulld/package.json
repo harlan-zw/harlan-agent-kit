@@ -1,9 +1,9 @@
 {
-  "name": "harlan-octorun",
+  "name": "harlan-pulld",
   "type": "module",
   "version": "0.0.0",
   "private": true,
-  "description": "Run Octorun workflows for Harlan Agent Kit.",
+  "description": "Run Pulld workflows for Harlan Agent Kit.",
   "scripts": {
     "start": "node --experimental-strip-types src/cli.ts",
     "build": "obuild",
@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@harlan-zw/octorun": "catalog:",
+    "pulld": "catalog:",
     "yaml": "catalog:"
   },
   "devDependencies": {

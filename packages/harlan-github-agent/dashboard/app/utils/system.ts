@@ -1,6 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
-import type { OctorunBridgeProvider, OctorunBridgeStatus } from '../../../src/octorun-bridge-status.ts'
+import type { PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-status.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -391,7 +391,7 @@ export function batchRow(batch: Batch): BatchRow {
   }
 }
 
-export interface OctorunBridgeProviderRow {
+export interface PulldBridgeProviderRow {
   id: string
   kind: string
   label: string
@@ -401,13 +401,13 @@ export interface OctorunBridgeProviderRow {
   detail: string | null
 }
 
-export interface OctorunBridgePresentation {
+export interface PulldBridgePresentation {
   label: string
   tone: 'success' | 'warning'
   relayHost: string
   connectedBridges: number | null
   activeJobs: number | null
-  providers: OctorunBridgeProviderRow[]
+  providers: PulldBridgeProviderRow[]
   detail: string | null
   checkedAt: string
 }
@@ -419,7 +419,7 @@ const bridgeProviderLabels: Record<string, string> = {
   ollama: 'Ollama',
 }
 
-function formatBridgeProviders(providers: OctorunBridgeProvider[]): OctorunBridgeProviderRow[] {
+function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgeProviderRow[] {
   return providers.map(provider => ({
     id: provider.id,
     kind: provider.kind,
@@ -440,7 +440,7 @@ function relayHostname(relayUrl: string): string {
   }
 }
 
-export function octorunBridgePresentation(status: OctorunBridgeStatus | undefined): OctorunBridgePresentation | null {
+export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): PulldBridgePresentation | null {
   if (status === undefined)
     return null
   const relayHost = relayHostname(status.relayUrl)
@@ -464,7 +464,7 @@ export function octorunBridgePresentation(status: OctorunBridgeStatus | undefine
       connectedBridges: 0,
       activeJobs: status.activeJobs,
       providers: formatBridgeProviders(status.providers),
-      detail: 'No local bridge is connected to the relay. Check octorun-bridge.service on Hogwild.',
+      detail: 'No local bridge is connected to the relay. Check pulld-bridge.service on Hogwild.',
       checkedAt: status.checkedAt,
     }
   }

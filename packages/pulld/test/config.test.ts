@@ -1,7 +1,7 @@
-import type { WorkflowDefinition } from '@harlan-zw/octorun'
+import type { WorkflowDefinition } from 'pulld'
 import { describe, expect, it } from 'vitest'
 import { stringify } from 'yaml'
-import { buildKitOctorunConfig, parseKitServiceConfig } from '../src/config.ts'
+import { buildKitPulldConfig, parseKitServiceConfig } from '../src/config.ts'
 
 function service(overrides: Record<string, unknown> = {}) {
   return {
@@ -31,7 +31,7 @@ function options() {
   return {
     settings: settings.value,
     repository: { id: 123, fullName: 'harlan-zw/harlan-agent-kit', installationId: 456 },
-    stateDir: '/state/octorun-kit',
+    stateDir: '/state/pulld-kit',
     provider: { _tag: 'Claude' as const, command: 'claude', model: 'claude-opus-5-5', timeoutMs: 120_000, maxInputBytes: 200_000, maxResponseBytes: 2_097_152 },
     presets: { summary: workflow('change-summary'), review: workflow('adversarial-review') },
   }
@@ -90,10 +90,10 @@ describe('parseKitServiceConfig', () => {
   })
 })
 
-describe('buildKitOctorunConfig', () => {
+describe('buildKitPulldConfig', () => {
   it('requires explicit selection for the change summary and the review', () => {
     const input = options()
-    const built = buildKitOctorunConfig(input)
+    const built = buildKitPulldConfig(input)
     if (built._tag === 'Err')
       throw new Error(built.error.message)
     const source = built.value.repositories[0]!.workflowSource
@@ -103,11 +103,11 @@ describe('buildKitOctorunConfig', () => {
     expect(input.presets.summary.on).toEqual([{ event: 'pull_request', actions: ['opened', 'synchronize'] }])
     expect(input.presets.review.on).toEqual([{ event: 'pull_request', actions: ['opened', 'synchronize'] }])
     expect(built.value.repositories.map(repository => repository.fullName)).toEqual(['harlan-zw/harlan-agent-kit'])
-    expect(built.value.github.privateKeyEnv).toBe('OCTORUN_KIT_GITHUB_PRIVATE_KEY')
+    expect(built.value.github.privateKeyEnv).toBe('PULLD_KIT_GITHUB_PRIVATE_KEY')
   })
 
   it('wires checkout and node-permission proof mode when worktree review is enabled', () => {
-    const built = buildKitOctorunConfig({ ...options(), enableWorktreeReview: true })
+    const built = buildKitPulldConfig({ ...options(), enableWorktreeReview: true })
     if (built._tag === 'Err')
       throw new Error(built.error.message)
     expect(built.value.repositories[0]?.checkout).toBe('/repos/harlan-agent-kit')
@@ -116,7 +116,7 @@ describe('buildKitOctorunConfig', () => {
   })
 
   it.each(['/state/legacy', '/state/legacy/new', '/state', '/', '/repos/harlan-agent-kit', '/repos'])('rejects overlapping state directory %s', (stateDir) => {
-    expect(buildKitOctorunConfig({ ...options(), stateDir })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(buildKitPulldConfig({ ...options(), stateDir })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
   })
 
   it.each([
@@ -124,6 +124,6 @@ describe('buildKitOctorunConfig', () => {
     { id: 0, fullName: 'harlan-zw/harlan-agent-kit', installationId: 456 },
     { id: 123, fullName: 'harlan-zw/harlan-agent-kit', installationId: Number.NaN },
   ])('rejects an unbound GitHub identity', (repository) => {
-    expect(buildKitOctorunConfig({ ...options(), repository })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
+    expect(buildKitPulldConfig({ ...options(), repository })).toMatchObject({ _tag: 'Err', error: { _tag: 'Configuration' } })
   })
 })

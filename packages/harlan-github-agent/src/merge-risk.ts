@@ -1,5 +1,5 @@
-import type { MergeRisk, MergeRiskPolicy } from '@harlan-zw/octorun'
-import { combineMergeRisk, matchesGlob } from '@harlan-zw/octorun'
+import type { MergeRisk, MergeRiskPolicy } from 'pulld'
+import { combineMergeRisk, matchesGlob } from 'pulld'
 import { isInstructionPath, isProtectedPath, protectedPathReason } from './pull-request-triage.ts'
 
 export type { MergeRisk, MergeRiskPolicy }
@@ -24,7 +24,7 @@ function touchedPaths(file: PullRequestFile): string[] {
 /**
  * The deterministic part of the verdict, from paths and counts alone.
  *
- * Delegates glob matching and risk combination to `@harlan-zw/octorun` while preserving
+ * Delegates glob matching and risk combination to `pulld` while preserving
  * Harlan Agent Kit's repository-specific protected-path diagnostics.
  */
 export function mergeRiskFloor(files: readonly PullRequestFile[], policy: MergeRiskPolicy): MergeRisk {

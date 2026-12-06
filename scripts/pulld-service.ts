@@ -1,15 +1,15 @@
-import type { JsonObject, JsonValue, Result } from '../packages/octorun/src/control.ts'
+import type { JsonObject, JsonValue, Result } from '../packages/pulld/src/control.ts'
 import { execFile, spawn } from 'node:child_process'
 import { chmod, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, symlink, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { loadKitServiceSettings } from '../packages/octorun/src/authority.ts'
-import { openStore, requestControl } from '../packages/octorun/src/control.ts'
+import { loadKitServiceSettings } from '../packages/pulld/src/authority.ts'
+import { openStore, requestControl } from '../packages/pulld/src/control.ts'
 
-const UNIT = 'harlan-octorun.service'
-const unitOwner = '# Managed by Harlan Agent Kit Octorun.'
+const UNIT = 'harlan-pulld.service'
+const unitOwner = '# Managed by Harlan Agent Kit Pulld.'
 const shaPattern = /^[a-f0-9]{40}$/
 
 type Action = 'install' | 'update' | 'restart' | 'stop' | 'status' | 'recover'
@@ -46,7 +46,7 @@ const ok = <T>(value: T): Result<T> => ({ _tag: 'Ok', value })
 const invalid = (message: string): Result<never> => ({ _tag: 'Err', error: { _tag: 'Configuration', message } })
 const object = (input: unknown): input is Record<string, unknown> => input !== null && typeof input === 'object' && !Array.isArray(input)
 const inside = (parent: string, path: string): boolean => relative(parent, path) === '' || (!relative(parent, path).startsWith(`..${sep}`) && relative(parent, path) !== '..' && !isAbsolute(relative(parent, path)))
-const cli = (release: string): string => join(release, 'packages/octorun/dist/cli.mjs')
+const cli = (release: string): string => join(release, 'packages/pulld/dist/cli.mjs')
 async function exists(path: string): Promise<boolean> {
   return lstat(path).then(() => true).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT')
@@ -58,7 +58,7 @@ async function exists(path: string): Promise<boolean> {
 export function serviceOptions(action: Action, overrides: Partial<Omit<ServiceOptions, 'action'>> = {}): ServiceOptions {
   const env = overrides.env ?? process.env
   const home = overrides.home ?? homedir()
-  const root = overrides.root ?? env.HARLAN_OCTORUN_HOME ?? join(env.XDG_DATA_HOME ?? join(home, '.local/share'), 'harlan-octorun')
+  const root = overrides.root ?? env.HARLAN_PULLD_HOME ?? join(env.XDG_DATA_HOME ?? join(home, '.local/share'), 'harlan-pulld')
   const node = overrides.node ?? process.execPath
   return {
     action,
@@ -66,13 +66,13 @@ export function serviceOptions(action: Action, overrides: Partial<Omit<ServiceOp
     repository: overrides.repository ?? resolve(dirname(fileURLToPath(import.meta.url)), '..'),
     home,
     root,
-    stateDir: overrides.stateDir ?? env.OCTORUN_KIT_STATE_DIR ?? join(env.XDG_STATE_HOME ?? join(home, '.local/state'), 'octorun-kit'),
-    configurationPath: overrides.configurationPath ?? env.HARLAN_OCTORUN_CONFIG ?? join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'harlan-github-agent/config.yml'),
+    stateDir: overrides.stateDir ?? env.PULLD_KIT_STATE_DIR ?? join(env.XDG_STATE_HOME ?? join(home, '.local/state'), 'pulld-kit'),
+    configurationPath: overrides.configurationPath ?? env.HARLAN_PULLD_CONFIG ?? join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'harlan-github-agent/config.yml'),
     unitPath: overrides.unitPath ?? join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'systemd/user', UNIT),
     node,
     pnpm: overrides.pnpm ?? 'pnpm',
-    model: overrides.model ?? env.OCTORUN_KIT_MODEL ?? 'claude-opus-5-5',
-    env: { ...env, HOME: home, PATH: `${dirname(node)}:${join(home, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`, HARLAN_OCTORUN_HOME: root },
+    model: overrides.model ?? env.PULLD_KIT_MODEL ?? 'claude-opus-5-5',
+    env: { ...env, HOME: home, PATH: `${dirname(node)}:${join(home, '.local/bin')}:/usr/local/bin:/usr/bin:/bin`, HARLAN_PULLD_HOME: root },
   }
 }
 
@@ -84,10 +84,10 @@ function runtimeEnvironment(options: ServiceOptions, stateDir = options.stateDir
   return {
     HOME: options.home,
     PATH: options.env.PATH,
-    HARLAN_OCTORUN_HOME: options.root,
-    HARLAN_OCTORUN_CONFIG: options.configurationPath,
-    OCTORUN_KIT_STATE_DIR: stateDir,
-    OCTORUN_KIT_MODEL: options.model,
+    HARLAN_PULLD_HOME: options.root,
+    HARLAN_PULLD_CONFIG: options.configurationPath,
+    PULLD_KIT_STATE_DIR: stateDir,
+    PULLD_KIT_MODEL: options.model,
   }
 }
 
@@ -100,7 +100,7 @@ export function renderServiceUnit(options: ServiceOptions, selectedRelease = joi
     return invalid('Choose a service release directory outside node_modules.')
   return ok(`${unitOwner}
 [Unit]
-Description=Octorun workflows for Harlan Agent Kit
+Description=Pulld workflows for Harlan Agent Kit
 After=network-online.target
 Wants=network-online.target
 
@@ -108,7 +108,7 @@ Wants=network-online.target
 Type=simple
 WorkingDirectory=${selectedRelease.replaceAll('%', '%%')}
 ${Object.entries(runtimeEnvironment(options)).map(([key, value]) => `Environment=${quote(`${key}=${value}`)}`).join('\n')}
-ExecStartPre=:${quote(options.node)} --experimental-strip-types ${quote(join(selectedRelease, 'scripts/octorun-service.ts'))} recover
+ExecStartPre=:${quote(options.node)} --experimental-strip-types ${quote(join(selectedRelease, 'scripts/pulld-service.ts'))} recover
 ExecStart=:${quote(options.node)} ${quote(cli(selectedRelease))} serve --config ${quote(options.configurationPath)}
 UMask=0077
 Restart=on-failure
@@ -138,7 +138,7 @@ async function privateStateDirectory(path: string): Promise<void> {
       continue
     const info = await lstat(file)
     if (!info.isFile() || (typeof process.getuid === 'function' && info.uid !== process.getuid()))
-      throw new Error('Octorun state files must be owned regular files, without symbolic links.')
+      throw new Error('Pulld state files must be owned regular files, without symbolic links.')
     await chmod(file, 0o600)
   }
 }
@@ -186,7 +186,7 @@ async function stateBoundary(options: ServiceOptions): Promise<Result<void>> {
   if (root.split(sep).includes('node_modules'))
     return invalid('Choose a service release directory outside node_modules.')
   if ([checkout, legacy].some(path => inside(path, state) || inside(state, path) || inside(path, root) || inside(root, path)) || inside(root, state) || inside(state, root))
-    return invalid('Octorun state must remain outside release, checkout, and existing Service database directories.')
+    return invalid('Pulld state must remain outside release, checkout, and existing Service database directories.')
   return ok(undefined)
 }
 
@@ -195,7 +195,7 @@ async function fileLock(path: string, node: string): Promise<() => Promise<void>
   const ended = new Promise<void>(resolveEnd => child.once('close', () => resolveEnd()))
   await new Promise<void>((resolveLock, reject) => {
     child.once('error', reject)
-    child.once('close', () => reject(new Error('Another Octorun service operation holds the lock.')))
+    child.once('close', () => reject(new Error('Another Pulld service operation holds the lock.')))
     child.stdout.once('data', () => resolveLock())
   })
   return async () => {
@@ -210,7 +210,7 @@ function defaults(options: ServiceOptions): ServiceDependencies {
     exec: async (command, args, execution) => execute(command, args, { cwd: execution.cwd, env: execution.env, encoding: 'utf8', timeout: execution.timeoutMs, maxBuffer: 4 * 1024 * 1024 }).then(result => ({ code: 0, stdout: result.stdout })).catch((error: { code?: unknown, stdout?: unknown }) => {
       if (typeof error.code === 'number')
         return { code: error.code, stdout: typeof error.stdout === 'string' ? error.stdout : '' }
-      throw new Error('An Octorun service tool could not complete its operation.')
+      throw new Error('A Pulld service tool could not complete its operation.')
     }),
     control: (command, args) => requestControl({ path: join(options.stateDir, 'control.sock'), command, args, timeoutMs: command === 'drain' ? 900000 : 5000 }),
     readPause: async () => {
@@ -239,7 +239,7 @@ function defaults(options: ServiceOptions): ServiceDependencies {
   }
 }
 
-export async function manageOctorun(options: ServiceOptions, overrides: Partial<ServiceDependencies> = {}): Promise<Result<JsonValue>> {
+export async function managePulld(options: ServiceOptions, overrides: Partial<ServiceDependencies> = {}): Promise<Result<JsonValue>> {
   const rendered = renderServiceUnit(options)
   if (rendered._tag === 'Err')
     return rendered
@@ -248,7 +248,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
   const required = async (command: string, args: string[], cwd?: string): Promise<string> => {
     const result = await run(command, args, cwd)
     if (result.code !== 0)
-      throw new Error('An Octorun service operation failed.')
+      throw new Error('A Pulld service operation failed.')
     return result.stdout.trim()
   }
   const unitActive = async (): Promise<boolean> => (await run('systemctl', ['--user', 'is-active', '--quiet', UNIT])).code === 0
@@ -257,7 +257,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
     const stopped = await run('systemctl', ['--user', 'stop', UNIT])
     // An initial installation has no loaded unit. State ownership still must be absent.
     if (stopped.code !== 0 && (await unitActive() || await deps.control('status', {}) !== null))
-      throw new Error('The Octorun unit could not stop.')
+      throw new Error('The Pulld unit could not stop.')
   }
   const marker = join(options.root, 'transition.json')
   const current = join(options.root, 'current')
@@ -305,7 +305,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
   }
   const restorePaused = async (transition: Transition): Promise<void> => {
     if (await unitActive() || await deps.control('status', {}) !== null)
-      throw new Error('The existing controller still owns Octorun state.')
+      throw new Error('The existing controller still owns Pulld state.')
     await deps.restorePause(transition.prior.paused)
   }
   const ready = async (): Promise<void> => {
@@ -315,7 +315,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
         return
       await deps.wait(500)
     }
-    throw new Error('The Octorun control socket did not become ready.')
+    throw new Error('The Pulld control socket did not become ready.')
   }
   const preflight = async (candidate: string): Promise<void> => {
     const preflight = await mkdtemp(join(options.root, 'preflight-'))
@@ -365,22 +365,22 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
     const oldRelease = await release()
     const oldUnit = await optionalText(options.unitPath)
     if (oldUnit !== null && !oldUnit.startsWith(unitOwner))
-      return invalid('The Octorun unit was not installed by this manager. Inspect it before continuing.')
-    if (oldUnit !== null && !oldUnit.includes(`\nEnvironment=${quote(`HARLAN_OCTORUN_HOME=${options.root}`)}\n`))
-      return invalid('The existing unit uses another service directory. Keep its original HARLAN_OCTORUN_HOME.')
+      return invalid('The Pulld unit was not installed by this manager. Inspect it before continuing.')
+    if (oldUnit !== null && !oldUnit.includes(`\nEnvironment=${quote(`HARLAN_PULLD_HOME=${options.root}`)}\n`))
+      return invalid('The existing unit uses another service directory. Keep its original HARLAN_PULLD_HOME.')
     const active = await unitActive()
     const status = await deps.control('status', {})
     if (active && (status?._tag !== 'Ok' || !object(status.value) || typeof status.value.paused !== 'boolean'))
-      return invalid('The existing Octorun controller must answer before a managed transition.')
+      return invalid('The existing Pulld controller must answer before a managed transition.')
     if (!active && status !== null)
-      return invalid('Another Octorun controller owns this state. Stop it before installing this unit.')
+      return invalid('Another Pulld controller owns this state. Stop it before installing this unit.')
     let nextRelease = oldRelease
     if (options.action === 'install' || options.action === 'update') {
       if (!/^[a-z\d][\w/.-]{0,200}$/i.test(options.ref) || options.ref.includes('..'))
         return invalid('Use a commit or a safe merged Git reference.')
       const version = await required(options.node, ['--version'])
       if (Number(/^v(\d+)\./.exec(version)?.[1] ?? 0) < 24)
-        return invalid('Octorun requires Node.js 24 or newer.')
+        return invalid('Pulld requires Node.js 24 or newer.')
       stage = 'fetching the merged revision'
       await required('git', ['-C', options.repository, '-c', 'credential.helper=', 'fetch', '--quiet', '--no-tags', 'https://github.com/harlan-zw/harlan-agent-kit.git', 'main:refs/remotes/origin/main'])
       const sha = await required('git', ['-C', options.repository, 'rev-parse', '--verify', `${options.ref}^{commit}`])
@@ -397,7 +397,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
           stage = 'installing release dependencies'
           await required(options.pnpm, ['install', '--frozen-lockfile', '--store-dir', join(options.root, 'store')], staging)
           stage = 'building the consumer'
-          await required(options.pnpm, ['--filter', 'harlan-octorun', 'build'], staging)
+          await required(options.pnpm, ['--filter', 'harlan-pulld', 'build'], staging)
           stage = 'checking candidate readiness'
           await preflight(staging)
           await rename(staging, nextRelease)
@@ -410,13 +410,13 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
       else {
         const info = await lstat(nextRelease)
         if (!info.isDirectory() || info.isSymbolicLink())
-          return invalid('The prepared Octorun release must be an owned directory.')
+          return invalid('The prepared Pulld release must be an owned directory.')
         stage = 'checking candidate readiness'
         await preflight(nextRelease)
       }
     }
     if (!nextRelease)
-      return invalid('Install an Octorun release before restarting or stopping it.')
+      return invalid('Install a Pulld release before restarting or stopping it.')
     if (options.action !== 'stop') {
       stage = 'preparing the user unit'
       const selected = renderServiceUnit(options, nextRelease)
@@ -432,7 +432,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
       stage = 'draining the serving controller'
       const drained = await deps.control('drain', {})
       if (drained?._tag !== 'Ok')
-        throw new Error('The Octorun controller did not finish draining.')
+        throw new Error('The Pulld controller did not finish draining.')
     }
     stage = 'stopping the serving controller'
     await stopUnit()
@@ -462,7 +462,7 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
         await consumeMarker()
         return true
       }).catch(() => false)
-      return { _tag: 'Err', error: { _tag: 'Transient', message: restored ? `Octorun failed while ${stage}. The serving controller keeps its previous admission state.` : `Octorun failed while ${stage}. Admission recovery needs inspection. Keep the private transition record.` } }
+      return { _tag: 'Err', error: { _tag: 'Transient', message: restored ? `Pulld failed while ${stage}. The serving controller keeps its previous admission state.` : `Pulld failed while ${stage}. Admission recovery needs inspection. Keep the private transition record.` } }
     }
     if (transition) {
       const rolledBack = await Promise.resolve().then(async () => {
@@ -484,9 +484,9 @@ export async function manageOctorun(options: ServiceOptions, overrides: Partial<
         }
         await consumeMarker()
       }).then(() => true).catch(() => false)
-      return { _tag: 'Err', error: { _tag: 'Transient', message: rolledBack ? 'The new Octorun release failed. The previous service state was restored.' : 'The Octorun transition and rollback failed. Inspect the unit and private transition record.' } }
+      return { _tag: 'Err', error: { _tag: 'Transient', message: rolledBack ? 'The new Pulld release failed. The previous service state was restored.' : 'The Pulld transition and rollback failed. Inspect the unit and private transition record.' } }
     }
-    return { _tag: 'Err', error: { _tag: 'Transient', message: `Octorun failed while ${stage}. Inspect its paths, tools, and configuration.` } }
+    return { _tag: 'Err', error: { _tag: 'Transient', message: `Pulld failed while ${stage}. Inspect its paths, tools, and configuration.` } }
   }
   finally {
     await (preparedUnit === null ? Promise.resolve() : rm(preparedUnit, { force: true })).finally(() => unlock?.())
@@ -500,11 +500,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     process.exitCode = 1
   }
   else {
-    void manageOctorun(serviceOptions(action as Action, ref ? { ref } : {})).then((result) => {
+    void managePulld(serviceOptions(action as Action, ref ? { ref } : {})).then((result) => {
       process.stdout.write(`${JSON.stringify(result)}\n`)
       process.exitCode = result._tag === 'Err' ? 1 : 0
     }).catch(() => {
-      process.stderr.write('Octorun could not complete the service operation. Inspect its private directories.\n')
+      process.stderr.write('Pulld could not complete the service operation. Inspect its private directories.\n')
       process.exitCode = 1
     })
   }

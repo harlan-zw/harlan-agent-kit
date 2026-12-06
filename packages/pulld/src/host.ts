@@ -1,9 +1,9 @@
-import type { AgentProvider, GitHubClient } from '@harlan-zw/octorun'
+import type { AgentProvider, GitHubClient } from 'pulld'
 import { mkdir, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { adversarialReviewPreset, changeSummaryPreset, createGitHubAppAuth, createGitHubClient, createOctorun, err } from '@harlan-zw/octorun'
+import { adversarialReviewPreset, changeSummaryPreset, createGitHubAppAuth, createGitHubClient, createPulld, err } from 'pulld'
 import { createKitRunAuthorizer, loadKitAppPrivateKey, loadKitServiceSettings } from './authority.ts'
-import { buildKitOctorunConfig, KIT_PRIVATE_KEY_ENV, KIT_REPOSITORY } from './config.ts'
+import { buildKitPulldConfig, KIT_PRIVATE_KEY_ENV, KIT_REPOSITORY } from './config.ts'
 import { KIT_SUMMARY_INSTRUCTIONS } from './summary.ts'
 import { createKitTaskTypes } from './tasks.ts'
 
@@ -41,13 +41,13 @@ export async function createKitHost(options: KitHostOptions) {
   if (repository._tag === 'Err')
     return repository
   if (repository.value.archived)
-    return err({ _tag: 'Authorization', message: 'The GitHub repository is archived. Octorun cannot start work there.' })
-  const providerKind = (options.env.OCTORUN_KIT_PROVIDER ?? 'claude').trim().toLowerCase()
-  const acpCommand = (options.env.OCTORUN_KIT_ACP_COMMAND ?? '').trim()
+    return err({ _tag: 'Authorization', message: 'The GitHub repository is archived. Pulld cannot start work there.' })
+  const providerKind = (options.env.PULLD_KIT_PROVIDER ?? 'claude').trim().toLowerCase()
+  const acpCommand = (options.env.PULLD_KIT_ACP_COMMAND ?? '').trim()
   const selectedProvider = providerKind === 'acp' && acpCommand
-    ? { _tag: 'Acp' as const, command: acpCommand, args: (options.env.OCTORUN_KIT_ACP_ARGS ?? '').trim() ? (options.env.OCTORUN_KIT_ACP_ARGS ?? '').trim().split(/\s+/) : [], model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144, allowTools: true }
+    ? { _tag: 'Acp' as const, command: acpCommand, args: (options.env.PULLD_KIT_ACP_ARGS ?? '').trim() ? (options.env.PULLD_KIT_ACP_ARGS ?? '').trim().split(/\s+/) : [], model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144, allowTools: true }
     : { _tag: 'Claude' as const, command: 'claude', model: options.model, timeoutMs: 180000, maxResponseBytes: 1048576, maxInputBytes: 262144 }
-  const enableWorktreeReview = options.env.OCTORUN_KIT_WORKTREE_REVIEW === '1'
+  const enableWorktreeReview = options.env.PULLD_KIT_WORKTREE_REVIEW === '1'
   const setup = {
     settings: settings.value,
     repository: repository.value.ref,
@@ -56,17 +56,17 @@ export async function createKitHost(options: KitHostOptions) {
     presets: { summary: kitSummaryPreset(), review: adversarialReviewPreset() },
     enableWorktreeReview,
   }
-  const candidate = buildKitOctorunConfig(setup)
+  const candidate = buildKitPulldConfig(setup)
   if (candidate._tag === 'Err')
     return candidate
   const paths = await mkdir(candidate.value.stateDir, { recursive: true, mode: 0o700 }).then(async () => {
     const [stateDir, legacyDirectory, checkout] = await Promise.all([realpath(candidate.value.stateDir), realpath(dirname(settings.value.storagePath)), realpath(settings.value.repository.checkout)])
     return { stateDir, legacyDirectory, checkout }
-  }).then(value => ({ _tag: 'Ok' as const, value }), () => err({ _tag: 'Configuration', message: 'Cannot resolve the Octorun state, Service database, or repository directories.' }))
+  }).then(value => ({ _tag: 'Ok' as const, value }), () => err({ _tag: 'Configuration', message: 'Cannot resolve the Pulld state, Service database, or repository directories.' }))
   if (paths._tag === 'Err')
     return paths
-  const config = buildKitOctorunConfig({ ...setup, stateDir: paths.value.stateDir, settings: { ...settings.value, repository: { ...settings.value.repository, checkout: paths.value.checkout }, storagePath: join(paths.value.legacyDirectory, basename(settings.value.storagePath)) } })
+  const config = buildKitPulldConfig({ ...setup, stateDir: paths.value.stateDir, settings: { ...settings.value, repository: { ...settings.value.repository, checkout: paths.value.checkout }, storagePath: join(paths.value.legacyDirectory, basename(settings.value.storagePath)) } })
   if (config._tag === 'Err')
     return config
-  return createOctorun({ config: config.value, client, ...(options.provider ? { provider: options.provider } : {}), env: { ...options.env, [KIT_PRIVATE_KEY_ENV]: key.value }, taskTypes: createKitTaskTypes(), authorizeRun: createKitRunAuthorizer({ configurationPath: options.configurationPath, settings: settings.value, repository: repository.value.ref, client }) })
+  return createPulld({ config: config.value, client, ...(options.provider ? { provider: options.provider } : {}), env: { ...options.env, [KIT_PRIVATE_KEY_ENV]: key.value }, taskTypes: createKitTaskTypes(), authorizeRun: createKitRunAuthorizer({ configurationPath: options.configurationPath, settings: settings.value, repository: repository.value.ref, client }) })
 }
