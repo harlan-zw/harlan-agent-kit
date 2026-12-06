@@ -99,9 +99,9 @@ overrides:
   vitepress>vite: ^6.4.3
 
 allowBuilds:
-  'pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6': true
   esbuild: false
   node-pty: true
+  'pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6': true
   vue-demi: true
 
 catalog:
@@ -111,7 +111,6 @@ catalog:
   '@expo-google-fonts/noto-emoji': 0.4.8
   '@fontpkg/unifont': 15.0.1
   '@harlan-zw/jev': ^0.3.0
-  'pulld': github:harlan-zw/pulld#4e5232fe504974f691766f6c472c7c54116083d6
   '@iconify-json/octicon': ^1.2.39
   '@iconify-json/simple-icons': ^1.2.100
   '@nuxt/fonts': ^1.0.1
@@ -144,6 +143,7 @@ catalog:
   nuxt-skew-protection: ^2.0.3
   obuild: ^0.4.45
   octokit: ^5.0.5
+  pulld: github:harlan-zw/pulld#4e5232fe504974f691766f6c472c7c54116083d6
   saxes: ^6.0.0
   semver: ^7.7.3
   srvx: ^1.0.6
