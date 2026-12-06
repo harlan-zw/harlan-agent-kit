@@ -15,7 +15,7 @@ const router = useRouter()
 function queryFilter(key: string) {
   return computed({
     get: () => typeof route.query[key] === 'string' ? route.query[key] as string : 'all',
-    set: (value: string) => { void navigateTo({ query: { ...route.query, [key]: value === 'all' ? undefined : value } }, { replace: true }) },
+    set: (value: string) => { void router.replace({ query: { ...route.query, [key]: value === 'all' ? undefined : value } }) },
   })
 }
 const repositoryFilter = queryFilter('repository')
@@ -28,7 +28,7 @@ const routineNames = computed(() => [{ label: 'All Routines', value: 'all' }, ..
 const results = ['Clear', 'Action required', 'Blocked', 'Failed', 'Completed', 'Queued', 'Running', 'Skipped', 'Superseded']
 const historyLink = computed(() => ({ path: '/history', query: { work: 'routine_scan', repository: filters.value.repository === 'all' ? undefined : filters.value.repository, routine: filters.value.routine === 'all' ? undefined : filters.value.routine } }))
 function clearFilters(): void {
-  void navigateTo({ query: {} }, { replace: true })
+  void router.replace({ query: {} })
 }
 
 const minute = computed(() => Math.floor(now.value.getTime() / 60_000))

@@ -45,7 +45,7 @@ export const useBrowserAuth = createSharedComposable(() => {
     take: () => takeTerminalPairing(window.location, (url) => {
       window.history.replaceState(window.history.state, document.title, url)
       // Replace the router URL too, including an already consumed fragment restored during startup.
-      void navigateTo(url, { replace: true }).catch(() => {
+      void router.replace(url).catch(() => {
         // Router errors can contain the original URL. Never expose its pairing secret.
         error.value = 'The pairing link is invalid. Open a new pairing link.'
       })
