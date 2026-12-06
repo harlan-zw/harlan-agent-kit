@@ -382,8 +382,11 @@ export interface RunPulldServiceReviewOptions {
   repoContext?: LoadedRepoContext
   projectValues?: ProjectValuesContext
   useGate?: boolean
+  drainTimeoutMs?: number
   now?: () => Date
 }
+
+const DEFAULT_SERVICE_REVIEW_DRAIN_TIMEOUT_MS = 15 * 60_000
 
 /**
  * Runs Pulld's review chain in-process and returns the verified `ReviewReport`
@@ -448,7 +451,7 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
     })
     if (started._tag === 'Err')
       return err(started.error.message)
-    await runner.drain()
+    await runner.drain({ timeoutMs: options.drainTimeoutMs ?? DEFAULT_SERVICE_REVIEW_DRAIN_TIMEOUT_MS })
     const finished = runner.inspect(started.value.id)
     if (!finished || finished.state._tag !== 'Succeeded') {
       const detail = finished?.state._tag === 'Failed'
