@@ -57,6 +57,7 @@ import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHea
 import { err, ok } from './result.ts'
 import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, commitLink, findingNextAction, fixedRows, followUpBudget, followUpSection, issueRows, plural, statusLine } from './review-comment.ts'
 import { applyReviewReasoningEffortBand, DEFAULT_REVIEW_REASONING_EFFORT_POLICY, reviewReasoningEffortBand } from './review-effort.ts'
+import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
 import { cleanLine, cleanText } from './text.ts'
 import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
 
@@ -1966,6 +1967,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
             })
           },
         })
+        const repositoryReviewPolicy = task.repositoryMapping.reviewPolicy ?? BUILTIN_REVIEW_POLICIES.balanced
         const pulldResult = await runPulldServiceReview({
           repository: task.repository,
           pullRequestNumber: task.pullRequestNumber,
@@ -1977,6 +1979,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
           },
           repoContext: pulldGate.value.repoContext,
           projectValues: pulldGate.value.projectValues,
+          reviewPolicy: repositoryReviewPolicy,
           useGate: true,
           now: options.now,
         })
@@ -1986,6 +1989,7 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         const adapted = adaptPulldReportToReviewResponse(pulldResult.value, {
           ...(reviewConfidence === undefined ? {} : { confidence: reviewConfidence }),
           ...(findingMetadata.length > 0 ? { findingMetadata } : {}),
+          reviewPolicy: repositoryReviewPolicy,
         })
         response = {
           checked: adapted.checked,

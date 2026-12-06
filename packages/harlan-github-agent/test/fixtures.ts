@@ -9,6 +9,7 @@ import type { GitHubOwnershipEvidence } from '../src/worker-github-evidence.ts'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { comparedChangedFiles } from '../src/auto-merge.ts'
 import { ok } from '../src/result.ts'
+import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
 
 /** One changed file in a GitHub comparison. Pass the old path for a rename. */
 export function comparedFile(path: string, previousPath: string | null = null): ChangedFile {
@@ -54,6 +55,7 @@ export function repositoryMapping(overrides: Partial<RepositoryMapping> = {}): R
     conflictResolution: true,
     takeOwnership: { _tag: 'Disabled' },
     autoMerge: { _tag: 'Labelled', minimumConfidence: null },
+    reviewPolicy: BUILTIN_REVIEW_POLICIES.balanced,
     ...overrides,
   }
 }
