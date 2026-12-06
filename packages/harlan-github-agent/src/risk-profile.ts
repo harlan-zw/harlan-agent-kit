@@ -120,8 +120,11 @@ export const BUILTIN_SENSITIVE_PATHS: readonly string[] = [
   '**/migrations/**',
   '**/*.sql',
   '**/.env*',
+  '**/auth/**',
   '**/*auth*',
+  '**/security/**',
   '**/*security*',
+  '**/permission*/**',
   '**/*permission*',
   '**/package.json',
   '**/.npmrc',
@@ -130,6 +133,7 @@ export const BUILTIN_SENSITIVE_PATHS: readonly string[] = [
   '**/wrangler.*',
   '**/Dockerfile*',
   '**/docker-compose*.yml',
+  '**/docker-compose*.yaml',
   '**/action.yml',
 ]
 
@@ -295,7 +299,9 @@ export function resolveReviewPolicy(config: PresetSelectionConfig): Result<Revie
   let custom: CustomPresetConfig | undefined
 
   if (config.preset !== undefined) {
-    const customDef = config.presets?.[config.preset]
+    const customDef = config.presets !== undefined && Object.hasOwn(config.presets, config.preset)
+      ? config.presets[config.preset]
+      : undefined
     if (customDef !== undefined) {
       custom = customDef
       name = config.preset
@@ -309,6 +315,9 @@ export function resolveReviewPolicy(config: PresetSelectionConfig): Result<Revie
         if (!isPresetBucket(customDef.extends))
           return err(`Unknown base preset: ${customDef.extends}.`)
         bucket = customDef.extends
+      }
+      else if (isPresetBucket(config.preset)) {
+        bucket = config.preset
       }
     }
     else if (isPresetBucket(config.preset)) {

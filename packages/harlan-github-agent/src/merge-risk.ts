@@ -118,8 +118,9 @@ export function evaluateMergeRiskFloor(
   const isProseOnly = touched.length > 0 && touched.every(isProsePath)
 
   const testDeletions = testFileEntries.reduce((total, file) => total + file.deletions, 0)
-  const testDeletionOnly = prodFileEntries.length === 0
-    && (testFileEntries.some(file => file.status === 'removed') || testDeletions > 20)
+  const removedAnyTest = testFileEntries.some(file => file.status === 'removed')
+  const testDeletionRisk = removedAnyTest || (prodFileEntries.length === 0 && testDeletions > 20)
+  const addedOrUpdatedTests = testFileEntries.filter(file => file.status !== 'removed' && file.additions > 0)
 
   let risk: MergeRisk = { _tag: 'Contained' }
   if (protectedReason !== null) {
@@ -156,12 +157,12 @@ export function evaluateMergeRiskFloor(
         reasons.push(reason)
       }
     }
-    if (risk._tag === 'Contained' && testDeletionOnly) {
+    if (risk._tag === 'Contained' && testDeletionRisk) {
       const reason = 'Removing test coverage requires human review.'
       risk = { _tag: 'Reviewable', reason }
       reasons.push(reason)
     }
-    if (risk._tag === 'Contained' && policy.requireTestChange && !isProseOnly && prodFileEntries.length > 0 && testFileEntries.length === 0) {
+    if (risk._tag === 'Contained' && policy.requireTestChange && !isProseOnly && prodFileEntries.length > 0 && addedOrUpdatedTests.length === 0) {
       const reason = 'No test changed beside the change.'
       risk = { _tag: 'Reviewable', reason }
       reasons.push(reason)

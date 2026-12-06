@@ -327,4 +327,26 @@ describe('issue scoring, intake, drift detection, and cross-repo ranking', () =>
     ])
     expect(issues.map(i => i.id)).toEqual(['ready', 'wait'])
   })
+
+  it('prevents rapid fast-merge on Reviewable floors, supports repoHasNoCi, and guards prototype preset names', () => {
+    const rapidReviewable = assess({
+      policy: BUILTIN_REVIEW_POLICIES.rapid,
+      floor: floor({ risk: { _tag: 'Reviewable', reason: 'File removed' }, easeFloor: 3 }),
+    })
+    expect(rapidReviewable.verdict).toBe('Review')
+    expect(rapidReviewable.fastEligible).toBe(false)
+
+    const noCi = assess({ ciStatus: 'missing', repoHasNoCi: true, hasTargetedTest: true })
+    expect(noCi.verdict).toBe('Review')
+    expect(noCi.needsYou).toBe(true)
+
+    expect(resolveReviewPolicy({ preset: 'constructor', presets: { custom: {} } })._tag).toBe('Err')
+    const customStrict = resolveReviewPolicy({ preset: 'strict', presets: { strict: { addReviewers: ['perf'] } } })
+    expect(customStrict._tag).toBe('Ok')
+    if (customStrict._tag === 'Ok') {
+      expect(customStrict.value.preset).toBe('strict')
+      expect(customStrict.value.reviewers).toContain('security')
+      expect(customStrict.value.reviewers).toContain('perf')
+    }
+  })
 })

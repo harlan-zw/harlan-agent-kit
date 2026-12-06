@@ -195,6 +195,9 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
   else if (input.ciStatus === 'pending') {
     confidence = input.hasTargetedTest ? 75 : 65
   }
+  else if (input.ciStatus === 'missing' && input.repoHasNoCi === true) {
+    confidence = input.hasTargetedTest || input.isProseOnly ? 75 : 65
+  }
   else {
     confidence = 40
   }
@@ -300,6 +303,7 @@ export function assessPullRequest(input: PullRequestAssessmentInput): PullReques
   const strictDocsCheck = !policy.fastMerge.docsAndDepsOnly || input.isProseOnly === true || input.floor.prodFiles === 0
   if (
     worth < 5
+    && input.floor.risk._tag === 'Contained'
     && !input.floor.hasProtectedPaths
     && !advisoryRisk
     && proofClears

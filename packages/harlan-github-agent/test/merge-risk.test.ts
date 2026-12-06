@@ -149,6 +149,12 @@ describe('the deterministic floor', () => {
 
     const conflict = evaluateMergeRiskFloor([file('src/a.ts')], policy, { hasMergeConflicts: true })
     expect(conflict.easeFloor).toBe(0)
+
+    const prodPlusRemovedTest = evaluateMergeRiskFloor([
+      file('src/a.ts', { additions: 5, deletions: 1 }),
+      file('test/a.test.ts', { status: 'removed', additions: 0, deletions: 20 }),
+    ], { ...policy, requireTestChange: true })
+    expect(prodPlusRemovedTest.risk._tag).toBe('Reviewable')
   })
 })
 
