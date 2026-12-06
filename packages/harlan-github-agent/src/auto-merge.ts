@@ -205,8 +205,17 @@ export function autoMergeDecision(input: AutoMergeInput): AutoMergeDecision {
     return hold('OpenFinding', 'The review left an open finding.')
   if (directionHoldsAutomation(attempt.direction, attempt.directionMode ?? 'live'))
     return hold('DirectionHold', `Direction is ${attempt.direction!._tag} (${attempt.direction!.score}/100): ${attempt.direction!.reason}`)
-  if (attempt.plan?.mergeProofEligible === false)
-    return hold('GateNotMergeProof', 'The pull request gate ran a lightweight review without full merge proof.')
+  if (attempt.plan?.mergeProofEligible === false) {
+    const sanityCompleted = !attempt.plan.skippedByGate
+      && !attempt.plan.shortCircuitedByDirection
+      && attempt.plan.checksRun.includes('sanity')
+    const sanityProofAllowed = sanityCompleted && (
+      repository.autoMerge._tag === 'Every'
+      || (repository.autoMerge._tag === 'Contained' && attempt.mergeRisk?.combined._tag === 'Contained')
+    )
+    if (!sanityProofAllowed)
+      return hold('GateNotMergeProof', 'The pull request gate ran a lightweight review without full merge proof.')
+  }
   // Before any scope rule, so neither the label nor a Merge risk verdict can
   // merge a head whose local checks failed where CI may never look.
   if (input.mergedWithFailingChecks?.commitSha === pullRequest.headSha)
