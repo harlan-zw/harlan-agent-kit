@@ -75,7 +75,7 @@ function touchedPaths(file: PullRequestFile): string[] {
  *
  * - Always checks instruction, protected, and sensitive paths on ALL raw touched paths
  *   (including `previousFilename`) BEFORE excluding tests or lockfiles.
- * - Excludes pure test files and lockfiles from production file/line/move limits so
+ * - Excludes pure test files and lockfiles from production file/line limits so
  *   adding thorough tests or refreshing lockfiles never penalizes Auto merge.
  * - Exempts pure prose-only pull requests from `requireTestChange`.
  */
@@ -143,16 +143,17 @@ export function evaluateMergeRiskFloor(
     reasons.push(reason)
   }
   else {
-    const moved = prodFileEntries.find(file => file.status === 'removed' || file.status === 'renamed')
+    const moved = files.find(file => (file.status === 'removed' && isPureLockfile(file))
+      || (!isPureTestFile(file) && !isPureLockfile(file) && (file.status === 'removed' || file.status === 'renamed')))
     if (moved !== undefined) {
       const reason = `\`${moved.path}\` is ${moved.status}, so something outside the diff may still reference it.`
       risk = { _tag: 'Reviewable', reason }
       reasons.push(reason)
     }
     else if (policy.containedPaths.length > 0) {
-      const outside = files.find(file => !policy.containedPaths.some(pattern => matchesGlob(pattern, file.path)))
+      const outside = touched.find(path => !policy.containedPaths.some(pattern => matchesGlob(pattern, path)))
       if (outside !== undefined) {
-        const reason = `\`${outside.path}\` is outside the paths this repository lets Auto merge cover.`
+        const reason = `\`${outside}\` is outside the paths this repository lets Auto merge cover.`
         risk = { _tag: 'Reviewable', reason }
         reasons.push(reason)
       }

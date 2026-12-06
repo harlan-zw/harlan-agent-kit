@@ -7,6 +7,55 @@ import { createCompletionSource } from '../src/take-ownership-github.ts'
 import { repositoryMapping } from './fixtures.ts'
 
 it.each([
+  { event: 'push', comparison: 'ahead', served: 'b', expected: 'Completed' },
+  { event: 'push', comparison: 'ahead', served: 'c', expected: 'Pending' },
+  { event: 'workflow_run', comparison: 'ahead', served: 'b', expected: 'Completed' },
+  { event: 'workflow_run', comparison: 'behind', served: 'b', expected: 'ActionRequired' },
+  { event: 'workflow_run', comparison: 'diverged', served: 'b', expected: 'ActionRequired' },
+])('verifies replacement provenance and served revision ($event, $comparison, $expected)', async ({ event, comparison, served, expected }) => {
+  const mergeSha = 'a'.repeat(40)
+  const replacementSha = 'b'.repeat(40)
+  const comparisons: string[] = []
+  const cancelled = { id: 1, name: 'deploy', path: '.github/workflows/deploy.yml', head_sha: mergeSha, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'cancelled', html_url: 'https://github.com/run/1' }
+  const replacement = { ...cancelled, id: 2, head_sha: replacementSha, event, display_title: `Deploy [take_ownership:harlan-zw/example:push:main:${replacementSha}]`, conclusion: 'success', html_url: 'https://github.com/run/2' }
+  const source = createCompletionSource({
+    tokens: { getToken: async () => ok({ token: 'test-token', expiresAt: '2099-01-01T00:00:00Z' }), invalidate: () => {} },
+    fetch: async () => new Response('healthy', { headers: { 'x-release-sha': served.repeat(40) } }),
+    createClient: options => new Octokit({ ...options, request: { fetch: async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      let data: unknown
+      if (url.pathname.includes('/compare/')) {
+        comparisons.push(url.pathname)
+        data = { status: comparison }
+      }
+      else {
+        const runs = url.searchParams.has('head_sha')
+          ? [cancelled]
+          : url.searchParams.get('event') === event ? [replacement] : []
+        data = { total_count: runs.length, workflow_runs: runs }
+      }
+      const response = new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })
+      Object.defineProperty(response, 'url', { value: String(input) })
+      return response
+    } } } as never),
+  })
+  const repository = repositoryMapping({ takeOwnership: {
+    _tag: 'Enabled',
+    productionUrl: 'https://example.com',
+    requiredWorkflows: ['deploy.yml'],
+    smokePaths: [],
+    smokeChecks: [{ path: '/health', assertions: [{ _tag: 'Revision', header: 'x-release-sha' }, { _tag: 'BodyText', text: 'healthy' }] }],
+  } })
+  const result = await verifyCompletion(repository, { mergeSha, mergedAt: '2026-10-05T00:00:00Z', headSha: 'head', pullRequestNumber: 24 }, source, new AbortController().signal)
+  expect(comparisons).toEqual([`/repos/harlan-zw/example/compare/${mergeSha}...${replacementSha}`])
+  expect(result._tag).toBe(expected)
+  if (result._tag === 'Completed') {
+    expect(result.evidence.smoke[0]?.assertions).toEqual([{ _tag: 'Revision', sha: replacementSha }, { _tag: 'BodyText' }])
+    expect(result.evidence.workflows).toEqual([{ name: 'deploy.yml', url: replacement.html_url }])
+  }
+})
+
+it.each([
   ['legacy title', 'Deploy', 'workflow_run'],
   ['pull request trigger', `Deploy [take_ownership:harlan-zw/example:pull_request:main:${'a'.repeat(40)}]`, 'workflow_run'],
   ['foreign repository', `Deploy [take_ownership:harlan-zw/other:push:main:${'a'.repeat(40)}]`, 'workflow_run'],
