@@ -1,4 +1,4 @@
-import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from 'pulld'
+import type { DirectionAssessment, DirectionMode } from 'pulld'
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
 import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
@@ -11,8 +11,10 @@ import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
 import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
+import type { ReviewPlanSummary } from './pulld-review-bridge.ts'
 import type { RepairRecoveryCandidate } from './repair-recovery.ts'
 import type { PriorAutomatedReview } from './review-comment.ts'
+import type { CustomPresetConfig, ReviewPolicy } from './risk-profile.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
@@ -103,6 +105,8 @@ export interface RepositoryMapping {
   takeOwnership: TakeOwnershipConfig
   /** Which pull requests Auto merge may take here. Labelled unless the configuration widens it. */
   autoMerge: RepositoryAutoMergeScope
+  /** Resolved review preset and risk policy for this repository. Defaults to `balanced`. */
+  reviewPolicy: ReviewPolicy
 }
 
 export interface ExternalRepositoryWatch {
@@ -250,6 +254,10 @@ export interface AgentConfig {
   issueCutoff: string
   externalRepositories: ExternalRepositoryWatch[]
   releaseDefaults?: PackageReleaseDefaults
+  /** Optional named custom presets declared at the top level of config.yml. */
+  presets?: Record<string, CustomPresetConfig>
+  /** Optional service-wide ReviewPolicy inherited by repositories without their own preset or triangle. */
+  reviewPolicy?: ReviewPolicy
   repositories: RepositoryMapping[]
 }
 

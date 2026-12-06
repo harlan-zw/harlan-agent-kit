@@ -10,7 +10,8 @@ import { promisify } from 'node:util'
 import { DEFAULT_REPO_CONFIG } from 'pulld'
 import { describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
-import { adaptPulldReportToReviewResponse, adaptServiceProviderToPulld, buildPulldSnapshotFromGit, composePulldSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedPulldGateContextFromGit, runPulldServiceReview } from '../src/pulld-review-bridge.ts'
+import { adaptPulldReportToReviewResponse, adaptServiceProviderToPulld, buildPulldSnapshotFromGit, composePulldSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedPulldGateContextFromGit, planPullRequestReview, resolveReviewPool, runPulldServiceReview } from '../src/pulld-review-bridge.ts'
+import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const execFileAsync = promisify(execFile)
@@ -852,6 +853,98 @@ describe('pulld review bridge', () => {
       expect(cleanResult.value.coverage).toBe('complete')
       expect(cleanResult.value.omittedFiles).toBe(0)
       expect(cleanResult.value.outcome).toBe('clean')
+    }
+  })
+
+  it('exposes 3-agent specialist pool on strict and 1-agent pool on other presets in planPullRequestReview', () => {
+    const baseInput = {
+      headSha: 'a'.repeat(40),
+      title: 'fix(core): guard empty input',
+      files: [{ path: 'src/index.ts', status: 'modified', additions: 12, deletions: 2 }],
+      gate: { ...DEFAULT_REPO_CONFIG.gate!, enabled: true, directionMode: 'off' as const, sanityMaxFiles: 0, sanityMaxLines: 0 },
+      checks: [],
+      mergeRiskPolicy: BUILTIN_REVIEW_POLICIES.balanced.mergeRisk,
+    }
+
+    // Backwards-compatible caller without reviewPolicy gets balanced 1-agent pool.
+    const defaultPlan = planPullRequestReview(baseInput)
+    expect(defaultPlan.multiAgentPool).toBe(false)
+    expect(defaultPlan.reviewers).toEqual(['correctness'])
+
+    const strictPlan = planPullRequestReview({ ...baseInput, reviewPolicy: BUILTIN_REVIEW_POLICIES.strict })
+    expect(strictPlan.multiAgentPool).toBe(true)
+    expect(strictPlan.reviewers).toEqual(['correctness', 'security', 'regression'])
+
+    for (const preset of ['balanced', 'frugal', 'rapid'] as const) {
+      const policy = BUILTIN_REVIEW_POLICIES[preset]
+      const plan = planPullRequestReview({ ...baseInput, reviewPolicy: policy })
+      expect(plan.multiAgentPool).toBe(false)
+      expect(plan.reviewers).toEqual(['correctness'])
+      expect(resolveReviewPool(policy)).toEqual({ reviewers: ['correctness'], multiAgentPool: false })
+    }
+    expect(resolveReviewPool(BUILTIN_REVIEW_POLICIES.strict)).toEqual({
+      reviewers: ['correctness', 'security', 'regression'],
+      multiAgentPool: true,
+    })
+  })
+
+  it('runs 3 specialist reviewers on strict and 1 reviewer on balanced in runPulldServiceReview and records them on plan', async () => {
+    const headSha = 'e'.repeat(40)
+    const baseSha = 'f'.repeat(40)
+    const runWithPolicy = async (reviewPolicy: typeof BUILTIN_REVIEW_POLICIES.strict) => {
+      let reviewTurns = 0
+      const result = await runPulldServiceReview({
+        repository: 'harlan-zw/pulld',
+        pullRequestNumber: 120,
+        useGate: true,
+        reviewPolicy,
+        repoContext: {
+          config: {
+            ...DEFAULT_REPO_CONFIG,
+            gate: { ...DEFAULT_REPO_CONFIG.gate!, enabled: true, directionMode: 'off', sanityMaxFiles: 0, sanityMaxLines: 0 },
+            checks: [],
+          },
+          agentsInstructions: null,
+          learnings: null,
+        },
+        provider: {
+          id: 'pool-mock',
+          async generate() {
+            reviewTurns++
+            return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+          },
+        },
+        snapshot: {
+          headSha,
+          baseSha,
+          title: 'fix(core): tighten guard',
+          body: '',
+          files: [{ path: 'src/guard.ts', status: 'modified', truncated: false, additions: 5, deletions: 1, patch: '@@ -1,2 +1,6 @@\n+if (!value) return\n' }],
+        },
+      })
+      return { result, reviewTurns }
+    }
+
+    const strictRun = await runWithPolicy(BUILTIN_REVIEW_POLICIES.strict)
+    expect(strictRun.result._tag).toBe('Ok')
+    expect(strictRun.reviewTurns).toBe(3)
+    if (strictRun.result._tag === 'Ok') {
+      expect(strictRun.result.value.plan?.multiAgentPool).toBe(true)
+      expect(strictRun.result.value.plan?.reviewers).toEqual(['correctness', 'security', 'regression'])
+      const adapted = adaptPulldReportToReviewResponse(strictRun.result.value)
+      expect(adapted.plan?.multiAgentPool).toBe(true)
+      expect(adapted.plan?.reviewers).toEqual(['correctness', 'security', 'regression'])
+    }
+
+    const balancedRun = await runWithPolicy(BUILTIN_REVIEW_POLICIES.balanced)
+    expect(balancedRun.result._tag).toBe('Ok')
+    expect(balancedRun.reviewTurns).toBe(1)
+    if (balancedRun.result._tag === 'Ok') {
+      expect(balancedRun.result.value.plan?.multiAgentPool).toBe(false)
+      expect(balancedRun.result.value.plan?.reviewers).toEqual(['correctness'])
+      const adapted = adaptPulldReportToReviewResponse(balancedRun.result.value)
+      expect(adapted.plan?.multiAgentPool).toBe(false)
+      expect(adapted.plan?.reviewers).toEqual(['correctness'])
     }
   })
 })

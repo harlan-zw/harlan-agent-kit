@@ -1,7 +1,8 @@
-import type { DirectionAssessment, DirectionMode, LoadedRepoContext, ProjectValuesContext, ProofMode, AgentProvider as PulldAgentProvider, ReviewFile, ReviewPlanSummary, ReviewReport, ReviewSnapshot } from 'pulld'
+import type { DirectionAssessment, DirectionMode, GatePlanInput, LoadedRepoContext, ProjectValuesContext, ProofMode, AgentProvider as PulldAgentProvider, ReviewPlanSummary as PulldReviewPlanSummary, ReviewFile, ReviewPlan, ReviewReport, ReviewSnapshot } from 'pulld'
 import type { AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
+import type { ReviewPolicy, SpecialistRole } from './risk-profile.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { access } from 'node:fs/promises'
@@ -25,13 +26,75 @@ import {
   parseDirectionPayload,
   parseReviewReport,
   parseStoredDirection,
-  planPullRequestReview,
   err as pulldErr,
   ok as pulldOk,
+  planPullRequestReview as pulldPlanPullRequestReview,
 } from 'pulld'
 import { err, ok } from './result.ts'
+import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
 
 const execFileAsync = promisify(execFile)
+
+export interface ReviewPoolConfig {
+  reviewers: readonly SpecialistRole[]
+  multiAgentPool: boolean
+}
+
+export interface ReviewPlanSummary extends PulldReviewPlanSummary {
+  reviewers?: readonly SpecialistRole[]
+  multiAgentPool?: boolean
+}
+
+export interface ServiceGatePlanInput extends GatePlanInput {
+  reviewPolicy?: ReviewPolicy
+}
+
+export interface ServiceReviewPlan extends ReviewPlan {
+  reviewers: readonly SpecialistRole[]
+  multiAgentPool: boolean
+}
+
+export interface ServiceReviewReport extends Omit<ReviewReport, 'plan'> {
+  plan?: ReviewPlanSummary
+}
+
+const PULLD_SUPPORTED_ROLES = new Set(['correctness', 'security', 'regression', 'maintainability'])
+
+/**
+ * Resolves the reviewer pool for a ReviewPolicy: `strict` fans out a 3-agent pool
+ * (`correctness`, `security`, `regression`), while other presets run a single agent (`correctness`).
+ */
+export function resolveReviewPool(policy: ReviewPolicy = BUILTIN_REVIEW_POLICIES.balanced): ReviewPoolConfig {
+  const reviewers = policy.reviewers.length > 0 ? [...policy.reviewers] : ['correctness' as const]
+  return {
+    reviewers,
+    multiAgentPool: policy.multiAgentPool || reviewers.length > 1,
+  }
+}
+
+function toPulldReviewerRoles(reviewers: readonly SpecialistRole[]): string[] {
+  const mapped: string[] = []
+  for (const role of reviewers) {
+    const candidate = role === 'perf' ? 'regression' : role
+    if (PULLD_SUPPORTED_ROLES.has(candidate) && !mapped.includes(candidate))
+      mapped.push(candidate)
+  }
+  return mapped.length > 0 ? mapped : ['correctness']
+}
+
+/**
+ * Stage 0 pure Gate planner enriched with the repository `ReviewPolicy` reviewer pool.
+ * Defaults to `balanced` (1-agent `['correctness']`) when `reviewPolicy` is omitted.
+ */
+export function planPullRequestReview(input: ServiceGatePlanInput): ServiceReviewPlan {
+  const plan = pulldPlanPullRequestReview(input)
+  const pool = resolveReviewPool(input.reviewPolicy)
+  return {
+    ...plan,
+    reviewers: pool.reviewers,
+    multiAgentPool: pool.multiAgentPool,
+  }
+}
 
 export {
   COMPILED_SPECIALIZED_CHECKS,
@@ -44,9 +107,8 @@ export {
   loadTrustedRepoContext,
   parseDirectionPayload,
   parseStoredDirection,
-  planPullRequestReview,
 }
-export type { DirectionAssessment, DirectionMode, ProjectValuesContext, ReviewPlanSummary }
+export type { DirectionAssessment, DirectionMode, ProjectValuesContext }
 
 export interface ServiceProviderUsageSample {
   input: number
@@ -381,6 +443,7 @@ export interface RunPulldServiceReviewOptions {
   workspace?: { path: string, proofMode: ProofMode }
   repoContext?: LoadedRepoContext
   projectValues?: ProjectValuesContext
+  reviewPolicy?: ReviewPolicy
   useGate?: boolean
   drainTimeoutMs?: number
   now?: () => Date
@@ -389,12 +452,28 @@ export interface RunPulldServiceReviewOptions {
 const DEFAULT_SERVICE_REVIEW_DRAIN_TIMEOUT_MS = 15 * 60_000
 
 /**
- * Runs Pulld's review chain in-process and returns the verified `ReviewReport`
- * (including premise, mergeRisk, proof, direction, and gate plan metadata).
+ * Runs Pulld's review chain in-process and returns the verified `ServiceReviewReport`
+ * (including premise, mergeRisk, proof, direction, gate plan, and reviewer pool metadata).
  */
-export async function runPulldServiceReview(options: RunPulldServiceReviewOptions): Promise<Result<ReviewReport, string>> {
+export async function runPulldServiceReview(options: RunPulldServiceReviewOptions): Promise<Result<ServiceReviewReport, string>> {
   const now = options.now ?? (() => new Date())
   const store = openStore({ path: ':memory:', now })
+  const policyPool = options.reviewPolicy ? resolveReviewPool(options.reviewPolicy) : undefined
+  const policyRoles = policyPool ? toPulldReviewerRoles(policyPool.reviewers) : undefined
+  const effectiveRepoContext = options.repoContext
+    ? policyRoles
+      ? {
+          ...options.repoContext,
+          config: {
+            ...options.repoContext.config,
+            review: {
+              ...options.repoContext.config.review,
+              roles: policyRoles,
+            },
+          },
+        }
+      : options.repoContext
+    : undefined
   try {
     const taskTypes = createReviewTaskTypes({
       provider: options.provider,
@@ -408,8 +487,8 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
             }),
           }
         : {}),
-      ...(options.repoContext
-        ? { loadRepoContext: async () => pulldOk(options.repoContext!) }
+      ...(effectiveRepoContext
+        ? { loadRepoContext: async () => pulldOk(effectiveRepoContext) }
         : {}),
       ...(options.projectValues
         ? { loadProjectValues: async () => pulldOk(options.projectValues!) }
@@ -427,9 +506,14 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
       concurrency: 1,
     })
     const useGate = options.useGate === true
-      || options.repoContext?.config.gate?.enabled === true
-      || (options.repoContext?.config.checks?.length ?? 0) > 0
+      || effectiveRepoContext?.config.gate?.enabled === true
+      || (effectiveRepoContext?.config.checks?.length ?? 0) > 0
     const preset = useGate ? gatedReviewPreset() : adversarialReviewPreset()
+    const tasks = preset.tasks
+      .filter(task => task.uses !== 'review.publish')
+      .map(task => policyRoles && (task.uses === 'review.adversarial' || task.uses === 'review.planned')
+        ? { ...task, with: { ...task.with, roles: policyRoles } }
+        : task)
     const started = runner.start({
       event: {
         id: `service:${options.repository}:${options.pullRequestNumber}:${options.snapshot.headSha}`,
@@ -444,7 +528,7 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
         semanticKey: `service:${options.repository}:${options.pullRequestNumber}:${options.snapshot.headSha}`,
         data: {},
       },
-      workflow: { ...preset, tasks: preset.tasks.filter(task => task.uses !== 'review.publish') },
+      workflow: { ...preset, tasks },
       policy: { enabled: true, capabilities: ['repository:read', 'agent:invoke'], maxConcurrency: 1 },
       configuration: { source: 'harlan-github-agent', sha: options.snapshot.baseSha, digest: 'service-bridge-v1' },
       requestId: `service-${options.pullRequestNumber}-${options.snapshot.headSha}`,
@@ -462,7 +546,18 @@ export async function runPulldServiceReview(options: RunPulldServiceReviewOption
       return err(detail)
     }
     const report = parseReviewReport(finished.tasks.find(task => task.definition.uses === 'review.verify')?.output)
-    return report._tag === 'Err' ? err(report.error.message) : ok(report.value)
+    if (report._tag === 'Err')
+      return err(report.error.message)
+    const enrichedPlan: ReviewPlanSummary | undefined = report.value.plan
+      ? {
+          ...report.value.plan,
+          ...(policyPool ? { reviewers: policyPool.reviewers, multiAgentPool: policyPool.multiAgentPool } : {}),
+        }
+      : undefined
+    return ok({
+      ...report.value,
+      ...(enrichedPlan === undefined ? {} : { plan: enrichedPlan }),
+    })
   }
   finally {
     store.close()
@@ -1042,10 +1137,11 @@ export function composePulldSnapshotBody(input: {
  * shape plus structured Direction and Gate plan metadata.
  */
 export function adaptPulldReportToReviewResponse(
-  report: ReviewReport,
+  report: ServiceReviewReport | ReviewReport,
   options?: {
     confidence?: number | undefined
     findingMetadata?: readonly PulldFindingMetadata[] | undefined
+    reviewPolicy?: ReviewPolicy | undefined
   },
 ): AdaptedPulldReview {
   const liveMisaligned = report.directionMode === 'live' && report.direction?._tag === 'Misaligned'
@@ -1125,6 +1221,19 @@ export function adaptPulldReportToReviewResponse(
     ? options.confidence
     : undefined
 
+  const policyPool = options?.reviewPolicy ? resolveReviewPool(options.reviewPolicy) : undefined
+  const reportPlan = report.plan as ReviewPlanSummary | undefined
+  const plan: ReviewPlanSummary | null = reportPlan
+    ? {
+        ...reportPlan,
+        ...(reportPlan.reviewers !== undefined
+          ? {}
+          : policyPool
+            ? { reviewers: policyPool.reviewers, multiAgentPool: policyPool.multiAgentPool }
+            : {}),
+      }
+    : null
+
   return {
     checked,
     notChecked,
@@ -1134,7 +1243,7 @@ export function adaptPulldReportToReviewResponse(
     ...(mergeRisk === undefined ? {} : { mergeRisk }),
     direction: report.direction ?? null,
     directionMode: report.directionMode ?? null,
-    plan: report.plan ?? null,
+    plan,
     incompleteCoverage,
   }
 }

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadGitHubAppPrivateKey, normalizeGitHubRemote, parseConfigText, validateRepositoryMappings } from '../src/config.ts'
 import { ok } from '../src/result.ts'
+import { BUILTIN_REVIEW_POLICIES, BUILTIN_SENSITIVE_PATHS } from '../src/risk-profile.ts'
 import { verifyCompletion } from '../src/take-ownership-completion.ts'
 
 const temporaryDirectories: string[] = []
@@ -837,5 +838,180 @@ payback:
 `)
 
     expect(parsed).toEqual({ _tag: 'Err', error: [{ path: '$.payback.rates_checked_on', message: 'Rates need the date someone checked them.' }] })
+  })
+})
+
+describe('review presets and risk triangles', () => {
+  it('defaults repository reviewPolicy to balanced when no preset or triangle is configured', () => {
+    const parsed = parseConfigText(configText)
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    expect(parsed.value.reviewPolicy).toBeUndefined()
+    expect(parsed.value.presets).toBeUndefined()
+    expect(parsed.value.repositories[0]?.reviewPolicy).toEqual(BUILTIN_REVIEW_POLICIES.balanced)
+  })
+
+  it('resolves built-in presets and inherits reviewPolicy.mergeRisk for contained auto_merge when limits are omitted', () => {
+    const strict = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    preset: strict
+    auto_merge:
+      pull_requests: contained`,
+    ))
+    expect(strict._tag).toBe('Ok')
+    if (strict._tag !== 'Ok')
+      return
+    expect(strict.value.repositories[0]?.reviewPolicy).toEqual(BUILTIN_REVIEW_POLICIES.strict)
+    expect(strict.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 95,
+      policy: {
+        containedPaths: [],
+        maximumChangedFiles: 6,
+        maximumChangedLines: 150,
+        requireTestChange: true,
+        sensitivePaths: [...BUILTIN_SENSITIVE_PATHS],
+      },
+    })
+
+    // Explicit auto_merge limits override inherited preset limits while omitted fields still inherit.
+    const partialOverride = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    preset: rapid
+    auto_merge:
+      pull_requests: contained
+      minimum_confidence: 88
+      merge_risk:
+        max_changed_files: 10`,
+    ))
+    expect(partialOverride._tag).toBe('Ok')
+    if (partialOverride._tag !== 'Ok')
+      return
+    expect(partialOverride.value.repositories[0]?.reviewPolicy.preset).toBe('rapid')
+    expect(partialOverride.value.repositories[0]?.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 88,
+      policy: {
+        containedPaths: [],
+        maximumChangedFiles: 10,
+        maximumChangedLines: 600,
+        requireTestChange: false,
+        sensitivePaths: [...BUILTIN_SENSITIVE_PATHS],
+      },
+    })
+  })
+
+  it('resolves a repository triangle and inherits its resolved preset mergeRisk', () => {
+    const parsed = parseConfigText(configText.replace(
+      'issue_work: true',
+      `issue_work: true
+    triangle:
+      speed: 10
+      must_work: 80
+      budget: 10
+    auto_merge:
+      pull_requests: contained`,
+    ))
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    const repo = parsed.value.repositories[0]!
+    expect(repo.reviewPolicy.preset).toBe('strict')
+    expect(repo.reviewPolicy.multiAgentPool).toBe(true)
+    expect(repo.reviewPolicy.reviewers).toEqual(['correctness', 'security', 'regression'])
+    expect(repo.reviewPolicy.triangle).toEqual({ speed: 10, mustWork: 80, budget: 10 })
+    expect(repo.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 95,
+      policy: expect.objectContaining({
+        maximumChangedFiles: 6,
+        maximumChangedLines: 150,
+        requireTestChange: true,
+      }),
+    })
+  })
+
+  it('parses top-level presets map and resolves custom named presets with extends and overrides', () => {
+    const parsed = parseConfigText(`presets:
+  saas-d1:
+    extends: balanced
+    triangle: { speed: 40, must_work: 50, budget: 10 }
+    reviewers: [correctness, security]
+    sensitive_paths_add: ["**/server/db/**"]
+    contained_paths: ["docs/**"]
+    labels:
+      ready: ready-to-implement
+    verify_after_merge:
+      mode: deploy-and-smoke
+${configText.replace('issue_work: true', `issue_work: true
+    preset: saas-d1
+    auto_merge:
+      pull_requests: contained`)}`)
+
+    expect(parsed._tag).toBe('Ok')
+    if (parsed._tag !== 'Ok')
+      return
+    expect(parsed.value.presets?.['saas-d1']).toBeDefined()
+    const repo = parsed.value.repositories[0]!
+    expect(repo.reviewPolicy.preset).toBe('balanced')
+    expect(repo.reviewPolicy.name).toBe('saas-d1')
+    expect(repo.reviewPolicy.multiAgentPool).toBe(true)
+    expect(repo.reviewPolicy.reviewers).toEqual(['correctness', 'security'])
+    expect(repo.reviewPolicy.labels.ready).toBe('ready-to-implement')
+    expect(repo.reviewPolicy.mergeRisk.sensitivePaths).toContain('**/server/db/**')
+    expect(repo.reviewPolicy.mergeRisk.sensitivePaths).toContain('**/migrations/**')
+    expect(repo.autoMerge).toEqual({
+      _tag: 'Contained',
+      labelOverridesRisk: true,
+      minimumConfidence: 90,
+      policy: expect.objectContaining({
+        containedPaths: ['docs/**'],
+        maximumChangedFiles: 12,
+        maximumChangedLines: 300,
+        requireTestChange: true,
+      }),
+    })
+  })
+
+  it('inherits top-level preset default and lets a repository triangle override it', () => {
+    const inherited = parseConfigText(`preset: frugal\n${configText}`)
+    expect(inherited._tag).toBe('Ok')
+    if (inherited._tag === 'Ok') {
+      expect(inherited.value.reviewPolicy?.preset).toBe('frugal')
+      expect(inherited.value.repositories[0]?.reviewPolicy.preset).toBe('frugal')
+    }
+
+    const overridden = parseConfigText(`preset: frugal\n${configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: 15, must_work: 70, budget: 15 }')}`)
+    expect(overridden._tag).toBe('Ok')
+    if (overridden._tag === 'Ok')
+      expect(overridden.value.repositories[0]?.reviewPolicy.preset).toBe('strict')
+  })
+
+  it('rejects unknown presets, unsafe preset names, and invalid triangles', () => {
+    const unknown = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    preset: nonexistent'))
+    expect(unknown._tag === 'Err' && unknown.error).toContainEqual({
+      path: '$.repositories[0].preset',
+      message: 'Unknown preset: nonexistent.',
+    })
+
+    const prototypeKey = parseConfigText(`presets:\n  constructor:\n    extends: balanced\n${configText}`)
+    expect(prototypeKey._tag === 'Err' && prototypeKey.error.map(issue => issue.path)).toContain('$.presets.constructor')
+
+    const zeroTriangle = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: 0, must_work: 0, budget: 0 }'))
+    expect(zeroTriangle._tag === 'Err' && zeroTriangle.error.map(issue => issue.path)).toContain('$.repositories[0].triangle')
+
+    const negativeWeight = parseConfigText(configText.replace('issue_work: true', 'issue_work: true\n    triangle: { speed: -5, must_work: 60, budget: 45 }'))
+    expect(negativeWeight._tag === 'Err' && negativeWeight.error.map(issue => issue.path)).toContain('$.repositories[0].triangle.speed')
+
+    const invalidRole = parseConfigText(`presets:\n  bad:\n    reviewers: [unknown-role]\n${configText}`)
+    expect(invalidRole._tag === 'Err' && invalidRole.error.map(issue => issue.path)).toContain('$.presets.bad.reviewers')
   })
 })
