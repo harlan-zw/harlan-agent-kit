@@ -1,8 +1,8 @@
-import type { EventEnvelope, PullRequestSnapshot } from '@harlan-zw/octorun'
+import type { EventEnvelope, PullRequestSnapshot } from 'pulld'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { err, ok } from '@harlan-zw/octorun'
+import { err, ok } from 'pulld'
 import { afterEach, expect, it } from 'vitest'
 import { stringify } from 'yaml'
 import { createKitRunAuthorizer, loadKitServiceSettings } from '../src/authority.ts'
@@ -13,7 +13,7 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'octorun-authority-'))
+  const root = await mkdtemp(join(tmpdir(), 'pulld-authority-'))
   roots.push(root)
   const configurationPath = join(root, 'config.yml')
   const input = {
@@ -66,9 +66,9 @@ it.each(['manual', 'command', 'conversation', 'free response'] as const)('preser
   if (authority === 'command')
     f.event.action = 'command'
   if (authority === 'conversation')
-    f.event.name = 'octorun.conversation'
+    f.event.name = 'pulld.conversation'
   if (authority === 'free response')
-    f.event.name = 'octorun.command'
+    f.event.name = 'pulld.command'
   expect(await f.authorize({ event: f.event })).toEqual(ok(undefined))
   expect(f.reads()).toBe(0)
 })

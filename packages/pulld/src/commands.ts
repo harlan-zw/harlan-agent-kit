@@ -1,5 +1,5 @@
-import type { CliCommand, JsonObject, JsonValue, Result } from '@harlan-zw/octorun'
-import { err, ok, parseCliArguments } from '@harlan-zw/octorun'
+import type { CliCommand, JsonObject, JsonValue, Result } from 'pulld'
+import { err, ok, parseCliArguments } from 'pulld'
 import { KIT_REPOSITORY } from './config.ts'
 
 export function parseKitCommand(argv: string[]): Result<CliCommand> {
@@ -27,9 +27,9 @@ export function parseKitCommand(argv: string[]): Result<CliCommand> {
   if (parsed._tag === 'Err')
     return parsed
   if (['Init', 'Restore', 'Validate', 'Configuration', 'Version'].includes(parsed.value._tag))
-    return err({ _tag: 'Configuration', message: 'This command belongs to the standalone Octorun CLI. Run pnpm octorun help for Kit commands.' })
+    return err({ _tag: 'Configuration', message: 'This command belongs to the standalone Pulld CLI. Run pnpm pulld help for Kit commands.' })
   if (('repository' in parsed.value && parsed.value.repository !== KIT_REPOSITORY) || ((parsed.value._tag === 'Pause' || parsed.value._tag === 'Resume') && parsed.value.scope._tag === 'Repository' && parsed.value.scope.repository !== KIT_REPOSITORY))
-    return err({ _tag: 'Authorization', message: 'This Octorun controller serves harlan-zw/harlan-agent-kit only.' })
+    return err({ _tag: 'Authorization', message: 'This Pulld controller serves harlan-zw/harlan-agent-kit only.' })
   return parsed
 }
 

@@ -1,10 +1,10 @@
-import type { OperatorConfig, RepositoryRef, Result, WorkflowDefinition } from '@harlan-zw/octorun'
+import type { OperatorConfig, RepositoryRef, Result, WorkflowDefinition } from 'pulld'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { parseDocument } from 'yaml'
 
 export const KIT_REPOSITORY = 'harlan-zw/harlan-agent-kit'
-export const KIT_PRIVATE_KEY_ENV = 'OCTORUN_KIT_GITHUB_PRIVATE_KEY'
-export const KIT_WEBHOOK_ENV = 'OCTORUN_KIT_WEBHOOK_SECRET'
+export const KIT_PRIVATE_KEY_ENV = 'PULLD_KIT_GITHUB_PRIVATE_KEY'
+export const KIT_WEBHOOK_ENV = 'PULLD_KIT_WEBHOOK_SECRET'
 
 export interface KitServiceSettings {
   github: { appId: number, privateKeyPath: string }
@@ -12,13 +12,13 @@ export interface KitServiceSettings {
   storagePath: string
 }
 
-export interface KitOctorunOptions {
+export interface KitPulldOptions {
   settings: KitServiceSettings
   repository: RepositoryRef
   stateDir: string
   provider: OperatorConfig['provider']
   presets: { summary: WorkflowDefinition, review: WorkflowDefinition }
-  /** When true, pass the verified repository checkout and node-permission proof mode into Octorun. */
+  /** When true, pass the verified repository checkout and node-permission proof mode into Pulld. */
   enableWorktreeReview?: boolean
 }
 
@@ -84,22 +84,22 @@ export function parseKitServiceConfig(text: string): Result<KitServiceSettings> 
  * Run each workflow only on explicit request. The pr Skill writes the pull request
  * description, and the existing Service owns automatic Review.
  */
-export function buildKitOctorunConfig(options: KitOctorunOptions): Result<OperatorConfig> {
+export function buildKitPulldConfig(options: KitPulldOptions): Result<OperatorConfig> {
   const { settings, repository } = options
   if (repository.fullName.toLowerCase() !== KIT_REPOSITORY || settings.repository.fullName !== KIT_REPOSITORY
     || !id(repository.id) || !id(repository.installationId)) {
     return invalid('The GitHub installation must identify the configured Harlan Agent Kit repository.')
   }
   if (!absolutePath(options.stateDir))
-    return invalid('Octorun requires an absolute state directory.')
+    return invalid('Pulld requires an absolute state directory.')
   const stateDir = resolve(options.stateDir)
   const legacyDirectory = dirname(settings.storagePath)
   if (within(legacyDirectory, stateDir) || within(stateDir, legacyDirectory)
     || within(settings.repository.checkout, stateDir) || within(stateDir, settings.repository.checkout)) {
-    return invalid('Octorun state must remain separate from the existing Service database and repository checkout.')
+    return invalid('Pulld state must remain separate from the existing Service database and repository checkout.')
   }
   if (options.presets.summary.id !== 'change-summary' || options.presets.review.id !== 'adversarial-review')
-    return invalid('Octorun requires the change summary and adversarial review presets.')
+    return invalid('Pulld requires the change summary and adversarial review presets.')
   return {
     _tag: 'Ok',
     value: {
@@ -107,7 +107,7 @@ export function buildKitOctorunConfig(options: KitOctorunOptions): Result<Operat
       stateDir,
       host: '127.0.0.1',
       port: 3334,
-      handle: 'octorun',
+      handle: 'pulld',
       github: {
         appId: String(settings.github.appId),
         privateKeyEnv: KIT_PRIVATE_KEY_ENV,

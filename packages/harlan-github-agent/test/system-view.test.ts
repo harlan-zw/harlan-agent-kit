@@ -13,7 +13,7 @@ import {
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
-  octorunBridgePresentation,
+  pulldBridgePresentation,
   restartNotice,
   retryDeadline,
   serviceUpdatePresentation,
@@ -380,12 +380,12 @@ describe('host capacity presentation', () => {
     expect(memoryUtilizationTone(0, 0)).toBe('neutral')
   })
 
-  it('formats Octorun Bridge status across Connected, NoWorkers, and Unavailable states', () => {
+  it('formats Pulld Bridge status across Connected, NoWorkers, and Unavailable states', () => {
     const at = '2026-12-04T00:00:00.000Z'
-    expect(octorunBridgePresentation(undefined)).toBeNull()
-    expect(octorunBridgePresentation({
+    expect(pulldBridgePresentation(undefined)).toBeNull()
+    expect(pulldBridgePresentation({
       _tag: 'Connected',
-      relayUrl: 'https://octorun-relay.harlanzw.workers.dev',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
       connectedWorkers: 1,
       activeJobs: 2,
       providers: [
@@ -396,7 +396,7 @@ describe('host capacity presentation', () => {
     })).toEqual({
       label: 'Connected',
       tone: 'success',
-      relayHost: 'octorun-relay.harlanzw.workers.dev',
+      relayHost: 'pulld-relay.harlanzw.workers.dev',
       connectedBridges: 1,
       activeJobs: 2,
       providers: [
@@ -406,13 +406,13 @@ describe('host capacity presentation', () => {
       detail: null,
       checkedAt: at,
     })
-    expect(octorunBridgePresentation({ _tag: 'NoWorkers', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', activeJobs: 0, providers: [], checkedAt: at })).toMatchObject({
+    expect(pulldBridgePresentation({ _tag: 'NoWorkers', relayUrl: 'https://pulld-relay.harlanzw.workers.dev', activeJobs: 0, providers: [], checkedAt: at })).toMatchObject({
       label: 'No bridges',
       tone: 'warning',
       connectedBridges: 0,
       providers: [],
     })
-    expect(octorunBridgePresentation({ _tag: 'Unavailable', relayUrl: 'https://octorun-relay.harlanzw.workers.dev', reason: 'Relay health returned HTTP 503.', checkedAt: at })).toMatchObject({
+    expect(pulldBridgePresentation({ _tag: 'Unavailable', relayUrl: 'https://pulld-relay.harlanzw.workers.dev', reason: 'Relay health returned HTTP 503.', checkedAt: at })).toMatchObject({
       label: 'Unavailable',
       tone: 'warning',
       connectedBridges: null,

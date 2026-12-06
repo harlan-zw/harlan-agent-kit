@@ -1,4 +1,4 @@
-import type { DirectionAssessment, DirectionMode, LoadedRepoContext, AgentProvider as OctorunAgentProvider, ProjectValuesContext, ProofMode, ReviewFile, ReviewPlanSummary, ReviewReport, ReviewSnapshot } from '@harlan-zw/octorun'
+import type { DirectionAssessment, DirectionMode, LoadedRepoContext, ProjectValuesContext, ProofMode, AgentProvider as PulldAgentProvider, ReviewFile, ReviewPlanSummary, ReviewReport, ReviewSnapshot } from 'pulld'
 import type { AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
@@ -21,14 +21,14 @@ import {
   loadModelCatalog,
   loadTrustedProjectValues,
   loadTrustedRepoContext,
-  err as octorunErr,
-  ok as octorunOk,
   openStore,
   parseDirectionPayload,
   parseReviewReport,
   parseStoredDirection,
   planPullRequestReview,
-} from '@harlan-zw/octorun'
+  err as pulldErr,
+  ok as pulldOk,
+} from 'pulld'
 import { err, ok } from './result.ts'
 
 const execFileAsync = promisify(execFile)
@@ -56,14 +56,14 @@ export interface ServiceProviderUsageSample {
   reasoning: number
 }
 
-export interface OctorunPriorFindingContext {
+export interface PulldPriorFindingContext {
   identity: string
   summary: string
   path?: string | null
   line?: number | null
 }
 
-export interface OctorunFindingMetadata {
+export interface PulldFindingMetadata {
   path: string
   line: number
   title: string
@@ -82,10 +82,10 @@ export interface ServiceProviderAdapterOptions {
   taskId?: string
   signal?: AbortSignal
   now?: () => Date
-  priorFindings?: readonly OctorunPriorFindingContext[]
+  priorFindings?: readonly PulldPriorFindingContext[]
   onUsage?: (usage: ServiceProviderUsageSample) => void
   onReviewConfidence?: (confidence: number) => void
-  onFindingMetadata?: (metadata: OctorunFindingMetadata) => void
+  onFindingMetadata?: (metadata: PulldFindingMetadata) => void
   onTurnCompleted?: (turn: {
     startedAt: string
     completedAt: string
@@ -95,7 +95,7 @@ export interface ServiceProviderAdapterOptions {
   }) => void
 }
 
-const OCTORUN_DIRECTION_SCHEMA = {
+const PULLD_DIRECTION_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['score', 'verdict', 'basis', 'reason', 'alternative', 'citedDoc'],
@@ -109,7 +109,7 @@ const OCTORUN_DIRECTION_SCHEMA = {
   },
 } as const
 
-const OCTORUN_VERIFY_SCHEMA = {
+const PULLD_VERIFY_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['accepted'],
@@ -118,7 +118,7 @@ const OCTORUN_VERIFY_SCHEMA = {
   },
 } as const
 
-const OCTORUN_REVIEW_SCHEMA = {
+const PULLD_REVIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   required: ['confidence', 'premise', 'mergeRisk', 'findings'],
@@ -167,12 +167,12 @@ const OCTORUN_REVIEW_SCHEMA = {
   },
 } as const
 
-function octorunStageSchema(systemPrompt: string): unknown {
+function pulldStageSchema(systemPrompt: string): unknown {
   if (systemPrompt.includes('Score direction independently'))
-    return OCTORUN_DIRECTION_SCHEMA
+    return PULLD_DIRECTION_SCHEMA
   if (systemPrompt.includes('Independently challenge'))
-    return OCTORUN_VERIFY_SCHEMA
-  return OCTORUN_REVIEW_SCHEMA
+    return PULLD_VERIFY_SCHEMA
+  return PULLD_REVIEW_SCHEMA
 }
 
 function cleanOptionalIdentity(value: unknown): string | null {
@@ -194,14 +194,14 @@ function cleanOptionalRegressionTest(value: unknown): string | null {
 /**
  * Strips `null` optional fields and extracts Service-level `confidence`, `identity`,
  * and `regressionTest` metadata from strict closed schemas (Codex) before handing
- * review JSON to Octorun's boundary parsers.
+ * review JSON to Pulld's boundary parsers.
  */
-function normalizeReviewJsonForOctorun(raw: string, schema: unknown): {
+function normalizeReviewJsonForPulld(raw: string, schema: unknown): {
   text: string
   confidence: number | null
-  findingMetadata: OctorunFindingMetadata[]
+  findingMetadata: PulldFindingMetadata[]
 } {
-  if (schema !== OCTORUN_REVIEW_SCHEMA)
+  if (schema !== PULLD_REVIEW_SCHEMA)
     return { text: raw, confidence: null, findingMetadata: [] }
   let parsed: unknown
   try {
@@ -224,7 +224,7 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): {
     delete record.premise
   if (record.mergeRisk === null)
     delete record.mergeRisk
-  const findingMetadata: OctorunFindingMetadata[] = []
+  const findingMetadata: PulldFindingMetadata[] = []
   if (Array.isArray(record.findings)) {
     record.findings = record.findings.map((item) => {
       if (typeof item !== 'object' || item === null || Array.isArray(item))
@@ -259,13 +259,13 @@ function normalizeReviewJsonForOctorun(raw: string, schema: unknown): {
 }
 
 /**
- * Adapts a `harlan-github-agent` provider (Codex, OpenCode, or Agy) to `@harlan-zw/octorun`'s
- * `AgentProvider` contract so the Service can run Octorun review workflows directly.
+ * Adapts a `harlan-github-agent` provider (Codex, OpenCode, or Agy) to `pulld`'s
+ * `AgentProvider` contract so the Service can run Pulld review workflows directly.
  */
-export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOptions): OctorunAgentProvider {
+export function adaptServiceProviderToPulld(options: ServiceProviderAdapterOptions): PulldAgentProvider {
   const now = options.now ?? (() => new Date())
   // Service providers (Codex, OpenCode, Agy) hold exclusive per-workspace / per-task
-  // execution locks, whereas Octorun fans out analysis roles in parallel. Serialize
+  // execution locks, whereas Pulld fans out analysis roles in parallel. Serialize
   // provider turns per review worker so concurrent roles never collide on those locks.
   let turnQueue: Promise<void> = Promise.resolve()
   return {
@@ -274,7 +274,7 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
     async generate(request) {
       const effectiveSignal = options.signal ? AbortSignal.any([request.signal, options.signal]) : request.signal
       if (effectiveSignal.aborted)
-        return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+        return pulldErr({ _tag: 'Authorization', message: 'The review worker was cancelled before this turn started.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
 
       const previousTurn = turnQueue
       let releaseTurn!: () => void
@@ -284,16 +284,16 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
       try {
         await previousTurn
         if (effectiveSignal.aborted)
-          return octorunErr({ _tag: 'Authorization', message: 'The review worker was cancelled while waiting for its turn.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
+          return pulldErr({ _tag: 'Authorization', message: 'The review worker was cancelled while waiting for its turn.', usage: { inputTokens: 0, outputTokens: 0, costUsd: null } })
 
         const startedAt = now().toISOString()
         const systemPrompt = request.messages.find(message => message.role === 'system')?.content ?? ''
-        const outputSchema = octorunStageSchema(systemPrompt)
+        const outputSchema = pulldStageSchema(systemPrompt)
         const basePrompt = request.messages.map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')
         const priorBlock = options.priorFindings && options.priorFindings.length > 0
           ? `\nPrior Service findings (reuse the exact "identity" string when reporting the same defect again; otherwise set "identity" to null):\n${JSON.stringify(options.priorFindings.slice(0, 40))}`
           : '\nSet each finding "identity" to a short stable slug or null.'
-        const prompt = outputSchema === OCTORUN_REVIEW_SCHEMA
+        const prompt = outputSchema === PULLD_REVIEW_SCHEMA
           ? `${basePrompt}\n\nInclude an integer "confidence" field (0-100) reflecting your overall confidence in this review. For each testable blocking finding on a sound premise, set "regressionTest" to a concise reproducing input and expected assertion (otherwise null).${priorBlock}`
           : basePrompt
         let lastMessage = ''
@@ -336,23 +336,23 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
             }
           }
           // Agentic CLI turns (Codex, OpenCode, Agy) include built-in system prompts and
-          // multi-step tool loops outside Octorun's single-completion byte ceiling. Settle
-          // Octorun's ephemeral in-memory reservation with unknownUsage (matching Octorun's
+          // multi-step tool loops outside Pulld's single-completion byte ceiling. Settle
+          // Pulld's ephemeral in-memory reservation with unknownUsage (matching Pulld's
           // own CLI providers) while reporting exact real usage via onUsage/onTurnCompleted.
           const usagePayload = { inputTokens: 0, outputTokens: 0, costUsd: null }
           if (effectiveSignal.aborted)
-            return octorunErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
+            return pulldErr({ _tag: 'Authorization', message: 'The review worker cancelled this turn.', usage: usagePayload })
           if (failureReason !== null)
-            return octorunErr({ _tag: 'Transient', message: failureReason, usage: usagePayload })
+            return pulldErr({ _tag: 'Transient', message: failureReason, usage: usagePayload })
           if (!lastMessage.trim())
-            return octorunErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
+            return pulldErr({ _tag: 'Permanent', message: `The ${options.provider.name} turn returned no final message.`, usage: usagePayload })
           answered = true
-          const normalized = normalizeReviewJsonForOctorun(lastMessage, outputSchema)
+          const normalized = normalizeReviewJsonForPulld(lastMessage, outputSchema)
           if (normalized.confidence !== null)
             options.onReviewConfidence?.(normalized.confidence)
           for (const meta of normalized.findingMetadata)
             options.onFindingMetadata?.(meta)
-          return octorunOk({ text: normalized.text, usage: usagePayload })
+          return pulldOk({ text: normalized.text, usage: usagePayload })
         }
         finally {
           if (lastUsage !== null)
@@ -373,11 +373,11 @@ export function adaptServiceProviderToOctorun(options: ServiceProviderAdapterOpt
   }
 }
 
-export interface RunOctorunServiceReviewOptions {
+export interface RunPulldServiceReviewOptions {
   repository: string
   pullRequestNumber: number
   snapshot: ReviewSnapshot
-  provider: OctorunAgentProvider
+  provider: PulldAgentProvider
   workspace?: { path: string, proofMode: ProofMode }
   repoContext?: LoadedRepoContext
   projectValues?: ProjectValuesContext
@@ -386,19 +386,19 @@ export interface RunOctorunServiceReviewOptions {
 }
 
 /**
- * Runs Octorun's review chain in-process and returns the verified `ReviewReport`
+ * Runs Pulld's review chain in-process and returns the verified `ReviewReport`
  * (including premise, mergeRisk, proof, direction, and gate plan metadata).
  */
-export async function runOctorunServiceReview(options: RunOctorunServiceReviewOptions): Promise<Result<ReviewReport, string>> {
+export async function runPulldServiceReview(options: RunPulldServiceReviewOptions): Promise<Result<ReviewReport, string>> {
   const now = options.now ?? (() => new Date())
   const store = openStore({ path: ':memory:', now })
   try {
     const taskTypes = createReviewTaskTypes({
       provider: options.provider,
-      snapshots: { read: async () => octorunOk(options.snapshot) },
+      snapshots: { read: async () => pulldOk(options.snapshot) },
       ...(options.workspace
         ? {
-            prepareWorkspace: async () => octorunOk({
+            prepareWorkspace: async () => pulldOk({
               path: options.workspace!.path,
               proofMode: options.workspace!.proofMode,
               async cleanup() {},
@@ -406,19 +406,19 @@ export async function runOctorunServiceReview(options: RunOctorunServiceReviewOp
           }
         : {}),
       ...(options.repoContext
-        ? { loadRepoContext: async () => octorunOk(options.repoContext!) }
+        ? { loadRepoContext: async () => pulldOk(options.repoContext!) }
         : {}),
       ...(options.projectValues
-        ? { loadProjectValues: async () => octorunOk(options.projectValues!) }
+        ? { loadProjectValues: async () => pulldOk(options.projectValues!) }
         : {}),
     })
     const runner = createRunner({
       store,
       taskTypes,
       publisher: {
-        authorize: async () => octorunOk(undefined),
-        reconcile: async () => octorunOk(null),
-        publish: async () => octorunOk({ id: 'service-bridge', url: null, data: {} }),
+        authorize: async () => pulldOk(undefined),
+        reconcile: async () => pulldOk(null),
+        publish: async () => pulldOk({ id: 'service-bridge', url: null, data: {} }),
       },
       now,
       concurrency: 1,
@@ -454,8 +454,8 @@ export async function runOctorunServiceReview(options: RunOctorunServiceReviewOp
       const detail = finished?.state._tag === 'Failed'
         ? finished.state.error.message
         : finished?.state && 'reason' in finished.state && typeof finished.state.reason === 'string'
-          ? `Octorun review ended in state ${finished.state._tag}: ${finished.state.reason}`
-          : `Octorun review ended in state ${finished?.state._tag ?? 'unknown'}.`
+          ? `Pulld review ended in state ${finished.state._tag}: ${finished.state.reason}`
+          : `Pulld review ended in state ${finished?.state._tag ?? 'unknown'}.`
       return err(detail)
     }
     const report = parseReviewReport(finished.tasks.find(task => task.definition.uses === 'review.verify')?.output)
@@ -475,7 +475,7 @@ export interface PaybackRateEntry {
 
 /**
  * Resolves per-million token payback rates from the live/cached `models.dev` catalog
- * via `@harlan-zw/octorun`, reducing manual rate maintenance in Service configuration.
+ * via `pulld`, reducing manual rate maintenance in Service configuration.
  */
 export async function loadPaybackRatesFromModelsDev(options: {
   models: readonly string[]
@@ -505,12 +505,12 @@ export async function loadPaybackRatesFromModelsDev(options: {
   return ok(rates)
 }
 
-export interface TrustedOctorunGateContext {
+export interface TrustedPulldGateContext {
   repoContext: LoadedRepoContext
   projectValues: ProjectValuesContext
 }
 
-export interface AdaptedOctorunReview {
+export interface AdaptedPulldReview {
   checked: string
   notChecked: string | null
   confidence: number | undefined
@@ -600,7 +600,7 @@ async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promi
     await access(workspacePath)
   }
   catch {
-    // Non-existent test workspace directories cleanly bypass Octorun Git discovery.
+    // Non-existent test workspace directories cleanly bypass Pulld Git discovery.
     return ok(false)
   }
   try {
@@ -616,7 +616,7 @@ async function isGitWorktree(workspacePath: string, signal?: AbortSignal): Promi
       : ''
     if (stderr.includes('not a git repository'))
       return ok(false)
-    return err(`Could not probe Git worktree for Octorun policy in ${workspacePath}: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`Could not probe Git worktree for Pulld policy in ${workspacePath}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -654,55 +654,55 @@ async function gitPathExistsInTree(workspacePath: string, trustedSha: string, fi
   }
 }
 
-async function readTrustedGitFile(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string | null>> | ReturnType<typeof octorunErr>> {
+async function readTrustedGitFile(workspacePath: string, trustedSha: string, filePath: string, signal?: AbortSignal): Promise<ReturnType<typeof pulldOk<string | null>> | ReturnType<typeof pulldErr>> {
   const exists = await gitPathExistsInTree(workspacePath, trustedSha, filePath, signal)
   if (exists._tag === 'Err')
-    return octorunErr({ _tag: 'Transient', message: exists.error })
+    return pulldErr({ _tag: 'Transient', message: exists.error })
   if (!exists.value)
-    return octorunOk(null)
+    return pulldOk(null)
   try {
     const stdout = await runHardenedGit(workspacePath, ['show', `${trustedSha}:${filePath}`], {
       maxBuffer: 1_048_576,
       signal,
     })
-    return octorunOk(stdout)
+    return pulldOk(stdout)
   }
   catch (error) {
-    return octorunErr({ _tag: 'Transient', message: `Could not read trusted base file ${filePath}: ${error instanceof Error ? error.message : String(error)}` })
+    return pulldErr({ _tag: 'Transient', message: `Could not read trusted base file ${filePath}: ${error instanceof Error ? error.message : String(error)}` })
   }
 }
 
-async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirPath: string, signal?: AbortSignal): Promise<ReturnType<typeof octorunOk<string[]>> | ReturnType<typeof octorunErr>> {
+async function listTrustedGitDir(workspacePath: string, trustedSha: string, dirPath: string, signal?: AbortSignal): Promise<ReturnType<typeof pulldOk<string[]>> | ReturnType<typeof pulldErr>> {
   const exists = await gitPathExistsInTree(workspacePath, trustedSha, dirPath, signal)
   if (exists._tag === 'Err')
-    return octorunErr({ _tag: 'Transient', message: exists.error })
+    return pulldErr({ _tag: 'Transient', message: exists.error })
   if (!exists.value)
-    return octorunOk([])
+    return pulldOk([])
   try {
     const stdout = await runHardenedGit(workspacePath, ['ls-tree', '-z', '--name-only', `${trustedSha}:${dirPath}`], {
       maxBuffer: 262_144,
       signal,
     })
-    return octorunOk(stdout.split('\0').filter(Boolean))
+    return pulldOk(stdout.split('\0').filter(Boolean))
   }
   catch (error) {
-    return octorunErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}` })
+    return pulldErr({ _tag: 'Transient', message: `Could not list trusted base directory ${dirPath}: ${error instanceof Error ? error.message : String(error)}` })
   }
 }
 
 /**
- * Reads trusted default-branch `.octorun.yaml` and repository filter docs strictly from
+ * Reads trusted default-branch `.pulld.yaml` and repository filter docs strictly from
  * the repository's default branch ref (or verified commit SHA), never from an unmerged PR
  * head or stacked parent branch.
  *
- * Returns `ok(null)` when the workspace is not a Git repository, `.octorun.yaml` is absent
+ * Returns `ok(null)` when the workspace is not a Git repository, `.pulld.yaml` is absent
  * on the trusted ref, or neither `gate.enabled` nor `checks` is configured.
  */
-export async function loadTrustedOctorunGateContextFromGit(
+export async function loadTrustedPulldGateContextFromGit(
   workspacePath: string,
   trustedDefaultRef: string,
   signal?: AbortSignal,
-): Promise<Result<TrustedOctorunGateContext | null, string>> {
+): Promise<Result<TrustedPulldGateContext | null, string>> {
   const insideGit = await isGitWorktree(workspacePath, signal)
   if (insideGit._tag === 'Err')
     return insideGit
@@ -714,7 +714,7 @@ export async function loadTrustedOctorunGateContextFromGit(
     return resolved
   const trustedSha = resolved.value
 
-  const rawConfig = await readTrustedGitFile(workspacePath, trustedSha, '.octorun.yaml', signal)
+  const rawConfig = await readTrustedGitFile(workspacePath, trustedSha, '.pulld.yaml', signal)
   if (rawConfig._tag === 'Err')
     return err(rawConfig.error.message)
   if (rawConfig.value === null)
@@ -864,26 +864,26 @@ function countUnifiedPatchLines(patch: string): { additions: number, deletions: 
 }
 
 /**
- * Builds an Octorun `ReviewSnapshot` from the verified local Git worktree diff (`baseSha...headSha`).
+ * Builds a Pulld `ReviewSnapshot` from the verified local Git worktree diff (`baseSha...headSha`).
  *
  * Uses hardened Git invocations with external diff and text conversion disabled, classifies text
  * directly from the pinned blobs rather than `.gitattributes`, and preserves every changed path
- * up to Octorun's 3000-file snapshot limit.
+ * up to Pulld's 3000-file snapshot limit.
  */
-export async function buildOctorunSnapshotFromGit(
+export async function buildPulldSnapshotFromGit(
   workspacePath: string,
   input: { title: string, body: string, baseSha: string, headSha: string },
   signal?: AbortSignal,
 ): Promise<Result<ReviewSnapshot, string>> {
   if (!HEX_SHA_PATTERN.test(input.baseSha) || !HEX_SHA_PATTERN.test(input.headSha))
-    return err('Octorun review requires full hexadecimal baseSha and headSha commit SHAs.')
+    return err('Pulld review requires full hexadecimal baseSha and headSha commit SHAs.')
   let mergeBaseSha: string
   let rawDiff: string
   let numstatRaw: string
   try {
     mergeBaseSha = (await runHardenedGit(workspacePath, ['merge-base', input.baseSha, input.headSha], { maxBuffer: 256, signal })).trim()
     if (!HEX_SHA_PATTERN.test(mergeBaseSha))
-      return err('Could not determine a valid Git merge base for Octorun review.')
+      return err('Could not determine a valid Git merge base for Pulld review.')
     const [raw, num] = await Promise.all([
       runHardenedGit(workspacePath, ['diff', '--raw', '--no-abbrev', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 8 * 1024 * 1024, signal }),
       runHardenedGit(workspacePath, ['diff', '--numstat', '-M', '-z', '--no-ext-diff', '--no-textconv', mergeBaseSha, input.headSha, '--'], { maxBuffer: 4 * 1024 * 1024, signal }),
@@ -892,13 +892,13 @@ export async function buildOctorunSnapshotFromGit(
     numstatRaw = num
   }
   catch (error) {
-    return err(`Could not read Git diff for Octorun review: ${error instanceof Error ? error.message : String(error)}`)
+    return err(`Could not read Git diff for Pulld review: ${error instanceof Error ? error.message : String(error)}`)
   }
 
   const counts = parseNulSeparatedNumstat(numstatRaw)
   const entries = parseNulSeparatedRawDiff(rawDiff)
   if (entries.length > 3000)
-    return err(`Pull request changes ${entries.length} files, exceeding Octorun's 3000-file snapshot limit.`)
+    return err(`Pull request changes ${entries.length} files, exceeding Pulld's 3000-file snapshot limit.`)
 
   const files: ReviewFile[] = []
   let remainingPatchBytes = 120_000
@@ -1012,7 +1012,7 @@ const SNAPSHOT_CONVERSATION_MAX_CHARS = 16_000
  * Budgets PR description, media evidence, and conversation context separately so a long
  * pull request description never truncates appended author replies or unavailable-image notes.
  */
-export function composeOctorunSnapshotBody(input: {
+export function composePulldSnapshotBody(input: {
   body: string
   conversationContext: string
   mediaLines: string
@@ -1035,23 +1035,23 @@ export function composeOctorunSnapshotBody(input: {
 }
 
 /**
- * Converts a verified Octorun `ReviewReport` into the Service's `ReviewResponse`
+ * Converts a verified Pulld `ReviewReport` into the Service's `ReviewResponse`
  * shape plus structured Direction and Gate plan metadata.
  */
-export function adaptOctorunReportToReviewResponse(
+export function adaptPulldReportToReviewResponse(
   report: ReviewReport,
   options?: {
     confidence?: number | undefined
-    findingMetadata?: readonly OctorunFindingMetadata[] | undefined
+    findingMetadata?: readonly PulldFindingMetadata[] | undefined
   },
-): AdaptedOctorunReview {
+): AdaptedPulldReview {
   const liveMisaligned = report.directionMode === 'live' && report.direction?._tag === 'Misaligned'
-  const premise: AdaptedOctorunReview['premise'] = liveMisaligned && report.direction
+  const premise: AdaptedPulldReview['premise'] = liveMisaligned && report.direction
     ? { verdict: 'wrong', reason: report.direction.reason }
-    : report.premise ?? { verdict: 'sound', reason: 'Octorun review completed.' }
+    : report.premise ?? { verdict: 'sound', reason: 'Pulld review completed.' }
 
   const metadataList = options?.findingMetadata ?? []
-  const findings: AdaptedOctorunReview['findings'] = report.findings.map((finding) => {
+  const findings: AdaptedPulldReview['findings'] = report.findings.map((finding) => {
     const matched = metadataList.find(meta => meta.path === finding.path && meta.line === finding.line && meta.title === finding.title)
       ?? metadataList.find(meta => meta.path === finding.path && meta.evidence === finding.evidence)
     return {
@@ -1093,7 +1093,7 @@ export function adaptOctorunReportToReviewResponse(
 
   const incompleteCoverage = report.outcome === 'incomplete' || report.coverage === 'incomplete'
 
-  const mergeRisk: AdaptedOctorunReview['mergeRisk'] = report.mergeRisk === undefined
+  const mergeRisk: AdaptedPulldReview['mergeRisk'] = report.mergeRisk === undefined
     ? undefined
     : report.mergeRisk._tag === 'Contained'
       ? { verdict: 'contained', reason: 'Contained change.' }
@@ -1102,10 +1102,10 @@ export function adaptOctorunReportToReviewResponse(
         : { verdict: 'sensitive', reason: report.mergeRisk.reason }
 
   const checked = report.plan?.skippedByGate
-    ? `Octorun gate skipped deep review (${report.plan.skipReason ?? 'no deep review required'})`
+    ? `Pulld gate skipped deep review (${report.plan.skipReason ?? 'no deep review required'})`
     : report.plan && report.plan.checksRun.length > 0
-      ? `Octorun gate checks: ${report.plan.checksRun.join(', ')}`
-      : 'Octorun adversarial review'
+      ? `Pulld gate checks: ${report.plan.checksRun.join(', ')}`
+      : 'Pulld adversarial review'
 
   const notChecked = report.plan?.shortCircuitedByDirection
     ? 'Stage 2 bug review skipped after Live Misaligned Direction'

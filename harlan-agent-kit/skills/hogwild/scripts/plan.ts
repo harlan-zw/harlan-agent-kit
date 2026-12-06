@@ -44,7 +44,7 @@ const SYSTEM_UNITS = [
 
 const UNIT_ALIASES: Record<string, string> = {
   agent: 'harlan-github-agent',
-  bridge: 'octorun-bridge',
+  bridge: 'pulld-bridge',
   runner: 'hogwild-github-runner',
   runners: 'hogwild-github-runner',
   status: 'hogwild-status',
@@ -105,7 +105,7 @@ export function plan(argv: string[]): Plan {
           {
             host: 'agent',
             title: 'bridge',
-            command: 'systemctl --user is-active octorun-bridge; systemctl --user show octorun-bridge -p ActiveEnterTimestamp --value',
+            command: 'systemctl --user is-active pulld-bridge; systemctl --user show pulld-bridge -p ActiveEnterTimestamp --value',
           },
         ],
       }
@@ -118,7 +118,7 @@ export function plan(argv: string[]): Plan {
       if (!requested)
         return { _tag: 'Err', message: 'Name a unit. See hw --help.' }
       const unit = UNIT_ALIASES[requested] ?? requested
-      if (unit === 'harlan-github-agent' || unit === 'octorun-bridge')
+      if (unit === 'harlan-github-agent' || unit === 'pulld-bridge')
         return { _tag: 'Ok', steps: [{ host: 'agent', command: `journalctl --user -u ${unit} -n ${lines} --no-pager` }] }
       if (!(SYSTEM_UNITS as readonly string[]).includes(unit))
         return { _tag: 'Err', message: `Unknown unit ${requested}. See hw --help.` }

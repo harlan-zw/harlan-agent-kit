@@ -1,8 +1,8 @@
-import type { AgentProvider, GitHubClient } from '@harlan-zw/octorun'
+import type { AgentProvider, GitHubClient } from 'pulld'
 import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createGitHubAppAuth, createGitHubClient, ok } from '@harlan-zw/octorun'
+import { createGitHubAppAuth, createGitHubClient, ok } from 'pulld'
 import { afterEach, expect, it } from 'vitest'
 import { stringify } from 'yaml'
 import { createKitHost } from '../src/host.ts'
@@ -14,7 +14,7 @@ afterEach(async () => {
 })
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'kit-octorun-host-'))
+  const root = await mkdtemp(join(tmpdir(), 'kit-pulld-host-'))
   roots.push(root)
   const configurationPath = join(root, 'config.yml')
   const privateKeyPath = join(root, 'key.pem')
@@ -59,7 +59,7 @@ async function fixture() {
     calls++
     return ok({ text: 'Missing values now return undefined.', usage: { inputTokens: 10, outputTokens: 10, costUsd: null } })
   } }
-  return { root, legacy, checkout, configuration, saveConfiguration, comments, checks, calls: () => calls, options: { configurationPath, stateDir: join(root, 'octorun'), model: 'test-model', env: {}, client, provider } }
+  return { root, legacy, checkout, configuration, saveConfiguration, comments, checks, calls: () => calls, options: { configurationPath, stateDir: join(root, 'pulld'), model: 'test-model', env: {}, client, provider } }
 }
 
 it('runs the installed workflow chain and publishes one disclosed summary across restart', async () => {
@@ -77,7 +77,7 @@ it('runs the installed workflow chain and publishes one disclosed summary across
   try {
     expect(await second.value.command('run', args)).toEqual(run)
     expect(f.calls()).toBe(1)
-    expect(f.comments.map(comment => comment.body)).toEqual([expect.stringContaining('🤖 An Octorun agent wrote this summary.\n\nMissing values now return undefined.')])
+    expect(f.comments.map(comment => comment.body)).toEqual([expect.stringContaining('🤖 A Pulld agent wrote this summary.\n\nMissing values now return undefined.')])
     expect(f.checks.every(check => check.status === 'completed')).toBe(true)
   }
   finally {
@@ -178,7 +178,7 @@ it('withholds a generated result after the Service mapping is disabled during it
 it.each([['write', 1], ['read', 0]] as const)('requires %s spending authority for an explicit summary on an outside pull request', async (permission, expectedCalls) => {
   const f = await fixture()
   const time = new Date().toISOString()
-  const comment = { id: 41, body: '@octorun run change-summary', created_at: time, updated_at: time, user: { id: 9, login: 'requester', type: 'User' }, issue_url: 'https://api.github.com/repos/harlan-zw/harlan-agent-kit/issues/7' }
+  const comment = { id: 41, body: '@pulld run change-summary', created_at: time, updated_at: time, user: { id: 9, login: 'requester', type: 'User' }, issue_url: 'https://api.github.com/repos/harlan-zw/harlan-agent-kit/issues/7' }
   const client: GitHubClient = {
     ...f.options.client,
     permission: async () => ok(permission),

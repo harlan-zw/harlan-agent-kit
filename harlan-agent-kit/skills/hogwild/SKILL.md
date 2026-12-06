@@ -45,7 +45,7 @@ The desktop zsh aliases `hogwild`, `hogwild-lan`, `hogwild-admin`, `hogwild-admi
 | Service | Unit | Account | Listens | Source |
 | --- | --- | --- | --- | --- |
 | Harlan GitHub Agent | `harlan-github-agent.service` (user unit, linger) | `harlan` | `127.0.0.1:3210` dashboard, `:3211` webhook | `~/.local/share/harlan-github-agent/service` |
-| Octorun Local Agent Bridge | `octorun-bridge.service` (user unit, linger) | `harlan` | outbound WebSocket to Cloudflare relay | `~/.local/share/octorun-bridge` |
+| Pulld Local Agent Bridge | `pulld-bridge.service` (user unit, linger) | `harlan` | outbound WebSocket to Cloudflare relay | `~/.local/share/pulld-bridge` |
 | GitHub runner supervisor | `hogwild-github-runner.service` | `github-runner` | none; one Docker container per job | `/var/lib/github-runner` |
 | Status site | `hogwild-status.service` | `hogwild-status` | `127.0.0.1:9100` | `/opt/hogwild-status/current` |
 | Dragon deck | `chasing-the-ai-dragon.service` | `dragon-deck` | `127.0.0.1:3031` | `/opt/chasing-the-ai-dragon/current` |

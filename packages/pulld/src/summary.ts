@@ -1,5 +1,5 @@
 /**
- * Writing brief for the Octorun change summary comment.
+ * Writing brief for the Pulld change summary comment.
  *
  * Based on Brundlefly `release-notes` and `im-part-human` (pinned in
  * `.skills/skilld.json`). The summary runs as one agent turn with no
