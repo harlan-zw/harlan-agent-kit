@@ -140,6 +140,7 @@ it('checks a manual merge after the submitting CLI exits and the Service restart
     }
     expect((await reconcileRepository(repository, { github, store, now: () => new Date(at(5)) }))._tag).toBe('Ok')
     await runCompletionTask({ repository, store, now: () => new Date(at(6)), workerId: 'completion', source: {
+      isAncestor: async () => ok(false),
       workflows: async () => ok([
         { id: 1, path: '.github/workflows/deploy.yml', source: { _tag: 'Push', sha: subject.headSha, branch: 'main' }, status: 'completed', conclusion: 'failure', url: 'https://github.com/run/1' },
         { id: 2, path: '.github/workflows/deploy.yml', source: { _tag: 'Push', sha: mergeSha, branch: 'main' }, status: 'completed', conclusion: 'success', url: 'https://github.com/run/2' },
@@ -228,6 +229,7 @@ it('resumes Pending delivery, then stores workflow and smoke evidence', async ()
     published(store)
     merged(store)()
     const options = { repository, store, workerId: 'completion', now: () => new Date(at(seconds)), source: {
+      isAncestor: async () => ok(false),
       workflows: async () => ok(delivered
         ? [{ id: 1, path: '.github/workflows/deploy.yml', source: { _tag: 'Push' as const, sha: 'm'.repeat(40), branch: 'main' }, status: 'completed', conclusion: 'success', url: 'https://github.com/run/1' }]
         : []),
@@ -268,6 +270,7 @@ it('runs a verified Completion Task when a different final pull request read fai
       now,
       signal,
       runCompletion: async mapping => runCompletionTask({ repository: mapping, store, workerId: 'completion', now, source: {
+        isAncestor: async () => ok(false),
         workflows: async () => ok([
           { id: 1, path: '.github/workflows/deploy.yml', source: { _tag: 'Push', sha: 'm'.repeat(40), branch: 'main' }, status: 'completed', conclusion: 'success', url: 'https://github.com/run/1' },
         ]),
@@ -347,6 +350,7 @@ it('settles verified Completion work despite repeated repository lookup deadline
       })
     },
   }, async signal => runCompletionTask({ repository, store, workerId: 'completion', now, source: {
+    isAncestor: async () => ok(false),
     workflows: async () => {
       deliveries++
       return ok(deliveries === 1

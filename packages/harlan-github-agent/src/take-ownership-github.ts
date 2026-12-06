@@ -15,6 +15,15 @@ export function createCompletionSource(options: {
   createClient?: Parameters<typeof createAuthenticatedClient>[0]['createClient']
 }): CompletionSource {
   return {
+    async isAncestor(repository, base, head, signal) {
+      const token = await options.tokens.getToken(repository.github, 'read', signal)
+      if (token._tag === 'Err')
+        return err(token.error.message)
+      const client = createAuthenticatedClient({ tokens: options.tokens, repository: repository.github, access: 'read', token: token.value.token, signal, userAgent: 'harlan-github-agent', ...(options.createClient === undefined ? {} : { createClient: options.createClient }) })
+      const [owner = '', repo = ''] = repository.github.split('/')
+      const comparison = await client.rest.repos.compareCommits({ owner, repo, base, head, request: { signal, timeout: 30_000 } })
+      return ok(comparison.data.status === 'ahead' || comparison.data.status === 'identical')
+    },
     async workflows(repository, target, signal) {
       const token = await options.tokens.getToken(repository.github, 'checks_read', signal)
       if (token._tag === 'Err')
@@ -35,7 +44,10 @@ export function createCompletionSource(options: {
         client.paginate(client.rest.actions.listWorkflowRunsForRepo, { ...request, event: 'workflow_run', created: `>=${target.mergedAt}` }),
       ])
       const workflows: CompletionWorkflow[] = []
-      for (const run of [...pushes, ...downstream]) {
+      const replacements = pushes.some(run => run.conclusion === 'cancelled')
+        ? await client.paginate(client.rest.actions.listWorkflowRunsForRepo, { ...request, event: 'push', created: `>=${target.mergedAt}` })
+        : []
+      for (const run of [...pushes, ...downstream, ...replacements]) {
         let source: CompletionWorkflow['source']
         if (run.event === 'push') {
           source = { _tag: 'Push', sha: run.head_sha, branch: run.head_branch }

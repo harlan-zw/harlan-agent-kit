@@ -745,6 +745,7 @@ agent:
       mergeSha: 'b'.repeat(40),
       mergedAt: '2026-10-05T00:00:00Z',
     }, {
+      isAncestor: async () => ok(false),
       workflows: async () => ok([]),
       smoke: async () => ok(new Response(body)),
     }, new AbortController().signal)

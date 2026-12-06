@@ -15,6 +15,20 @@ function file(path: string, overrides: Partial<PullRequestFile> = {}): PullReque
 }
 
 describe('the deterministic floor', () => {
+  it('requires review when a test rename crosses the configured scope', () => {
+    const result = evaluateMergeRiskFloor([
+      file('packages/a/test/a.test.ts', { status: 'renamed', previousFilename: 'packages/b/test/a.test.ts' }),
+    ], { ...policy, containedPaths: ['packages/a/**'] })
+    expect(result.risk._tag).toBe('Reviewable')
+  })
+
+  it('requires review when a lockfile is removed without a sensitive-path rule', () => {
+    const result = evaluateMergeRiskFloor([
+      file('pnpm-lock.yaml', { status: 'removed', additions: 0, deletions: 100 }),
+    ], policy)
+    expect(result.risk._tag).toBe('Reviewable')
+  })
+
   it('contains an ordinary small change', () => {
     expect(mergeRiskFloor([file('src/engine.ts')], policy)._tag).toBe('Contained')
   })
