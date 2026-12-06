@@ -36,6 +36,23 @@ Track sweeps in `~/notes/overserve-tracker.md`. Keep all customer PII in `~/note
 - **Outreach:** Never send email or publish under Harlan's name without showing exact text and receiving explicit approval.
 - **Zero PII in Git:** Never commit customer domains, emails, user IDs, or private data in code, tests, fixtures, or pull requests. Use synthetic fixtures only (`studio-example.de`, `owner@agency-example.com`).
 
+## Live verification before flagging customer bugs
+
+- Before flagging a cross-host `robots.txt`, sitemap, or 0-click root as a bug, open `https://<host>/` live. Check for an intentional rebrand splash page or a 301 redirect-only root.
+- Before blaming Cloudflare for `HTTP 526` or SSL errors, check live DNS, NS records, origin headers, and `openssl` certificates. Cloudflare Workers egress synthesizes `526` for non-Cloudflare origins.
+- Before claiming a config flag such as `send_page_view: false` silently drops tracking, inspect rendered client JS bundles.
+- Before linking an older defect such as an old certificate expiry to a later traffic drop, verify the timeline. Never assert causation without matching dates.
+- Immediately before drafting outreach, re-verify every user-facing fix and date countdown against live state.
+
+## Outreach privacy and overstep boundaries
+
+- Never name unconnected OAuth or Search Console properties (`available-sites`) that the user chose not to connect.
+- Never quote exact private usage telemetry, such as MCP query counts or click and impression totals, in unsolicited outreach.
+- Never cite private tracking IDs (such as GA4 measurement IDs) or DNS TXT verification records. Omit reverse-proxy details, VPS internals, and third-party dashboard toggles.
+- Never open with `"while checking new accounts"` or account-snooping phrasing. Anchor outreach on a product-native reason: a fix for their error, a silenced alert, or a reply to their report.
+- Before proposing immediate manual outreach, check recent automated or drip emails (`notificationLog30d` or equivalent). Avoid back-to-back emails to the same user.
+- Keep cold founder emails under 150 words, focused on 1 to 2 urgent or high-value product-native catches. If a lead's premises fail live checks, mark it `SKIP` and drop outreach.
+
 ## Universal 3-horizon value test
 
 Pass these three horizons plus the site rubric from `<repo>/docs/runbooks/overserve.md` to Stages 2A and 2C:
@@ -84,9 +101,9 @@ Test `dev-browser --browser overserve-walk --connect` and verify `/admin` sign-i
 
 ### Stage 3: Verify, route, report, and mark off (coordinator)
 
-1. Verify major claims against production code and live HTTP. Check `admin-view-policy` before filing read-only `403` or `Access denied` findings as customer bugs.
+1. Verify major claims against production code, live HTTP, and the live-verification rules above. Check `admin-view-policy` before filing read-only `403` or `Access denied` findings as customer bugs.
 2. Route findings strictly by `VISION.md`: owning site repo, shared upstream package, integration demand log, customer setup and outreach wins, safe account refresh (logged before and after, post-deploy only), consent-required config (ask in email, never mutate silently), or out of vision (parked with a one-line reason).
-3. Write one standalone report per user at `~/notes/overserve-<product>-<slug>-<YYYY-MM-DD>.md`: Mermaid summary, persona, value verdict, embedded proof PNGs, gap and setup analysis, routed issues, reversible change log (`Timestamp (UTC) | Field / Action | Before | After | Reversible via`), and a short, warm, plain-English draft outreach email for Harlan's approval.
+3. Write one standalone report per user at `~/notes/overserve-<product>-<slug>-<YYYY-MM-DD>.md`: Mermaid summary, persona, value verdict, embedded proof PNGs, gap and setup analysis, routed issues, reversible change log (`Timestamp (UTC) | Field / Action | Before | After | Reversible via`), and either a short, warm, plain-English draft outreach email for Harlan's approval (following the outreach boundaries above) or `SKIP`.
 4. Mark users `Checked` and log demand signals in `~/notes/overserve-tracker.md`.
 5. Return report links, the tracker link, and a ranked table (`Next step | Impact /100 | Effort S/M/L | Confidence /100 | Owner | Why`).
 
