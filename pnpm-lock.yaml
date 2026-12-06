@@ -121,7 +121,7 @@ catalogs:
       specifier: ^5.0.5
       version: 5.0.5
     pulld:
-      specifier: github:harlan-zw/pulld#4e5232fe504974f691766f6c472c7c54116083d6
+      specifier: github:harlan-zw/pulld#36af809a0224acbe139feb133b6ecfab736975ff
       version: 0.4.0
     saxes:
       specifier: ^6.0.0
@@ -336,7 +336,7 @@ importers:
         version: 5.0.5
       pulld:
         specifier: 'catalog:'
-        version: https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6
+        version: https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff
       saxes:
         specifier: 'catalog:'
         version: 6.0.0
@@ -418,7 +418,7 @@ importers:
     dependencies:
       pulld:
         specifier: 'catalog:'
-        version: https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6
+        version: https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
@@ -6999,8 +6999,8 @@ packages:
   prosemirror-view@1.42.2:
     resolution: {integrity: sha512-Pdg0l5kXm8aLDquFAnQFTCITg0q44sLqBlHlpsVLD9segdOao8TOfQdAhCrCXyVgPSRr6UDDROOIWA3bIrN9YQ==}
 
-  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6:
-    resolution: {gitHosted: true, integrity: sha512-5W8mdy032XLckcC6jCnfSgMP6MRAGYOrPwgZaFD5wMKUO0K15F/13BLcXGJS8eGq7A9dthjQaouwqSnYJGy4Ww==, tarball: https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6}
+  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff:
+    resolution: {gitHosted: true, integrity: sha512-t147R8dDugAMV0jwz5oKr4o/RTtipro4ZIuDVme3koiQHs7AK/g1t8g8XHrGJwKQmlXfjyGpe+NPd7KtcFOCTQ==, tarball: https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff}
     version: 0.4.0
     engines: {node: '>=24.0.0'}
     hasBin: true
@@ -16583,7 +16583,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.0
 
-  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6:
+  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff:
     dependencies:
       yaml: 2.9.1
 

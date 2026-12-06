@@ -101,7 +101,7 @@ overrides:
 allowBuilds:
   esbuild: false
   node-pty: true
-  'pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/4e5232fe504974f691766f6c472c7c54116083d6': true
+  'pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff': true
   vue-demi: true
 
 catalog:
@@ -143,7 +143,7 @@ catalog:
   nuxt-skew-protection: ^2.0.3
   obuild: ^0.4.45
   octokit: ^5.0.5
-  pulld: github:harlan-zw/pulld#4e5232fe504974f691766f6c472c7c54116083d6
+  pulld: github:harlan-zw/pulld#36af809a0224acbe139feb133b6ecfab736975ff
   saxes: ^6.0.0
   semver: ^7.7.3
   srvx: ^1.0.6

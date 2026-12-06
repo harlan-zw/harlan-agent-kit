@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
+import { DEFAULT_REPO_CONFIG } from 'pulld'
 import { describe, expect, it } from 'vitest'
 import { autoMergeDecision } from '../src/auto-merge.ts'
 import { adaptPulldReportToReviewResponse, adaptServiceProviderToPulld, buildPulldSnapshotFromGit, composePulldSnapshotBody, loadPaybackRatesFromModelsDev, loadTrustedPulldGateContextFromGit, runPulldServiceReview } from '../src/pulld-review-bridge.ts'
@@ -774,5 +775,83 @@ describe('pulld review bridge', () => {
     expect(composed).toContain('[... pull request body truncated ...]')
     expect(composed).toContain('Image unavailable: screenshot-1.png (oversize)')
     expect(composed).toContain('Keep streaming parity.')
+  })
+
+  it('forwards drainTimeoutMs to Pulld runner and keeps coverage complete when ignored generated artifacts are truncated', async () => {
+    const headSha = 'c'.repeat(40)
+    const baseSha = 'd'.repeat(40)
+
+    const slowResult = runPulldServiceReview({
+      repository: 'harlan-zw/gscdump.com',
+      pullRequestNumber: 91,
+      drainTimeoutMs: 30,
+      provider: {
+        id: 'slow-mock',
+        async generate(request) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 250)
+            request.signal.addEventListener('abort', () => {
+              clearTimeout(timer)
+              resolve()
+            }, { once: true })
+          })
+          return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+        },
+      },
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'feat: slow review',
+        body: '',
+        files: [{ path: 'src/app.ts', status: 'modified', truncated: false, additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n export const ok = true\n+export const next = 1\n' }],
+      },
+    })
+    await expect(slowResult).rejects.toThrow(/Workflow drain exceeded 30ms/)
+
+    const cleanResult = await runPulldServiceReview({
+      repository: 'harlan-zw/pulld',
+      pullRequestNumber: 92,
+      useGate: true,
+      repoContext: {
+        config: {
+          ...DEFAULT_REPO_CONFIG,
+          review: {
+            ...DEFAULT_REPO_CONFIG.review,
+            roles: ['correctness'],
+            ignorePaths: ['dist/**'],
+          },
+          gate: {
+            ...DEFAULT_REPO_CONFIG.gate!,
+            enabled: true,
+            directionMode: 'off',
+          },
+          checks: [],
+        },
+        agentsInstructions: null,
+        learnings: null,
+      },
+      provider: {
+        id: 'clean-mock',
+        async generate() {
+          return { _tag: 'Ok', value: { text: JSON.stringify({ findings: [] }), usage: { inputTokens: 10, outputTokens: 10, costUsd: 0 } } }
+        },
+      },
+      snapshot: {
+        headSha,
+        baseSha,
+        title: 'fix: ignore dist bundle',
+        body: '',
+        files: [
+          { path: 'dist/action.mjs', status: 'modified', truncated: true, additions: 10_000, deletions: 9_000, patch: null },
+          { path: 'src/review.ts', status: 'modified', truncated: false, additions: 3, deletions: 1, patch: '@@ -1,2 +1,4 @@\n export const ok = true\n+export const kept = 1\n' },
+        ],
+      },
+    })
+    expect(cleanResult._tag).toBe('Ok')
+    if (cleanResult._tag === 'Ok') {
+      expect(cleanResult.value.coverage).toBe('complete')
+      expect(cleanResult.value.omittedFiles).toBe(0)
+      expect(cleanResult.value.outcome).toBe('clean')
+    }
   })
 })
