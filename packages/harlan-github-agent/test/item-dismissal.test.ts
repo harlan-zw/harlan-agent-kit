@@ -22,7 +22,7 @@ function observe(store: ReturnType<typeof openJournalStore>, headSha: string, at
     externalId: `dismissal-${headSha}`,
     observedAt: at,
     source: 'poll',
-    subject: pullRequestItem({ author: 'harlan-zw', mergeState: 'clean', headSha }),
+    subject: pullRequestItem({ author: 'harlan-zw', mergeState: 'conflicting', headSha }),
   })
 }
 
@@ -34,14 +34,14 @@ describe('item dismissal', () => {
     observe(store, 'abc123', '2026-08-13T01:00:00.000Z')
     expect(store.dismissItem(dismiss)).toEqual({ _tag: 'Dismissed' })
     observe(store, 'abc123', '2026-08-13T03:00:00.000Z')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T04:00:00.000Z', 10_000)).toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T04:00:00.000Z', 10_000)).toBeNull()
   })
 
   it('cancels work that is already queued', () => {
     const store = createStore()
     observe(store, 'abc123', '2026-08-13T01:00:00.000Z')
     store.dismissItem(dismiss)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T02:30:00.000Z', 10_000)).toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T02:30:00.000Z', 10_000)).toBeNull()
   })
 
   it('survives a new head commit, which is the whole point', () => {
@@ -49,7 +49,7 @@ describe('item dismissal', () => {
     observe(store, 'abc123', '2026-08-13T01:00:00.000Z')
     store.dismissItem(dismiss)
     observe(store, 'def456', '2026-08-13T03:00:00.000Z')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T04:00:00.000Z', 10_000)).toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T04:00:00.000Z', 10_000)).toBeNull()
   })
 
   it('lets the next observation queue work again once restored', () => {
@@ -58,7 +58,7 @@ describe('item dismissal', () => {
     store.dismissItem(dismiss)
     expect(store.restoreItem({ ...dismiss, at: '2026-08-13T03:00:00.000Z' })).toEqual({ _tag: 'Restored' })
     observe(store, 'def456', '2026-08-13T04:00:00.000Z')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T05:00:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T05:00:00.000Z', 10_000)).not.toBeNull()
   })
 
   it('takes the item off the Queue but keeps it visible as dismissed', () => {

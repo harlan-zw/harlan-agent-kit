@@ -118,7 +118,12 @@ it.each([
   const store = openJournalStore(':memory:', true)
   const before = '2026-08-13T00:01:00.000Z'
   const at = '2026-08-13T01:00:00.000Z'
-  const previous = pullRequestItem({ number: 24, author: 'contributor', mergeState: 'clean' })
+  const previous = pullRequestItem({
+    number: 24,
+    author: 'contributor',
+    headRepository: 'contributor/example',
+    mergeState: 'conflicting',
+  })
   store.syncRepositories([repository], before)
   store.setRepositoryWritesEnabled(repository.github, true)
   store.setSelectionMode('manual')
@@ -158,8 +163,8 @@ it.each([
     expect(store.hasPullRequestApproval(repository.github, 24, revisionIdFor(previous), 'review')).toBe(approved)
     expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
     if (approved)
-      expect(store.claimNextAdversarialReviewTask('previously-approved', at, 10_000)?.pullRequestNumber).toBe(24)
-    expect(store.claimNextAdversarialReviewTask('unapproved-review', at, 10_000)).toBeNull()
+      expect(store.claimNextConflictTask('previously-approved', at, 10_000)?.pullRequestNumber).toBe(24)
+    expect(store.claimNextConflictTask('unapproved-conflict', at, 10_000)).toBeNull()
     expect(store.getDashboardSnapshot(at).repositories[0]).toMatchObject({ lastError: 'Pull request detail unavailable.', lastSuccessAt: before })
 
     fixture.failWith(null)
@@ -170,7 +175,7 @@ it.each([
       pullRequest: { headSha: 'head-24' },
     })
     expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
-    expect(store.claimNextAdversarialReviewTask('still-unapproved', recoveredAt, 10_000)).toBeNull()
+    expect(store.claimNextConflictTask('still-unapproved', recoveredAt, 10_000)).toBeNull()
     expect(store.getDashboardSnapshot(recoveredAt).repositories[0]).toMatchObject({ lastError: null, lastSuccessAt: recoveredAt })
   }
   finally {

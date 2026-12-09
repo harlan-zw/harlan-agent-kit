@@ -325,7 +325,9 @@ describe('graceful snapshot derivation', () => {
         ease: 5,
       },
     }, snapshot)?.face).toBe('Fast · V80')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)?.face).toBe('Review · V60')
+    const readyFace = derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)
+    expect(readyFace?.face).toBe('Review · V60')
+    expect(readyFace?.breakdown.visionFit).toBeUndefined()
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 11 }, snapshot)?.face).toBe('Delicate · V60')
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 12 }, snapshot)?.face).toBe('Dismissal recommended · V0')
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 13 }, snapshot)?.face).toBe('Pending · V60')

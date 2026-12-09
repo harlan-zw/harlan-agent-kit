@@ -399,7 +399,6 @@ export function derivePullRequestScoringFace(
 
   const openFindings = review.findings.filter(finding => finding._tag === 'Open')
   const hasDismissal = openFindings.some(finding => finding.resolution === 'Dismissal')
-  const visionFit: VisionFit = 'Aligned'
 
   const worth: WorthTier = hasDismissal
     ? 0
@@ -466,7 +465,7 @@ export function derivePullRequestScoringFace(
 
   const value = verdict === 'Reject'
     ? 0
-    : snapToValueGrid(worthToValue(worth, visionFit))
+    : snapToValueGrid(worthToValue(worth))
   return buildScoringFace({
     verdict,
     value,
@@ -475,7 +474,6 @@ export function derivePullRequestScoringFace(
       worth,
       confidence,
       ease,
-      visionFit,
       ...(hasDismissal
         ? { scopeFit: 'WrongPremise' as const }
         : {}),

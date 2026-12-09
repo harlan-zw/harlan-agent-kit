@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openJournalStore } from '../src/index.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const stores: ReturnType<typeof openJournalStore>[] = []
 const directories: string[] = []
@@ -13,7 +13,7 @@ afterEach(() => {
   directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
 })
 
-describe.each(['mutation', 'review'] as const)('recovering historical %s attempts', (kind) => {
+describe.each(['mutation', 'issue_triage'] as const)('recovering historical %s attempts', (kind) => {
   it.each([
     ['Failed', '2026-08-13T01:00:02.000Z'],
     ['Failed', '2026-08-13T01:00:01.000Z'],
@@ -33,11 +33,9 @@ describe.each(['mutation', 'review'] as const)('recovering historical %s attempt
       externalId: 'recovery-owner',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({
-        mergeState: kind === 'mutation'
-          ? 'conflicting'
-          : 'clean',
-      }),
+      subject: kind === 'mutation'
+        ? pullRequestItem({ mergeState: 'conflicting' })
+        : issueItem({ author: 'harlan-zw' }),
     })
     // Older journals can retain several failed attempts for one revision.
     const fixture = new DatabaseSync(path)
@@ -61,7 +59,7 @@ describe.each(['mutation', 'review'] as const)('recovering historical %s attempt
       : 0)
     const task = kind === 'mutation'
       ? store.claimNextConflictTask('worker', '2026-08-13T02:00:01.000Z', 60_000)
-      : store.claimNextAdversarialReviewTask('worker', '2026-08-13T02:00:01.000Z', 60_000)
+      : store.claimNextIssueTriageTask('worker', '2026-08-13T02:00:01.000Z', 60_000)
     expect(task?.id ?? null).toBe(state === 'Completed'
       ? null
       : 'newest-attempt')

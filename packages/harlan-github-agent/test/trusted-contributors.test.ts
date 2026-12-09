@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { REVIEW_REPAIR_REFUSALS } from '../src/failure.ts'
 import { openJournalStore } from '../src/store.ts'
 import { parseTrustedContributorChange, parseTrustedContributorLogin } from '../src/trusted-contributors.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -45,7 +44,7 @@ describe('trusted contributor parsing', () => {
 })
 
 describe('trusted contributors across repositories', () => {
-  it('reviews trusted contributor pull requests across owned and maintained repos in Auto, without authorizing Repair', () => {
+  it('tracks trusted contributors across owned and maintained repos without queuing retired local Review tasks', () => {
     const store = createStore()
     const owned = repositoryMapping({ github: 'harlan-zw/nuxt-seo-utils', ownership: 'owned', checkout: '/tmp/nuxt-seo-utils' })
     const maintained = repositoryMapping({ github: 'nuxt/scripts', ownership: 'maintained', checkout: '/tmp/nuxt-scripts' })
@@ -68,12 +67,10 @@ describe('trusted contributors across repositories', () => {
       maintainerCanModify: true,
     })
 
-    // Before trusting: both require manual approval.
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: ownedPr })
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: maintainedPr })
     expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:01:00.000Z', 10_000)).toBeNull()
 
-    // Toggle trust ON across repositories.
     const updated = store.setTrustedContributor('tberk', true, '2026-12-03T01:02:00.000Z')
     expect(updated.contributors).toEqual([
       { login: 'tberk', enabled: true, updatedAt: '2026-12-03T01:02:00.000Z' },
@@ -81,54 +78,9 @@ describe('trusted contributors across repositories', () => {
     expect(updated.affectedRepositories).toEqual(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
     expect(store.isTrustedContributor('TBERK')).toBe(true)
 
-    // Next observation queues adversarial Review on both repos without manual Approval.
     store.recordPollObservation({ observedAt: '2026-12-03T01:03:00.000Z', subject: ownedPr })
     store.recordPollObservation({ observedAt: '2026-12-03T01:03:00.000Z', subject: maintainedPr })
-
-    const first = store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:04:00.000Z', 10_000)
-    const second = store.claimNextAdversarialReviewTask('reviewer-2', '2026-12-03T01:04:00.000Z', 10_000)
-    expect([first?.repository, second?.repository].sort()).toEqual(['harlan-zw/nuxt-seo-utils', 'nuxt/scripts'])
-
-    // Recording a BLOCKED review with open Repair findings must NOT authorize Repair without explicit Approval.
-    const recorded = store.recordReviewRun({
-      id: 'review-tberk-1',
-      repository: first!.repository,
-      pullRequestNumber: first!.pullRequestNumber,
-      revisionId: first!.revisionId,
-      headSha: first!.pullRequest.headSha,
-      ...(first!.pullRequest.baseRef === undefined
-        ? {}
-        : { baseRef: first!.pullRequest.baseRef }),
-      provider: 'codex',
-      sessionId: 'session-1',
-      model: 'gpt-6.2-sol',
-      agentVersion: '0.0.0',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-12-03T01:04:00.000Z',
-      completedAt: '2026-12-03T01:04:05.000Z',
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Failed', reason: 'One finding.', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      findings: [
-        {
-          _tag: 'Open',
-          impact: 92,
-          summary: 'Crashes on empty input.',
-          nextAction: 'Handle empty input.',
-        },
-      ],
-    })
-    expect(recorded._tag).toBe('Inserted')
-
-    const repair = store.queueReviewFixTaskForReview({
-      taskId: first!.id,
-      workerId: first!.state.workerId,
-      fence: first!.state.fence,
-      at: '2026-12-03T01:04:06.000Z',
-    })
-    expect(repair).toEqual({ _tag: 'ActionRequired', reason: REVIEW_REPAIR_REFUSALS.approval })
+    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:04:00.000Z', 10_000)).toBeNull()
   })
 
   it('respects Manual Selection mode and supersedes queued unapproved reviews when toggled off', () => {

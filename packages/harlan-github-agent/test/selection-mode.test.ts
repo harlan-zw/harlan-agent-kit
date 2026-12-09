@@ -42,10 +42,10 @@ describe('selection mode', () => {
     expect(createStore().getSelectionMode()).toBe('auto')
   })
 
-  it('reviews a trusted author pull request without Approval in Auto', () => {
+  it('does not queue retired local Review tasks for pull requests in Auto or Manual', () => {
     const store = createStore()
     observePullRequest(store)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
   })
 
   it('holds a trusted author pull request for selection in Manual', () => {
@@ -66,7 +66,7 @@ describe('selection mode', () => {
     ])
   })
 
-  it('reviews the pull request once it is selected in Manual', () => {
+  it('records approval when selected in Manual without queuing a retired local Review task', () => {
     const store = createStore()
     store.setSelectionMode('manual')
     const revisionId = observePullRequest(store)
@@ -78,7 +78,7 @@ describe('selection mode', () => {
       at: '2026-08-13T01:01:00.000Z',
     })
     expect(approved._tag).toBe('Approved')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:02:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:02:00.000Z', 10_000)).toBeNull()
   })
 
   it('refuses a selection that Auto never needed', () => {

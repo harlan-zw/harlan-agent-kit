@@ -169,57 +169,6 @@ describe('tasks on the Timeline', () => {
     ])
   })
 
-  it('draws one Review per Review Task, capped with its gate outcome', async () => {
-    const store = createStore('2026-10-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ number: 31, mergeState: 'clean', title: 'feat: add the Timeline API' })
-    store.recordPollObservation({ observedAt: '2026-10-13T00:00:00.000Z', subject: pullRequest })
-    const review = store.claimNextAdversarialReviewTask('reviewer-1', '2026-10-13T02:00:00.000Z', 60 * minute)
-    if (review === null)
-      throw new Error('Expected a Review Task.')
-    store.recordReviewRun({
-      id: 'timeline-review-run',
-      repository: review.repository,
-      pullRequestNumber: review.pullRequestNumber,
-      revisionId: review.revisionId,
-      headSha: review.pullRequest.headSha,
-      provider: 'codex',
-      sessionId: 'timeline-review-session',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-10-13T02:00:00.000Z',
-      completedAt: '2026-10-13T02:06:00.000Z',
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      confidence: 95,
-      findings: [],
-    })
-    store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-10-13T02:06:02.000Z',
-      evidence: 'timeline-review-run',
-    })
-
-    const history = await readTimeline(store, '2026-10-13T12:00:00.000Z')
-
-    expect(history.tasks).toEqual([
-      expect.objectContaining({
-        id: review.id,
-        number: 31,
-        title: 'feat: add the Timeline API',
-        work: 'adversarial_review',
-        startedAt: '2026-10-13T02:00:00.000Z',
-        endedAt: '2026-10-13T02:06:02.000Z',
-        outcome: 'READY',
-      }),
-    ])
-  })
-
   it('leaves out a Task that ended before the window', async () => {
     const store = createStore('2026-10-01T00:00:00.000Z')
     store.recordPollObservation({

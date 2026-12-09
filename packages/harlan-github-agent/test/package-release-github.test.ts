@@ -1,4 +1,4 @@
-import type { RepositoryMapping, StoredReviewForHead } from '../src/types.ts'
+import type { RepositoryMapping } from '../src/types.ts'
 import { Buffer } from 'node:buffer'
 import { DatabaseSync } from 'node:sqlite'
 import { Octokit } from 'octokit'
@@ -86,7 +86,6 @@ it('stops a release comment retry when Pause arrives during authentication refre
         signal,
         now: () => new Date(),
         template: async () => '',
-        review: () => ({ _tag: 'None' }),
         createClient: clientOptions => new Octokit({
           ...clientOptions,
           retry: { enabled: false },
@@ -166,7 +165,6 @@ it('stops the Octokit request when Pause arrives during credential acquisition',
         signal,
         now: () => new Date(),
         template: async () => '',
-        review: () => ({ _tag: 'None' }),
         createClient: clientOptions => new Octokit({
           ...clientOptions,
           retry: { enabled: false },
@@ -222,7 +220,6 @@ it('revalidates release candidates across passes and observes changed pull reque
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     responseCache: cache,
@@ -280,7 +277,6 @@ it('reports release rate limits for the selected account and holds later request
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now,
     createClient: clientOptions => new Octokit({
@@ -322,7 +318,7 @@ function fixture(repository: RepositoryMapping = mapping, files = [
     ['tags/v1.0.0', mergeSha],
   ])
   const sources = new Map<string, string>()
-  let ready = false
+  let releaseMergeableState = 'clean'
   let merged = false
   let changedTree = false
   let published = false
@@ -364,7 +360,7 @@ function fixture(repository: RepositoryMapping = mapping, files = [
         head: {
           sha: 'c'.repeat(40),
         },
-        mergeable_state: 'clean',
+        mergeable_state: releaseMergeableState,
       }
     }
     else if (path === '/pulls/25/merge') {
@@ -603,20 +599,6 @@ function fixture(repository: RepositoryMapping = mapping, files = [
     },
     template: async () => '### 📚 Description',
     assertLease: () => {},
-    review: (): StoredReviewForHead => ready
-      ? {
-          _tag: 'Current',
-          run: {
-            outcome: { _tag: 'Ready', confidence: 95 },
-            baseRef: 'main',
-            gates: {
-              review: { _tag: 'Passed' },
-              merge: { _tag: 'Passed' },
-              ci: { _tag: 'Passed' },
-            },
-          },
-        } as StoredReviewForHead
-      : { _tag: 'None' },
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: clientOptions => new Octokit({
@@ -660,8 +642,8 @@ function fixture(repository: RepositoryMapping = mapping, files = [
     setExtraCheck: (conclusion: string) => {
       extraCheckConclusion = conclusion
     },
-    allowReview: () => {
-      ready = true
+    setReleaseMergeableState: (state: string) => {
+      releaseMergeableState = state
     },
     changeMergeTree: () => {
       changedTree = true
@@ -875,7 +857,7 @@ it.each(['failure', 'cancelled', 'timed_out'])('records a completed %s release w
   database.close()
 })
 
-it('waits for Review, then verifies the actual merge before allowing a tag', async () => {
+it('waits for GitHub checks and mergeability without a local Review, then verifies the merged tree before allowing a tag', async () => {
   const task = fixture()
   const input = {
     ...record,
@@ -886,9 +868,10 @@ it('waits for Review, then verifies the actual merge before allowing a tag', asy
       branch: 'release/24-1.0.1',
     },
   }
+  task.setReleaseMergeableState('blocked')
   expect(await task.source.merge(input)).toBeNull()
   expect(task.writes).toEqual([])
-  task.allowReview()
+  task.setReleaseMergeableState('clean')
   expect(await task.source.merge(input)).toBeNull()
   expect(await task.source.merge(input)).toEqual({
     _tag: 'Publishing',
@@ -912,7 +895,6 @@ it('offers and prepares releases when pr_review is disabled, waits for a maintai
       branch: 'release/24-1.0.1',
     },
   }
-  task.allowReview()
   expect(await task.source.merge(input)).toBeNull()
   expect(task.writes).toEqual([])
   task.markMerged()
@@ -927,7 +909,6 @@ it('offers and prepares releases when pr_review is disabled, waits for a maintai
 
 it('does not merge when the default branch advances after preparation', async () => {
   const task = fixture()
-  task.allowReview()
   task.refs.set('heads/main', 'e'.repeat(40))
   expect(await task.source.merge({
     ...record,
@@ -1162,7 +1143,6 @@ it('writes a maintained repository release with the user credential even when th
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: clientOptions => new Octokit({
@@ -1236,7 +1216,6 @@ it('reads merged pull requests named in the published range for the release note
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: clientOptions => new Octokit({
@@ -1311,7 +1290,6 @@ it('refuses an approved draft when guarding the update would change existing rel
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: clientOptions => new Octokit({
@@ -1374,7 +1352,6 @@ it.each([
     },
     template: async () => '',
     assertLease: () => {},
-    review: () => ({ _tag: 'None' }),
     signal: new AbortController().signal,
     now: () => new Date(),
     createClient: clientOptions => new Octokit({

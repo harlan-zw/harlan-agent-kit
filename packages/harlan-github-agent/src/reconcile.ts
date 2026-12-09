@@ -1,3 +1,4 @@
+import type { ApprovalController } from './approval-controller.ts'
 import type { GitHubSource } from './github.ts'
 import type { IssueClassificationController, IssueClassificationDecision, IssueRouteSettlement } from './issue-classification.ts'
 import type { Result } from './result.ts'
@@ -22,6 +23,7 @@ export interface ReconciliationError {
 }
 
 export interface ReconciliationDependencies {
+  approvals?: ApprovalController
   issueClassification?: IssueClassificationController
   /** False on a read-only deployment: no classification budget, no GitHub writes. Defaults to true. */
   mutationsEnabled?: boolean
@@ -258,10 +260,25 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     }))
     const failedIssueSettle = settledIssues.find(result => result._tag === 'Err')
     // A failed settle records the failure and lets the pass continue: the
-    // stored decision retries on the next poll, and Approvals and Auto
-    // merge must not starve behind one refused comment.
+    // stored decision retries on the next poll, and Approvals must not starve
+    // behind one refused comment.
     if (failedIssueSettle?._tag === 'Err' && dependencies.signal?.aborted !== true)
       dependencies.store.recordPollFailure(repository.github, observedAt, failedIssueSettle.error)
+  }
+
+  if (writesEnabled && dependencies.approvals !== undefined) {
+    const approvals = await Promise.all(eligibleItems.map((subject, index) => {
+      const write = writes[index]
+      if (write === undefined || write._tag === 'Conflict' || write._tag === 'Stale')
+        return Promise.resolve(ok(undefined))
+      return dependencies.approvals?.reconcile(repository, subject, write.revisionId, dependencies.signal ?? AbortSignal.timeout(30_000)) ?? Promise.resolve(ok(undefined))
+    }))
+    const failed = approvals.find(approval => approval._tag === 'Err')
+    if (failed?._tag === 'Err') {
+      if (dependencies.signal?.aborted !== true)
+        dependencies.store.recordPollFailure(repository.github, observedAt, failed.error)
+      return err({ repository: repository.github, message: failed.error })
+    }
   }
 
   const missingIssues = new Set(missingIssueNumbers)

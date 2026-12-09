@@ -14,7 +14,7 @@ function createStore() {
   return store
 }
 
-function storeWithQueuedReview() {
+function storeWithQueuedConflict() {
   const store = createStore()
   store.syncRepositories([
     repositoryMapping(),
@@ -23,7 +23,7 @@ function storeWithQueuedReview() {
     externalId: 'pause-observation',
     observedAt: '2026-08-13T01:00:00.000Z',
     source: 'poll',
-    subject: pullRequestItem({ mergeState: 'clean' }),
+    subject: pullRequestItem({ mergeState: 'conflicting' }),
   })
   if (observed._tag !== 'Inserted')
     throw new Error('Expected a new pull request.')
@@ -32,16 +32,16 @@ function storeWithQueuedReview() {
 
 describe('per repository pause', () => {
   it('stops a paused repository from starting new work', () => {
-    const store = storeWithQueuedReview()
+    const store = storeWithQueuedConflict()
     expect(store.setRepositoryPaused(repositoryMapping().github, true)).toBe(true)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
   })
 
   it('starts work again once the repository resumes', () => {
-    const store = storeWithQueuedReview()
+    const store = storeWithQueuedConflict()
     store.setRepositoryPaused(repositoryMapping().github, true)
     store.setRepositoryPaused(repositoryMapping().github, false)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
   })
 
   it('leaves other repositories claimable', () => {
@@ -54,24 +54,24 @@ describe('per repository pause', () => {
       externalId: 'other-observation',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
-      subject: pullRequestItem({ repository: 'harlan-zw/other', mergeState: 'clean' }),
+      subject: pullRequestItem({ repository: 'harlan-zw/other', headRepository: 'harlan-zw/other', mergeState: 'conflicting' }),
     })
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new pull request.')
     store.setRepositoryPaused(repositoryMapping().github, true)
-    const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)
+    const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     expect(task?.repository).toBe('harlan-zw/other')
   })
 
   it('leaves work that already started running, so a pause never kills in-flight agents', () => {
-    const store = storeWithQueuedReview()
-    const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)
+    const store = storeWithQueuedConflict()
+    const task = store.claimNextConflictTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
     if (task === null)
-      throw new Error('Expected a review task.')
+      throw new Error('Expected a conflict task.')
     store.setRepositoryPaused(repositoryMapping().github, true)
 
     // The lease still renews, which is what keeps the running agent alive.
-    expect(store.heartbeatWorkerTask({
+    expect(store.heartbeatTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
@@ -90,7 +90,7 @@ describe('per repository pause', () => {
   })
 
   it('surfaces the paused state on the dashboard so the repository stays visible', () => {
-    const store = storeWithQueuedReview()
+    const store = storeWithQueuedConflict()
     store.setRepositoryPaused(repositoryMapping().github, true)
     const snapshot = store.getDashboardSnapshot('2026-08-13T01:02:00.000Z')
     const repository = snapshot.repositories.find(candidate => candidate.github === repositoryMapping().github)

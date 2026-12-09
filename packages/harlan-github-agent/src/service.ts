@@ -28,6 +28,7 @@ import { agentLabelItem } from './agent-label.ts'
 import { createAgentPermitPool, createRoutinePermitPools } from './agent-permit-pool.ts'
 import { AGENT_PROVIDER_NAMES, agentProfile, createAgentRuntimeSource } from './agent-profile.ts'
 import { createAgentApp } from './app.ts'
+import { createApprovalController } from './approval-controller.ts'
 import { retireObsoleteBaselineRepairs } from './baseline-repair-sweep.ts'
 import { createBaselineRepairWorker, inspectWorkspaceFiles } from './baseline-repair-worker.ts'
 import { createBatchScheduler } from './batch-scheduler.ts'
@@ -1019,6 +1020,11 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     const { items: permits, routines: routinePermits } = createRoutinePermitPools(sharedPermits, () =>
       config.triggers.includes('routine') && canClaim() && store.hasOverdueRoutineRun(now().toISOString()))
     return {
+      approvals: createApprovalController({
+        github: workerGithub,
+        now,
+        store,
+      }),
       baselineRepairs: Array.from({ length: profile.maximumActiveAgents }, () => createTaskScheduler({
         canClaim,
         claim: store.claimNextBaselineRepairTask,
@@ -1402,13 +1408,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                         throw new Error(template.error)
                       return pullRequestTemplateBody(template.value)
                     },
-                    review: (number, sha) => {
-                      const eligible = store.listReviewGateRefreshes().find(run => run.repository === repository.github && run.pullRequestNumber === number && run.headSha === sha)
-                      const review = store.storedReviewForHead(repository.github, number, sha)
-                      return eligible !== undefined && review._tag === 'Current' && eligible.reviewRunId === review.run.id
-                        ? review
-                        : { _tag: 'None' }
-                    },
                     assertLease,
                   }),
                 })
@@ -1473,6 +1472,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
             ...(mutationSchedulers === undefined
               ? {}
               : {
+                  approvals: mutationSchedulers.approvals,
                   recoverRunnerIncidents: (mapping, recoverySignal) => resolveRecoveredRunnerIncidents({
                     repository: mapping,
                     github: workerGithub,

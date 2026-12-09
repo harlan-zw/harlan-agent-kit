@@ -271,6 +271,8 @@ export interface RunnerLostRecoverySource extends DefaultBranchSource {
 }
 
 export interface GitHubAgentSource {
+  consumeApprovalLabel: (repository: RepositoryMapping, subjectKind: 'issue' | 'pull_request', itemNumber: number, label: string, signal: AbortSignal) => Promise<Result<void, string>>
+  ensureApprovalLabel: (repository: RepositoryMapping, label: string, signal: AbortSignal) => Promise<Result<void, string>>
   /** Finds the open pull request whose head is `headRef`, if one exists. */
   findOpenPullRequestForBranch: (repository: RepositoryMapping, headRef: string, signal: AbortSignal) => Promise<Result<OpenPullRequestReference | null, string>>
   /**
@@ -1002,6 +1004,78 @@ export function createGitHubAgentSource(options: GitHubAgentSourceOptions): GitH
           _tag: 'Unavailable' as const,
           reason: message(error),
         }))
+    },
+
+    async consumeApprovalLabel(repository, _subjectKind, itemNumber, label, signal) {
+      return serializeItemLabels(repository.github, itemNumber, signal, async () => {
+        const octokit = await client(repository.github, 'item_write', signal)
+        if (octokit._tag === 'Err')
+          return octokit
+        const { owner, repo } = repositoryParts(repository.github)
+        const request = {
+          owner,
+          repo,
+          issue_number: itemNumber,
+          request: { signal },
+        }
+        const removed = await octokit.value.rest.issues.removeLabel({ ...request, name: label })
+          .then((): Result<void, string> => ok(undefined))
+          .catch((error: unknown): Result<void, string> => err(message(error)))
+        const current = await octokit.value.rest.issues.get(request)
+          .then(response => labelNames(response.data.labels, 'issues.get'))
+          .catch((error: unknown): Result<string[], string> => err(message(error)))
+        if (current._tag === 'Err')
+          return current
+        if (current.value.some(value => value.toLowerCase() === label.toLowerCase())) {
+          return removed._tag === 'Err'
+            ? removed
+            : err(`GitHub did not remove the ${label} label.`)
+        }
+        return ok(undefined)
+      })
+    },
+
+    async ensureApprovalLabel(repository, label, signal) {
+      const octokit = await client(repository.github, 'item_write', signal)
+      if (octokit._tag === 'Err')
+        return octokit
+      const { owner, repo } = repositoryParts(repository.github)
+      const requestOptions = {
+        request: { signal },
+      }
+      const existing = await octokit.value.rest.issues.getLabel({
+        owner,
+        repo,
+        name: label,
+        ...requestOptions,
+      })
+        .then((): Result<void, string> => ok(undefined))
+        .catch((error: unknown): Result<void, string> => errorStatus(error) === 404
+          ? err('missing')
+          : err(message(error)))
+      if (existing._tag === 'Ok')
+        return existing
+      if (existing.error !== 'missing')
+        return existing
+      return octokit.value.rest.issues.createLabel({
+        owner,
+        repo,
+        name: label,
+        color: '8250df',
+        description: 'Approve automated work for the current issue state or pull request head commit.',
+        ...requestOptions,
+      }).then(() => ok(undefined)).catch(async (error: unknown): Promise<Result<void, string>> => {
+        if (errorStatus(error) !== 422)
+          return err(message(error))
+        return octokit.value.rest.issues.getLabel({
+          owner,
+          repo,
+          name: label,
+          ...requestOptions,
+        })
+          .then(() => ok(undefined))
+          .catch((confirmationError: unknown): Result<void, string> => err(message(confirmationError)))
+      })
     },
 
   }

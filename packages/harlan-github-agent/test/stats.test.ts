@@ -1,4 +1,3 @@
-import type { ReviewGates } from '../src/types.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildStats, parseStatsRange } from '../src/stats.ts'
 import { openJournalStore } from '../src/store.ts'
@@ -14,14 +13,6 @@ function createStore() {
   const store = openJournalStore(':memory:')
   stores.push(store)
   return store
-}
-
-function passedReviewGates(): ReviewGates {
-  return {
-    merge: { _tag: 'Passed', evidence: [] },
-    review: { _tag: 'Passed', evidence: [] },
-    ci: { _tag: 'Passed', evidence: [] },
-  }
 }
 
 describe('stats range', () => {
@@ -379,77 +370,6 @@ describe('journal Stats evidence', () => {
       changedPullRequests: { value: 1, previous: 0 },
       conflictResolutions: { value: 1, previous: 0 },
     }))
-  })
-
-  it('counts one settled Review once', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'stats-settlement',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a pull request Revision.')
-    const task = store.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:01:00.000Z', 60_000)
-    if (task === null)
-      throw new Error('Expected Review work.')
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: 'review-run',
-    })
-    const pendingGates = passedReviewGates()
-    pendingGates.ci = { _tag: 'Pending', reason: 'Required checks are running.', evidence: [] }
-    const review = {
-      repository: task.repository,
-      pullRequestNumber: task.pullRequestNumber,
-      revisionId: task.revisionId,
-      headSha: task.pullRequest.headSha,
-      provider: 'codex' as const,
-      sessionId: 'stats-session',
-      model: 'gpt-5.6-sol',
-      agentVersion: '1.0.0',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      usage: { _tag: 'Unavailable' as const },
-      confidence: 90,
-      findings: [],
-    }
-    store.recordReviewRun({
-      ...review,
-      id: 'stats-pending',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates: pendingGates,
-    })
-    store.supersedeReviewRun({
-      ...review,
-      id: 'stats-settlement',
-      supersedesReviewRunId: 'stats-pending',
-      completedAt: '2026-08-13T01:03:00.000Z',
-      gates: passedReviewGates(),
-      publication: {
-        id: 'stats-publication',
-        body: '### 🤖 READY',
-        at: '2026-08-13T01:03:00.000Z',
-        result: { _tag: 'Published', githubCommentId: 42, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42' },
-      },
-    })
-
-    const stats = store.getStats({
-      from: '2026-08-13T00:00:00.000Z',
-      to: '2026-08-14T00:00:00.000Z',
-      timeZone: 'UTC',
-    }, '2026-08-14T00:00:00.000Z')
-    expect(stats.repositories).toEqual([
-      expect.objectContaining({ repository: task.repository, runs: 1 }),
-    ])
-    expect(stats.work.find(work => work._tag === 'Review')).toEqual(expect.objectContaining({ runs: 1 }))
   })
 })
 

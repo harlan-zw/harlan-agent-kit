@@ -4,7 +4,7 @@ import type { GitHubResponseCache } from './github-response-cache.ts'
 import type { PackageReleaseSource } from './package-release-controller.ts'
 import type { PackageReleaseOffer } from './package-release.ts'
 import type { PublicTextGuard } from './public-text.ts'
-import type { GitHubRepositoryAccess, RepositoryMapping, StoredReviewForHead } from './types.ts'
+import type { GitHubRepositoryAccess, RepositoryMapping } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parse } from 'yaml'
 import { createAuthenticatedClient } from './github-auth.ts'
@@ -68,7 +68,6 @@ export function createPackageReleaseSource(options: {
   /** Every body this source writes passes through it. */
   publicText: PublicTextGuard
   assertLease: () => void
-  review: (number: number, sha: string) => StoredReviewForHead
   template: () => Promise<string>
   signal: AbortSignal
   now: () => Date
@@ -474,12 +473,6 @@ export function createPackageReleaseSource(options: {
         return blocked('The default branch advanced. Request a release from its latest merged pull request.')
       if (!repository.pullRequestReview)
         return null
-      const review = options.review(pull.number, record.state.headSha)
-      if (review._tag !== 'Current' || review.run.outcome._tag !== 'Ready'
-        || (review.run.outcome.confidence ?? 0) < 90 || review.run.baseRef !== repository.defaultBranch
-        || Object.values(review.run.gates).some(gate => gate._tag !== 'Passed')) {
-        return null
-      }
       if (!await checkRunsPassed(record.state.headSha) || pull.mergeable_state !== 'clean')
         return null
       if (await sourceSha() !== record.plan.sourceSha)

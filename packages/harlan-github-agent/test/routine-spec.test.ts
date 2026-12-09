@@ -110,6 +110,76 @@ routines:
       value: { routines: [] },
     })
   })
+
+  it('skips retired routine names while keeping every surviving routine', () => {
+    const parsed = parseRoutineSpec(`
+version: 1
+routines:
+  - name: ready-digest
+    on:
+      schedule:
+        - cron: "0 8 * * *"
+    timezone: Australia/Sydney
+    mode: report
+  - name: sentry-checkin
+    on:
+      schedule:
+        - cron: "0 7 * * *"
+    timezone: Australia/Sydney
+    mode: propose
+  - name: agent-feedback
+    on:
+      schedule:
+        - cron: "0 18 * * 5"
+    mode: propose
+  - name: ci-review
+    on:
+      schedule:
+        - cron: "0 8 * * 1"
+    timezone: Australia/Melbourne
+    mode: propose
+`)
+
+    expect(parsed).toEqual({
+      _tag: 'Ok',
+      value: {
+        routines: [
+          {
+            name: 'sentry-checkin',
+            crons: ['0 7 * * *'],
+            timeZone: 'Australia/Sydney',
+            mode: 'propose',
+            enabled: true,
+          },
+          {
+            name: 'ci-review',
+            crons: ['0 8 * * 1'],
+            timeZone: 'Australia/Melbourne',
+            mode: 'propose',
+            enabled: true,
+          },
+        ],
+      },
+    })
+  })
+
+  it('returns no routines when a spec only contains retired routine names', () => {
+    expect(parseRoutineSpec(`
+version: 1
+routines:
+  - name: ready-digest
+    on:
+      schedule:
+        - cron: "0 8 * * *"
+  - name: agent-feedback
+    on:
+      schedule:
+        - cron: "0 18 * * 5"
+`)).toEqual({
+      _tag: 'Ok',
+      value: { routines: [] },
+    })
+  })
 })
 
 describe('refusing a spec that reaches past its authority', () => {
