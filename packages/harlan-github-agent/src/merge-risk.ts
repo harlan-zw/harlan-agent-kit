@@ -1,9 +1,68 @@
-import type { MergeRisk, MergeRiskPolicy } from 'pulld'
-import { combineMergeRisk, matchesGlob } from 'pulld'
 import { isInstructionPath, isProsePath, isProtectedPath, protectedPathReason } from './pull-request-triage.ts'
 
-export type { MergeRisk, MergeRiskPolicy }
-export { combineMergeRisk, matchesGlob }
+/**
+ * Dual-signal Merge Risk assessment.
+ *
+ * Combines a deterministic path/size floor with an agent blast-radius verdict.
+ * The more dangerous verdict always wins, so `Contained` requires both to agree.
+ */
+export type MergeRisk
+  = | { _tag: 'Contained' }
+    | { _tag: 'Reviewable', reason: string }
+    | { _tag: 'Sensitive', reason: string }
+
+export interface MergeRiskPolicy {
+  maximumChangedFiles: number
+  maximumChangedLines: number
+  /** Any matching path forces `Sensitive`. Built-in instruction paths always apply on top. */
+  sensitivePaths: readonly string[]
+  /** When non-empty, any path outside this allowlist forces `Reviewable`. */
+  containedPaths: readonly string[]
+  /** When true, `Contained` requires at least one changed test file. */
+  requireTestChange: boolean
+}
+
+function mergeRiskSeverity(risk: MergeRisk): number {
+  return risk._tag === 'Contained'
+    ? 0
+    : risk._tag === 'Reviewable'
+      ? 1
+      : 2
+}
+
+/**
+ * Matches `**` across directories, `*` within one segment, and literal characters.
+ * Pulls in no external glob dependency so auto-merge routing remains auditable.
+ */
+export function matchesGlob(pattern: string, path: string): boolean {
+  let expression = ''
+  for (let index = 0; index < pattern.length; index++) {
+    const character = pattern[index]!
+    if (character !== '*') {
+      expression += character.replace(/[.+^${}()|[\]\\?]/, '\\$&')
+      continue
+    }
+    if (pattern[index + 1] !== '*') {
+      expression += '[^/]*'
+      continue
+    }
+    if (pattern[index + 2] === '/') {
+      expression += '(?:.*/)?'
+      index += 2
+      continue
+    }
+    expression += '.*'
+    index += 1
+  }
+  return new RegExp(`^${expression}$`).test(path)
+}
+
+/** Combines deterministic floor and agent blast-radius claim; the more dangerous answer always wins. */
+export function combineMergeRisk(floor: MergeRisk, claim: MergeRisk): MergeRisk {
+  return mergeRiskSeverity(claim) > mergeRiskSeverity(floor)
+    ? claim
+    : floor
+}
 
 /** Deterministic Ease tier (`0` hardest / blocked .. `5` trivial). */
 export type EaseTier = 0 | 1 | 2 | 3 | 4 | 5

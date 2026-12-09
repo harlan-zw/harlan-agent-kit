@@ -187,9 +187,7 @@ pnpm service:status    # Show the service state
 pnpm service:update    # Rebuild and restart
 ```
 
-[`packages/pulld`](./packages/pulld/README.md) consumes the standalone [Pulld](https://github.com/harlan-zw/pulld) runtime for this repository.
-It runs explicit `@pulld review` and `@pulld run change-summary` requests with the existing App and Claude subscription.
-Run `pnpm pulld doctor`, then `pnpm pulld serve` for continuous processing.
+[Pulld](https://github.com/harlan-zw/pulld) runs standalone pull request reviews and automations via `.github/workflows/pulld.yml` and the Pulld relay.
 
 ## Reference
 

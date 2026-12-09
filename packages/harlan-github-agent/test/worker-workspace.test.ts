@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadTrustedPulldGateContextFromGit } from '../src/pulld-review-bridge.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { agentWorktreeBranch, createAgentWorkspaceManager } from '../src/worktree.ts'
@@ -19,10 +18,9 @@ function git(directory: string, ...args: string[]): string {
 
 describe('worker workspace', () => {
   it.each([
-    ['missing', true],
-    ['stale', true],
-    ['missing', false],
-  ] as const)('loads fresh policy for a stacked Review with a %s tracking ref, configured: %s', async (tracking, configured) => {
+    'missing',
+    'stale',
+  ] as const)('pins the fresh default branch commit for a stacked Review with a %s tracking ref', async (tracking) => {
     const root = mkdtempSync(join(tmpdir(), 'harlan-stacked-policy-'))
     temporaryDirectories.push(root)
     const remote = join(root, 'remote.git')
@@ -31,17 +29,14 @@ describe('worker workspace', () => {
     execFileSync('git', ['clone', remote, checkout])
     git(checkout, 'config', 'user.email', 'agent@example.com')
     git(checkout, 'config', 'user.name', 'Agent Test')
-    git(checkout, 'commit', '--allow-empty', '-m', 'base without Pulld')
+    git(checkout, 'commit', '--allow-empty', '-m', 'base commit')
     git(checkout, 'branch', '-M', 'main')
     const baseSha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main')
     git(remote, 'update-ref', 'refs/pull/24/head', baseSha)
-    if (configured)
-      writeFileSync(join(checkout, '.pulld.yaml'), 'version: 1\ngate:\n  enabled: true\n')
-    else
-      writeFileSync(join(checkout, 'source.ts'), 'export const value = 1\n')
+    writeFileSync(join(checkout, 'source.ts'), 'export const value = 1\n')
     git(checkout, 'add', '.')
-    git(checkout, 'commit', '-m', 'enable trusted policy')
+    git(checkout, 'commit', '-m', 'advance default branch')
     const policySha = git(checkout, 'rev-parse', 'HEAD')
     git(checkout, 'push', 'origin', 'main')
     git(checkout, 'update-ref', 'refs/remotes/origin/main', baseSha)
@@ -77,24 +72,8 @@ describe('worker workspace', () => {
       const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))
       if (prepared._tag === 'Err')
         throw new Error(prepared.error)
-      // Exercise policy loading at the same boundary as the Review worker.
-      const policy = await loadTrustedPulldGateContextFromGit(prepared.value.path, prepared.value.trustedPolicySha ?? 'refs/remotes/origin/main')
-      if (configured) {
-        expect(policy).toMatchObject({
-          _tag: 'Ok',
-          value: {
-            repoContext: {
-              config: {
-                gate: { enabled: true },
-              },
-            },
-          },
-        })
-      }
-      else {
-        expect(policy).toEqual(ok(null))
-      }
       expect(prepared.value.trustedPolicySha).toBe(policySha)
+      expect(git(prepared.value.path, 'show', `${prepared.value.trustedPolicySha}:source.ts`)).toBe('export const value = 1')
     }
     finally {
       store.close()

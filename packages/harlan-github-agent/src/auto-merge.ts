@@ -2,8 +2,8 @@ import type { ChangedLines } from './finding-scope.ts'
 import type { Result } from './result.ts'
 import type { GitHubPullRequestItem, RepositoryMapping, ReviewRun } from './types.ts'
 import type { ConflictMergeWithFailingChecks } from './worktree.ts'
-import { directionHoldsAutomation } from 'pulld'
 import { isProtectedPath } from './pull-request-triage.ts'
+import { directionHoldsAutomation } from './review-policy-types.ts'
 
 /**
  * Auto merge lets the controller merge one pull request without a per-pull-request
