@@ -1021,6 +1021,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       config.triggers.includes('routine') && canClaim() && store.hasOverdueRoutineRun(now().toISOString()))
     return {
       approvals: createApprovalController({
+        checkboxApprovals: store,
         github: workerGithub,
         now,
         store,

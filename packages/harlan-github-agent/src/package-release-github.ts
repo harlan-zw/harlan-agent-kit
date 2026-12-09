@@ -471,22 +471,7 @@ export function createPackageReleaseSource(options: {
         return blocked('The release pull request was closed without merging.')
       if (await sourceSha() !== record.plan.sourceSha)
         return blocked('The default branch advanced. Request a release from its latest merged pull request.')
-      if (!repository.pullRequestReview)
-        return null
-      if (!await checkRunsPassed(record.state.headSha) || pull.mergeable_state !== 'clean')
-        return null
-      if (await sourceSha() !== record.plan.sourceSha)
-        return blocked('The default branch advanced. Request a release from its latest merged pull request.')
-      const writer = await client('pull_request_merge')
-      const merged = (await writer.rest.pulls.merge({
-        ...scope,
-        pull_number: pull.number,
-        sha: record.state.headSha,
-        merge_method: 'squash',
-      })).data
-      if (!merged.merged)
-        throw new Error('GitHub did not merge the release pull request.')
-      // Re-read on the next pass to verify the merge tree, including any concurrent base movement.
+      // Internal PR review is retired; wait for a maintainer or Pulld merge, then verify the merged tree before tagging.
       return null
     },
     async publish(record) {

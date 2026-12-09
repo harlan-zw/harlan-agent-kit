@@ -11,6 +11,7 @@ export interface ApprovalController {
 }
 
 export interface ApprovalControllerOptions {
+  checkboxApprovals?: Pick<JournalStore, 'getReviewApprovalLabelIntent' | 'clearReviewApprovalLabelIntent'>
   github: Pick<GitHubAgentSource, 'consumeApprovalLabel' | 'ensureApprovalLabel'>
   now: () => Date
   store: Pick<JournalStore, 'approveIssue' | 'approvePullRequest' | 'hasPullRequestApproval' | 'isIssueApprovalPending'>
@@ -49,9 +50,20 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
       const conflictApproval = requiresConflictOnlyApproval(repository, pullRequest)
       if (!repository.enabled || !conflictApproval)
         return ok(undefined)
-      // The conflict Task already names the Approval label in its stop reason.
+      const label = APPROVAL_LABELS.review
       if (!pullRequest.approvalLabels.includes('review'))
-        return ok(undefined)
+        return options.github.ensureApprovalLabel(repository, label, signal)
+      const checkbox = options.checkboxApprovals?.getReviewApprovalLabelIntent(repository.github, pullRequest.number)
+      if (checkbox !== undefined && checkbox !== null) {
+        // Consume the checkbox label before any Approval. It can never carry
+        // a click to a contributor's next head or a different target branch.
+        const consumed = await options.github.consumeApprovalLabel(repository, 'pull_request', pullRequest.number, label, signal)
+        if (consumed._tag === 'Err')
+          return consumed
+        options.checkboxApprovals?.clearReviewApprovalLabelIntent(repository.github, pullRequest.number, checkbox.headSha, checkbox.baseRef)
+        if (checkbox.headSha !== pullRequest.headSha || checkbox.baseRef !== pullRequest.baseRef)
+          return ok(undefined)
+      }
       if (options.store.hasPullRequestApproval(repository.github, pullRequest.number, revisionId, 'review'))
         return ok(undefined)
 
@@ -60,7 +72,9 @@ export function createApprovalController(options: ApprovalControllerOptions): Ap
         pullRequestNumber: pullRequest.number,
         revisionId,
         kind: 'review',
-        source: 'label',
+        source: checkbox === undefined || checkbox === null
+          ? 'label'
+          : 'direct',
         at: options.now().toISOString(),
       })
       if (approved._tag === 'Approved' || approved._tag === 'Duplicate' || approved.reason._tag === 'ApprovalNotRequired'

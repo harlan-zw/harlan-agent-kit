@@ -990,6 +990,12 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
   claimIssueTriageComment: (commandId: string, workerId: string, now: string, leaseMilliseconds: number) => ClaimedIssueTriageCommentCommand | null
   claimReviewStatus: (commandId: string, workerId: string, now: string, leaseMilliseconds: number) => ClaimedReviewStatusCommand | null
   listBaselineRepairRetirementCandidates: (repository: string) => BaselineRepairRetirementCandidate[]
+  /** Open non-draft default-branch pull requests eligible to anchor a Baseline repair. */
+  listBaselineRepairTriggers: (repository: string, defaultBranch: string) => Array<{
+    pullRequestNumber: number
+    revisionId: string
+    baseSha: string
+  }>
   retireBaselineRepairCandidate: (input: {
     candidate: BaselineRepairRetirementCandidate
     evidence: BaselineRepairRetirementEvidence
@@ -1255,6 +1261,8 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
    * whether the head is new to the prompt, not whether the Revision is new.
    */
   hasApprovalPromptComment: (repository: string, pullRequestNumber: number, revisionId: string) => boolean
+  getReviewApprovalLabelIntent: (repository: string, pullRequestNumber: number) => { headSha: string, baseRef: string } | null
+  clearReviewApprovalLabelIntent: (repository: string, pullRequestNumber: number, headSha: string, baseRef: string) => void
   /** Records the Queue position this service published on the canonical comment. */
   recordQueuedReviewStatus: (input: {
     taskId: string
@@ -11848,6 +11856,31 @@ export function openJournalStore(
     input,
   )
 
+  const listBaselineRepairTriggers: JournalStore['listBaselineRepairTriggers'] = (repository, defaultBranch) => (database.prepare(`
+    SELECT subjects.github_number AS pull_request_number,
+      subjects.current_revision_id AS revision_id,
+      json_extract(revisions.payload, '$.baseSha') AS base_sha
+    FROM subjects
+    JOIN repositories ON repositories.id = subjects.repository_id
+    JOIN revisions ON revisions.id = subjects.current_revision_id
+    WHERE repositories.github = ? AND repositories.enabled = 1
+      AND subjects.kind = 'pull_request'
+      AND json_extract(revisions.payload, '$.state') = 'open'
+      AND json_extract(revisions.payload, '$.draft') = 0
+      AND json_extract(revisions.payload, '$.baseRef') = ?
+      AND coalesce(json_extract(revisions.payload, '$.purpose._tag'), 'Change') != 'BaselineRepair'
+      AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id)
+    ORDER BY subjects.github_number ASC
+  `).all(repository, defaultBranch) as Array<{
+    pull_request_number: number
+    revision_id: string
+    base_sha: string
+  }>).map(row => ({
+    pullRequestNumber: row.pull_request_number,
+    revisionId: row.revision_id,
+    baseSha: row.base_sha,
+  }))
+
   const queueBaselineRepairForGate: JournalStore['queueBaselineRepairForGate'] = input => queueBaselineRepairForSubject(
     () => database.prepare(`
       SELECT subjects.id AS subject_id, revisions.id AS revision_id, revisions.payload,
@@ -16531,6 +16564,23 @@ export function openJournalStore(
       AND approval_prompt_comments.revision_id = ?
   `).get(repository, pullRequestNumber, revisionId) !== undefined
 
+  const getReviewApprovalLabelIntent: JournalStore['getReviewApprovalLabelIntent'] = (repository, number) => (database.prepare(`
+    SELECT intents.head_sha AS headSha, intents.base_ref AS baseRef
+    FROM review_approval_label_intents AS intents
+    JOIN subjects ON subjects.id = intents.subject_id
+    JOIN repositories ON repositories.id = subjects.repository_id
+    WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'pull_request'
+  `).get(repository, number) as { headSha: string, baseRef: string } | undefined) ?? null
+
+  const clearReviewApprovalLabelIntent: JournalStore['clearReviewApprovalLabelIntent'] = (repository, number, headSha, baseRef) => {
+    database.prepare(`
+      DELETE FROM review_approval_label_intents WHERE head_sha = ? AND base_ref = ? AND subject_id IN (
+        SELECT subjects.id FROM subjects JOIN repositories ON repositories.id = subjects.repository_id
+        WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'pull_request'
+      )
+    `).run(headSha, baseRef, repository, number)
+  }
+
   const recordApprovalPromptComment: JournalStore['recordApprovalPromptComment'] = (input) => {
     const subject = database.prepare(`
       SELECT subjects.id
@@ -19034,6 +19084,8 @@ export function openJournalStore(
     priorReviewHistory,
     repairSource,
     mergedWithFailingChecks,
+    getReviewApprovalLabelIntent,
+    clearReviewApprovalLabelIntent,
     hasApprovalPromptComment,
     recordApprovalPromptComment,
     listReviewGateRefreshes,
@@ -19067,6 +19119,7 @@ export function openJournalStore(
     recordBaselineRepairBlocker,
     findBaselineRepairBlocker,
     listBaselineRepairRetirementCandidates,
+    listBaselineRepairTriggers,
     retireBaselineRepairCandidate,
     settleEndedBaselineRepairs,
     queueBaselineRepairForReview,

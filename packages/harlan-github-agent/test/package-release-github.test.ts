@@ -857,7 +857,7 @@ it.each(['failure', 'cancelled', 'timed_out'])('records a completed %s release w
   database.close()
 })
 
-it('waits for GitHub checks and mergeability without a local Review, then verifies the merged tree before allowing a tag', async () => {
+it('waits for a maintainer or Pulld merge without a local Review, then verifies the merged tree before allowing a tag', async () => {
   const task = fixture()
   const input = {
     ...record,
@@ -868,17 +868,15 @@ it('waits for GitHub checks and mergeability without a local Review, then verifi
       branch: 'release/24-1.0.1',
     },
   }
-  task.setReleaseMergeableState('blocked')
-  expect(await task.source.merge(input)).toBeNull()
-  expect(task.writes).toEqual([])
   task.setReleaseMergeableState('clean')
   expect(await task.source.merge(input)).toBeNull()
+  expect(task.writes).toEqual([])
+  task.markMerged()
   expect(await task.source.merge(input)).toEqual({
     _tag: 'Publishing',
     tag: 'v1.0.1',
     sha: 'd'.repeat(40),
   })
-  expect(task.writes.filter(write => write.path === '/pulls/25/merge')).toHaveLength(1)
   task.changeMergeTree()
   expect(await task.source.merge(input)).toEqual({ _tag: 'Blocked', reason: 'The release merge includes unverified changes.' })
 })

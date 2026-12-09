@@ -392,4 +392,135 @@ describe('approval controller', () => {
     })
     expect(await controller.reconcile(repositoryMapping(), issue, 'a'.repeat(64), new AbortController().signal)).toEqual(err('GitHub label API unavailable.'))
   })
+
+  it('ensures the Approval label exists for an eligible fork conflict before approval arrives', async () => {
+    const ensured: string[] = []
+    const controller = createApprovalController({
+      github: {
+        consumeApprovalLabel: () => Promise.reject(new Error('Unexpected label consumption.')),
+        ensureApprovalLabel: (_repository, label) => {
+          ensured.push(label)
+          return Promise.resolve(ok(undefined))
+        },
+      },
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+      store: {
+        approveIssue: () => { throw new Error('Unexpected issue Approval.') },
+        approvePullRequest: () => { throw new Error('Unexpected pull request Approval.') },
+        hasPullRequestApproval: () => false,
+        isIssueApprovalPending: () => false,
+      },
+    })
+
+    const pr = pullRequestItem({
+      author: 'contributor',
+      headRepository: 'contributor/example',
+      mergeState: 'conflicting',
+      approvalLabels: [],
+    })
+    expect(await controller.reconcile(repositoryMapping(), pr, 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
+    expect(ensured).toEqual(['harlan-agent-review'])
+  })
+
+  it('consumes and rejects a pending checkbox approval whose head or base branch changed', async () => {
+    const events: string[] = []
+    const controller = createApprovalController({
+      checkboxApprovals: {
+        getReviewApprovalLabelIntent: () => ({
+          headSha: 'old-head',
+          baseRef: 'main',
+        }),
+        clearReviewApprovalLabelIntent: (_repo, _num, headSha, baseRef) => {
+          events.push(`clear:${headSha}:${baseRef}`)
+        },
+      },
+      github: {
+        consumeApprovalLabel: (_repo, subjectKind, number, label) => {
+          events.push(`consume:${subjectKind}:${number}:${label}`)
+          return Promise.resolve(ok(undefined))
+        },
+        ensureApprovalLabel: () => Promise.reject(new Error('Unexpected ensure.')),
+      },
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+      store: {
+        approveIssue: () => { throw new Error('Unexpected issue Approval.') },
+        approvePullRequest: () => {
+          events.push('approve')
+          return {
+            _tag: 'Approved',
+            approval: { _tag: 'ReviewApproved', approvedAt: '2026-12-04T00:00:00.000Z' },
+          }
+        },
+        hasPullRequestApproval: () => false,
+        isIssueApprovalPending: () => false,
+      },
+    })
+
+    const pr = pullRequestItem({
+      author: 'contributor',
+      headRepository: 'contributor/example',
+      headSha: 'new-head',
+      baseRef: 'main',
+      mergeState: 'conflicting',
+      approvalLabels: ['review'],
+    })
+    expect(await controller.reconcile(repositoryMapping(), pr, 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
+    expect(events).toEqual([
+      'consume:pull_request:24:harlan-agent-review',
+      'clear:old-head:main',
+    ])
+  })
+
+  it('consumes and grants direct approval when a pending checkbox approval matches head and base', async () => {
+    const events: string[] = []
+    let sourceUsed: string | undefined
+    const controller = createApprovalController({
+      checkboxApprovals: {
+        getReviewApprovalLabelIntent: () => ({
+          headSha: 'abc123',
+          baseRef: 'main',
+        }),
+        clearReviewApprovalLabelIntent: (_repo, _num, headSha, baseRef) => {
+          events.push(`clear:${headSha}:${baseRef}`)
+        },
+      },
+      github: {
+        consumeApprovalLabel: (_repo, subjectKind, number, label) => {
+          events.push(`consume:${subjectKind}:${number}:${label}`)
+          return Promise.resolve(ok(undefined))
+        },
+        ensureApprovalLabel: () => Promise.reject(new Error('Unexpected ensure.')),
+      },
+      now: () => new Date('2026-12-04T00:00:00.000Z'),
+      store: {
+        approveIssue: () => { throw new Error('Unexpected issue Approval.') },
+        approvePullRequest: (input) => {
+          sourceUsed = input.source
+          events.push('approve')
+          return {
+            _tag: 'Approved',
+            approval: { _tag: 'ReviewApproved', approvedAt: '2026-12-04T00:00:00.000Z' },
+          }
+        },
+        hasPullRequestApproval: () => false,
+        isIssueApprovalPending: () => false,
+      },
+    })
+
+    const pr = pullRequestItem({
+      author: 'contributor',
+      headRepository: 'contributor/example',
+      headSha: 'abc123',
+      baseRef: 'main',
+      mergeState: 'conflicting',
+      approvalLabels: ['review'],
+    })
+    expect(await controller.reconcile(repositoryMapping(), pr, 'a'.repeat(64), new AbortController().signal)).toEqual(ok(undefined))
+    expect(events).toEqual([
+      'consume:pull_request:24:harlan-agent-review',
+      'clear:abc123:main',
+      'approve',
+    ])
+    expect(sourceUsed).toBe('direct')
+  })
 })
