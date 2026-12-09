@@ -107,10 +107,34 @@ cmp "$repo_root/agent-context/context.md" "$test_home/.claude/CLAUDE.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.codex/AGENTS.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
 cmp "$repo_root/agent-context/worker.md" "$test_home/.local/share/harlan-agent-kit/worker.md"
+cmp "$repo_root/scripts/github-public.sh" "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh"
+[ -x "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh" ]
 cmp "$repo_root/scripts/agent-shims/gh" "$test_home/.local/bin/gh"
 [ -x "$test_home/.local/bin/gh" ]
 cmp "$repo_root/scripts/agent-shims/himalaya" "$test_home/.local/bin/himalaya"
 [ -x "$test_home/.local/bin/himalaya" ]
+
+# Preserves a pre-existing real executable in ~/.local/bin before activating the shim,
+# and keeps it intact across repeated syncs so the shim never orphans the only binary.
+preserve_home="$test_root/preserve-home"
+mkdir -p "$preserve_home/.local/bin" "$test_root/real-mail"
+cat > "$preserve_home/.local/bin/himalaya" <<'REAL_HIMALAYA'
+#!/usr/bin/env bash
+printf 'preserved-himalaya:%s\n' "$*"
+REAL_HIMALAYA
+chmod +x "$preserve_home/.local/bin/himalaya"
+cat > "$test_root/real-mail/gh-bin" <<'REAL_GH'
+#!/usr/bin/env bash
+printf 'preserved-gh:%s\n' "$*"
+REAL_GH
+chmod +x "$test_root/real-mail/gh-bin"
+ln -s "$test_root/real-mail/gh-bin" "$preserve_home/.local/bin/gh"
+HARLAN_AGENT_CONTEXT_HOME="$preserve_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$preserve_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+[ -x "$preserve_home/.local/share/harlan-agent-kit/shim-real/himalaya" ]
+[ -x "$preserve_home/.local/share/harlan-agent-kit/shim-real/gh" ]
+test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" himalaya --version)" = 'preserved-himalaya:--version'
+test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" gh --version)" = 'preserved-gh:--version'
 # dev-browser 0.2 ships idle cleanup disabled, so every task browser stays alive
 # until the daemon dies. The managed config turns cleanup on for each host.
 cmp "$repo_root/scripts/dev-browser-config.json" "$test_home/.dev-browser/config.json"
@@ -320,9 +344,14 @@ grep -E "chmod 644 '$worker_target.next\.[0-9.]+'" "$calls" >/dev/null
 dev_browser_target=/home/harlan/.dev-browser/config.json
 grep -F "hogwild:$dev_browser_target.next" "$calls" >/dev/null
 grep -E "chmod 644 '$dev_browser_target.next\.[0-9.]+' && mv '$dev_browser_target.next\.[0-9.]+' '$dev_browser_target'" "$calls" >/dev/null
+worker_agent_gh_target=/home/harlan/.local/share/harlan-agent-kit/github-bin/agent-gh
+grep -F "hogwild:$worker_agent_gh_target.next" "$calls" >/dev/null
+grep -E "chmod 755 '$worker_agent_gh_target.next\.[0-9.]+' && mv '$worker_agent_gh_target.next\.[0-9.]+' '$worker_agent_gh_target'" "$calls" >/dev/null
 for shim_name in gh himalaya; do
   shim_target="/home/harlan/.local/bin/$shim_name"
+  shim_backup="/home/harlan/.local/share/harlan-agent-kit/shim-real/$shim_name"
   grep -F "hogwild:$shim_target.next" "$calls" >/dev/null
+  grep -F "$shim_backup" "$calls" >/dev/null
   grep -E "chmod 755 '$shim_target.next\.[0-9.]+' && mv '$shim_target.next\.[0-9.]+' '$shim_target'" "$calls" >/dev/null
 done
 

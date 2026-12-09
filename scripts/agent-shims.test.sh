@@ -10,17 +10,23 @@ trap 'rm -rf "$work"' EXIT
 
 fake_home="$work/home"
 shim_bin="$work/shim-bin"
+shim_no_agent_bin="$work/shim-no-agent-bin"
 real_bin="$work/real-bin"
+untrusted_bin="$work/untrusted-bin"
+trusted_tools_bin="$fake_home/.local/share/harlan-agent-kit/tools/bin"
 link_bin="$work/link-bin"
 log_dir="$work/logs"
-mkdir -p "$fake_home" "$shim_bin" "$real_bin" "$link_bin" "$log_dir"
+mkdir -p "$fake_home" "$shim_bin" "$shim_no_agent_bin" "$real_bin" "$untrusted_bin" "$trusted_tools_bin" "$link_bin" "$log_dir"
 
 install -m 755 "$shim_src/gh" "$shim_bin/gh"
+install -m 755 "$shim_src/gh" "$shim_no_agent_bin/gh"
 install -m 755 "$shim_src/himalaya" "$shim_bin/himalaya"
 ln -s "$shim_bin/gh" "$link_bin/gh"
 ln -s "$shim_bin/himalaya" "$link_bin/himalaya"
 
 real_gh_log="$log_dir/real-gh.log"
+trusted_gh_log="$log_dir/trusted-gh.log"
+untrusted_gh_log="$log_dir/untrusted-gh.log"
 real_himalaya_log="$log_dir/real-himalaya.log"
 agent_gh_log="$log_dir/agent-gh.log"
 
@@ -28,6 +34,18 @@ cat > "$real_bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$REAL_GH_LOG"
 exit "${REAL_GH_EXIT:-0}"
+EOF
+
+cat > "$trusted_tools_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$TRUSTED_GH_LOG"
+exit 0
+EOF
+
+cat > "$untrusted_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$UNTRUSTED_GH_LOG"
+exit 0
 EOF
 
 cat > "$real_bin/himalaya" <<'EOF'
@@ -48,7 +66,7 @@ fi
 exit "${AGENT_GH_EXIT:-0}"
 EOF
 
-chmod +x "$real_bin/gh" "$real_bin/himalaya" "$shim_bin/agent-gh"
+chmod +x "$real_bin/gh" "$trusted_tools_bin/gh" "$untrusted_bin/gh" "$real_bin/himalaya" "$shim_bin/agent-gh"
 
 fail=0
 pass() { printf 'ok    %s\n' "$1"; }
@@ -56,6 +74,8 @@ bad() { printf 'FAIL  %s\n' "$1" >&2; fail=1; }
 
 reset_logs() {
   : > "$real_gh_log"
+  : > "$trusted_gh_log"
+  : > "$untrusted_gh_log"
   : > "$real_himalaya_log"
   : > "$agent_gh_log"
 }
@@ -67,6 +87,8 @@ run_clean() {
     HOME="$fake_home" \
     SHIM_BIN="$shim_bin" \
     REAL_GH_LOG="$real_gh_log" \
+    TRUSTED_GH_LOG="$trusted_gh_log" \
+    UNTRUSTED_GH_LOG="$untrusted_gh_log" \
     REAL_HIMALAYA_LOG="$real_himalaya_log" \
     AGENT_GH_LOG="$agent_gh_log" \
     "$@"
@@ -262,6 +284,16 @@ else
   bad "gh fallback check failed: status=$status agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
 fi
 
+# Never fall back to personal gh when agent-gh is missing.
+reset_logs
+if TEST_PATH="$shim_no_agent_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 gh pr view 1 --repo owner/public >/dev/null 2>&1; then
+  bad 'missing agent-gh should fail closed for public reads'
+elif [ -s "$real_gh_log" ]; then
+  bad 'missing agent-gh fell back to ordinary gh'
+else
+  pass 'gh fails closed when agent-gh is missing'
+fi
+
 # Mutating and personal commands pass straight to real gh.
 gh_uses_real pr create --title x --body y
 gh_uses_real pr merge 1 --squash
@@ -276,14 +308,37 @@ gh_uses_real api repos/owner/public/issues -f title=hi
 gh_uses_real api repos/owner/public/issues/1 -X PATCH --input body.json
 gh_uses_real api graphql -X POST -f query=query
 
-# HARLAN_AGENT_GITHUB_PRIVATE routes to real gh and bounds CI watch polling.
+# HARLAN_AGENT_GITHUB_PRIVATE validates exact repository match and bounds CI watch polling.
 reset_logs
 run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private
-if grep -qxF 'pr view 1 --repo owner/private' "$real_gh_log" && [ ! -s "$agent_gh_log" ]; then
-  pass 'HARLAN_AGENT_GITHUB_PRIVATE uses real gh'
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh -R owner/private pr view 2
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh repo view owner/private
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/private/issues
+if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 4 ] && [ ! -s "$agent_gh_log" ]; then
+  pass 'HARLAN_AGENT_GITHUB_PRIVATE allows matching repositories'
 else
-  bad "HARLAN_AGENT_GITHUB_PRIVATE failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  bad "HARLAN_AGENT_GITHUB_PRIVATE matching failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
 fi
+
+reject_private_mismatch() {
+  local label=$1 private_val=$2
+  shift 2
+  reset_logs
+  if run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE="$private_val" gh "$@" >/dev/null 2>&1; then
+    bad "private mismatch should fail ($label)"
+  elif [ -s "$real_gh_log" ] || [ -s "$agent_gh_log" ]; then
+    bad "private mismatch ran gh ($label): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  else
+    pass "private mismatch refused: $label"
+  fi
+}
+
+reject_private_mismatch 'wrong repo flag' owner/private pr view 1 --repo owner/public
+reject_private_mismatch 'missing repo flag' owner/private pr view 1
+reject_private_mismatch 'mixed repo flags' owner/private pr view 1 --repo owner/private --repo owner/public
+reject_private_mismatch 'wrong api repo' owner/private api repos/owner/public/issues
+reject_private_mismatch 'wrong repo view target' owner/private repo view owner/public
+reject_private_mismatch 'invalid exception format' not-a-repo pr view 1 --repo owner/private
 
 check_private_watch() {
   local label=$1 expected=$2
@@ -315,31 +370,34 @@ else
   pass 'invalid private watch interval refused'
 fi
 
-# 5. Recursion safety: agent-gh invoking ~/.local/bin/gh, direct GH_CONFIG_DIR bypass, symlinked shim, missing real binary.
+# 5. Recursion safety and trusted-binary isolation for public tokens.
 reset_logs
-run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM=1 gh pr view 1 --repo owner/public
+TEST_PATH="$shim_bin:$untrusted_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM=1 gh pr view 1 --repo owner/public
 if grep -qxF 'pr view 1 --repo owner/public' "$agent_gh_log" \
-  && grep -qxF 'pr view 1 --repo owner/public' "$real_gh_log"; then
-  pass 'no recursion when agent-gh invokes shim gh with public config dir'
+  && grep -qxF 'pr view 1 --repo owner/public' "$trusted_gh_log" \
+  && [ ! -s "$untrusted_gh_log" ]; then
+  pass 'public token bypass uses trusted binary and ignores untrusted PATH gh'
 else
-  bad "recursion check failed: agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+  bad "trusted bypass check failed: agent=$(cat "$agent_gh_log") trusted=$(cat "$trusted_gh_log") untrusted=$(cat "$untrusted_gh_log")"
 fi
 
 reset_logs
 if run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM_NO_CONFIG=1 gh pr view 1 --repo owner/public >/dev/null 2>&1; then
   bad 'recursion without public config dir should fail'
-elif [ -s "$real_gh_log" ]; then
-  bad 'recursion without public config dir leaked to personal gh'
+elif [ -s "$real_gh_log" ] || [ -s "$trusted_gh_log" ]; then
+  bad 'recursion without public config dir leaked to real gh'
 else
   pass 'recursion without public config dir fails closed'
 fi
 
 reset_logs
-run_clean HARLAN_AGENT_SHIM=1 GH_CONFIG_DIR="$fake_home/.config/harlan-agent-kit/gh-public" gh pr view 1 --repo owner/public
-if grep -qxF 'pr view 1 --repo owner/public' "$real_gh_log" && [ ! -s "$agent_gh_log" ]; then
-  pass 'GH_CONFIG_DIR gh-public bypasses shim for direct agent-gh calls'
+TEST_PATH="$shim_bin:$untrusted_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 GH_CONFIG_DIR="$fake_home/.config/harlan-agent-kit/gh-public" gh pr view 1 --repo owner/public
+if grep -qxF 'pr view 1 --repo owner/public' "$trusted_gh_log" \
+  && [ ! -s "$untrusted_gh_log" ] \
+  && [ ! -s "$agent_gh_log" ]; then
+  pass 'GH_CONFIG_DIR gh-public resolves only trusted binary'
 else
-  bad "GH_CONFIG_DIR bypass failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  bad "GH_CONFIG_DIR trusted check failed: trusted=$(cat "$trusted_gh_log") untrusted=$(cat "$untrusted_gh_log") agent=$(cat "$agent_gh_log")"
 fi
 
 reset_logs

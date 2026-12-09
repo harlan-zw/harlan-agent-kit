@@ -1,17 +1,55 @@
 #!/usr/bin/env bash
+# harlan-agent-kit-shim: gh
 # Agent-scoped PATH shim for gh.
 # Personal shells pass straight through to the real binary.
 # Agent sessions transparently route public reads to agent-gh (never falling back
-# to personal credentials on failure) and enforce >= 60s polling on private CI watches.
+# to personal credentials on failure or missing wrapper), validate private repo
+# exceptions, and enforce >= 60s polling on private CI watches.
 set -euo pipefail
+
+self_file=$(readlink -f "${BASH_SOURCE[0]}")
+self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+self_real_dir=$(dirname "$self_file")
+
+is_shim_file() {
+  [ -f "$1" ] && grep -q '^# harlan-agent-kit-shim:' "$1" 2>/dev/null
+}
+
+is_public_wrapper_path() {
+  case "$1" in
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"|\
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/agent-gh"|\
+    "${HOME:-}/.local/bin/agent-gh") return 0 ;;
+  esac
+  return 1
+}
+
+# Trusted host binaries only, matching scripts/github-public.sh so a public token
+# exported by agent-gh can never reach an untrusted PATH-selected binary.
+resolve_trusted_gh() {
+  local candidate cand_real
+  for candidate in \
+    /run/agent/host-tools/gh \
+    "${HOME:-}/.local/share/harlan-agent-kit/tools/bin/gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/shim-real/gh" \
+    /usr/local/bin/gh \
+    /usr/bin/gh \
+    /bin/gh; do
+    [ -x "$candidate" ] || continue
+    cand_real=$(readlink -f "$candidate")
+    [ "$cand_real" != "$self_file" ] || continue
+    is_public_wrapper_path "$cand_real" && continue
+    is_shim_file "$cand_real" && continue
+    printf '%s\n' "$cand_real"
+    return 0
+  done
+  return 1
+}
 
 resolve_real_binary() {
   local name=$1
-  local self_file self_dir self_real_dir dir dir_real candidate cand_real
-  self_file=$(readlink -f "${BASH_SOURCE[0]}")
-  self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-  self_real_dir=$(dirname "$self_file")
-
+  local dir dir_real candidate cand_real preserved
+  preserved="${HOME:-}/.local/share/harlan-agent-kit/shim-real/$name"
   local IFS=':'
   local path_entries=()
   read -r -a path_entries <<< "${PATH:-}"
@@ -20,17 +58,46 @@ resolve_real_binary() {
     [ -d "$dir" ] || continue
     dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
     if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      if [ -x "$preserved" ]; then
+        cand_real=$(readlink -f "$preserved")
+        if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+          printf '%s\n' "$preserved"
+          return 0
+        fi
+      fi
       continue
     fi
     candidate="$dir/$name"
     [ -f "$candidate" ] && [ -x "$candidate" ] || continue
     cand_real=$(readlink -f "$candidate")
     [ "$cand_real" != "$self_file" ] || continue
-    case "$cand_real" in
-      "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"|"${HOME:-}/.local/bin/agent-gh") continue ;;
-    esac
+    is_public_wrapper_path "$cand_real" && continue
+    is_shim_file "$cand_real" && continue
     printf '%s\n' "$candidate"
     return 0
+  done
+
+  if [ -x "$preserved" ]; then
+    cand_real=$(readlink -f "$preserved")
+    if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+      printf '%s\n' "$preserved"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+resolve_agent_gh() {
+  local candidate
+  for candidate in \
+    "$self_dir/agent-gh" \
+    "${HOME:-}/.local/bin/agent-gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/agent-gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"; do
+    if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
   done
   return 1
 }
@@ -48,16 +115,26 @@ is_agent_session() {
     || { [ -n "${HARLAN_AGENT_SHIM:-}" ] && [ "${HARLAN_AGENT_SHIM:-}" != "0" ]; }
 }
 
+# When invoked by agent-gh (scripts/github-public.sh), GH_TOKEN is already exported.
+# Only exec a trusted host binary, never a PATH-selected binary.
+if [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
+  trusted_gh=$(resolve_trusted_gh) || {
+    printf '%s\n' 'agent-shim: trusted gh binary not found' >&2
+    exit 127
+  }
+  exec "$trusted_gh" "$@"
+fi
+
 real_gh=$(resolve_real_binary gh) || {
   printf '%s\n' 'agent-shim: real gh binary not found in PATH' >&2
   exit 127
 }
 
-# Zero overhead on personal shells, and bypass when invoked by agent-gh itself.
-if ! is_agent_session \
-  || [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
+# Zero overhead on personal interactive shells.
+if ! is_agent_session; then
   exec "$real_gh" "$@"
 fi
+
 if [ "${HARLAN_AGENT_GH_SHIM_ROUTED:-}" = "1" ]; then
   printf '%s\n' 'agent-shim: recursion detected while routing through agent-gh' >&2
   exit 1
@@ -81,7 +158,7 @@ for arg in "$@"; do
         leading_repo_args+=("$arg")
         expect_repo_val=true
         ;;
-      --repo=*)
+      --repo=*|-R?*)
         leading_repo_args+=("$arg")
         ;;
       -*)
@@ -99,7 +176,7 @@ for arg in "$@"; do
         leading_repo_args+=("$arg")
         expect_repo_val=true
         ;;
-      --repo=*)
+      --repo=*|-R?*)
         leading_repo_args+=("$arg")
         ;;
       *)
@@ -111,100 +188,7 @@ for arg in "$@"; do
   fi
 done
 
-# Private repository exception: keep personal gh, but bound CI watch polling to >= 60s.
-if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
-  is_private_watch=false
-  if [ "$family" = run ] && [ "$action" = watch ]; then
-    is_private_watch=true
-  elif [ "$family" = pr ] && [ "$action" = checks ]; then
-    for arg in "$@"; do
-      case "$arg" in
-        --watch|--watch=true) is_private_watch=true; break ;;
-      esac
-    done
-  fi
-
-  if [ "$is_private_watch" = false ]; then
-    exec "$real_gh" "$@"
-  fi
-
-  new_args=()
-  found_interval=false
-  pending_flag=''
-  after_dd=false
-  for arg in "$@"; do
-    if [ "$after_dd" = true ]; then
-      new_args+=("$arg")
-      continue
-    fi
-    if [ -n "$pending_flag" ]; then
-      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
-        printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-        exit 1
-      fi
-      if (( 10#$arg < 60 )); then
-        new_args+=("$pending_flag" 60)
-      else
-        new_args+=("$pending_flag" "$arg")
-      fi
-      pending_flag=''
-      found_interval=true
-      continue
-    fi
-    case "$arg" in
-      --)
-        if [ "$found_interval" = false ]; then
-          new_args+=(--interval 60)
-          found_interval=true
-        fi
-        after_dd=true
-        new_args+=("$arg")
-        ;;
-      --interval|-i)
-        pending_flag=$arg
-        ;;
-      --interval=*)
-        val=${arg#--interval=}
-        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
-          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-          exit 1
-        fi
-        if (( 10#$val < 60 )); then
-          new_args+=(--interval=60)
-        else
-          new_args+=("$arg")
-        fi
-        found_interval=true
-        ;;
-      -i?*)
-        val=${arg#-i}
-        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
-          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-          exit 1
-        fi
-        if (( 10#$val < 60 )); then
-          new_args+=(-i60)
-        else
-          new_args+=("$arg")
-        fi
-        found_interval=true
-        ;;
-      *)
-        new_args+=("$arg")
-        ;;
-    esac
-  done
-  if [ -n "$pending_flag" ]; then
-    printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-    exit 1
-  fi
-  if [ "$found_interval" = false ]; then
-    new_args+=(--interval 60)
-  fi
-  exec "$real_gh" "${new_args[@]}"
-fi
-
-# Classify whether this invocation is an unambiguous public read.
+# Classify whether this invocation is a governed GitHub read.
 is_public_read=false
 api_endpoint=''
 api_other_args=()
@@ -318,17 +302,172 @@ else
   esac
 fi
 
-if [ "$is_public_read" = true ]; then
-  agent_gh=$(command -v agent-gh 2>/dev/null || true)
-  if [ -n "$agent_gh" ] && [ -x "$agent_gh" ]; then
-    if [ "$family" = api ]; then
-      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" api "$api_endpoint" "${api_other_args[@]}"
-    elif [ "${#leading_repo_args[@]}" -gt 0 ]; then
-      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}"
-    else
-      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$@"
-    fi
-  fi
+# Non-read commands (writes, auth status, api user, explicit POST/PATCH/DELETE) pass to real gh.
+if [ "$is_public_read" = false ]; then
+  exec "$real_gh" "$@"
 fi
 
-exec "$real_gh" "$@"
+# Private repository exception: require an exact repository match and bound CI watches to >= 60s.
+if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
+  private_repo="${HARLAN_AGENT_GITHUB_PRIVATE}"
+  if [[ ! "$private_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    printf '%s\n' 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE must be owner/repo.' >&2
+    exit 1
+  fi
+
+  matched=false
+  mismatch=false
+  if [ "$family" = api ]; then
+    if [[ "$api_endpoint" == "repos/$private_repo" || "$api_endpoint" == "repos/$private_repo/"* \
+      || "$api_endpoint" == "/repos/$private_repo" || "$api_endpoint" == "/repos/$private_repo/"* ]]; then
+      matched=true
+    else
+      mismatch=true
+    fi
+  else
+    expect_repo=false
+    for arg in "$@"; do
+      if [ "$expect_repo" = true ]; then
+        if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        expect_repo=false
+        continue
+      fi
+      case "$arg" in
+        --repo|-R)
+          expect_repo=true
+          ;;
+        --repo=*)
+          val=${arg#--repo=}
+          if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+          ;;
+        -R?*)
+          val=${arg#-R}
+          if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+          ;;
+      esac
+    done
+    if [ "$expect_repo" = true ]; then
+      mismatch=true
+    fi
+    if [ "$family" = repo ] && [ "$action" = view ]; then
+      for arg in "${rest_args[@]}"; do
+        case "$arg" in
+          -*) continue ;;
+          *)
+            if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            break
+            ;;
+        esac
+      done
+    fi
+  fi
+
+  if [ "$matched" != true ] || [ "$mismatch" != false ]; then
+    printf 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE=%s does not match the requested repository.\n' "$private_repo" >&2
+    exit 1
+  fi
+
+  is_private_watch=false
+  if [ "$family" = run ] && [ "$action" = watch ]; then
+    is_private_watch=true
+  elif [ "$family" = pr ] && [ "$action" = checks ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        --watch|--watch=true) is_private_watch=true; break ;;
+      esac
+    done
+  fi
+
+  if [ "$is_private_watch" = false ]; then
+    exec "$real_gh" "$@"
+  fi
+
+  new_args=()
+  found_interval=false
+  pending_flag=''
+  after_dd=false
+  for arg in "$@"; do
+    if [ "$after_dd" = true ]; then
+      new_args+=("$arg")
+      continue
+    fi
+    if [ -n "$pending_flag" ]; then
+      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
+        printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+        exit 1
+      fi
+      if (( 10#$arg < 60 )); then
+        new_args+=("$pending_flag" 60)
+      else
+        new_args+=("$pending_flag" "$arg")
+      fi
+      pending_flag=''
+      found_interval=true
+      continue
+    fi
+    case "$arg" in
+      --)
+        if [ "$found_interval" = false ]; then
+          new_args+=(--interval 60)
+          found_interval=true
+        fi
+        after_dd=true
+        new_args+=("$arg")
+        ;;
+      --interval|-i)
+        pending_flag=$arg
+        ;;
+      --interval=*)
+        val=${arg#--interval=}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(--interval=60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      -i?*)
+        val=${arg#-i}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(-i60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      *)
+        new_args+=("$arg")
+        ;;
+    esac
+  done
+  if [ -n "$pending_flag" ]; then
+    printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+    exit 1
+  fi
+  if [ "$found_interval" = false ]; then
+    new_args+=(--interval 60)
+  fi
+  exec "$real_gh" "${new_args[@]}"
+fi
+
+# Public read without private exception: fail closed if agent-gh is unavailable.
+agent_gh=$(resolve_agent_gh) || {
+  printf '%s\n' 'agent-shim: agent-gh is unavailable; refusing to run public GitHub read with ordinary gh.' >&2
+  exit 1
+}
+
+if [ "$family" = api ]; then
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" api "$api_endpoint" "${api_other_args[@]}"
+elif [ "${#leading_repo_args[@]}" -gt 0 ]; then
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}"
+else
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$@"
+fi

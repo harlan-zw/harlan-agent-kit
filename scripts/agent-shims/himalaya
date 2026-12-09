@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
+# harlan-agent-kit-shim: himalaya
 # Agent-scoped PATH shim for himalaya.
 # Personal shells pass straight through to the real binary.
 # Agent sessions enforce a strict read-only subcommand allowlist unless
 # HARLAN_AGENT_ALLOW_MAIL_WRITE=1 is explicitly set.
 set -euo pipefail
 
+is_shim_file() {
+  [ -f "$1" ] && grep -q '^# harlan-agent-kit-shim:' "$1" 2>/dev/null
+}
+
 resolve_real_binary() {
   local name=$1
-  local self_file self_dir self_real_dir dir dir_real candidate cand_real
+  local self_file self_dir self_real_dir dir dir_real candidate cand_real preserved
   self_file=$(readlink -f "${BASH_SOURCE[0]}")
   self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
   self_real_dir=$(dirname "$self_file")
+  preserved="${HOME:-}/.local/share/harlan-agent-kit/shim-real/$name"
 
   local IFS=':'
   local path_entries=()
@@ -20,15 +26,31 @@ resolve_real_binary() {
     [ -d "$dir" ] || continue
     dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
     if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      if [ -x "$preserved" ]; then
+        cand_real=$(readlink -f "$preserved")
+        if [ "$cand_real" != "$self_file" ] && ! is_shim_file "$cand_real"; then
+          printf '%s\n' "$preserved"
+          return 0
+        fi
+      fi
       continue
     fi
     candidate="$dir/$name"
     [ -f "$candidate" ] && [ -x "$candidate" ] || continue
     cand_real=$(readlink -f "$candidate")
     [ "$cand_real" != "$self_file" ] || continue
+    is_shim_file "$cand_real" && continue
     printf '%s\n' "$candidate"
     return 0
   done
+
+  if [ -x "$preserved" ]; then
+    cand_real=$(readlink -f "$preserved")
+    if [ "$cand_real" != "$self_file" ] && ! is_shim_file "$cand_real"; then
+      printf '%s\n' "$preserved"
+      return 0
+    fi
+  fi
   return 1
 }
 
