@@ -591,8 +591,8 @@ describe('payback implicit signals', () => {
         { kind: 'MergedUntouched', openedBy: 'issue_work', reviewed: true },
         { kind: 'HumanCommit', openedBy: 'issue_work', reviewed: true },
         { kind: 'ClosedUnmerged', openedBy: 'issue_work', reviewed: false },
-        { kind: 'LoggedFindingPickedUp', openedBy: 'review_fix', reviewed: true },
-        { kind: 'MergedUntouched', openedBy: 'baseline_repair', reviewed: false },
+        { kind: 'LoggedFindingPickedUp', openedBy: 'routine_fix', reviewed: true },
+        { kind: 'MergedUntouched', openedBy: 'batch_plan', reviewed: false },
         // Harlan's own pull requests: the service only reviewed them.
         { kind: 'HumanCommit', openedBy: null, reviewed: true },
         { kind: 'ClosedUnmerged', openedBy: null, reviewed: true },

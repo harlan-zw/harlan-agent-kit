@@ -20,9 +20,6 @@ export default defineBuildConfig({
         './src/agent-sandbox-runtime.ts',
         './src/worker-browser-bootstrap.ts',
         './src/github-media-render.ts',
-        './src/repair-regression-reporter.ts',
-        './src/review-mcp.ts',
-        './src/review-evidence-cli.ts',
       ],
     },
     {

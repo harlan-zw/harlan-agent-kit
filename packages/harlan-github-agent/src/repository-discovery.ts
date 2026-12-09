@@ -7,10 +7,10 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { App, Octokit } from 'octokit'
 import { parse } from 'yaml'
 import { normalizeGitHubRemote } from './config.ts'
+import { AGENT_ACTOR_LOGIN } from './github-comment-format.ts'
 import { failFastThrottle } from './github-rate-limit.ts'
 import { stableVersion } from './package-release.ts'
-import { AGENT_ACTOR_LOGIN } from './review-comment.ts'
-import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
+import { BUILTIN_REVIEW_POLICIES } from './scoring-policy.ts'
 
 export interface InstalledRepository {
   github: string

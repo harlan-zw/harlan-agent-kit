@@ -1,6 +1,5 @@
 import type { Octokit } from 'octokit'
 import { expect, it } from 'vitest'
-import { createApprovalController } from '../src/approval-controller.ts'
 import { createGitHubSource } from '../src/github.ts'
 import { reconcileRepository } from '../src/reconcile.ts'
 import { err, ok } from '../src/result.ts'
@@ -10,9 +9,7 @@ import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 function partialPoll(beforeFailure: () => void = () => undefined) {
   const listIssues = () => undefined
   const listPulls = () => undefined
-  const listComments = () => undefined
   let failure: number | null = 404
-  let commentsFailure: number | null = null
   const reads: number[] = []
   const pull = (number: number) => ({
     number,
@@ -39,13 +36,11 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
     mergeable: true,
   })
   const client = {
-    paginate: (method: unknown, parameters?: { issue_number?: number }) => method === listComments && parameters?.issue_number === 24 && commentsFailure !== null
-      ? new Promise((resolve, reject) => { setTimeout(() => reject(Object.assign(new Error('Comments unavailable.'), { status: commentsFailure })), 0) })
-      : Promise.resolve(method === listPulls
-          ? [24, 25, 26].map(pull)
-          : []),
+    paginate: (method: unknown) => Promise.resolve(method === listPulls
+      ? [24, 25, 26].map(pull)
+      : []),
     rest: {
-      issues: { listForRepo: listIssues, listComments },
+      issues: { listForRepo: listIssues },
       pulls: {
         list: listPulls,
         get: ({ pull_number: number }: { pull_number: number }) => {
@@ -81,7 +76,6 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
     source,
     reads,
     failWith: (status: number | null) => { failure = status },
-    failCommentsWith: (status: number) => { commentsFailure = status },
   }
 }
 
@@ -114,12 +108,6 @@ it('propagates cancellation instead of accepting a concurrent detail 404 as a pa
   expect(await fixture.source.listOpenItems(repositoryMapping(), controller.signal)).toEqual(err({ repository: 'harlan-zw/example', status: 404, message: 'Pull request detail unavailable.' }))
 })
 
-it.each([403, 503])('preserves a concurrent comments failure when the detail returns 404 first: %s', async (status) => {
-  const fixture = partialPoll()
-  fixture.failCommentsWith(status)
-  expect(await fixture.source.listOpenItems(repositoryMapping())).toEqual(err({ repository: 'harlan-zw/example', status, message: 'Comments unavailable.' }))
-})
-
 it.each([
   { dismissed: false, approved: false },
   { dismissed: false, approved: true },
@@ -148,19 +136,8 @@ it.each([
   if (dismissed)
     expect(store.dismissItem({ repository: repository.github, itemNumber: 24, at: before })._tag).toBe('Dismissed')
   const originalTasks = store.listTasks()
-  const approvals = createApprovalController({
-    store,
-    now: () => new Date(at),
-    github: {
-      clearAgentLabels: async () => { throw new Error('No labels should need clearing.') },
-      consumeApprovalLabel: async () => ok(undefined),
-      ensureApprovalLabel: async () => ok(undefined),
-      upsertReviewStatus: async () => { throw new Error('Manual Selection needs no Approval prompt.') },
-    },
-  })
   try {
     const poll = (time: string) => reconcileRepository(repository, {
-      approvals,
       github: fixture.source,
       store,
       now: () => new Date(time),
@@ -182,7 +159,6 @@ it.each([
     expect(store.isItemDismissed(repository.github, 'pull_request', 24)).toBe(dismissed)
     if (approved)
       expect(store.claimNextAdversarialReviewTask('previously-approved', at, 10_000)?.pullRequestNumber).toBe(24)
-    expect(store.claimNextAdversarialReviewTask('healthy-review', at, 10_000)?.pullRequestNumber).toBe(26)
     expect(store.claimNextAdversarialReviewTask('unapproved-review', at, 10_000)).toBeNull()
     expect(store.getDashboardSnapshot(at).repositories[0]).toMatchObject({ lastError: 'Pull request detail unavailable.', lastSuccessAt: before })
 

@@ -426,24 +426,6 @@ describe('a run log entry', () => {
       footer,
     ].join('\n'))
   })
-
-  it('heads the ready digest with a dot only when a pull request waits', () => {
-    const waiting = runLogEntryComment({
-      ...ciReview,
-      routineName: 'ready-digest',
-      entry: { _tag: 'ReadyDigest', total: 1, list: '1 pull request is READY with passing CI, oldest first.\n\n- `harlan-zw/example#4`: 2 days since READY' },
-      reported: [],
-    })
-    const none = runLogEntryComment({
-      ...ciReview,
-      routineName: 'ready-digest',
-      entry: { _tag: 'ReadyDigest', total: 0, list: 'No pull request is READY with passing CI.' },
-      reported: [],
-    })
-
-    expect(waiting).toContain('### 🟠 ready-digest · Nov 22, 23:00 UTC\n\n1 pull request is READY with passing CI, oldest first.\n\n- `harlan-zw/example#4`: 2 days since READY\n\n<sub>')
-    expect(none).toContain('### ⚪ ready-digest · Nov 22, 23:00 UTC\n\nNo pull request is READY with passing CI.')
-  })
 })
 
 describe('private details in a cell', () => {

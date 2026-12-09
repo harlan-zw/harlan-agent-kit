@@ -1,6 +1,33 @@
-import type { MergeRiskPolicy } from './merge-risk.ts'
 import type { Result } from './result.ts'
 import { err, ok } from './result.ts'
+
+/** Deterministic Ease tier (`0` hardest / blocked .. `5` trivial). */
+export type EaseTier = 0 | 1 | 2 | 3 | 4 | 5
+
+/** Anchored 0..5 Worth bucket (RICE-derived Reach + User Utility + Vision Fit). */
+export type WorthTier = 0 | 1 | 2 | 3 | 4 | 5
+
+/** Project vision alignment for an issue or item. */
+export type VisionFit = 'Aligned' | 'Reconsider' | 'Misaligned'
+
+/** Scope alignment between a change and its linked issue or goal. */
+export type ScopeFit = 'Focused' | 'BatchedFollowUp' | 'ScopeCreep' | 'WrongPremise'
+
+/** Path and size risk policy kept on repository preset configuration. */
+export interface MergeRiskPolicy {
+  maximumChangedFiles: number
+  maximumChangedLines: number
+  sensitivePaths: readonly string[]
+  containedPaths: readonly string[]
+  requireTestChange: boolean
+}
+
+/** Legacy auto-merge YAML policy accepted cleanly by config parsing. */
+export type AutoMergeMethod = 'merge' | 'rebase' | 'squash'
+
+export type AutoMergePolicy
+  = | { _tag: 'Disabled' }
+    | { _tag: 'Enabled', minimumConfidence: number, method: AutoMergeMethod }
 
 /** Four universal starter presets derived from the (Ship speed, Must work, Budget) triangle. */
 export type PresetBucket = 'strict' | 'balanced' | 'frugal' | 'rapid'
@@ -40,7 +67,6 @@ export interface ReviewPolicy {
   triangle: RiskTriangle
   /** Cross-repo fleet priority weight used as tie-breaker after Value (balanced 4 > strict 3 > frugal 2 > rapid 1). */
   fleetPriority: number
-  /** Only `strict` fans out a 3-agent specialist pool; other presets run 1 agent with profile-tuned conditions. */
   multiAgentPool: boolean
   reviewers: readonly SpecialistRole[]
   modelTier: {
@@ -303,6 +329,26 @@ export function isPresetBucket(value: string): value is PresetBucket {
   return VALID_BUCKETS.has(value)
 }
 
+/** Sanitizes potentially NaN or out-of-range numeric confidence values (fail-closed to 0). */
+export function sanitizeConfidence(value: number): number {
+  return Number.isFinite(value)
+    ? Math.max(0, Math.min(100, Math.round(value)))
+    : 0
+}
+
+/**
+ * Converts an anchored 0..5 Worth tier + VisionFit onto the strict 20-step Value grid
+ * (`V0 / V20 / V40 / V60 / V80 / V100`). `Reconsider` caps cleanly at `V60`.
+ */
+export function worthToValue(worth: WorthTier, visionFit: VisionFit = 'Aligned'): number {
+  if (visionFit === 'Misaligned' || worth === 0)
+    return 0
+  const base = worth * 20
+  return visionFit === 'Reconsider'
+    ? Math.min(base, 60)
+    : base
+}
+
 /**
  * Validates and resolves any non-negative Iron-Triangle coordinates on the simplex
  * to one canonical preset bucket using exact integer-scaled squared distance.
@@ -450,20 +496,4 @@ export function resolveReviewPolicy(config: PresetSelectionConfig): Result<Revie
       ...config.verifyAfterMerge,
     },
   })
-}
-
-/**
- * Selects the effective model tier for one pull request review, always escalating
- * high-risk changes (`ease <= 2`, `worth === 5`, protected paths, or external forks)
- * to `elevated` (`flagship`) even on `rapid` or `frugal` presets.
- */
-export function selectEffectiveModelTier(
-  policy: ReviewPolicy,
-  context: { ease: number, worth: number, hasProtectedPaths: boolean, isExternalFork?: boolean, stage?: 1 | 2 },
-): ReviewModelTier {
-  if (context.ease <= 2 || context.worth >= 5 || context.hasProtectedPaths || context.isExternalFork)
-    return policy.modelTier.elevated
-  return context.stage === 1
-    ? policy.modelTier.stage1
-    : policy.modelTier.default
 }

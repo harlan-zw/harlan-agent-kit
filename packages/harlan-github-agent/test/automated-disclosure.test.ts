@@ -1,7 +1,7 @@
 import type { GitHubAccount } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
 import { githubAccountBody } from '../src/github-account.ts'
-import { aboveFooter, automatedDisclosure, isCanonicalFooter } from '../src/review-comment.ts'
+import { automatedDisclosure } from '../src/github-comment-format.ts'
 
 const kit = '[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit)'
 const policy = '[AI policy](https://harlanzw.com/blog/ai-in-open-source)'
@@ -39,7 +39,7 @@ describe('automatedDisclosure', () => {
     expect(automatedDisclosure({ kind: 'review' })).not.toContain('relative-time')
   })
 
-  it('reads as one line that the comment readers know as its footer', () => {
+  it('reads as one line', () => {
     const line = automatedDisclosure({
       kind: 'review',
       merge: true,
@@ -47,16 +47,6 @@ describe('automatedDisclosure', () => {
       commands: ['Rerun'],
     })
     expect(line.split('\n')).toHaveLength(1)
-    expect(isCanonicalFooter(line)).toBe(true)
-    expect(isCanonicalFooter('Comment `@harlan-agent rerun` to review this commit again.')).toBe(true)
-    expect(isCanonicalFooter('<sub>1 note below 40/100 not shown.</sub>')).toBe(false)
-  })
-
-  it('puts a control above the footer, so the disclosure stays last', () => {
-    const footer = automatedDisclosure({ kind: 'review' })
-    expect(aboveFooter(`⚪ **Reviewing**\n\n${footer}`, '- [ ] Stop Review and any follow-up repair'))
-      .toBe(`⚪ **Reviewing**\n\n- [ ] Stop Review and any follow-up repair\n\n${footer}`)
-    expect(aboveFooter('A body without a footer', '- [ ] Control')).toBe('A body without a footer\n\n- [ ] Control')
   })
 })
 

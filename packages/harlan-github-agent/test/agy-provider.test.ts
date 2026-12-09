@@ -78,7 +78,7 @@ describe('agy provider mapping and flags', () => {
     expect(resolved.maximumActiveAgents).toBe(1)
   })
 
-  it('disables Google One credit fallback and enables Review restrictions in CLI flags', () => {
+  it('disables Google One credit fallback and passes headless CLI flags', () => {
     const args = agyArguments({
       model: 'gemini-4-hydrogen-high',
       reasoningEffort: 'low',
@@ -91,23 +91,20 @@ describe('agy provider mapping and flags', () => {
       },
       sessionId: 'conv-123',
       workspace: '/home/harlan/sites/example',
-    }, true)
+    })
     const settings = JSON.parse(args[args.indexOf('--settings') + 1]!) as {
       useG1Credits: boolean
-      permissions?: { allow: string[], deny: string[] }
+      enableTerminalSandbox: boolean
+      toolPermission: string
     }
-    expect(settings.useG1Credits).toBe(false)
-    expect(settings.permissions?.allow).toEqual([
-      'mcp(controller_review/*)',
-      'read_file(/home/agent/.gemini/antigravity-cli/brain)',
-    ])
-    expect(settings.permissions?.deny).toContain('read_file(/home/harlan/sites/example)')
-    expect(settings.permissions?.deny).toContain('read_file(/home/agent/.gemini/antigravity-cli/antigravity-oauth-token)')
-    expect(settings.permissions?.deny).not.toContain('read_file(*)')
+    expect(settings).toEqual({
+      useG1Credits: false,
+      enableTerminalSandbox: false,
+      toolPermission: 'always-proceed',
+    })
     expect(args[args.indexOf('--model') + 1]).toBe('gemini-4-hydrogen-low')
     expect(args).not.toContain('--effort')
-    expect(args).toContain('--mode')
-    expect(args).toContain('plan')
+    expect(args).toContain('--dangerously-skip-permissions')
     expect(args).toContain('--conversation')
     expect(args).toContain('conv-123')
     expect(args.at(-1)).toBe('-p=')

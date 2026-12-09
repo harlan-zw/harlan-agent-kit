@@ -1,4 +1,3 @@
-import type { ImplicitSignal, ImplicitSignalQuery } from '../implicit-signal-store.ts'
 import type { Result } from '../result.ts'
 import type { AgentFeedbackSignal, Candidate, OpenCandidateIssue, RoutineMode, RoutineName } from '../types.ts'
 
@@ -35,18 +34,15 @@ export interface RoutineScanInput {
   /** Issues this Routine filed that are still open. Absent means none. */
   openIssues?: readonly OpenCandidateIssue[]
   feedback?: readonly AgentFeedbackSignal[]
-  /** What a person did on GitHub to agent work. Never Agent feedback. */
-  signals?: readonly ImplicitSignal[]
 }
 
 export type RoutinePreparation
-  = | { _tag: 'Run', feedback: readonly AgentFeedbackSignal[], signals?: readonly ImplicitSignal[] }
+  = | { _tag: 'Run', feedback: readonly AgentFeedbackSignal[] }
     | { _tag: 'Skip', evidence: string, progressLabel: string }
 
 /** Journal reads a Routine may make before its Agent turn. */
 export interface RoutineEvidence {
   listAgentFeedback: (limit: number) => AgentFeedbackSignal[]
-  listImplicitSignals: (input: ImplicitSignalQuery) => ImplicitSignal[]
 }
 
 /** Built-in policy only. Repository YAML cannot supply implementations. */

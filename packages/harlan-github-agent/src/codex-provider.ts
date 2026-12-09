@@ -1,8 +1,6 @@
 import type { CodexOptions, Input, ThreadEvent, ThreadOptions } from '@openai/codex-sdk'
 import type { AgentEvent, AgentProvider, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentSandbox } from './agent-sandbox.ts'
-import type { ReviewProofAuthorityFactory } from './review-proof-authority.ts'
-import type { ReviewRuntime } from './review-runtime.ts'
 import { writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import process from 'node:process'
@@ -11,7 +9,6 @@ import { agentProviderFailureReason, agentTextEvent } from './agent-provider.ts'
 import { prepareAgentSandbox } from './agent-sandbox.ts'
 import { agentSkillCatalogPrompt } from './agent-skill-catalog.ts'
 import { materializeAgentMedia } from './github-media.ts'
-import { createReviewRuntime, REVIEW_CODEX_FEATURES } from './review-runtime.ts'
 import { createVitalsEvidenceDirectory, inspectVitalsComparison, vitalsEvidenceInstructions } from './vitals-comparison-runtime.ts'
 import { workspaceEnvironment } from './workspace-environment.ts'
 
@@ -26,7 +23,6 @@ export interface CodexThreadClient {
 
 export interface CodexProviderOptions {
   memoryPerAgentGiB?: number
-  reviewProofAuthority?: ReviewProofAuthorityFactory
   createCodex?: (options: CodexOptions) => CodexThreadClient
   readOnly?: boolean
 }
@@ -149,32 +145,12 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
     runTurn: (request: AgentTurnRequest) => (async function* () {
       const media = await materializeAgentMedia(request.media)
       let sandbox: AgentSandbox | undefined
-      let review: ReviewRuntime | undefined
       let vitalsEvidenceDirectory: string | undefined
       try {
         if (request.vitalsComparison !== undefined) {
-          if (request.routineContext?.routineName !== 'vitals-review' || request.taskId !== request.vitalsComparison.taskId || request.toolPolicy !== undefined)
+          if (request.routineContext?.routineName !== 'vitals-review' || request.taskId !== request.vitalsComparison.taskId)
             throw new Error('The performance evidence request has no trusted vitals Task.')
           vitalsEvidenceDirectory = await createVitalsEvidenceDirectory(process.env.HOME ?? '/home/harlan', request.vitalsComparison)
-        }
-        if (request.toolPolicy?._tag === 'Review') {
-          if (options.reviewProofAuthority === undefined) {
-            yield { _tag: 'Failed', reason: 'The Review requires its controller proof authority.' }
-            return
-          }
-          const prepared = await createReviewRuntime({
-            request,
-            provider: 'codex',
-            environment: process.env,
-            authority: options.reviewProofAuthority,
-          }).then(value => ({ _tag: 'Ok' as const, value })).catch((error: unknown) => ({ _tag: 'Err' as const, error }))
-          if (prepared._tag === 'Err') {
-            yield { _tag: 'Failed', reason: `The Review tools failed to start: ${prepared.error instanceof Error
-              ? prepared.error.message
-              : String(prepared.error)}` }
-            return
-          }
-          review = prepared.value
         }
         if (options.createCodex === undefined) {
           const prepared = await prepareAgentSandbox({
@@ -187,18 +163,14 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
             readOnlyPaths: [
               ...media.paths,
               ...(request.instructionPaths ?? []),
-              ...(review?.readOnlyPaths ?? []),
             ],
             ...(vitalsEvidenceDirectory === undefined
               ? {}
               : { vitalsEvidenceDirectory }),
-            ...(review === undefined
-              ? {}
-              : { reviewHome: review.home, readOnly: true }),
             ...(request.taskId === undefined
               ? {}
               : { taskId: request.taskId }),
-            ...(request.routineContext === undefined || review !== undefined
+            ...(request.routineContext === undefined
               ? {}
               : { routineContext: request.routineContext }),
             ...(options.readOnly === undefined
@@ -236,33 +208,22 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
                   HARLAN_AGENT_SANDBOX_ENV: JSON.stringify(sandbox.environment),
                 },
               }),
-          config: review === undefined
-            ? { features: AGENT_CODEX_FEATURES }
-            : {
-                features: REVIEW_CODEX_FEATURES,
-                agents: { enabled: false, max_depth: 0 },
-              },
+          config: { features: AGENT_CODEX_FEATURES },
         })
         const baseOptions = {
           model: request.model,
           workingDirectory: request.workspace,
-          webSearchMode: review === undefined
-            ? 'live'
-            : 'disabled',
+          webSearchMode: 'live',
           approvalPolicy: 'never',
           // The controller already isolates the whole process. Mutation tools cannot nest Bubblewrap inside it.
-          sandboxMode: review === undefined
-            ? 'danger-full-access'
-            : 'read-only',
+          sandboxMode: 'danger-full-access',
         } satisfies ThreadOptions
         const threadOptions: ThreadOptions = request.reasoningEffort === undefined
           ? baseOptions
           : { ...baseOptions, modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']> }
         const prompt = agentSkillCatalogPrompt(`${request.prompt}${request.vitalsComparison === undefined
           ? ''
-          : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, review === undefined
-          ? sandbox?.skillCatalogPath
-          : undefined)
+          : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, sandbox?.skillCatalogPath)
         const input: Input = media.paths.length === 0
           ? prompt
           : [
@@ -274,7 +235,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
           signal: request.signal,
         })
 
-        if (request.sessionId !== null && review === undefined) {
+        if (request.sessionId !== null) {
           try {
             const resumed = await run(client.resumeThread(request.sessionId, threadOptions))
             yield* providerEvents(resumed.events, sandbox?.memoryExceeded)
@@ -296,7 +257,6 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
         yield { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
       }
       finally {
-        let released: Awaited<ReturnType<ReviewRuntime['release']>> | undefined
         let comparisonEvent: Extract<AgentEvent, { _tag: 'VitalsComparison' }> | undefined
         try {
           if (request.vitalsComparison !== undefined) {
@@ -311,18 +271,11 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
             await sandbox?.release()
           }
           finally {
-            try {
-              released = await review?.release()
-            }
-            finally {
-              await media.release()
-            }
+            await media.release()
           }
         }
         if (comparisonEvent !== undefined)
           yield comparisonEvent
-        for (const text of released?.warnings ?? [])
-          yield { _tag: 'Reasoning', text: `Controller warning: ${text}` }
       }
     })(),
   }

@@ -41,36 +41,6 @@ function tokens() {
 }
 
 describe('live pull request base', () => {
-  it('reads only the pull request identity for progress publication', async () => {
-    let reads = 0
-    const client = {
-      rest: {
-        pulls: {
-          get: () => {
-            reads += 1
-            return Promise.resolve({
-              data: pullRequest(),
-            })
-          },
-        },
-      },
-    } as unknown as Octokit
-    const source = createGitHubAgentSource({
-      publicText: testPublicText,
-      actorLogin: () => 'harlan-github-agent[bot]',
-      ownAppId: 98114,
-      createClient: () => client,
-      tokens: tokens(),
-    })
-
-    expect(await source.getPullRequestStatusIdentity(repositoryMapping(), 24, new AbortController().signal)).toEqual(ok({
-      state: 'open',
-      headSha,
-      baseRef: 'main',
-    }))
-    expect(reads).toBe(1)
-  })
-
   it('observes the current base branch commit instead of GitHub pull history', async () => {
     const client = {
       rest: {
@@ -186,16 +156,16 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
-      pullRequest: expect.objectContaining({ baseSha: liveBaseSha }),
+      baseSha: liveBaseSha,
     })))
     expect(checkedRefs).toContain(liveBaseSha)
     expect(checkedRefs).not.toContain(historicBaseSha)
   })
 
-  it('uses only GitHub Actions jobs for review CI', async () => {
+  it('uses only GitHub Actions jobs for commit CI', async () => {
     const listForRef = () => undefined
     const client = {
       paginate: (method: unknown) => Promise.resolve(method === listForRef
@@ -254,18 +224,14 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getCommitChecks(repositoryMapping(), headSha, 'head', new AbortController().signal)
 
-    expect(result).toEqual(ok(expect.objectContaining({
-      checks: {
-        _tag: 'Available',
-        checks: [
-          expect.objectContaining({ name: 'test' }),
-        ],
-      },
-      findingDiscussions: [],
-      requiredChecks: { _tag: 'None' },
-    })))
+    expect(result).toEqual({
+      _tag: 'Available',
+      checks: [
+        expect.objectContaining({ name: 'test' }),
+      ],
+    })
   })
 
   it.each([
@@ -376,7 +342,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -458,7 +424,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -550,7 +516,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -642,7 +608,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -734,7 +700,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -816,7 +782,7 @@ describe('live pull request base', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -947,7 +913,7 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -956,9 +922,9 @@ describe('base checks behind a commit that ran no CI', () => {
           expect.objectContaining({ name: 'test', conclusion: 'success' }),
         ],
       },
-      pullRequest: expect.objectContaining({ baseSha: docsOnlyBaseSha }),
+      baseSha: docsOnlyBaseSha,
     })))
-    expect(checkedRefs).toEqual([headSha, docsOnlyBaseSha, lastCodeBaseSha])
+    expect(checkedRefs).toEqual([docsOnlyBaseSha, lastCodeBaseSha])
   })
 
   it('keeps a red earlier base commit red', async () => {
@@ -982,7 +948,7 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: {
@@ -1006,12 +972,12 @@ describe('base checks behind a commit that ran no CI', () => {
       tokens: tokens(),
     })
 
-    const result = await source.getPullRequestReviewSnapshot(repositoryMapping(), 24, new AbortController().signal)
+    const result = await source.getDefaultBranchSnapshot(repositoryMapping(), new AbortController().signal)
 
     expect(result).toEqual(ok(expect.objectContaining({
       baseChecks: { _tag: 'Available', checks: [] },
     })))
-    expect(checkedRefs).toEqual([headSha, docsOnlyBaseSha, ...ancestors])
+    expect(checkedRefs).toEqual([docsOnlyBaseSha, ...ancestors])
     expect(checkedRefs).toContain(ancestors[9])
   })
 })

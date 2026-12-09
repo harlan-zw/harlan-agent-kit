@@ -45,7 +45,6 @@ export type SystemChipState
     | ({ _tag: 'DesktopUpdateRequired' } & SystemChipCounts)
     | ({ _tag: 'GitHubRateLimited', incidents: number } & SystemChipCounts)
     | ({ _tag: 'Incident', incidents: number } & SystemChipCounts)
-    | ({ _tag: 'RepairRecovery', repairs: number } & SystemChipCounts)
 
 const cannotStartReasons: Record<Exclude<AgentStartState['_tag'], 'Available'>, string> = {
   Paused: 'Paused',
@@ -92,8 +91,6 @@ export function systemChipState(snapshot: DashboardSnapshot, now: Date, freshnes
     return { _tag: 'GitHubRateLimited', incidents: snapshot.incidents.filter(incident => incident.operation !== 'github_rate_limit').length, ...counts }
   if (snapshot.incidents.length > 0)
     return { _tag: 'Incident', incidents: snapshot.incidents.length, ...counts }
-  if (snapshot.repairRecoveryCandidates.length > 0)
-    return { _tag: 'RepairRecovery', repairs: snapshot.repairRecoveryCandidates.length, ...counts }
   if (snapshot.agentStart._tag !== 'Available') {
     const reason = snapshot.agentStart._tag === 'RestartRequested' && snapshot.restartRequest?.operation._tag === 'Update'
       ? 'Updating after current work'

@@ -10,8 +10,8 @@ import { SCHEMA_VERSION } from '@coldtea/pr-lens-schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { withGitHubWritePreflight } from '../src/github-write-gate.ts'
+import { issueSnapshotDigest } from '../src/issue-triage-worker.ts'
 import { createIssueWorkWorker } from '../src/issue-work-worker.ts'
-import { issueSnapshotDigest } from '../src/item-agent.ts'
 import { ok } from '../src/result.ts'
 import { agentRuntime, agentTurnLedger, githubOwnershipEvidence, githubOwnershipSource, issueItem, repositoryMapping, stubProvider, turnEvents } from './fixtures.ts'
 
@@ -254,94 +254,6 @@ describe('issue work worker', () => {
     expect(result.value.publication.baseRef).toBe('fix/issue-9')
     expect(result.value.publication.pullRequestBody).toContain('Closes #12.')
     expect(result.value.publication.pullRequestBody).toContain('Closes #13.')
-  })
-
-  it('refuses an Agent feedback patch outside its trusted skill target', async () => {
-    const repository = repositoryMapping()
-    const issue = issueItem()
-    let committed = false
-    const worker = createIssueWorkWorker({
-      githubEvidence: githubOwnershipSource(),
-      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
-        outcome: 'implemented',
-        summary: 'Changed the controller.',
-        checks: ['pnpm test'],
-        commitMessage: 'fix: change the controller',
-        pullRequestTitle: 'fix: change the controller',
-        pullRequestBody: '### Description\n\nChanged it.\n\n### Linked Issues\n\nCloses #12.',
-      }))),
-      github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({
-          body: 'Skill proposal',
-          comments: [],
-          state: 'open',
-          title: issue.title,
-          updatedAt: '2026-08-13T01:00:00.000Z',
-        })),
-        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
-        listPullRequestFiles: () => Promise.resolve(ok([])),
-      },
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: {
-        getIssueTriageEvidence: () => null,
-        getRoutineIssueSource: () => ({
-          routineName: 'agent-feedback',
-          target: 'harlan-agent-kit/skills/adversarial-review/SKILL.md',
-          fingerprint: 'review-policy',
-          claim: 'Repair the Review instructions.',
-        }),
-        getWorkerSession: () => 'triage-session',
-        listOpenAgentPullRequests: () => [],
-        saveWorkerSession: () => undefined,
-        ...agentTurnLedger,
-        updateAgentProgress: () => true,
-      },
-      validateMapping: () => Promise.resolve(ok(repository)),
-      worktrees: {
-        prepare: () => Promise.resolve(ok({
-          path: '/tmp/issue-work',
-          headSha: 'base-sha',
-          baseSha: 'base-sha',
-          defaultBranchSha: 'base-sha',
-        })),
-        verify: () => Promise.resolve(ok({
-          digest: 'patch-digest',
-          changedFiles: 1,
-          changedPaths: ['src/controller.ts'],
-        })),
-        restack: () => Promise.reject(new Error('Issue work must not restack.')),
-        commit: () => {
-          committed = true
-          return Promise.resolve(ok({
-            commitSha: 'commit-sha',
-            baseSha: 'base-sha',
-            artifactRef: 'artifact-ref',
-            digest: 'patch-digest',
-            changedFiles: 1,
-          }))
-        },
-      },
-    })
-
-    const result = await worker.run({
-      id: 'issue-work-task',
-      kind: 'issue_work',
-      repository: repository.github,
-      issueNumber: issue.number,
-      revisionId: 'revision-1',
-      state: {
-        _tag: 'Running',
-        workerId: 'worker-1',
-        fence: 1,
-        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
-      },
-      updatedAt: '2026-08-13T01:00:00.000Z',
-      repositoryMapping: repository,
-      issue,
-    }, new AbortController().signal)
-
-    expect(result).toEqual({ _tag: 'Err', error: 'Agent feedback issue work requires exactly its skill, replay prompt, and replay criteria.' })
-    expect(committed).toBe(false)
   })
 
   it.each([1, 2])('prepares repository metadata with a fresh session on retry fence %i', async (fence) => {

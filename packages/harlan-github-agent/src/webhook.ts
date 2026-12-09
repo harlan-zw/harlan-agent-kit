@@ -1,18 +1,9 @@
-import type { LoggedFindingPickup } from './logged-finding-pickup.ts'
 import type { PackageReleaseCommand, PackageReleaseRequest, ReleaseNoteApproval } from './package-release.ts'
-import type { Result } from './result.ts'
-import type { ReviewApproval } from './review-approval.ts'
-import type { ReviewCancellation } from './review-cancel.ts'
-import type { ReviewCheckRerun } from './review-check-rerun.ts'
 import { Buffer } from 'node:buffer'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { H3 } from 'h3'
-import { loggedFindingPickup } from './logged-finding-pickup.ts'
 import { packageReleaseCommand, releaseNoteApproval, releaseRequest } from './package-release.ts'
 import { isAllowedRepository } from './repository-discovery.ts'
-import { reviewApproval } from './review-approval.ts'
-import { reviewCancellation } from './review-cancel.ts'
-import { reviewCheckRerun } from './review-check-rerun.ts'
 
 /**
  * Events that change something this service acts on.
@@ -226,21 +217,6 @@ export interface WebhookAppOptions {
   allowedOwners: readonly string[]
   logger: { info: (message: string) => void }
   onHint: (repository: string, event: string) => void
-  reviewApproval?: {
-    allowedAuthor: string
-    actorLogin: (repository: string) => string | null
-    apply: (request: ReviewApproval & { requestId: string }) => Promise<Result<void, string>>
-  }
-  reviewCancellation?: {
-    actorLogin: (repository: string) => string | null
-    apply: (request: ReviewCancellation & { requestId: string }) => void
-  }
-  /** `appId` returns null where this service publishes no Review check run. */
-  reviewCheckRerun?: {
-    allowedAuthor: string
-    appId: (repository: string) => number | null
-    apply: (request: ReviewCheckRerun & { requestId: string }) => void
-  }
   packageRelease?: {
     allowedAuthor: string
     actorLogin: (repository: string) => string | null
@@ -248,11 +224,6 @@ export interface WebhookAppOptions {
     command?: (command: PackageReleaseCommand) => void
     /** Harlan ticked the apply control below a Release note draft. */
     approveNote?: (request: ReleaseNoteApproval & { requestId: string }) => void
-  }
-  loggedFindingPickup?: {
-    allowedAuthor: string
-    actorLogin: (repository: string) => string | null
-    apply: (request: LoggedFindingPickup & { requestId: string }) => void | Promise<Result<void, string>>
   }
   secret: string
   now?: () => number
@@ -330,41 +301,6 @@ export function createWebhookApp(options: WebhookAppOptions): H3 {
         && options.packageRelease.actorLogin(hint.repository)?.toLowerCase() === noteApproval.commentAuthor.toLowerCase()) {
         options.packageRelease.approveNote({ ...noteApproval, requestId: delivery })
         commanded = true
-      }
-      const pickup = loggedFindingPickup(name, payload)
-      if (pickup !== null && options.loggedFindingPickup !== undefined
-        && pickup.requestedBy.toLowerCase() === options.loggedFindingPickup.allowedAuthor.toLowerCase()
-        && options.loggedFindingPickup.actorLogin(hint.repository)?.toLowerCase() === pickup.commentAuthor.toLowerCase()) {
-        const applied = await options.loggedFindingPickup.apply({ ...pickup, requestId: delivery })
-        if (applied?._tag === 'Err') {
-          options.logger.info(`Finding selection failed: ${applied.error}`)
-          return new Response('Finding selection failed. Retry this delivery.', { status: 503 })
-        }
-        commanded = true
-      }
-      const approval = reviewApproval(name, payload)
-      if (approval !== null && options.reviewApproval !== undefined
-        && approval.requestedBy.toLowerCase() === options.reviewApproval.allowedAuthor.toLowerCase()
-        && options.reviewApproval.actorLogin(hint.repository)?.toLowerCase() === approval.commentAuthor.toLowerCase()) {
-        const applied = await options.reviewApproval.apply({ ...approval, requestId: delivery })
-        if (applied._tag === 'Err') {
-          options.logger.info(`Review Approval failed: ${applied.error}`)
-          return new Response('Review Approval failed. Retry this delivery.', { status: 503 })
-        }
-        commanded = true
-      }
-      const cancellation = reviewCancellation(name, payload)
-      if (cancellation !== null
-        && options.allowedOwners.some(author => author.toLowerCase() === cancellation.requestedBy.toLowerCase())
-        && options.reviewCancellation?.actorLogin(hint.repository)?.toLowerCase() === cancellation.commentAuthor.toLowerCase()) {
-        options.reviewCancellation.apply({ ...cancellation, requestId: delivery })
-        commanded = true
-      }
-      const rerun = reviewCheckRerun(name, payload)
-      if (rerun !== null && options.reviewCheckRerun !== undefined
-        && rerun.requestedBy.toLowerCase() === options.reviewCheckRerun.allowedAuthor.toLowerCase()
-        && options.reviewCheckRerun.appId(hint.repository) === rerun.appId) {
-        options.reviewCheckRerun.apply({ ...rerun, requestId: delivery })
       }
       options.logger.info(`Webhook: ${name} on ${hint.repository}.`)
       options.onHint(hint.repository, name)

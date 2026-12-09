@@ -4,8 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createAgentApp } from '../src/app.ts'
-import { createApprovalController } from '../src/approval-controller.ts'
-import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { dashboardSnapshot, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -121,76 +119,6 @@ describe('selection mode', () => {
 
     const second = createStore(path)
     expect(second.getSelectionMode()).toBe('manual')
-  })
-})
-
-describe('selection mode approval controller', () => {
-  function controllerWith(mode: 'auto' | 'manual', approvalLabels: Array<'review'>, calls: string[], author = 'harlan-zw') {
-    return createApprovalController({
-      github: {
-        clearAgentLabels: () => Promise.resolve(ok(undefined)),
-        consumeApprovalLabel: () => {
-          calls.push('consume')
-          return Promise.resolve(ok(undefined))
-        },
-        ensureApprovalLabel: () => {
-          calls.push('ensure')
-          return Promise.resolve(ok(undefined))
-        },
-        upsertReviewStatus: () => {
-          calls.push('comment')
-          return Promise.resolve(ok({ commentId: 1, url: 'url' }))
-        },
-      },
-      now: () => new Date('2026-08-13T01:00:00.000Z'),
-      store: {
-        approveIssue: () => { throw new Error('Unexpected issue Approval.') },
-        isIssueApprovalPending: () => false,
-        hasApprovalPromptComment: () => false,
-        recordApprovalPromptComment: () => true,
-        getSelectionMode: () => mode,
-        hasPullRequestApproval: () => false,
-        approvePullRequest: () => {
-          calls.push('approve')
-          return {
-            _tag: 'Approved',
-            approval: { _tag: 'ReviewApproved', approvedAt: '2026-08-13T01:00:00.000Z' },
-          }
-        },
-      },
-    }).reconcile(
-      repositoryMapping(),
-      pullRequestItem({ author, approvalLabels }),
-      'a'.repeat(64),
-      new AbortController().signal,
-    )
-  }
-
-  it('writes nothing at all for a pull request Harlan opened in Manual', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('manual', [], calls)).toEqual(ok(undefined))
-    expect(calls).toEqual([])
-  })
-
-  it('writes nothing for an outside contributor in Manual either', async () => {
-    // Inviting an Approval used to comment on every open contributor pull
-    // request as soon as a repository was tracked. The dashboard already offers
-    // Review and repair, so Manual says nothing until Harlan selects one.
-    const calls: string[] = []
-    expect(await controllerWith('manual', [], calls, 'outside-contributor')).toEqual(ok(undefined))
-    expect(calls).toEqual([])
-  })
-
-  it('still invites an outside contributor Approval in Auto', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('auto', [], calls, 'outside-contributor')).toEqual(ok(undefined))
-    expect(calls).toEqual(['ensure', 'comment'])
-  })
-
-  it('takes the label as the selection in Manual', async () => {
-    const calls: string[] = []
-    expect(await controllerWith('manual', ['review'], calls)).toEqual(ok(undefined))
-    expect(calls).toEqual(['approve'])
   })
 })
 

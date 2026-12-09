@@ -36,8 +36,6 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
     name: options.provider,
     runTurn: request => (async function* () {
       request.signal.throwIfAborted()
-      if (request.toolPolicy !== undefined)
-        throw new Error('A desktop session cannot execute a maintenance Review.')
       const environment = workspaceEnvironment(options.environment, request.workspace)
       const publicShim = join(options.environment.HOME ?? '', '.local/share/harlan-agent-kit/github-bin')
       // Interactive sessions inherit the desktop's normal GitHub credentials.
@@ -95,7 +93,7 @@ export function createDesktopSessionProvider(options: DesktopSessionProviderOpti
             reasoningEffort: request.reasoningEffort,
             outputSchema: undefined,
             sessionId: request.sessionId,
-          }, false)
+          })
         : [
             'run',
             '--standalone',

@@ -1,8 +1,7 @@
 import type { AgentProviderName } from './agent-provider.ts'
-import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PaybackPricing, PaybackRate } from './payback.ts'
 import type { Result } from './result.ts'
-import type { CustomPresetConfig, GenericPresetLabels, ReviewModelTier, ReviewPolicy, RiskTriangle, SpecialistRole, VerifyAfterMergePolicy } from './risk-profile.ts'
+import type { AutoMergePolicy, CustomPresetConfig, GenericPresetLabels, ReviewModelTier, ReviewPolicy, RiskTriangle, SpecialistRole, VerifyAfterMergePolicy } from './scoring-policy.ts'
 import type { AgentConfig, AgentRole, AgentSessionsCodexMode, ClassificationConfig, CodexReasoningEffort, CompletionSmokeAssertion, CompletionSmokeCheck, ExternalRepositoryWatch, GitHubAccount, IssueDiscussionRoute, RepositoryAutoMergeScope, RepositoryMapping, RepositoryOwnership, RoleReasoningEfforts, ServiceTrigger, ServiceUpdateSchedule, TakeOwnershipConfig, ValidatedAgentConfig, WebhookConfig } from './types.ts'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
@@ -14,7 +13,7 @@ import { AGENT_ROLES, REASONING_EFFORTS } from './agent-profile.ts'
 import { parsePackageReleaseConfig } from './package-release-config.ts'
 import { DASHBOARD_LOCAL_HOST } from './public-text.ts'
 import { err, ok } from './result.ts'
-import { BUILTIN_REVIEW_POLICIES, isPresetBucket, resolvePresetBucket, resolveReviewPolicy } from './risk-profile.ts'
+import { BUILTIN_REVIEW_POLICIES, isPresetBucket, resolvePresetBucket, resolveReviewPolicy } from './scoring-policy.ts'
 
 export interface ConfigIssue {
   path: string

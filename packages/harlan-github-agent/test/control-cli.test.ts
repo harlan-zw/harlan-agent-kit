@@ -93,29 +93,6 @@ describe('harlan GitHub Agent control CLI', () => {
         taskId: 'b'.repeat(64),
       },
     ],
-    [
-      'review-and-repair',
-      [
-        '--repository',
-        repository,
-        '--number',
-        '12',
-        '--revision',
-        revision,
-      ],
-      'POST',
-      '/api/approvals',
-      {
-        repository,
-        pullRequestNumber: 12,
-        revisionId: revision,
-        kind: 'review',
-      },
-      {
-        _tag: 'Duplicate',
-        approval: { _tag: 'ReviewApproved', approvedAt: '2026-11-30T00:00:00.000Z' },
-      },
-    ],
   ] as const)('operates contributor analysis and exact approvals through %s', async (command, args, method, path, body, receipt) => {
     const directory = await mkdtemp(join(tmpdir(), 'harlan-contributor-cli-'))
     temporaryDirectories.push(directory)
@@ -168,7 +145,7 @@ describe('harlan GitHub Agent control CLI', () => {
     ])
   })
 
-  it.each(['approve-issue', 'review-and-repair'])('refuses an unpinned approval through %s', async (command) => {
+  it.each(['approve-issue'])('refuses an unpinned approval through %s', async (command) => {
     const result = await runControlCli([
       'control',
       command,
@@ -651,69 +628,6 @@ describe('incident resolution Control CLI', () => {
       : [])
     expect(JSON.parse(valid ? result.stdout : result.stderr)._tag).toBe(valid ? 'Resolved' : 'InvalidIncidentResolution')
   })
-})
-
-it('prints one Review history object filtered to the requested head', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'harlan-review-cli-'))
-  temporaryDirectories.push(directory)
-  const passwordFile = join(directory, 'password')
-  await writeFile(passwordFile, 'test-password-with-at-least-32-bytes\n', { mode: 0o600 })
-  const run = {
-    id: 'review-a',
-    repository: 'harlan-zw/example',
-    pullRequestNumber: 12,
-    headSha: 'a'.repeat(40),
-    outcome: { _tag: 'Ready' },
-    gates: {
-      merge: { _tag: 'Passed', evidence: [] },
-      review: { _tag: 'Passed', evidence: [] },
-      ci: { _tag: 'Passed', evidence: [] },
-    },
-    findings: [],
-    startedAt: '2026-10-12T01:00:00Z',
-    completedAt: '2026-10-12T01:01:00Z',
-  }
-  const requests: unknown[] = []
-  const server = createServer((request, response) => {
-    requests.push({ path: request.url, authorization: request.headers.authorization })
-    response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify({
-      runs: [
-        run,
-        {
-          ...run,
-          id: 'review-b',
-          headSha: 'b'.repeat(40),
-        },
-      ],
-    }))
-  })
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  const address = server.address() as AddressInfo
-  const result = await runControlCli([
-    'control',
-    'reviews',
-    '--repository',
-    run.repository,
-    '--number',
-    '12',
-    '--head',
-    run.headSha,
-    '--url',
-    `http://127.0.0.1:${address.port}`,
-    '--password-file',
-    passwordFile,
-  ])
-    .finally(() => new Promise<void>((resolve, reject) => server.close(error => error === undefined
-      ? resolve()
-      : reject(error))))
-  expect(result.code).toBe(0)
-  expect(JSON.parse(result.stdout)).toEqual({
-    runs: [run],
-  })
-  expect(requests).toEqual([
-    { path: '/api/reviews?repository=harlan-zw%2Fexample&pull_request=12', authorization: `Basic ${Buffer.from('agent:test-password-with-at-least-32-bytes').toString('base64')}` },
-  ])
 })
 
 describe('trusted contributors Control CLI', () => {

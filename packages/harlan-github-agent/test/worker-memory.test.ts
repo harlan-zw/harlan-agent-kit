@@ -1,52 +1,15 @@
 import type { RepositoryMemory } from '../src/agent-context.ts'
-import type { PullRequestReviewSnapshot } from '../src/github-agent-source.ts'
-import type { ClaimedAdversarialReviewTask, ClaimedConflictResolutionTask, ClaimedIssueTriageTask } from '../src/types.ts'
+import type { ClaimedConflictResolutionTask, ClaimedIssueTriageTask } from '../src/types.ts'
 import type { PreparedConflictWorktree } from '../src/worktree.ts'
 import { describe, expect, it } from 'vitest'
 import { batchPlanPrompt } from '../src/batch-worker.ts'
 import { conflictResolutionPrompt } from '../src/conflict-worker.ts'
-import { issuePrompt, reviewPrompt } from '../src/item-agent.ts'
+import { issuePrompt } from '../src/issue-triage-worker.ts'
 import { getRoutine } from '../src/routines/index.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const memory: RepositoryMemory = {
   indexPath: '/home/harlan/.claude/projects/-home-harlan-pkg-example/memory/MEMORY.md',
-}
-
-function reviewTask(): ClaimedAdversarialReviewTask {
-  const mapping = repositoryMapping()
-  const pullRequest = pullRequestItem({ mergeState: 'clean' })
-  return {
-    id: 'review-task',
-    kind: 'adversarial_review',
-    repository: mapping.github,
-    pullRequestNumber: pullRequest.number,
-    revisionId: 'revision-1',
-    state: {
-      _tag: 'Running',
-      workerId: 'review-worker',
-      fence: 1,
-      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
-    },
-    updatedAt: '2026-08-13T01:00:00.000Z',
-    repositoryMapping: mapping,
-    pullRequest,
-    rerun: { _tag: 'NotRequested' },
-  }
-}
-
-function reviewSnapshot(): PullRequestReviewSnapshot {
-  return {
-    baseChecks: { _tag: 'Available', checks: [] },
-    body: 'Fixes the bug.',
-    checks: { _tag: 'Available', checks: [] },
-    comments: [],
-    priorAutomatedReview: { _tag: 'None' },
-    pullRequest: pullRequestItem({ mergeState: 'clean' }),
-    findingDiscussions: [],
-    requiredChecks: { _tag: 'None' },
-    reviews: [],
-  }
 }
 
 function issueTriageTask(): ClaimedIssueTriageTask {
@@ -118,14 +81,6 @@ const batchIssues = [
  * gets none, so the list below states both answers.
  */
 const withMemory = {
-  adversarialReview: (value: RepositoryMemory | null) => reviewPrompt(
-    reviewTask(),
-    reviewSnapshot(),
-    '/tmp/review-worktree',
-    { _tag: 'Authorized' as const },
-    [],
-    value,
-  ),
   issueTriage: (value: RepositoryMemory | null) => issuePrompt(
     issueTriageTask(),
     { body: 'Body', comments: [] },
@@ -157,12 +112,6 @@ describe('project memory in Agent prompts', () => {
       expect(prompt).not.toContain('MEMORY.md')
     })
   }
-
-  it('lets the read only Review open the notes outside its worktree', () => {
-    expect(withMemory.adversarialReview(memory))
-      .toContain('The memory index and its notes are the only read allowed outside the worktree.')
-    expect(withMemory.adversarialReview(memory)).toContain('Keep the worktree read only.')
-  })
 
   it('withholds memory from a Routine scan, which proposes new work', () => {
     const prompt = getRoutine('pr-triage').scanPrompt({

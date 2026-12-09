@@ -11,95 +11,6 @@ const candidate = {
 }
 
 describe('built-in Routine contracts', () => {
-  it('rejects foreign Agent feedback scans before reading evidence', () => {
-    const reads: number[] = []
-    const result = getRoutine('agent-feedback').prepare('harlan-zw/other', {
-      listAgentFeedback: (limit) => {
-        reads.push(limit)
-        return []
-      },
-      listImplicitSignals: () => {
-        reads.push(0)
-        return []
-      },
-    })
-    expect(result._tag).toBe('Err')
-    expect(reads).toEqual([])
-  })
-
-  it('skips Agent feedback scans only when neither Agent feedback nor an Implicit signal exists', () => {
-    const reads: unknown[] = []
-    const result = getRoutine('agent-feedback').prepare('harlan-zw/harlan-agent-kit', {
-      listAgentFeedback: (limit) => {
-        reads.push(limit)
-        return []
-      },
-      listImplicitSignals: (input) => {
-        reads.push(input)
-        return []
-      },
-    })
-    expect(result).toMatchObject({
-      _tag: 'Ok',
-      value: {
-        _tag: 'Skip',
-        evidence: expect.stringContaining('0 signals'),
-      },
-    })
-    expect(reads).toEqual([
-      10,
-      {
-        kinds: ['HumanCommit', 'ClosedUnmerged'],
-        limitPerKind: 5,
-        origin: 'ServiceOpened',
-      },
-      {
-        kinds: ['LoggedFindingPickedUp'],
-        limitPerKind: 5,
-        origin: 'Any',
-      },
-    ])
-  })
-
-  it('runs on Implicit signals alone and keeps them apart from Agent feedback', () => {
-    const signal = {
-      _tag: 'ClosedUnmerged' as const,
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      title: 'Fix the parser',
-      headSha: 'abc123',
-      occurredAt: '2026-11-18T00:00:00.000Z',
-      openedBy: 'issue_work' as const,
-      reviewRun: null,
-    }
-    const definition = getRoutine('agent-feedback')
-    const result = definition.prepare('harlan-zw/harlan-agent-kit', {
-      listAgentFeedback: () => [],
-      listImplicitSignals: input => input.origin === 'ServiceOpened'
-        ? [signal]
-        : [],
-    })
-    expect(result).toEqual({
-      _tag: 'Ok',
-      value: {
-        _tag: 'Run',
-        feedback: [],
-        signals: [signal],
-      },
-    })
-
-    const prompt = definition.scanPrompt({
-      name: 'agent-feedback',
-      repository: 'harlan-zw/harlan-agent-kit',
-      mode: 'propose',
-      priorCandidates: [],
-      feedback: [],
-      signals: [signal],
-    })
-    expect(prompt).toContain('never Agent feedback')
-    expect(prompt).toContain(JSON.stringify([signal]))
-  })
-
   it('requires the Sentry report even with no code proposals', () => {
     expect(getRoutine('sentry-checkin').parseResponse({ candidates: [] }))
       .toEqual({ _tag: 'Err', error: 'The Sentry Routine answered without its issue report.' })
@@ -128,33 +39,6 @@ describe('built-in Routine contracts', () => {
           ],
         },
       })
-  })
-
-  it('requires the repaired skill and its bounded replay before commit', () => {
-    const target = 'harlan-agent-kit/skills/pr/SKILL.md'
-    const definition = getRoutine('agent-feedback')
-    const replay = ['harlan-agent-kit/evals/feedback-pr/prompt.md', 'harlan-agent-kit/evals/feedback-pr/graders/criteria.md']
-    expect(definition.issueWork.verifyChanges(target, [target, ...replay])).toEqual({ _tag: 'Ok', value: undefined })
-    expect(definition.issueWork.verifyChanges(target, [target])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, [target, replay[0]!])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, [target, replay[0]!, replay[0]!])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, [target, ...replay, 'src/other.ts'])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, [target, 'harlan-agent-kit/evals/feedback-other/prompt.md', replay[1]!])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, [target, 'src/other.ts'])._tag).toBe('Err')
-    expect(definition.issueWork.verifyChanges(target, ['src/other.ts'])._tag).toBe('Err')
-  })
-
-  it('selects one precise skill repair with its replay files', () => {
-    const target = 'harlan-agent-kit/skills/pr/SKILL.md'
-    expect(getRoutine('agent-feedback').selectCandidates([
-      { ...candidate, target, estimatedChangedFiles: 1 },
-      { ...candidate, target, estimatedChangedFiles: 4 },
-      { ...candidate, target: 'src/controller.ts', estimatedChangedFiles: 3 },
-      { ...candidate, target, estimatedChangedFiles: 3 },
-      { ...candidate, target: 'harlan-agent-kit/skills/other/SKILL.md', estimatedChangedFiles: 3 },
-    ])).toEqual([
-      { ...candidate, target, estimatedChangedFiles: 3 },
-    ])
   })
 
   it('gives dependency version sets one open issue identity', () => {

@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApprovalController } from '../src/approval-controller.ts'
+import { afterEach, describe, expect, it } from 'vitest'
 import { REVIEW_REPAIR_REFUSALS } from '../src/failure.ts'
-import { repairPreflight } from '../src/item-agent.ts'
-import { reconcileRepository } from '../src/reconcile.ts'
-import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { parseTrustedContributorChange, parseTrustedContributorLogin } from '../src/trusted-contributors.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -209,84 +205,5 @@ describe('trusted contributors across repositories', () => {
     })
     expect(approved._tag).toBe('Approved')
     expect(store.claimNextIssueWorkTask('work-1', '2026-12-03T01:05:00.000Z', 10_000)).not.toBeNull()
-  })
-
-  it('skips the outside-contributor approval comment and runs PR triage for trusted contributors', async () => {
-    const store = createStore()
-    const repo = repositoryMapping()
-    store.syncRepositories([repo], '2026-12-03T00:00:00.000Z')
-    store.setRepositoryWritesEnabled(repo.github, true)
-    store.setTrustedContributor('tberk', true, '2026-12-03T00:01:00.000Z')
-    const pr = pullRequestItem({ author: 'tberk', mergeState: 'clean' })
-
-    const upsertReviewStatus = vi.fn(async () => ok({ commentId: 1, url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-1' }))
-    const approvals = createApprovalController({
-      github: {
-        clearAgentLabels: vi.fn(async () => ok(undefined)),
-        consumeApprovalLabel: vi.fn(async () => ok(undefined)),
-        ensureApprovalLabel: vi.fn(async () => ok(undefined)),
-        upsertReviewStatus,
-      },
-      now: () => new Date('2026-12-03T01:00:00.000Z'),
-      store,
-    })
-    const verdict = vi.fn(async () => ({
-      decision: { _tag: 'Required' as const, reason: 'rule: code path changed.', source: 'rule' as const },
-      files: [
-        {
-          path: 'src/index.ts',
-          status: 'modified' as const,
-          additions: 4,
-          deletions: 1,
-          previousFilename: null,
-        },
-      ],
-    }))
-
-    const result = await reconcileRepository(repo, {
-      approvals,
-      pullRequestTriage: {
-        verdict,
-        settle: vi.fn(async () => ok(undefined)),
-      },
-      github: {
-        listOpenItems: async () => ok([pr]),
-        getIssue: async () => { throw new Error('Unused') },
-        getPullRequest: async () => { throw new Error('Unused') },
-      },
-      store,
-      now: () => new Date('2026-12-03T01:00:00.000Z'),
-    })
-    expect(result._tag).toBe('Ok')
-    expect(verdict).toHaveBeenCalledTimes(1)
-    expect(upsertReviewStatus).not.toHaveBeenCalled()
-  })
-
-  it('refuses Repair preflight when an outside contributor PR has no Repair approval', () => {
-    const repo = repositoryMapping()
-    const pr = pullRequestItem({
-      author: 'tberk',
-      mergeState: 'clean',
-      headRepository: 'tberk/example',
-      maintainerCanModify: true,
-    })
-    const preflight = repairPreflight(
-      repo,
-      {
-        pullRequest: pr,
-        body: '',
-        baseChecks: { _tag: 'Available', checks: [] },
-        checks: { _tag: 'Available', checks: [] },
-        reviews: [],
-        comments: [],
-        priorAutomatedReview: { _tag: 'None' },
-        findingDiscussions: [],
-        requiredChecks: { _tag: 'None' },
-      },
-      ok(undefined),
-      { _tag: 'Allowed', number: 1 },
-      false,
-    )
-    expect(preflight).toEqual({ _tag: 'ActionRequired', reason: REVIEW_REPAIR_REFUSALS.approval })
   })
 })

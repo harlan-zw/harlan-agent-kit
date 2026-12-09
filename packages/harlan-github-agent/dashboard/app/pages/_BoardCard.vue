@@ -51,11 +51,6 @@ const {
   cancelErrors,
   cancelAgentTask,
   taskFor,
-  canRunReview,
-  rerunPending,
-  rerunErrors,
-  rerunReview,
-  itemKey,
   dismissItem,
   dismissPending,
   dismissErrors,
@@ -88,8 +83,7 @@ const task = computed(() => entry.value === undefined
   ? undefined
   : taskFor(entry.value))
 const taskId = computed(() => agent.value?.id ?? task.value?.id)
-const reviewAllowed = computed(() => entry.value !== undefined && canRunReview(entry.value))
-const actions = computed(() => cardActions(card, { canRunReview: reviewAllowed.value, hasTask: taskId.value !== undefined }))
+const actions = computed(() => cardActions(card, { canRunReview: false, hasTask: taskId.value !== undefined }))
 const phase = computed(() => agent.value === undefined
   ? undefined
   : runningPhaseLine(agent.value))
@@ -98,9 +92,6 @@ const stalled = computed(() => agent.value !== undefined && isProgressStalled(ag
 const approvalKey = computed(() => entry.value === undefined
   ? ''
   : approvalKeyFor(entry.value))
-const rerunKey = computed(() => entry.value === undefined
-  ? ''
-  : itemKey(entry.value.repository, entry.value.number, entry.value.revisionId))
 const itemDismissKey = computed(() => identity.value === undefined
   ? ''
   : dismissKey(identity.value.repository, identity.value.number))
@@ -112,8 +103,7 @@ const dismissing = computed(() => itemDismissKey.value.length > 0 && dismissPend
 /** Any write in flight on this board. One at a time keeps the result readable. */
 const busy = computed(() => controlsUnavailable.value || approvalPending.value !== undefined
   || cancelPending.value !== undefined
-  || dismissPending.value !== undefined
-  || rerunPending.value !== undefined)
+  || dismissPending.value !== undefined)
 
 const cancelError = computed(() => taskId.value === undefined
   ? undefined
@@ -125,7 +115,6 @@ const faceErrors = computed(() => [
   entry.value === undefined
     ? undefined
     : approvalErrorFor(entry.value),
-  rerunErrors.value[rerunKey.value],
   confirming.value === 'cancel'
     ? undefined
     : cancelError.value,
@@ -224,13 +213,8 @@ function runPrimary(): void {
 }
 
 function act(action: CardAction): void {
-  if (action === 'open')
+  if (action === 'open' || action === 'rerun')
     return
-  if (action === 'rerun') {
-    if (entry.value !== undefined)
-      void rerunReview(entry.value.repository, entry.value.number, entry.value.revisionId)
-    return
-  }
   confirming.value = action
 }
 
@@ -465,7 +449,7 @@ defineExpose({
           size="xs"
           square
           class="-me-1.5"
-          :class="[menuButtonClass, shape === 'row' ? 'min-h-11 min-w-11 md:min-h-0 md:min-w-0' : undefined]"
+          :class="menuButtonClass"
           :aria-label="identity ? `More actions for ${identity.repository} number ${identity.number}` : 'More actions'"
         />
       </UDropdownMenu>

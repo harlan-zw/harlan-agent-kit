@@ -28,7 +28,7 @@ import { createGitServiceUpdateSource } from './service-update.ts'
 import { startAgentService } from './service.ts'
 import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
-import { replayStoredIssueTriage, replayStoredTriage } from './triage-evaluation.ts'
+import { replayStoredIssueTriage } from './triage-evaluation.ts'
 import { parseTrustedContributorChange } from './trusted-contributors.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
 
@@ -207,13 +207,13 @@ function controlTaskCommand(input: { name: 'activity' | 'cancel', description: s
   })
 }
 
-function approvalCommand(name: 'approve-issue' | 'review-and-repair', description: string) {
+function approvalCommand(name: 'approve-issue', description: string) {
   return defineCommand({
     meta: { name, description },
     args: {
       ...controlConnectionArguments,
       repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-      number: { type: 'string', description: 'Issue or pull request number.', required: true },
+      number: { type: 'string', description: 'Issue number.', required: true },
       revision: { type: 'string', description: 'Exact Revision ID from the Service.', required: true },
     },
     async run({ args }) {
@@ -226,10 +226,7 @@ function approvalCommand(name: 'approve-issue' | 'review-and-repair', descriptio
         process.exitCode = 1
         return
       }
-      if (name === 'approve-issue')
-        await runControl(args, client => client.approveIssue(target.value.repository, target.value.number, args.revision))
-      else
-        await runControl(args, client => client.reviewAndRepair(target.value.repository, target.value.number, args.revision))
+      await runControl(args, client => client.approveIssue(target.value.repository, target.value.number, args.revision))
     },
   })
 }
@@ -314,38 +311,6 @@ const controlCommand = defineCommand({
       },
     }),
     'approve-issue': approvalCommand('approve-issue', 'Approve work on an exact Issue Revision.'),
-    'review-and-repair': approvalCommand('review-and-repair', 'Approve Review and Repair for an exact pull request Revision.'),
-    'reviews': defineCommand({
-      meta: { name: 'reviews', description: 'Show automated review runs, findings, and Review gates for one pull request.' },
-      args: {
-        ...controlConnectionArguments,
-        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-        number: { type: 'string', description: 'Pull request number.', required: true },
-        head: { type: 'string', description: 'Optional full head SHA.' },
-      },
-      async run({ args }) {
-        const target = parsePullRequestWatchTarget({
-          repository: args.repository,
-          number: Number(args.number),
-        })
-        if (target._tag === 'Err' || (args.head !== undefined && !/^[a-f\d]{40}$/.test(args.head))) {
-          writeJson({
-            _tag: 'InvalidReviewTarget',
-            message: target._tag === 'Err'
-              ? target.error
-              : 'Set head to one full head SHA.',
-          } satisfies ControlCommandError, process.stderr)
-          process.exitCode = 1
-          return
-        }
-        await runControl(args, client => client.reviews({
-          ...target.value,
-          ...(args.head === undefined
-            ? {}
-            : { head: args.head }),
-        }))
-      },
-    }),
     'register-completion': defineCommand({
       meta: { name: 'register-completion', description: 'Register a pull request for delivery checks after merge.' },
       args: {
@@ -607,24 +572,6 @@ const controlCommand = defineCommand({
       run: ({ args }) => runControl(args, client => client.update(args.commit)),
     }),
     'cancel': controlTaskCommand({ name: 'cancel', description: 'Cancel one active or queued Task.' }),
-    'recover-repair': defineCommand({
-      meta: { name: 'recover-repair', description: 'Preview recovery from a saved Repair commit. Use --apply to run checks before opening a pull request.' },
-      args: {
-        ...controlConnectionArguments,
-        'task': { type: 'string', description: 'Task ID for the Repair you want to recover.', required: true },
-        'commit': { type: 'string', description: 'Full SHA of the saved Repair commit.', required: true },
-        'apply': { type: 'boolean', description: 'Start recovery and run the checks again.', default: false },
-        'expected-base': { type: 'string', description: 'Base SHA from the recovery preview.' },
-      },
-      run: ({ args }) => runControl(args, client => client.recoverRepair(args.apply
-        ? {
-            _tag: 'Apply',
-            taskId: args.task,
-            commitSha: args.commit,
-            expectedBase: args['expected-base'] ?? '',
-          }
-        : { _tag: 'Plan', taskId: args.task, commitSha: args.commit })),
-    }),
     'resolve-incident': defineCommand({
       meta: { name: 'resolve-incident', description: 'Resolve one exact incident with verified evidence.' },
       args: {
@@ -641,24 +588,6 @@ const controlCommand = defineCommand({
           return
         }
         await runControl(args, client => client.resolveIncident(parsed.value))
-      },
-    }),
-    'stop-review': defineCommand({
-      meta: { name: 'stop-review', description: 'Stop automated review for one pull request head commit.' },
-      args: {
-        ...controlConnectionArguments,
-        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-        number: { type: 'string', description: 'Pull request number.', required: true },
-        head: { type: 'string', description: 'Exact head commit SHA.', required: true },
-      },
-      async run({ args }) {
-        const number = Number(args.number)
-        if (!/^[^/]+\/[^/]+$/.test(args.repository) || !Number.isSafeInteger(number) || number < 1 || !/^[a-f\d]{40}$/.test(args.head)) {
-          writeJson({ _tag: 'InvalidReviewTarget', message: 'Set a valid repository, pull request number, and head commit.' } satisfies ControlCommandError, process.stderr)
-          process.exitCode = 1
-          return
-        }
-        await runControl(args, client => client.stopReview(args.repository, number, args.head))
       },
     }),
     'rerun-issue': defineCommand({
@@ -804,53 +733,6 @@ const rootArguments = {
   config: configArgument,
 }
 
-const evaluateTriage = defineCommand({
-  meta: {
-    name: 'evaluate-triage',
-    description: 'Replay saved pull request triage decisions and suggest when to skip automated review.',
-  },
-  args: {
-    ...rootArguments,
-    limit: {
-      type: 'string',
-      alias: 'l',
-      description: 'Newest decisions to replay.',
-      default: '100',
-    },
-  },
-  async run({ args }) {
-    const parsed = await loadConfig(resolve(args.config))
-    if (parsed._tag === 'Err')
-      throw new Error(parsed.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
-    const classification = parsed.value.classification
-    if (classification._tag !== 'Enabled')
-      throw new Error('Add a classification block to the configuration before running this command.')
-    const token = await loadClassificationToken(classification.tokenPath)
-    if (token._tag === 'Err')
-      throw new Error(token.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
-    const limit = Number.parseInt(args.limit ?? '100', 10)
-    if (!Number.isInteger(limit) || limit < 1)
-      throw new Error('--limit needs a whole number above zero.')
-    const summary = await replayStoredTriage({
-      journalPath: parsed.value.storage.path,
-      limit,
-      classification: createClassificationSource({
-        client: jev({
-          accountId: classification.accountId,
-          apiToken: token.value,
-          ...(classification.gatewayId === undefined
-            ? {}
-            : { gatewayId: classification.gatewayId }),
-          model: classification.model,
-        }),
-      }),
-      log: line => consola.info(line),
-    })
-    consola.success(`Replayed ${summary.replayed} pull request triage decisions. The classifier answered ${summary.classified}. Saved decisions without a list of changed files: ${summary.skippedWithoutFiles}.`)
-    consola.info(`Suggested threshold for skipping review is ${summary.suggestion.band}. It matched ${summary.suggestion.agreed} of ${summary.classified} saved decisions. It would skip review for ${summary.suggestion.skipsAdded} decisions marked for review.`)
-  },
-})
-
 const evaluateIssueTriage = defineCommand({
   meta: {
     name: 'evaluate-issue-triage',
@@ -959,7 +841,6 @@ const rootSubCommandNames = [
   'combine-service-state',
   'sweep-worktrees',
   'control',
-  'evaluate-triage',
   'evaluate-issue-triage',
   'pair',
 ]
@@ -976,7 +857,6 @@ const command = defineCommand({
     'combine-service-state': combineState,
     'sweep-worktrees': sweepWorktrees,
     'control': controlCommand,
-    'evaluate-triage': evaluateTriage,
     'evaluate-issue-triage': evaluateIssueTriage,
     'pair': pair,
   },

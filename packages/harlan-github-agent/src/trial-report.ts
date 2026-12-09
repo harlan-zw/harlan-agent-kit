@@ -1,9 +1,7 @@
-import type { AutoMergeHoldCause } from './auto-merge.ts'
 import type { JournalStore } from './store.ts'
-import type { ReadyPullRequest, ReviewGateName, TrialAutoMergeHold, TrialIssueRoute, TrialRange, TrialRetroCandidate, TrialReviewedHead, TrialReviewedMerge, TrialRoutineRun } from './trial-store.ts'
-import type { ReadyWait, Trial, TrialMeasure, TrialMiss } from './trials.ts'
-import type { ReviewOutcome, Routine } from './types.ts'
-import { AUTO_MERGE_HOLD_CAUSES } from './auto-merge.ts'
+import type { TrialIssueRoute, TrialRange, TrialRetroCandidate, TrialRoutineRun } from './trial-store.ts'
+import type { Trial, TrialMeasure, TrialMiss } from './trials.ts'
+import type { Routine } from './types.ts'
 import { TRIALS } from './trials.ts'
 
 const dayMilliseconds = 24 * 60 * 60 * 1000
@@ -82,22 +80,6 @@ export interface DiscussionIssue {
   skipsTriage: boolean
 }
 
-export interface PathRuleWindow {
-  window: TrialWindow
-  reviewedHeads: number
-  flaggedHeads: number
-  flaggedShare: number | null
-  flaggedEndedBlocked: number
-}
-
-export interface BlockedFlaggedHead {
-  pullRequest: string
-  url: string
-  headSha: string
-  fileCount: number | null
-  failedGates: ReviewGateName[]
-}
-
 export interface RetroWeek {
   week: number
   window: TrialWindow
@@ -108,51 +90,6 @@ export interface RetroWeek {
   mergedInTime: number
   /** Unmerged Candidates whose allowed days have not passed. */
   open: number
-}
-
-/** Reviewed merges of one origin, and how many a revert reached in time. */
-export interface ReviewRevertRow {
-  /** Service: a service publication opened the pull request. Person: anyone else did. */
-  openedBy: 'Service' | 'Person'
-  merged: number
-  ready: number
-  /** Reverted within the trial's revert days. */
-  reverted: number
-  readyReverted: number
-  /** READY merges that were reverted in time or whose revert days have passed. */
-  readyJudged: number
-}
-
-/** One reviewed merge a later merge reverted in time. Titles are left out, because a repository can be private. */
-export interface RevertedMerge {
-  pullRequest: string
-  url: string
-  outcome: ReviewOutcome['_tag']
-  revertedBy: number
-}
-
-/**
- * The candidate heads Auto merge newly held in one window.
- *
- * A record is the first hold of one head for one reason. A head still held for
- * that reason a week later does not count again. A head held for a new reason does.
- */
-export interface AutoMergeHoldWindow {
-  window: TrialWindow
-  heldHeads: number
-  /** Held heads whose only reason was Review confidence below the bar. */
-  heldOnlyByConfidenceBar: number
-  /** Held heads without the label that the label alone would have merged. */
-  heldOnlyByLabel: number
-  /** Held heads with either answer, each counted once. */
-  heldOnly: number
-}
-
-/** How many heads one reason held in each trial week and to date. */
-export interface AutoMergeHoldReasonRow {
-  cause: AutoMergeHoldCause
-  weeks: number[]
-  toDate: number
 }
 
 export interface RetroToDate {
@@ -186,40 +123,11 @@ export type TrialMetrics
     unreadableReadings: number
   }
   | {
-    _tag: 'PathRuleShadow'
-    lastSevenDays: PathRuleWindow
-    toDate: PathRuleWindow
-    blockedHeads: BlockedFlaggedHead[]
-    omittedHeads: number
-  }
-  | {
-    _tag: 'ReadyWait'
-    overdueDays: number
-    /** The reading at this report's instant. */
-    current: ReadyWait
-    baseline: ReadyWait & { measuredAt: string }
-  }
-  | {
     _tag: 'RetroFollowThrough'
     /** Days a Candidate has to reach a merged pull request. */
     mergeDays: number
     weeks: RetroWeek[]
     toDate: RetroToDate
-  }
-  | {
-    _tag: 'ReviewReverts'
-    revertDays: number
-    /** The service row first, then the person row. */
-    rows: ReviewRevertRow[]
-    reverted: RevertedMerge[]
-  }
-  | {
-    _tag: 'AutoMergeHolds'
-    weeks: Array<AutoMergeHoldWindow & { week: number }>
-    toDate: AutoMergeHoldWindow & { heldOnlyShare: number | null }
-    /** The most frequent reason first. Reasons are fixed names, so no path or Review prose reaches the public run log. */
-    reasons: AutoMergeHoldReasonRow[]
-    unreadableRecords: number
   }
 
 export type TrialReading
@@ -246,7 +154,7 @@ export interface TrialReportEvidence {
   trials: TrialReading[]
 }
 
-export type TrialReportSource = Pick<JournalStore, 'listRoutines' | 'listTrialRoutineRuns' | 'listTrialIssueRoutes' | 'listTrialReviewedHeads' | 'firstTrialEventAt' | 'listReadyPullRequests' | 'listTrialRetroCandidates' | 'listTrialReviewedMerges' | 'listTrialAutoMergeHolds'>
+export type TrialReportSource = Pick<JournalStore, 'listRoutines' | 'listTrialRoutineRuns' | 'listTrialIssueRoutes' | 'firstTrialEventAt' | 'listTrialRetroCandidates'>
 
 function iso(milliseconds: number): string {
   return new Date(milliseconds).toISOString()
@@ -541,122 +449,6 @@ export function readDiscussionTrial(input: {
   }
 }
 
-function pathRuleWindow(heads: readonly TrialReviewedHead[], span: TrialWindow): PathRuleWindow {
-  const flagged = heads.filter(head => head.flagged)
-  return {
-    window: span,
-    reviewedHeads: heads.length,
-    flaggedHeads: flagged.length,
-    flaggedShare: share(flagged.length, heads.length),
-    flaggedEndedBlocked: flagged.filter(head => head.outcome === 'Blocked').length,
-  }
-}
-
-/** Reads the path rule trial from the heads Review ran on. Pure. */
-export function readPathRuleTrial(input: {
-  measure: Extract<TrialMeasure, { _tag: 'PathRuleShadow' }>
-  lastSevenDays: { window: TrialWindow, heads: readonly TrialReviewedHead[] }
-  toDate: { window: TrialWindow, heads: readonly TrialReviewedHead[] }
-}): { metrics: Extract<TrialMetrics, { _tag: 'PathRuleShadow' }>, keep: RuleReading[], kill: RuleReading[] } {
-  const toDate = pathRuleWindow(input.toDate.heads, input.toDate.window)
-  const blocked = input.toDate.heads.filter(head => head.flagged && head.outcome === 'Blocked')
-  const blockedHeads = blocked.slice(0, input.measure.listLimit).map(head => ({
-    pullRequest: `${head.repository}#${head.pullRequestNumber}`,
-    url: `https://github.com/${head.repository}/pull/${head.pullRequestNumber}`,
-    headSha: head.headSha.slice(0, 12),
-    fileCount: head.fileCount,
-    failedGates: head.failedGates,
-  }))
-  const keep: RuleReading[] = toDate.reviewedHeads === 0
-    ? [
-        { _tag: 'NotYetMeasurable', detail: 'Review has not finished on any head yet.' },
-        { _tag: 'NotYetMeasurable', detail: 'Review has not finished on any head yet.' },
-      ]
-    : [
-        toDate.flaggedEndedBlocked === 0
-          ? { _tag: 'Met', detail: `No flagged head ended Blocked, of ${toDate.flaggedHeads} flagged.` }
-          : { _tag: 'NotMet', detail: `${toDate.flaggedEndedBlocked} of ${toDate.flaggedHeads} flagged heads ended Blocked.` },
-        {
-          _tag: (toDate.flaggedShare ?? 0) >= input.measure.minimumFlaggedShare
-            ? 'Met'
-            : 'NotMet',
-          detail: `${percent(toDate.flaggedShare)} of ${toDate.reviewedHeads} reviewed heads qualify.`,
-        },
-      ]
-  const kill: RuleReading[] = [
-    blocked.length === 0
-      ? { _tag: 'NotMet', detail: 'No flagged head ended Blocked.' }
-      : { _tag: 'OwnerCheck', detail: `Read the ${plural(blocked.length, 'flagged head')} that ended Blocked. A real defect kills the trial.` },
-  ]
-  return {
-    metrics: {
-      _tag: 'PathRuleShadow',
-      lastSevenDays: pathRuleWindow(input.lastSevenDays.heads, input.lastSevenDays.window),
-      toDate,
-      blockedHeads,
-      omittedHeads: blocked.length - blockedHeads.length,
-    },
-    keep,
-    kill,
-  }
-}
-
-/** READY pull requests at one instant, and those READY longer than `overdueDays`. Pure. */
-export function readyWait(pullRequests: readonly ReadyPullRequest[], now: Date, overdueDays: number): ReadyWait {
-  const ages = pullRequests.map(pullRequest => (now.getTime() - Date.parse(pullRequest.readyAt)) / dayMilliseconds)
-  const overdue = ages.filter(age => age > overdueDays)
-  return {
-    ready: ages.length,
-    overdue: overdue.length,
-    oldestDays: overdue.length === 0
-      ? null
-      : Math.floor(Math.max(...overdue)),
-  }
-}
-
-/** Reads the `ready-digest` trial: the overdue READY pull requests it exists to clear, against the first run. Pure. */
-export function readReadyWaitTrial(input: {
-  measure: Extract<TrialMeasure, { _tag: 'ReadyWait' }>
-  pullRequests: readonly ReadyPullRequest[]
-  now: Date
-  /** The trial week this reading falls in. */
-  week: number
-}): { metrics: Extract<TrialMetrics, { _tag: 'ReadyWait' }>, keep: RuleReading[], kill: RuleReading[] } {
-  const { measure } = input
-  const current = readyWait(input.pullRequests, input.now, measure.overdueDays)
-  const before = measure.baseline.overdue
-  const oldest = current.oldestDays === null
-    ? ''
-    : ` The oldest has waited ${plural(current.oldestDays, 'day')}.`
-  const keep: RuleReading[] = [
-    before === 0
-      ? { _tag: 'NotYetMeasurable', detail: `No pull request had waited more than ${measure.overdueDays} days at the first run, so no fall can be measured.` }
-      : {
-          _tag: current.overdue <= before * (1 - measure.minimumDrop)
-            ? 'Met'
-            : 'NotMet',
-          detail: `${plural(current.overdue, 'pull request')} READY with passing CI for over ${measure.overdueDays} days, against ${before} at the first run: ${current.overdue <= before
-            ? `${percent(1 - current.overdue / before)} fewer`
-            : `${percent(current.overdue / before - 1)} more`}. Keep needs ${percent(measure.minimumDrop)} fewer.${oldest}`,
-        },
-  ]
-  const kill: RuleReading[] = [
-    input.week < measure.readCheckWeek
-      ? { _tag: 'NotYetMeasurable', detail: `From week ${measure.readCheckWeek}, Harlan says whether he still reads the ready digest.` }
-      : { _tag: 'OwnerCheck', detail: `Do you still read the \`ready-digest\` comment each Monday? If you stopped by week ${measure.readCheckWeek}, the trial ends.` },
-  ]
-  return {
-    metrics: {
-      _tag: 'ReadyWait',
-      overdueDays: measure.overdueDays,
-      current,
-      baseline: measure.baseline,
-    },
-    keep,
-    kill,
-  }
-}
-
 /** Reads the `agent-retro` follow-through trial from its Candidates. Pure. */
 export function readRetroTrial(input: {
   measure: Extract<TrialMeasure, { _tag: 'RetroFollowThrough' }>
@@ -742,159 +534,8 @@ export function readRetroTrial(input: {
  * Reads the revert trial from the reviewed merges of the trial so far. Pure.
  *
  * A merge is judged once a revert reached it in time or its revert days have
- * passed, so a recent merge never reads as a clean one.
+/** Keep, kill, revise, or continue, from the state and the rule readings. Pure.
  */
-export function readReviewRevertTrial(input: {
-  measure: Extract<TrialMeasure, { _tag: 'ReviewReverts' }>
-  merges: readonly TrialReviewedMerge[]
-  now: Date
-}): { metrics: Extract<TrialMetrics, { _tag: 'ReviewReverts' }>, keep: RuleReading[], kill: RuleReading[] } {
-  const { measure } = input
-  const allowed = measure.revertDays * dayMilliseconds
-  const now = input.now.getTime()
-  const read = input.merges.map((merge) => {
-    const merged = Date.parse(merge.mergedAt)
-    const reverted = merge.revertedAt !== null && Date.parse(merge.revertedAt) - merged <= allowed
-    return {
-      merge,
-      ready: merge.outcome === 'Ready',
-      reverted,
-      judged: reverted || merged + allowed <= now,
-    }
-  })
-  const rows: ReviewRevertRow[] = (['Service', 'Person'] as const).map((openedBy) => {
-    const mine = read.filter(entry => entry.merge.serviceOpened === (openedBy === 'Service'))
-    const ready = mine.filter(entry => entry.ready)
-    return {
-      openedBy,
-      merged: mine.length,
-      ready: ready.length,
-      reverted: mine.filter(entry => entry.reverted).length,
-      readyReverted: ready.filter(entry => entry.reverted).length,
-      readyJudged: ready.filter(entry => entry.judged).length,
-    }
-  })
-  const reverted: RevertedMerge[] = read.flatMap(entry => entry.reverted && entry.merge.revertedBy !== null
-    ? [
-        {
-          pullRequest: `${entry.merge.repository}#${entry.merge.pullRequestNumber}`,
-          url: entry.merge.url,
-          outcome: entry.merge.outcome,
-          revertedBy: entry.merge.revertedBy,
-        },
-      ]
-    : [])
-  const readyReverted = rows.reduce((sum, row) => sum + row.readyReverted, 0)
-  const readyJudged = rows.reduce((sum, row) => sum + row.readyJudged, 0)
-  const readyMerged = rows.reduce((sum, row) => sum + row.ready, 0)
-  const revertedShare = share(readyReverted, readyJudged)
-  const judged = `${readyReverted} of ${plural(readyJudged, 'judged READY merge')} reverted within ${measure.revertDays} days.`
-  const keep: RuleReading[] = [
-    revertedShare === null
-      ? {
-          _tag: 'NotYetMeasurable',
-          detail: readyMerged === 0
-            ? 'No READY merge since the trial started.'
-            : `No READY merge has had ${measure.revertDays} days yet.`,
-        }
-      : revertedShare <= measure.maximumReadyRevertedShare
-        ? { _tag: 'Met', detail: judged }
-        : { _tag: 'NotMet', detail: `${judged} Keep allows ${percent(measure.maximumReadyRevertedShare)}, so Review needs work.` },
-  ]
-  // Measurement only: nothing about this trial can end it.
-  return {
-    metrics: {
-      _tag: 'ReviewReverts',
-      revertDays: measure.revertDays,
-      rows,
-      reverted,
-    },
-    keep,
-    kill: [],
-  }
-}
-
-function heldHeadKey(hold: TrialAutoMergeHold): string {
-  return `${hold.repository}#${hold.pullRequestNumber}@${hold.headSha}`
-}
-
-function heldOnlyByConfidenceBar(hold: TrialAutoMergeHold): boolean {
-  // The confidence bar is the decision's last check, so every other condition held.
-  return hold.cause === 'BelowConfidence'
-}
-
-function autoMergeHoldWindow(holds: readonly TrialAutoMergeHold[], span: TrialWindow): AutoMergeHoldWindow {
-  const inside = holds.filter(hold => Date.parse(hold.occurredAt) >= Date.parse(span.from) && Date.parse(hold.occurredAt) < Date.parse(span.to))
-  const heads = (counts: (hold: TrialAutoMergeHold) => boolean) => new Set(inside.filter(counts).map(heldHeadKey)).size
-  return {
-    window: span,
-    heldHeads: heads(() => true),
-    heldOnlyByConfidenceBar: heads(heldOnlyByConfidenceBar),
-    heldOnlyByLabel: heads(hold => hold.heldOnlyByLabel),
-    heldOnly: heads(hold => heldOnlyByConfidenceBar(hold) || hold.heldOnlyByLabel),
-  }
-}
-
-/**
- * Reads the Auto merge hold trial from its records. Pure.
- *
- * A record names one head and one reason, so a head counts once per reason.
- * A head Auto merge hands to GitHub leaves no record.
- */
-export function readAutoMergeHoldTrial(input: {
-  measure: Extract<TrialMeasure, { _tag: 'AutoMergeHolds' }>
-  holds: readonly TrialAutoMergeHold[]
-  unreadable: number
-  toDate: TrialWindow
-}): { metrics: Extract<TrialMetrics, { _tag: 'AutoMergeHolds' }>, keep: RuleReading[], kill: RuleReading[] } {
-  const { measure } = input
-  const start = Date.parse(input.toDate.from)
-  const end = Date.parse(input.toDate.to)
-  const spans = Array.from({
-    length: Math.ceil((end - start) / weekMilliseconds),
-  }, (_, index) =>
-    window(start + index * weekMilliseconds, Math.min(end, start + (index + 1) * weekMilliseconds)))
-  const totals = autoMergeHoldWindow(input.holds, input.toDate)
-  const toDate = {
-    ...totals,
-    heldOnlyShare: share(totals.heldOnly, totals.heldHeads),
-  }
-  const heldFor = (cause: AutoMergeHoldCause, span: TrialWindow) => autoMergeHoldWindow(input.holds.filter(hold => hold.cause === cause), span).heldHeads
-  const reasons = [
-    ...new Set(input.holds.map(hold => hold.cause)),
-  ]
-    .map(cause => ({
-      cause,
-      weeks: spans.map(span => heldFor(cause, span)),
-      toDate: heldFor(cause, input.toDate),
-    }))
-    .sort((left, right) => right.toDate - left.toDate || left.cause.localeCompare(right.cause))
-  const detail = `${toDate.heldOnly} of ${plural(toDate.heldHeads, 'held head')} waited only on the confidence bar or only on the label (${percent(toDate.heldOnlyShare)}).`
-  const keep: RuleReading[] = [
-    toDate.heldOnlyShare === null
-      ? { _tag: 'NotYetMeasurable', detail: 'Auto merge has held no candidate head with a published READY review yet.' }
-      : toDate.heldOnlyShare <= measure.maximumHeldOnlyShare
-        ? { _tag: 'Met', detail }
-        : { _tag: 'NotMet', detail: `${detail} Keep allows ${percent(measure.maximumHeldOnlyShare)}.` },
-  ]
-  // Measurement only: nothing about this trial can end it.
-  return {
-    metrics: {
-      _tag: 'AutoMergeHolds',
-      weeks: spans.map((span, index) => ({
-        week: index + 1,
-        ...autoMergeHoldWindow(input.holds, span),
-      })),
-      toDate,
-      reasons,
-      unreadableRecords: input.unreadable,
-    },
-    keep,
-    kill: [],
-  }
-}
-
-/** Keep, kill, revise, or continue, from the state and the rule readings. Pure. */
 export function suggestVerdict(state: TrialState, keep: readonly RuleReading[], kill: readonly RuleReading[], onMiss: TrialMiss): TrialSuggestion {
   if (state._tag === 'NotStarted')
     return { verdict: 'Continue', reason: 'The trial has not started.' }
@@ -987,42 +628,6 @@ function metricLines(metrics: TrialMetrics): string[] {
           : [`${plural(metrics.unreadableReadings, 'reading')} could not be read.`],
       ]
     }
-    case 'PathRuleShadow': {
-      const row = (label: string, read: (window: PathRuleWindow) => string) => `| ${label} | ${read(metrics.lastSevenDays)} | ${read(metrics.toDate)} |`
-      return [
-        '| Heads | Last 7 days | Trial to date |',
-        '| --- | ---: | ---: |',
-        row('Reviewed', window => String(window.reviewedHeads)),
-        row('Prose-only, flagged', window => `${window.flaggedHeads} (${percent(window.flaggedShare)})`),
-        row('Flagged and ended Blocked', window => String(window.flaggedEndedBlocked)),
-        ...metrics.blockedHeads.length === 0
-          ? []
-          : [
-              '',
-              'Flagged heads that ended Blocked:',
-              ...metrics.blockedHeads.map(head => `- [${head.pullRequest}](${head.url}) at ${head.headSha}, ${head.fileCount === null
-                ? 'unknown files'
-                : plural(head.fileCount, 'file')}, failed Review gates: ${head.failedGates.length === 0
-                ? 'none recorded'
-                : head.failedGates.join(', ')}`),
-            ],
-        ...metrics.omittedHeads === 0
-          ? []
-          : [`${plural(metrics.omittedHeads, 'more head')} not listed.`],
-      ]
-    }
-    case 'ReadyWait': {
-      const row = (label: string, read: (wait: ReadyWait) => string) => `| ${label} | ${read(metrics.current)} | ${read(metrics.baseline)} |`
-      return [
-        `| READY pull requests | Now | First run, ${localDate(metrics.baseline.measuredAt)} |`,
-        '| --- | ---: | ---: |',
-        row(`READY with passing CI for over ${metrics.overdueDays} days`, wait => String(wait.overdue)),
-        row('Oldest of those, days since READY', wait => wait.oldestDays === null
-          ? 'n/a'
-          : String(wait.oldestDays)),
-        row('All READY with passing CI', wait => String(wait.ready)),
-      ]
-    }
     case 'RetroFollowThrough': {
       const total = metrics.toDate
       return [
@@ -1033,41 +638,6 @@ function metricLines(metrics: TrialMetrics): string[] {
         `Trial to date: ${total.mergedInTime} of ${plural(total.judged, 'judged Candidate')} merged within ${metrics.mergeDays} days (${percent(total.mergedShare)}). ${plural(total.open, 'Candidate')} still ${total.open === 1
           ? 'has'
           : 'have'} time.`,
-      ]
-    }
-    case 'ReviewReverts': {
-      const label = { Service: 'The service', Person: 'A person' } as const
-      return [
-        `| Opened by | Reviewed merges | READY | Reverted within ${metrics.revertDays} days | READY and reverted | READY and judged |`,
-        '| --- | ---: | ---: | ---: | ---: | ---: |',
-        ...metrics.rows.map(row => `| ${label[row.openedBy]} | ${row.merged} | ${row.ready} | ${row.reverted} | ${row.readyReverted} | ${row.readyJudged} |`),
-        ...metrics.reverted.length === 0
-          ? []
-          : [
-              '',
-              'Reverted pull requests:',
-              ...metrics.reverted.map(merge => `- [${merge.pullRequest}](${merge.url}), Review outcome ${merge.outcome.toUpperCase()}, reverted by #${merge.revertedBy}`),
-            ],
-      ]
-    }
-    case 'AutoMergeHolds': {
-      const row = (label: string, window: AutoMergeHoldWindow) => `| ${label} | ${window.heldHeads} | ${window.heldOnlyByConfidenceBar} | ${window.heldOnlyByLabel} |`
-      return [
-        '| Week | Heads newly held | Held only by the confidence bar | Held only by the label |',
-        '| --- | ---: | ---: | ---: |',
-        ...metrics.weeks.map(week => row(`Week ${week.week}`, week)),
-        row('Trial to date', metrics.toDate),
-        ...metrics.reasons.length === 0
-          ? []
-          : [
-              '',
-              `| Why Auto merge held | ${metrics.weeks.map(week => `Week ${week.week}`).join(' | ')} | Trial to date |`,
-              `| --- | ${metrics.weeks.map(() => '---:').join(' | ')} | ---: |`,
-              ...metrics.reasons.map(reason => `| ${AUTO_MERGE_HOLD_CAUSES[reason.cause]} | ${reason.weeks.join(' | ')} | ${reason.toDate} |`),
-            ],
-        ...metrics.unreadableRecords === 0
-          ? []
-          : ['', `${plural(metrics.unreadableRecords, 'hold record')} could not be read.`],
       ]
     }
   }
@@ -1169,55 +739,11 @@ function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: 
       })
       return finish(read.metrics, read.keep, read.kill)
     }
-    case 'PathRuleShadow': {
-      const read = readPathRuleTrial({
-        measure,
-        lastSevenDays: {
-          window: lastSevenDays,
-          heads: store.listTrialReviewedHeads(lastSevenDays),
-        },
-        toDate: {
-          window: toDate,
-          heads: store.listTrialReviewedHeads(toDate),
-        },
-      })
-      return finish(read.metrics, read.keep, read.kill)
-    }
-    case 'ReadyWait': {
-      // Open pull requests exist only now, so each weekly run reads them at its own instant.
-      const read = readReadyWaitTrial({
-        measure,
-        pullRequests: store.listReadyPullRequests(),
-        now,
-        week: state._tag === 'Running'
-          ? state.week
-          : trial.weeks,
-      })
-      return finish(read.metrics, read.keep, read.kill)
-    }
     case 'RetroFollowThrough': {
       const read = readRetroTrial({
         measure,
         candidates: store.listTrialRetroCandidates(toDate),
         now,
-        toDate,
-      })
-      return finish(read.metrics, read.keep, read.kill)
-    }
-    case 'ReviewReverts': {
-      const read = readReviewRevertTrial({
-        measure,
-        merges: store.listTrialReviewedMerges(toDate),
-        now,
-      })
-      return finish(read.metrics, read.keep, read.kill)
-    }
-    case 'AutoMergeHolds': {
-      const records = store.listTrialAutoMergeHolds(toDate)
-      const read = readAutoMergeHoldTrial({
-        measure,
-        holds: records.holds,
-        unreadable: records.unreadable,
         toDate,
       })
       return finish(read.metrics, read.keep, read.kill)

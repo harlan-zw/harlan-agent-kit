@@ -234,23 +234,6 @@ function fixture(): DashboardSnapshot {
     ],
     incidents: [
       {
-        id: 'retained-repair',
-        scope: {
-          _tag: 'Task',
-          taskId: `logged-finding:${hex('d')}`,
-          repository: nuxtSeo,
-          itemNumber: 412,
-        },
-        kind: 'unknown',
-        severity: 'error',
-        message: 'Repair recovery was interrupted. Apply the retained commit again.',
-        operation: 'publication',
-        recovery: { _tag: 'ActionRequired' },
-        occurrences: 1,
-        firstSeenAt: minutesAgo(35),
-        lastSeenAt: minutesAgo(2),
-      },
-      {
         id: 'incident-1',
         scope: { _tag: 'Repository', repository: unhead },
         kind: 'github_access',
@@ -265,16 +248,6 @@ function fixture(): DashboardSnapshot {
         occurrences: 3,
         firstSeenAt: minutesAgo(35),
         lastSeenAt: minutesAgo(2),
-      },
-    ],
-    repairRecoveryCandidates: [
-      {
-        _tag: 'Plan',
-        taskId: `logged-finding:${hex('d')}`,
-        commitSha: 'e'.repeat(40),
-        repository: nuxtSeo,
-        pullRequestNumber: 412,
-        reason: 'Repair recovery was interrupted. Apply the retained commit again.',
       },
     ],
     queue: [
@@ -454,6 +427,7 @@ function fixture(): DashboardSnapshot {
           },
         ],
         reportState: 'Published',
+        report: null,
       },
     ],
     batches: [
@@ -565,7 +539,6 @@ function scenario(base: DashboardSnapshot): DashboardSnapshot {
     case 'desktop-incompatible': return {
       ...base,
       incidents: [],
-      repairRecoveryCandidates: [],
       desktop: base.desktop === undefined
         ? undefined
         : {
@@ -817,7 +790,6 @@ Weekly/Monthly Limit Exhausted
         ...base,
         status: 'ready',
         incidents: [],
-        repairRecoveryCandidates: [],
         queue: base.queue.filter(entry => entry.state._tag !== 'AwaitingApproval'),
         repositories: base.repositories.map(repository => ({ ...repository, lastError: null })),
       }
@@ -857,6 +829,8 @@ function historyReviewAgents(): MockReviewAgent[] {
   return [
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-1',
       repository: nuxtSeo,
@@ -908,6 +882,8 @@ function historyReviewAgents(): MockReviewAgent[] {
     },
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-2',
       repository: nuxtSeo,
@@ -965,6 +941,8 @@ function historyReviewAgents(): MockReviewAgent[] {
     },
     {
       _tag: 'ReviewAgent',
+      baseRef: 'main',
+      gatePublication: { _tag: 'Unpublished' },
       role: 'adversarial_review',
       id: 'review-3',
       repository: kit,

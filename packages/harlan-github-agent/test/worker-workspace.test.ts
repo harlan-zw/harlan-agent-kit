@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ok } from '../src/result.ts'
-import { openJournalStore } from '../src/store.ts'
-import { agentWorktreeBranch, createAgentWorkspaceManager } from '../src/worktree.ts'
-import { pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { createAgentWorkspaceManager } from '../src/worktree.ts'
+import { repositoryMapping } from './fixtures.ts'
 
 const temporaryDirectories: string[] = []
 
@@ -17,69 +16,6 @@ function git(directory: string, ...args: string[]): string {
 }
 
 describe('worker workspace', () => {
-  it.each([
-    'missing',
-    'stale',
-  ] as const)('pins the fresh default branch commit for a stacked Review with a %s tracking ref', async (tracking) => {
-    const root = mkdtempSync(join(tmpdir(), 'harlan-stacked-policy-'))
-    temporaryDirectories.push(root)
-    const remote = join(root, 'remote.git')
-    const checkout = join(root, 'checkout')
-    execFileSync('git', ['init', '--bare', remote])
-    execFileSync('git', ['clone', remote, checkout])
-    git(checkout, 'config', 'user.email', 'agent@example.com')
-    git(checkout, 'config', 'user.name', 'Agent Test')
-    git(checkout, 'commit', '--allow-empty', '-m', 'base commit')
-    git(checkout, 'branch', '-M', 'main')
-    const baseSha = git(checkout, 'rev-parse', 'HEAD')
-    git(checkout, 'push', 'origin', 'main')
-    git(remote, 'update-ref', 'refs/pull/24/head', baseSha)
-    writeFileSync(join(checkout, 'source.ts'), 'export const value = 1\n')
-    git(checkout, 'add', '.')
-    git(checkout, 'commit', '-m', 'advance default branch')
-    const policySha = git(checkout, 'rev-parse', 'HEAD')
-    git(checkout, 'push', 'origin', 'main')
-    git(checkout, 'update-ref', 'refs/remotes/origin/main', baseSha)
-    if (tracking === 'missing')
-      git(checkout, 'update-ref', '-d', 'refs/remotes/origin/main')
-    const store = openJournalStore(':memory:')
-    try {
-      store.syncRepositories([
-        repositoryMapping({ checkout }),
-      ], '2026-08-13T00:00:00.000Z')
-      store.recordObservation({
-        externalId: 'stacked-policy',
-        observedAt: '2026-08-13T01:00:00.000Z',
-        source: 'poll',
-        subject: pullRequestItem({
-          baseSha,
-          headSha: baseSha,
-          baseRef: 'fix/parent',
-          mergeState: 'clean',
-        }),
-      })
-      const task = store.claimNextAdversarialReviewTask('worker', '2026-08-13T01:01:00.000Z', 10_000)
-      if (task === null)
-        throw new Error('Expected a Review Task.')
-      const manager = createAgentWorkspaceManager({
-        remoteUrl: () => remote,
-        root: join(root, 'worktrees'),
-        tokens: {
-          getToken: async () => ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' }),
-          invalidate: () => undefined,
-        },
-      })
-      const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))
-      if (prepared._tag === 'Err')
-        throw new Error(prepared.error)
-      expect(prepared.value.trustedPolicySha).toBe(policySha)
-      expect(git(prepared.value.path, 'show', `${prepared.value.trustedPolicySha}:source.ts`)).toBe('export const value = 1')
-    }
-    finally {
-      store.close()
-    }
-  })
-
   it('runs a Routine from its pinned source commit after the default branch advances', async () => {
     const root = mkdtempSync(join(tmpdir(), 'harlan-routine-workspace-'))
     temporaryDirectories.push(root)
@@ -204,74 +140,5 @@ describe('worker workspace', () => {
     })
     if (prepared._tag === 'Ok')
       expect(git(prepared.value.path, 'log', '--format=%s', `${prepared.value.baseSha}..HEAD`)).toBe('fix: handle input (#2)')
-  })
-
-  it('reviews the exact pull request base commit after the default branch advances', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'harlan-review-workspace-'))
-    temporaryDirectories.push(root)
-    const remote = join(root, 'remote.git')
-    const checkout = join(root, 'checkout')
-    execFileSync('git', ['init', '--bare', remote])
-    execFileSync('git', ['clone', remote, checkout])
-    git(checkout, 'config', 'user.email', 'agent@example.com')
-    git(checkout, 'config', 'user.name', 'Agent Test')
-    execFileSync('touch', [
-      join(checkout, 'base'),
-    ])
-    git(checkout, 'add', 'base')
-    git(checkout, 'commit', '-m', 'base')
-    git(checkout, 'branch', '-M', 'main')
-    const baseSha = git(checkout, 'rev-parse', 'HEAD')
-    git(checkout, 'switch', '-c', 'fix/review')
-    execFileSync('touch', [
-      join(checkout, 'head'),
-    ])
-    git(checkout, 'add', 'head')
-    git(checkout, 'commit', '-m', 'head')
-    const headSha = git(checkout, 'rev-parse', 'HEAD')
-    git(checkout, 'push', 'origin', 'main', 'fix/review')
-    git(remote, 'update-ref', 'refs/pull/24/head', headSha)
-    git(checkout, 'switch', 'main')
-    execFileSync('touch', [
-      join(checkout, 'new-base'),
-    ])
-    git(checkout, 'add', 'new-base')
-    git(checkout, 'commit', '-m', 'advance main')
-    git(checkout, 'push', 'origin', 'main')
-
-    const store = openJournalStore(':memory:')
-    store.syncRepositories([
-      repositoryMapping({ checkout }),
-    ], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({
-      externalId: 'advanced-base',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ baseSha, headSha, mergeState: 'clean' }),
-    })
-    const task = store.claimNextAdversarialReviewTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)
-    if (task === null)
-      throw new Error('Expected a review task.')
-    const manager = createAgentWorkspaceManager({
-      remoteUrl: () => remote,
-      root: join(root, 'worktrees'),
-      tokens: {
-        getToken: () => Promise.resolve(ok({ token: 'test', expiresAt: '2026-08-13T02:00:00.000Z' })),
-        invalidate: () => undefined,
-      },
-    })
-
-    const prepared = await manager.prepareReview(task, AbortSignal.timeout(10_000))
-
-    expect(prepared).toEqual(ok({
-      path: expect.any(String),
-      baseSha,
-      headSha,
-    }))
-    if (prepared._tag === 'Err')
-      throw new Error(prepared.error)
-    const branch = agentWorktreeBranch(`review-${task.pullRequestNumber}-${task.revisionId.slice(0, 12)}`, { taskId: task.id, fence: task.state.fence })
-    expect(prepared.value.path).toBe(join(root, `checkout.${branch.replaceAll('/', '-')}`))
-    store.close()
   })
 })

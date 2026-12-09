@@ -1,20 +1,14 @@
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
-import type { AutoMergePolicy } from './auto-merge.ts'
 import type { PullRequestPurpose } from './baseline-repair-state.ts'
 import type { DesktopBroker } from './desktop-broker.ts'
-import type { FindingScope } from './finding-scope.ts'
 import type { GitHubRateLimitHold } from './github-rate-limit.ts'
 import type { AgentSlotLimits, HostCapacity } from './host-capacity.ts'
 import type { ReservationObservation } from './merge-reservation-observation.ts'
-import type { MergeRisk, MergeRiskPolicy } from './merge-risk.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
 import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
-import type { RepairRecoveryCandidate } from './repair-recovery.ts'
-import type { PriorAutomatedReview } from './review-comment.ts'
-import type { DirectionAssessment, DirectionMode, ReviewPlanSummary } from './review-policy-types.ts'
-import type { CustomPresetConfig, ReviewPolicy } from './risk-profile.ts'
 import type { RoutineName } from './routines/index.ts'
+import type { AutoMergePolicy, CustomPresetConfig, MergeRiskPolicy, ReviewPolicy } from './scoring-policy.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
 
@@ -340,7 +334,6 @@ export interface GitHubPullRequestItem extends GitHubItemBase {
    * observed before the controller recorded it.
    */
   controllerOwned?: boolean
-  priorAutomatedReview: PriorAutomatedReview
 }
 
 export type GitHubItem = GitHubIssueItem | GitHubPullRequestItem
@@ -449,12 +442,6 @@ export type ReviewFinding
         identity: string
         location: { path: string, line: number | null }
         proof: string
-        /**
-         * Whether this pull request added the finding's line, computed by the
-         * controller from the reviewed diff. Absent means unknown, which
-         * covers every run recorded before it existed.
-         */
-        scope?: FindingScope
       }
     }
     | {
@@ -562,14 +549,6 @@ export interface ReviewRun {
   publications: ReviewPublication[]
   /**
    * What this Review concluded about merging without a person.
-   *
-   * It sits on the Review run rather than on the Review outcome, because an
-   * outcome is derived from the Review gates without judgement and Merge risk
-   * is not a gate. Absent or null covers every run recorded before this
-   * existed, and every repository that never asked for it. A reader must treat
-   * both as no verdict, never as a Contained one.
-   */
-  mergeRisk?: MergeRiskRecord | null
   /**
    * The Reasoning effort this Review answered at.
    *
@@ -587,24 +566,6 @@ export interface ReviewRun {
   checked?: string | null
   /** The largest part this Review did not exercise. Null when it skipped nothing. */
   notChecked?: string | null
-  /** Practical direction verdict from Pulld Stage 1, separate from bug findings and Merge risk. */
-  direction?: DirectionAssessment | null
-  /** Whether Direction ran in shadow or live mode for this run. */
-  directionMode?: DirectionMode | null
-  /** Stage 0 pull request gate summary recorded by Pulld. */
-  plan?: ReviewPlanSummary | null
-}
-
-/**
- * The two independent answers and what they combined to.
- *
- * All three are kept, because a wrong verdict has to be attributable. A drifting
- * Agent claim and a mis-set repository policy need different fixes.
- */
-export interface MergeRiskRecord {
-  floor: MergeRisk
-  claim: MergeRisk
-  combined: MergeRisk
 }
 
 /** One explicit answer for every successfully completed Review Task. */
@@ -631,9 +592,7 @@ export type ReviewResolution
 
 export type ReviewDesiredOutcome = 'READY' | 'PENDING' | 'BLOCKED' | 'WAITING' | 'EXISTING' | 'SKIPPED'
 
-export interface RecordReviewRunInput extends Omit<ReviewRun, 'baseRef' | 'feedback' | 'gatePublication' | 'mergeRisk' | 'outcome' | 'publications' | 'usage'> {
-  /** Absent for a repository that never asked for Merge risk. */
-  mergeRisk?: MergeRiskRecord | null
+export interface RecordReviewRunInput extends Omit<ReviewRun, 'baseRef' | 'feedback' | 'gatePublication' | 'outcome' | 'publications' | 'usage'> {
   confidence?: number
   /** Trusted repository policy used by this Review. */
   policyDigest?: string
@@ -1893,8 +1852,6 @@ export interface DashboardSnapshot {
   providerCircuits: ProviderCircuit[]
   agents: DashboardAgent[]
   incidents: Incident[]
-  /** Failed retained Repairs available for inspection. Apply rechecks current authority. */
-  repairRecoveryCandidates: RepairRecoveryCandidate[]
   queue: QueueEntry[]
   repositories: RepositoryStatus[]
   items: ItemSummary[]

@@ -6,8 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { agentProfile, CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { MAXIMUM_RECOVERY_ATTEMPTS } from '../src/failure.ts'
 import { repositoryQuarantineReason } from '../src/github-write-gate.ts'
-import { ok } from '../src/result.ts'
-import { publishStoppedReviews } from '../src/review-stop-sweep.ts'
 import { routineReportCommand } from '../src/routine-report-controller.ts'
 import { openJournalStore } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
@@ -687,6 +685,7 @@ describe('journal store', () => {
       expectedHeadSha: task.pullRequest.headSha,
       phase: 'terminal',
       body: '<!-- harlan-agent-kit:pr-triage -->\n### 🤖 READY',
+      desiredOutcome: 'READY',
     })
     store.completeWorkerTask({
       taskId: task.id,
@@ -738,6 +737,7 @@ describe('journal store', () => {
       expectedHeadSha: pullRequest.headSha,
       phase: 'terminal',
       body: '<!-- harlan-agent-kit:pr-triage -->\n### 🤖 READY',
+      desiredOutcome: 'READY',
     })
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
@@ -791,6 +791,7 @@ describe('journal store', () => {
       expectedHeadSha: pullRequest.headSha,
       phase: 'terminal',
       body: '<!-- harlan-agent-kit:pr-triage -->\n### 🤖 READY',
+      desiredOutcome: 'READY',
     })
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
@@ -2904,171 +2905,6 @@ describe('journal store', () => {
     expect(store.listStoppedReviews()).toEqual([])
   })
 
-  it('drops a stopped Review for good once its comment is gone', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({
-      externalId: 'deleted-comment-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null)
-      throw new Error('Expected the review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'review',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 REVIEWING · Git worktree ready',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-    })
-    expect(store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:03.000Z',
-      evidence: 'Waiting for Baseline repair baseline-task.',
-    })).toBe(true)
-    expect(store.listStoppedReviews()).toHaveLength(1)
-
-    // The sweep cannot close a comment GitHub no longer has, and refusing was
-    // its whole answer, so the row came back on every pass.
-    expect(store.recordDeletedReviewComment({
-      taskKind: 'adversarial_review',
-      taskId: review.id,
-      commentId: 42,
-      at: '2026-08-13T01:03:00.000Z',
-      reason: 'A person deleted the comment.',
-    })).toBe(true)
-    expect(store.listStoppedReviews()).toEqual([])
-  })
-
-  it('retires the inherited sibling comment of a stopped Repair', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    const observed = store.recordObservation({
-      externalId: 'inherited-comment-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected the open pull request Revision.')
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null)
-      throw new Error('Expected the Review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'review',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 REVIEWING · Git worktree ready',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-    })
-    const gates = passedReviewGates()
-    gates.review = { _tag: 'Failed', reason: 'The boundary accepts invalid input.', evidence: [] }
-    store.recordReviewRun({
-      id: 'inherited-comment-attempt',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: review.revisionId,
-      headSha: pullRequest.headSha,
-      provider: 'codex',
-      sessionId: 'inherited-comment-session',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:02:03.000Z',
-      completedAt: '2026-08-13T01:02:30.000Z',
-      gates,
-      findings: [
-        { _tag: 'Open', summary: 'Invalid input crosses the boundary.', nextAction: 'Parse the input before use.' },
-      ],
-    })
-    expect(store.queueReviewFixTaskForReview({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:03:00.000Z',
-    })._tag).toBe('Queued')
-    expect(store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:03:01.000Z',
-      evidence: 'Waiting for Repair repair-task.',
-    })).toBe(true)
-    const repair = store.claimNextReviewFixTask('repair-agent', '2026-08-13T01:03:02.000Z', 600_000)
-    if (repair === null)
-      throw new Error('Expected the Repair Task.')
-    // The Repair stops before publishing any progress of its own, so the
-    // sweep row carries the Repair Task identity and the Review's comment.
-    expect(store.failTask({
-      taskId: repair.id,
-      workerId: repair.state.workerId,
-      fence: repair.state.fence,
-      at: '2026-08-13T01:04:00.000Z',
-      reason: 'Repository policy does not authorize an automated repair.',
-    })).toBe('Failed')
-    const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([
-      expect.objectContaining({
-        taskKind: 'review_fix',
-        taskId: repair.id,
-        commentId: 42,
-      }),
-    ])
-
-    expect(store.recordDeletedReviewComment({
-      taskKind: stopped[0]!.taskKind,
-      taskId: stopped[0]!.taskId,
-      commentId: stopped[0]!.commentId,
-      at: '2026-08-13T01:05:00.000Z',
-      reason: 'A person deleted the comment.',
-    })).toBe(true)
-    expect(store.listStoppedReviews()).toEqual([])
-  })
-
   it.each(['### 🤖 PENDING\n\n- **CI gate:** PENDING. Base branch CI is still running.', '### 🤖 MERGED'])('finalizes a completed Review with prior body %s', (priorBody) => {
     const store = createStore()
     store.syncRepositories([
@@ -3179,264 +3015,6 @@ describe('journal store', () => {
     expect(store.listStoppedReviews()).toEqual([])
   })
 
-  it('banners its own comment when GitHub closes a pull request with another trusted comment', async () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({
-      externalId: 'closure-with-restored-label',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null)
-      throw new Error('Expected the Review Task.')
-    const agentBody = '### 🤖 PENDING\n\n- **CI gate:** PENDING. Base branch CI is still running.'
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'terminal',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: agentBody,
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-    })
-    expect(store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:03.000Z',
-      evidence: 'Waiting for Baseline repair baseline-task.',
-    })).toBe(true)
-
-    // An external comment carries no target evidence and remains context only.
-    const headB = 'b'.repeat(40)
-    const trustedReview = {
-      _tag: 'Found',
-      authorLogin: 'harlan-zw',
-      state: 'complete',
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-77',
-    } as const
-    const pushed = store.recordObservation({
-      externalId: 'closure-with-restored-label-head-b',
-      observedAt: '2026-08-13T01:05:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        headSha: headB,
-        updatedAt: '2026-08-13T01:05:00.000Z',
-        priorAutomatedReview: trustedReview,
-      },
-    })
-    if (pushed._tag !== 'Inserted')
-      throw new Error('Expected the pushed head Revision.')
-    expect(store.claimNextTerminalReviewStatus('label-publisher', '2026-08-13T01:06:00.000Z', 60_000)).toBeNull()
-
-    const closed = store.recordObservation({
-      externalId: 'closure-with-restored-label-closed',
-      observedAt: '2026-08-13T01:07:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        headSha: headB,
-        state: 'closed',
-        mergedAt: '2026-08-13T01:07:00.000Z',
-        updatedAt: '2026-08-13T01:07:00.000Z',
-        priorAutomatedReview: trustedReview,
-      },
-    })
-    if (closed._tag !== 'Inserted')
-      throw new Error('Expected the closed pull request Revision.')
-    expect(store.recordVerifiedPullRequestClosure({
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: closed.revisionId,
-      headSha: headB,
-      baseSha: pullRequest.baseSha,
-      disposition: { _tag: 'Merged' },
-      at: '2026-08-13T01:07:00.000Z',
-    })).toBe(true)
-
-    const stopped = store.listStoppedReviews()
-    expect(stopped).toEqual([
-      expect.objectContaining({
-        commentId: 42,
-        publishedBody: agentBody,
-      }),
-    ])
-
-    const edits: Array<{ commentId: number, body: string }> = []
-    let closure: Parameters<ReturnType<typeof openJournalStore>['recordReviewClosure']>[0] | undefined
-    const { results } = await publishStoppedReviews({
-      github: {
-        clearAgentLabels: () => Promise.resolve(ok(undefined)),
-        getPullRequestReviewSnapshot: () => { throw new Error('A merged pull request needs no snapshot.') },
-        upsertReviewCheckRun: () => Promise.resolve(ok(undefined)),
-        editReviewStatus: (_repository, _number, commentId, _expectedBody, body) => {
-          // Comment 77 belongs to the trusted actor, so GitHub refuses the edit.
-          if (commentId === 77)
-            return Promise.resolve(ok({ _tag: 'Foreign', reason: 'The stored automated review comment belongs to another GitHub actor.' }))
-          edits.push({ commentId, body })
-          return Promise.resolve(ok({ _tag: 'Edited', commentId, url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${commentId}` }))
-        },
-      },
-      now: () => new Date('2026-08-13T01:08:00.000Z'),
-      reportCheckRun: () => undefined,
-      repositories: [
-        repositoryMapping(),
-      ],
-      store: {
-        recordReviewClosure: (input) => {
-          closure = input
-          return true
-        },
-        recordDeletedReviewComment: () => true,
-        listStoppedReviews: () => store.listStoppedReviews(),
-        recordStoppedReviewStatus: () => true,
-      },
-    }, new AbortController().signal)
-
-    expect(results).toEqual([
-      ok({ _tag: 'Published', repository: 'harlan-zw/example', pullRequestNumber: 24 }),
-    ])
-    expect(edits).toEqual([
-      {
-        commentId: 42,
-        body: expect.stringContaining('🟣 **Merged**'),
-      },
-    ])
-    expect(closure).toEqual(expect.objectContaining({
-      disposition: { _tag: 'Merged' },
-      result: expect.objectContaining({ _tag: 'Published', commentId: 42 }),
-    }))
-  })
-
-  it('never reads a completed Review run id as the reason a merged comment prints', async () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({
-      externalId: 'merged-review-run-id',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (review === null)
-      throw new Error('Expected the Review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'terminal',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 READY',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-worker', '2026-08-13T01:02:01.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected the review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-    })
-    // A completed Review records its Review run id as evidence, as the Review worker does.
-    const reviewRunId = '1d4a472c-510a-4f31-a16c-a3e9cde817bd'
-    expect(store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-13T01:02:03.000Z',
-      evidence: reviewRunId,
-    })).toBe(true)
-    const merged = store.recordObservation({
-      externalId: 'merged-review-run-id-closed',
-      observedAt: '2026-08-13T01:07:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        state: 'closed',
-        mergedAt: '2026-08-13T01:07:00.000Z',
-        updatedAt: '2026-08-13T01:07:00.000Z',
-      },
-    })
-    if (merged._tag !== 'Inserted')
-      throw new Error('Expected the merged pull request Revision.')
-    expect(store.recordVerifiedPullRequestClosure({
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: merged.revisionId,
-      headSha: pullRequest.headSha,
-      baseSha: pullRequest.baseSha,
-      disposition: { _tag: 'Merged' },
-      at: '2026-08-13T01:07:00.000Z',
-    })).toBe(true)
-
-    expect(store.listStoppedReviews()).toEqual([
-      expect.objectContaining({
-        reason: null,
-        disposition: { _tag: 'Merged' },
-      }),
-    ])
-
-    const edits: string[] = []
-    await publishStoppedReviews({
-      github: {
-        clearAgentLabels: () => Promise.resolve(ok(undefined)),
-        getPullRequestReviewSnapshot: () => { throw new Error('A merged pull request needs no snapshot.') },
-        upsertReviewCheckRun: () => Promise.resolve(ok(undefined)),
-        editReviewStatus: (_repository, _number, commentId, _expectedBody, body) => {
-          edits.push(body)
-          return Promise.resolve(ok({ _tag: 'Edited', commentId, url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${commentId}` }))
-        },
-      },
-      now: () => new Date('2026-08-13T01:08:00.000Z'),
-      reportCheckRun: () => undefined,
-      repositories: [
-        repositoryMapping(),
-      ],
-      store: {
-        recordReviewClosure: () => true,
-        recordDeletedReviewComment: () => true,
-        listStoppedReviews: () => store.listStoppedReviews(),
-        recordStoppedReviewStatus: () => true,
-      },
-    }, new AbortController().signal)
-
-    expect(edits).toEqual([
-      expect.stringContaining('🟣 **Merged**'),
-    ])
-    expect(edits[0]).not.toContain(reviewRunId)
-  })
-
   it('closes the READY status that replaced a PENDING Review', () => {
     const store = createStore()
     store.syncRepositories([
@@ -3465,6 +3043,7 @@ describe('journal store', () => {
       revisionId: review.revisionId,
       expectedHeadSha: pullRequest.headSha,
       body: pendingBody,
+      desiredOutcome: 'PENDING',
     })
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)
@@ -4444,7 +4023,7 @@ describe('journal store', () => {
     })).toEqual({
       _tag: 'Queued',
       taskId: expect.any(String),
-      rounds: { number: 1, limit: 3 },
+      rounds: { number: 1, limit: 2 },
     })
   })
 
@@ -4840,70 +4419,6 @@ describe('journal store', () => {
     expect(store.getDashboardSnapshot('2026-08-13T01:02:00.000Z').queue).toEqual([])
   })
 
-  it('keeps a running Review when a trusted comment has no target evidence', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    store.recordObservation({
-      externalId: 'review-unclaimed',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    const task = store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 45 * 60_000)
-    if (task === null)
-      throw new Error('Expected a running review.')
-
-    store.recordObservation({
-      externalId: 'review-claimed-elsewhere',
-      observedAt: '2026-08-13T01:02:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        priorAutomatedReview: {
-          _tag: 'Found',
-          authorLogin: 'harlan-zw',
-          state: 'complete',
-          url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-        },
-      },
-    })
-
-    expect(store.heartbeatWorkerTask({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:01.000Z',
-      leaseMilliseconds: 45 * 60_000,
-    })).toBe(true)
-    expect(store.getDashboardSnapshot('2026-08-13T01:02:01.000Z').tasks.find(item => item.id === task.id)?.state._tag).toBe('Running')
-  })
-
-  it('keeps Review work when the prior automated comment is still active', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({
-      externalId: 'active-prior-review',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({
-        mergeState: 'clean',
-        priorAutomatedReview: {
-          _tag: 'Found',
-          authorLogin: 'harlan-zw',
-          state: 'active',
-          url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-        },
-      }),
-    })
-
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 60_000)).not.toBeNull()
-  })
-
   it('reruns a completed review for the exact current head commit', () => {
     const store = createStore()
     store.syncRepositories([
@@ -4943,58 +4458,6 @@ describe('journal store', () => {
     expect(rerun?.state.fence).toBe(2)
   })
 
-  it('replaces a stored skip once the same head has a completed Review', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const subject = pullRequestItem({ mergeState: 'clean' })
-    const observed = store.recordExactPullRequestObservation({
-      externalId: 'skip-then-reviewed',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      subject,
-      pullRequestTriage: { _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' },
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request.')
-    expect(store.getLatestPullRequestTriageRun('harlan-zw/example', subject.number, subject.headSha)?.outcome).toBe('ReviewSkipped')
-
-    expect(store.recordReviewRun({
-      id: 'override-review',
-      revisionId: observed.revisionId,
-      repository: 'harlan-zw/example',
-      pullRequestNumber: subject.number,
-      headSha: subject.headSha,
-      provider: 'codex',
-      sessionId: 'session',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'd'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates: passedReviewGates(),
-      confidence: 100,
-      findings: [],
-    })._tag).toBe('Inserted')
-
-    store.recordExactPullRequestObservation({
-      externalId: 'skip-then-reviewed-again',
-      observedAt: '2026-08-13T01:05:00.000Z',
-      subject,
-    })
-
-    expect(store.getLatestPullRequestTriageRun('harlan-zw/example', subject.number, subject.headSha)).toEqual({
-      outcome: 'ReviewRequired',
-      reason: 'rule: this head commit already has a Review.',
-      completedAt: '2026-08-13T01:05:00.000Z',
-      settledAt: null,
-    })
-    const dashboardItem = store.getDashboardSnapshot('2026-08-13T01:05:01.000Z').items.find(item => item.number === subject.number)
-    expect(dashboardItem !== undefined && dashboardItem.kind === 'pull_request'
-      ? dashboardItem.triage?.outcome
-      : undefined).toBe('ReviewRequired')
-  })
-
   it('lets the manual Review label override a skipped triage result', () => {
     const store = createStore()
     store.syncRepositories([
@@ -5024,12 +4487,6 @@ describe('journal store', () => {
       subject: pullRequestItem({
         approvalLabels: ['review'],
         mergeState: 'clean',
-        priorAutomatedReview: {
-          _tag: 'Found',
-          authorLogin: 'harlan-github-agent[bot]',
-          state: 'active',
-          url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-        },
         updatedAt: '2026-08-13T01:02:00.000Z',
       }),
     })
@@ -5101,12 +4558,6 @@ describe('journal store', () => {
       subject: pullRequestItem({
         mergeState: 'clean',
         baseSha: 'new-base',
-        priorAutomatedReview: {
-          _tag: 'Found',
-          authorLogin: 'harlan-github-agent[bot]',
-          state: 'complete',
-          url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-        },
       }),
     })
     if (secondObservation._tag !== 'Inserted')
@@ -5174,15 +4625,7 @@ describe('journal store', () => {
       externalId: 'review-after-policy-change',
       observedAt: '2026-08-13T02:00:01.000Z',
       source: 'poll',
-      subject: {
-        ...pullRequest,
-        priorAutomatedReview: {
-          _tag: 'Found',
-          authorLogin: 'harlan-github-agent[bot]',
-          state: 'complete',
-          url: `${pullRequest.url}#issuecomment-42`,
-        },
-      },
+      subject: pullRequest,
     })
 
     expect(store.claimNextAdversarialReviewTask('reviewer-2', '2026-08-13T02:01:00.000Z', 10_000))
@@ -6821,6 +6264,7 @@ describe('journal store', () => {
       revisionId: observed.revisionId,
       expectedHeadSha: task.pullRequest.headSha,
       body: '<!-- harlan-agent-kit:pr-triage -->\n### 🤖 READY · 96/100',
+      desiredOutcome: 'READY',
     })
     if (staged._tag === 'Rejected')
       throw new Error(staged.reason)

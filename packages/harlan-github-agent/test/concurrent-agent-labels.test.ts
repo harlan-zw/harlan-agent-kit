@@ -139,26 +139,6 @@ describe('concurrent Agent label writes', () => {
     ].sort()).toEqual(['bug', 'harlan-agent-blocked'])
   })
 
-  it('clears the stamp that precedes a full label clear', async () => {
-    fixture.labels.set(24, new Set(['bug', 'harlan-agent-ready']))
-    const github = source()
-    const repository = repositoryMapping()
-    const signal = AbortSignal.timeout(1000)
-
-    const results = await Promise.all([
-      github.stampAgentLabel(repository, 24, 'RUNNING', signal),
-      github.clearAgentLabels(repository, 24, signal),
-    ])
-
-    expect(results).toEqual([
-      ok(undefined),
-      ok(undefined),
-    ])
-    expect([
-      ...fixture.labels.get(24)!,
-    ]).toEqual(['bug'])
-  })
-
   it('clears Running after a concurrent stamp without removing human labels', async () => {
     fixture.labels.set(24, new Set(['bug']))
     const github = source()

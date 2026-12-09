@@ -4,7 +4,6 @@ import { createHmac } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseTimelineHistory } from '../dashboard/app/utils/timeline.ts'
 import { createAgentApp, createWebhookApp, openJournalStore } from '../src/index.ts'
-import { REVIEW_CANCEL_CONTROL } from '../src/review-cancel.ts'
 import { routineResult, timelineOutcome } from '../src/timeline.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -57,9 +56,11 @@ function webhookApp(store: JournalStore, now: () => number) {
     appId: 77,
     now,
     recordDelivery: delivery => store.recordDelivery(delivery),
-    reviewCancellation: {
+    packageRelease: {
+      allowedAuthor: 'harlan-zw',
       actorLogin: () => 'harlan-github-agent[bot]',
       apply: () => {},
+      command: () => {},
     },
   })
 }
@@ -380,24 +381,20 @@ describe('deliveries on the Timeline', () => {
     const now = '2026-10-13T12:00:30.000Z'
     const store = createStore(now)
     const app = webhookApp(store, () => Date.parse(now) - minute)
-    const before = `<!-- harlan-agent-kit:pr-triage -->\n<!-- reviewed-sha: ${'a'.repeat(40)} -->\n${REVIEW_CANCEL_CONTROL}`
-    const click = (sender: string) => ({
-      action: 'edited',
+    const command = (sender: string) => ({
+      action: 'created',
       repository: { full_name: 'harlan-zw/example' },
       issue: { number: 24, pull_request: {} },
       sender: { login: sender },
       comment: {
         id: 42,
-        user: { login: 'harlan-github-agent[bot]' },
-        body: before.replace('[ ]', '[x]'),
-      },
-      changes: {
-        body: { from: before },
+        user: { login: sender },
+        body: 'do release patch',
       },
     })
 
-    expect(await deliver(app, 'issue_comment', click('contributor'), 'click-by-contributor')).toBe(204)
-    expect(await deliver(app, 'issue_comment', click('harlan-zw'), 'click-by-owner')).toBe(204)
+    expect(await deliver(app, 'issue_comment', command('contributor'), 'command-by-contributor')).toBe(204)
+    expect(await deliver(app, 'issue_comment', command('harlan-zw'), 'command-by-owner')).toBe(204)
 
     const history = await readTimeline(store, now)
 
@@ -407,7 +404,7 @@ describe('deliveries on the Timeline', () => {
         repository: 'harlan-zw/example',
         number: 24,
         at: '2026-10-13T11:59:30.000Z',
-        event: 'issue_comment · edited',
+        event: 'issue_comment · created',
       },
     ])
   })

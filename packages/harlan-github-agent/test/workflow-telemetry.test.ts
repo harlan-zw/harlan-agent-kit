@@ -207,6 +207,7 @@ describe('workflow telemetry', () => {
     const stagedReview = store.stageReviewStatus({
       taskKind: 'adversarial_review',
       phase: 'terminal',
+      desiredOutcome: 'READY',
       taskId: review.id,
       workerId: review.state.workerId,
       fence: review.state.fence,
@@ -294,6 +295,7 @@ describe('workflow telemetry', () => {
     const staged = store.stageReviewStatus({
       taskKind: 'adversarial_review',
       phase: 'terminal',
+      desiredOutcome: 'READY',
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,

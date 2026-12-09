@@ -54,7 +54,6 @@ export interface AgentTurnOptions {
 export interface AgentTurnInput {
   vitalsComparison?: AgentTurnRequest['vitalsComparison']
   routineContext?: AgentTurnRequest['routineContext']
-  toolPolicy?: AgentTurnRequest['toolPolicy']
   media?: AgentMedia[]
   /** Start without prior session context, while still saving the new session for later turns. */
   freshSession?: boolean
@@ -169,9 +168,6 @@ export async function runAgentTurn(
     ...(input.routineContext === undefined
       ? {}
       : { routineContext: input.routineContext }),
-    ...(input.toolPolicy === undefined
-      ? {}
-      : { toolPolicy: input.toolPolicy }),
     ...(input.media === undefined
       ? {}
       : { media: input.media }),

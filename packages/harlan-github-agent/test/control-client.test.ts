@@ -131,62 +131,6 @@ describe('harlan GitHub Agent control client', () => {
       error: { _tag: 'InvalidResponse' },
     })
   })
-  it.each([
-    [
-      {
-        _tag: 'Apply',
-        taskId: `logged-finding:${'a'.repeat(64)}`,
-        commitSha: 'b'.repeat(40),
-        expectedBase: 'c'.repeat(40),
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        reason: 'Failed',
-      },
-    ],
-    [
-      {
-        _tag: 'Plan',
-        taskId: 'another-task',
-        commitSha: 'b'.repeat(40),
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        reason: 'Failed',
-      },
-    ],
-  ])('refuses invalid Repair inspection data: %j', async (candidate) => {
-    const created = clientWith([
-      Response.json({
-        ...dashboardSnapshot(),
-        repairRecoveryCandidates: [candidate],
-      }),
-    ], [])
-    if (created._tag === 'Err')
-      throw new Error(created.error.message)
-    expect(await created.value.state()).toMatchObject({
-      _tag: 'Err',
-      error: { _tag: 'InvalidResponse' },
-    })
-  })
-  it('returns durable Repair acceptance without waiting for repository checks', async () => {
-    const requests: Request[] = []
-    const taskId = `logged-finding:${'a'.repeat(64)}`
-    const receipt = { _tag: 'Accepted', taskId, fence: 4 }
-    const created = clientWith([
-      Response.json(receipt, { status: 202 }),
-    ], requests)
-    if (created._tag === 'Err')
-      throw new Error(created.error.message)
-    const request = {
-      _tag: 'Apply' as const,
-      taskId,
-      commitSha: 'c'.repeat(40),
-      expectedBase: 'b'.repeat(40),
-    }
-    expect(await created.value.recoverRepair(request)).toEqual({ _tag: 'Ok', value: receipt })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/tasks/recover-repair`)
-    expect(requests[0]?.headers.get('origin')).toBe(baseUrl)
-    expect(await requests[0]?.json()).toEqual(request)
-  })
   it('reads health before the shared dashboard state', async () => {
     const requests: Request[] = []
     const snapshot = dashboardSnapshot()
@@ -269,27 +213,6 @@ describe('harlan GitHub Agent control client', () => {
     })
     expect(requests[0]?.method).toBe('POST')
     expect(requests[0]?.url).toBe(`${baseUrl}/api/external-watches/reload`)
-  })
-
-  it('stops Service Review for the exact head', async () => {
-    const requests: Request[] = []
-    const created = clientWith([
-      Response.json({ _tag: 'Stopped' }),
-    ], requests)
-    expect(created._tag).toBe('Ok')
-    if (created._tag === 'Err')
-      return
-    const result = await created.value.stopReview('harlan-zw/example', 24, 'a'.repeat(40))
-    expect(result).toEqual({
-      _tag: 'Ok',
-      value: { _tag: 'Stopped' },
-    })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/reviews/stop`)
-    await expect(requests[0]?.json()).resolves.toEqual({
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      headSha: 'a'.repeat(40),
-    })
   })
 
   it('returns an HTTP failure as a value', async () => {
@@ -381,70 +304,6 @@ describe('incident resolution client boundary', () => {
     expect(await created.value.resolveIncident({ ...input, evidence: '' })).toMatchObject({ _tag: 'Err' })
     expect(requests).toEqual([])
     expect(await created.value.resolveIncident(input)).toMatchObject({
-      _tag: 'Err',
-      error: { _tag: 'InvalidResponse' },
-    })
-  })
-})
-
-describe('review reads', () => {
-  it('reads authenticated Review history and filters by the exact head', async () => {
-    const requests: Request[] = []
-    const run = {
-      id: 'review-a',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 12,
-      headSha: 'a'.repeat(40),
-      outcome: { _tag: 'Ready' },
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      findings: [],
-      startedAt: '2026-10-12T01:00:00Z',
-      completedAt: '2026-10-12T01:01:00Z',
-    }
-    const created = clientWith([
-      Response.json({
-        runs: [
-          run,
-          {
-            ...run,
-            id: 'review-b',
-            headSha: 'b'.repeat(40),
-          },
-        ],
-      }),
-    ], requests)
-    if (created._tag === 'Err')
-      throw new Error(created.error.message)
-    expect(await created.value.reviews({ repository: run.repository, number: 12, head: run.headSha })).toEqual({
-      _tag: 'Ok',
-      value: {
-        runs: [run],
-      },
-    })
-    expect(requests[0]?.url).toBe(`${baseUrl}/api/reviews?repository=harlan-zw%2Fexample&pull_request=12`)
-    expect(requests[0]?.headers.get('authorization')).toBe(`Basic ${Buffer.from(`agent:${password}`).toString('base64')}`)
-  })
-  it('rejects invalid targets before requesting and malformed Review responses after requesting', async () => {
-    const requests: Request[] = []
-    const created = clientWith([
-      Response.json({
-        runs: [
-          { headSha: 'latest' },
-        ],
-      }),
-    ], requests)
-    if (created._tag === 'Err')
-      throw new Error(created.error.message)
-    expect(await created.value.reviews({ repository: 'harlan-zw/example', number: 12, head: 'latest' })).toMatchObject({
-      _tag: 'Err',
-      error: { _tag: 'InvalidResponse' },
-    })
-    expect(requests).toEqual([])
-    expect(await created.value.reviews({ repository: 'harlan-zw/example', number: 12 })).toMatchObject({
       _tag: 'Err',
       error: { _tag: 'InvalidResponse' },
     })

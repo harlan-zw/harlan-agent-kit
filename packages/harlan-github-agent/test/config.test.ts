@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadGitHubAppPrivateKey, normalizeGitHubRemote, parseConfigText, validateRepositoryMappings } from '../src/config.ts'
 import { ok } from '../src/result.ts'
-import { BUILTIN_REVIEW_POLICIES, BUILTIN_SENSITIVE_PATHS } from '../src/risk-profile.ts'
+import { BUILTIN_REVIEW_POLICIES, BUILTIN_SENSITIVE_PATHS } from '../src/scoring-policy.ts'
 import { verifyCompletion } from '../src/take-ownership-completion.ts'
 
 const temporaryDirectories: string[] = []

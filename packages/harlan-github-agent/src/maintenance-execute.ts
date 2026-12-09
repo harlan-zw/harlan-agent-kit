@@ -9,7 +9,6 @@ import { runAgentSandboxCommand } from './agent-sandbox.ts'
 import { createAgyProvider } from './agy-provider.ts'
 import { createCodexProvider } from './codex-provider.ts'
 import { createOpencodeProvider } from './opencode-provider.ts'
-import { createReviewProofDuplex } from './review-proof-duplex.ts'
 
 async function main(): Promise<void> {
   if (!process.env.HARLAN_HOST_RESERVATION)
@@ -39,23 +38,14 @@ async function main(): Promise<void> {
   }
   if (input._tag !== 'Turn' || (input.name !== 'codex' && input.name !== 'opencode' && input.name !== 'agy'))
     throw new Error('The maintenance request is invalid.')
-  const proof = createReviewProofDuplex(process.stdin, process.stdout)
   // No nested systemd slices: every sandbox inherits the already charged scope.
-  const proofOptions = {
-    reviewProofAuthority: () => proof.authority,
-  }
   const provider = input.name === 'codex'
-    ? createCodexProvider(proofOptions)
+    ? createCodexProvider()
     : input.name === 'agy'
-      ? createAgyProvider({ ...proofOptions, cachedContextBudget: DEFAULT_AGY_CACHED_CONTEXT_BUDGET, environment: process.env })
-      : createOpencodeProvider({ ...proofOptions, cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: process.env })
-  try {
-    for await (const event of provider.runTurn({ ...input.request, signal: controller.signal }))
-      emit(event)
-  }
-  finally {
-    proof.close()
-  }
+      ? createAgyProvider({ cachedContextBudget: DEFAULT_AGY_CACHED_CONTEXT_BUDGET, environment: process.env })
+      : createOpencodeProvider({ cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: process.env })
+  for await (const event of provider.runTurn({ ...input.request, signal: controller.signal }))
+    emit(event)
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

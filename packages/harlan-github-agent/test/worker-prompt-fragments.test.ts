@@ -1,4 +1,4 @@
-import type { ClaimedConflictResolutionTask, ClaimedIssueWorkTask, ClaimedReviewFixTask, ReviewFinding } from '../src/types.ts'
+import type { ClaimedConflictResolutionTask, ClaimedIssueWorkTask } from '../src/types.ts'
 import type { PreparedConflictWorktree } from '../src/worktree.ts'
 import { describe, expect, it } from 'vitest'
 import { CHECK_SCOPES, checkBudgetLines, TOOLCHAIN_LINES, UNIT_TEST_LINES } from '../src/agent-context.ts'
@@ -6,7 +6,6 @@ import { baselineRepairPrompt } from '../src/baseline-repair-worker.ts'
 import { batchPlanPrompt } from '../src/batch-worker.ts'
 import { conflictResolutionPrompt } from '../src/conflict-worker.ts'
 import { issueWorkPrompt } from '../src/issue-work-worker.ts'
-import { reviewFixPrompt } from '../src/review-fix-worker.ts'
 import { getRoutine } from '../src/routines/index.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -28,28 +27,6 @@ function issueWorkTask(): ClaimedIssueWorkTask {
     updatedAt: '2026-08-13T01:00:00.000Z',
     repositoryMapping: mapping,
     issue,
-  }
-}
-
-function reviewFixTask(): ClaimedReviewFixTask {
-  const mapping = repositoryMapping({ ownership: 'maintained' })
-  const pullRequest = pullRequestItem({ mergeState: 'clean' })
-  return {
-    id: 'repair-task',
-    kind: 'review_fix',
-    repository: mapping.github,
-    pullRequestNumber: pullRequest.number,
-    revisionId: 'revision-1',
-    state: {
-      _tag: 'Running',
-      workerId: 'repair-worker',
-      fence: 1,
-      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
-    },
-    updatedAt: '2026-08-13T01:00:00.000Z',
-    repositoryMapping: mapping,
-    pullRequest,
-    rounds: { number: 1, limit: 3, prior: [] },
   }
 }
 
@@ -82,14 +59,6 @@ const conflictWorktree: PreparedConflictWorktree = {
   writablePaths: ['src/a.ts'],
 }
 
-const findings: ReviewFinding[] = [
-  {
-    _tag: 'Open',
-    summary: 'The parser drops buffered bytes.',
-    nextAction: 'Preserve all buffered bytes.',
-  },
-]
-
 /**
  * Every prompt an Agent turn receives, with the fragments its contract earns.
  *
@@ -107,15 +76,6 @@ const prompts = {
       template: '### Description',
       routineSource: null,
       triage: null,
-      instructionFiles: [],
-    }),
-    checkBudget: CHECK_SCOPES.changedFiles,
-    writesTests: true,
-  },
-  reviewFix: {
-    build: () => reviewFixPrompt({
-      task: reviewFixTask(),
-      findings,
       instructionFiles: [],
     }),
     checkBudget: CHECK_SCOPES.changedFiles,
@@ -212,11 +172,7 @@ describe('agent prompt fragments', () => {
 
   it('gives each check budget the scope its own work defines', () => {
     expect(conflictResolutionPrompt(conflictTask(), conflictWorktree)).not.toContain(CHECK_SCOPES.changedFiles)
-    expect(reviewFixPrompt({
-      task: reviewFixTask(),
-      findings,
-      instructionFiles: [],
-    })).not.toContain(CHECK_SCOPES.failingCheck)
+    expect(prompts.issueWork.build()).not.toContain(CHECK_SCOPES.failingCheck)
   })
 
   it('prefers narrow checks while allowing broader checks when needed to prove a change', () => {

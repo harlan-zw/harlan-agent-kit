@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import type { AgentEvent, AgentProvider } from './agent-provider.ts'
-import type { CodexProviderOptions } from './codex-provider.ts'
 import type { DesktopTurn } from './desktop-broker.ts'
 import type { DesktopWorktree } from './desktop-worktree.ts'
-import type { ReviewProofAuthorityFactory } from './review-proof-authority.ts'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import process from 'node:process'
@@ -16,7 +14,6 @@ import { desktopErrorCause, parseDesktopWorktree } from './desktop-protocol.ts'
 import { desktopRepositoryPath, exportDesktopWorktree, prepareDesktopWorktree } from './desktop-worktree.ts'
 import { parseAgentMedia } from './github-media.ts'
 import { createOpencodeProvider } from './opencode-provider.ts'
-import { createReviewProofDuplex } from './review-proof-duplex.ts'
 
 export interface DesktopTurnOptions {
   turn: DesktopTurn
@@ -103,15 +100,11 @@ async function main(): Promise<void> {
   const environment = opencodeAgentEnvironment({ context: context.value, environment: process.env })
   if (environment._tag === 'Err')
     throw new Error(environment.error)
-  const proof = createReviewProofDuplex(process.stdin, process.stdout)
-  const proofOptions: CodexProviderOptions & { reviewProofAuthority: ReviewProofAuthorityFactory } = {
-    reviewProofAuthority: () => proof.authority,
-  }
   const provider = turn.provider === 'codex'
-    ? createCodexProvider(proofOptions)
+    ? createCodexProvider()
     : turn.provider === 'agy'
-      ? createAgyProvider({ ...proofOptions, cachedContextBudget: DEFAULT_AGY_CACHED_CONTEXT_BUDGET, environment: process.env })
-      : createOpencodeProvider({ ...proofOptions, cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: environment.value })
+      ? createAgyProvider({ cachedContextBudget: DEFAULT_AGY_CACHED_CONTEXT_BUDGET, environment: process.env })
+      : createOpencodeProvider({ cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: environment.value })
   const setupFailed = (error: unknown): never => {
     // The desktop client reads this line and tells the controller that no
     // provider started. See `DesktopFailure`.
@@ -135,7 +128,7 @@ async function main(): Promise<void> {
     signal: controller.signal,
     emit: event => process.stdout.write(`${JSON.stringify(event)}\n`),
     capture: result => writeFile(join(dirname(input), 'result.json'), JSON.stringify(result), { mode: 0o600 }),
-  }).catch(setupFailed).finally(proof.close)
+  }).catch(setupFailed)
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
