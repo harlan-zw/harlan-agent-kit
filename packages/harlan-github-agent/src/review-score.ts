@@ -1,5 +1,5 @@
-import type { DirectionStatus } from 'pulld'
 import type { EaseTier, MergeRiskFloorResult } from './merge-risk.ts'
+import type { DirectionStatus } from './review-policy-types.ts'
 import type { ReviewPolicy } from './risk-profile.ts'
 import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
 

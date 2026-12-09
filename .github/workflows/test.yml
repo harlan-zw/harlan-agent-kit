@@ -240,12 +240,6 @@ jobs:
       - name: Service package
         run: pnpm --filter harlan-github-agent test:run
 
-      - name: Pulld consumer
-        run: pnpm --filter harlan-pulld test:run
-
-      - name: Pulld managed service
-        run: pnpm test:pulld-service
-
       - name: Native terminal bindings
         run: pnpm --filter ghostty-terminal-bindings test:run
 

@@ -1,4 +1,4 @@
-import type { MergeRiskPolicy } from 'pulld'
+import type { MergeRiskPolicy } from './merge-risk.ts'
 import type { Result } from './result.ts'
 import { err, ok } from './result.ts'
 

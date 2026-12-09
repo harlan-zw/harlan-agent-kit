@@ -6,7 +6,6 @@ minimumReleaseAgeExclude:
   - '@opencode/protocol@2.0.27'
   - '@opencode/schema@2.0.27'
   - '@opencode/util@2.0.27'
-  - '@nuxt/kit@4.6.2'
 
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 262800
@@ -100,7 +99,7 @@ overrides:
 allowBuilds:
   esbuild: false
   node-pty: true
-  'pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff': true
+  pulld@https://codeload.github.com/harlan-zw/pulld/tar.gz/36af809a0224acbe139feb133b6ecfab736975ff: set this to true or false
   vue-demi: true
 
 catalog:
@@ -142,7 +141,6 @@ catalog:
   nuxt-skew-protection: ^2.0.5
   obuild: ^0.4.45
   octokit: ^5.0.5
-  pulld: github:harlan-zw/pulld#36af809a0224acbe139feb133b6ecfab736975ff
   saxes: ^6.0.0
   semver: ^7.8.6
   srvx: ^1.0.8

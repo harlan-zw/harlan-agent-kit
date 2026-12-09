@@ -1,4 +1,3 @@
-import type { ReviewSnapshot } from 'pulld'
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { RepositoryMemory } from './agent-context.ts'
 import type { AgentLabelState } from './agent-label.ts'
@@ -12,11 +11,11 @@ import type { GitHubMediaSource } from './github-media.ts'
 import type { IssueTriageCommentController } from './issue-triage-comment-controller.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
 import type { MergeRisk, PullRequestFile } from './merge-risk.ts'
-import type { DirectionAssessment, DirectionMode, PulldFindingMetadata, PulldPriorFindingContext, ReviewPlanSummary, TrustedPulldGateContext } from './pulld-review-bridge.ts'
 import type { RepairRoundPlan } from './repair-rounds.ts'
 import type { PullRequestCommand } from './repository-policy.ts'
 import type { Result } from './result.ts'
 import type { ReviewReasoningEffort, ReviewReasoningEffortPolicy } from './review-effort.ts'
+import type { DirectionAssessment, DirectionMode } from './review-policy-types.ts'
 import type { ReviewStatusController } from './review-status-controller.ts'
 import type { JournalStore, QueuedReviewHistory, RepairSource } from './store.ts'
 import type {
@@ -50,14 +49,13 @@ import { currentGitHubChecks } from './github-agent-source.ts'
 import { mediaEvidenceLines, snapshotMedia } from './github-media.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { combineMergeRisk, mergeRiskFloor } from './merge-risk.ts'
-import { adaptPulldReportToReviewResponse, adaptServiceProviderToPulld, buildPulldSnapshotFromGit, composePulldSnapshotBody, formatDirectionLines, loadTrustedPulldGateContextFromGit, runPulldServiceReview } from './pulld-review-bridge.ts'
 import { queuedReviewHistoryLine } from './queue-position-sweep.ts'
 import { repairRoundLabel } from './repair-rounds.ts'
 import { acceptedPullRequestCommands, canRepairBaseline, canRepairPullRequestHead } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import { AUTOMATED_REVIEW_MARKER, automatedDisclosure, commitLink, findingNextAction, fixedRows, followUpBudget, followUpSection, issueRows, plural, statusLine } from './review-comment.ts'
 import { applyReviewReasoningEffortBand, DEFAULT_REVIEW_REASONING_EFFORT_POLICY, reviewReasoningEffortBand } from './review-effort.ts'
-import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
+import { formatDirectionLines } from './review-policy-types.ts'
 import { cleanLine, cleanText } from './text.ts'
 import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
 
@@ -128,10 +126,6 @@ export interface ReviewWorkerOptions extends Omit<ItemAgentOptions, 'workspaces'
    * scope routes a follow-up to an issue and never to Repair on the head.
    */
   changedLines?: ChangedLinesReader
-  /** Overrides trusted base-commit `.pulld.yaml` + project-values discovery in tests. */
-  loadPulldGateContext?: (workspacePath: string, baseSha: string, signal: AbortSignal) => Promise<Result<TrustedPulldGateContext | null, string>>
-  /** Overrides local Git diff snapshot generation for Pulld gated reviews in tests. */
-  buildPulldSnapshot?: (workspacePath: string, input: { title: string, body: string, baseSha: string, headSha: string }, signal: AbortSignal) => Promise<Result<ReviewSnapshot, string>>
   preflightRepair: (repository: string, signal: AbortSignal) => Promise<Result<void, string>>
   store: Pick<JournalStore, 'recordExactPullRequestObservation' | 'getRepairedHeadFindings' | 'repairRoundPlan' | 'getRevisionFiles' | 'getWorkerSession' | 'storedReviewForHead' | 'queueReviewFixTaskForReview' | 'recordIncident' | 'recordReviewRun' | 'recordReviewPublication' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal' | 'queueBaselineRepairForReview' | 'retireBaselineRepairForReview' | 'supersedeReviewRun' | 'updateAgentProgress' | 'priorReviewHistory' | 'repairSource' | 'mergedWithFailingChecks'> & Partial<Pick<JournalStore, 'hasPullRequestApproval'>>
   workspaces: Pick<AgentWorkspaceManager, 'prepareIssue' | 'prepareReview' | 'verifyReview'>
@@ -2182,240 +2176,44 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         ? null
         : await findRepositoryMemory({ claudeHome: options.claudeHome, checkoutPath: task.repositoryMapping.checkout })
       const media = await snapshotMedia(options.mediaSource, task.repository, snapshot.value, signal)
-      const loadPulldGate = options.loadPulldGateContext ?? loadTrustedPulldGateContextFromGit
-      const trustedGateRef = task.pullRequest.baseRef === task.repositoryMapping.defaultBranch
-        ? task.pullRequest.baseSha
-        : workspace.value.trustedPolicySha
-      if (trustedGateRef === undefined)
-        return err('The stacked Review has no pinned default branch policy commit.')
-      const pulldGate = await loadPulldGate(workspace.value.path, trustedGateRef, signal)
-      if (pulldGate._tag === 'Err')
-        return pulldGate
-
-      let response: ReviewResponse
-      let sessionId: string
-      let turnUsage: AgentTokenUsage
-      let direction: DirectionAssessment | null = null
-      let directionMode: DirectionMode | null = null
-      let plan: ReviewPlanSummary | null = null
-      let pulldIncompleteCoverage = false
-
-      if (pulldGate.value !== null) {
-        const enrichedBody = composePulldSnapshotBody({
-          body: snapshot.value.body,
-          conversationContext: JSON.stringify(reviewConversationContext(snapshot.value)),
-          mediaLines: mediaEvidenceLines(media),
-        })
-
-        const buildSnapshot = options.buildPulldSnapshot ?? buildPulldSnapshotFromGit
-        const pulldSnapshot = await buildSnapshot(workspace.value.path, {
-          title: snapshot.value.pullRequest.title,
-          body: enrichedBody,
+      const turn = await runParsedAgentTurn({
+        ...options,
+        parse: parseReviewResponse,
+        runtime: () => reviewRuntime,
+      }, {
+        toolPolicy: {
+          _tag: 'Review',
           baseSha: task.pullRequest.baseSha,
           headSha: task.pullRequest.headSha,
-        }, signal)
-        if (pulldSnapshot._tag === 'Err')
-          return pulldSnapshot
-
-        const priorFindings: PulldPriorFindingContext[] = []
-        const seenPriorIdentities = new Set<string>()
-        for (const finding of repairedHeadFindings) {
-          if (finding._tag === 'Fixed')
-            continue
-          const identity = finding.details?.identity
-          if (identity && !seenPriorIdentities.has(identity)) {
-            seenPriorIdentities.add(identity)
-            priorFindings.push({
-              identity,
-              summary: finding.summary,
-              path: finding.details?.location.path ?? null,
-              line: finding.details?.location.line ?? null,
-            })
-          }
-        }
-        for (const discussion of snapshot.value.findingDiscussions) {
-          if (discussion.identity && !seenPriorIdentities.has(discussion.identity)) {
-            seenPriorIdentities.add(discussion.identity)
-            priorFindings.push({
-              identity: discussion.identity,
-              summary: discussion.summary ?? discussion.identity,
-              path: discussion.path,
-              line: discussion.line,
-            })
-          }
-        }
-
-        let totalInput = 0
-        let totalCachedInput = 0
-        let totalCacheWrite = 0
-        let totalOutput = 0
-        let totalReasoning = 0
-        let sawUsage = false
-        let hadProviderTurn = false
-        let reviewConfidence: number | undefined
-        const findingMetadata: PulldFindingMetadata[] = []
-        const adaptedProvider = adaptServiceProviderToPulld({
-          provider: reviewRuntime.provider,
-          model: reviewRuntime.profile.roles.adversarial_review.model,
-          workspace: workspace.value.path,
-          toolPolicy: {
-            _tag: 'Review',
-            baseSha: task.pullRequest.baseSha,
-            headSha: task.pullRequest.headSha,
-            workerId: task.state.workerId,
-            fence: task.state.fence,
-          },
-          media: media.images,
-          taskId: task.id,
-          signal,
-          now: options.now,
-          ...(priorFindings.length > 0
-            ? { priorFindings }
-            : {}),
-          ...(reviewRuntime.profile.roles.adversarial_review.reasoningEffort === undefined
-            ? {}
-            : { reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort }),
-          onUsage(sample) {
-            sawUsage = true
-            totalInput += sample.input
-            totalCachedInput += sample.cachedInput
-            totalCacheWrite += sample.cacheWrite
-            totalOutput += sample.output
-            totalReasoning += sample.reasoning
-          },
-          onReviewConfidence(confidence) {
-            reviewConfidence = reviewConfidence === undefined
-              ? confidence
-              : Math.min(reviewConfidence, confidence)
-          },
-          onFindingMetadata(meta) {
-            findingMetadata.push(meta)
-          },
-          onTurnCompleted(turnRecord) {
-            hadProviderTurn = true
-            options.store.recordAgentTurn({
-              id: randomUUID(),
-              taskId: task.id,
-              role: 'adversarial_review',
-              repository: task.repository,
-              itemNumber: task.pullRequestNumber,
-              provider: reviewRuntime.profile.provider,
-              model: reviewRuntime.profile.roles.adversarial_review.model,
-              reasoningEffort: reviewRuntime.profile.roles.adversarial_review.reasoningEffort ?? null,
-              sessionId: turnRecord.sessionId,
-              startedAt: turnRecord.startedAt,
-              completedAt: turnRecord.completedAt,
-              outcome: turnRecord.outcome,
-              usage: turnRecord.usage,
-              sessionTotal: turnRecord.usage._tag === 'Available'
-                ? turnRecord.usage
-                : null,
-            })
-          },
-        })
-        const repositoryReviewPolicy = task.repositoryMapping.reviewPolicy ?? BUILTIN_REVIEW_POLICIES.balanced
-        const pulldResult = await runPulldServiceReview({
-          repository: task.repository,
-          pullRequestNumber: task.pullRequestNumber,
-          snapshot: pulldSnapshot.value,
-          provider: adaptedProvider,
-          workspace: {
-            path: workspace.value.path,
-            proofMode: pulldGate.value.repoContext.config.review.proofMode,
-          },
-          repoContext: pulldGate.value.repoContext,
-          projectValues: pulldGate.value.projectValues,
-          reviewPolicy: repositoryReviewPolicy,
-          useGate: true,
-          now: options.now,
-        })
-        if (pulldResult._tag === 'Err')
-          return pulldResult
-
-        const adapted = adaptPulldReportToReviewResponse(pulldResult.value, {
-          ...(reviewConfidence === undefined
-            ? {}
-            : { confidence: reviewConfidence }),
-          ...(findingMetadata.length > 0
-            ? { findingMetadata }
-            : {}),
-          reviewPolicy: repositoryReviewPolicy,
-        })
-        response = {
-          checked: adapted.checked,
-          notChecked: adapted.notChecked,
-          confidence: adapted.confidence,
-          findings: adapted.findings,
-          premise: adapted.premise,
-          ...(adapted.mergeRisk === undefined
-            ? {}
-            : { mergeRisk: adapted.mergeRisk }),
-        }
-        direction = adapted.direction
-        directionMode = adapted.directionMode
-        plan = adapted.plan
-        pulldIncompleteCoverage = adapted.incompleteCoverage
-        sessionId = `pulld:${task.id}:${task.pullRequest.headSha.slice(0, 12)}`
-        turnUsage = sawUsage
-          ? {
-              _tag: 'Available',
-              input: totalInput,
-              cachedInput: totalCachedInput,
-              cacheWrite: totalCacheWrite,
-              output: totalOutput,
-              reasoning: totalReasoning,
-            }
-          : hadProviderTurn
-            ? { _tag: 'Unavailable' }
-            : {
-                _tag: 'Available',
-                input: 0,
-                cachedInput: 0,
-                cacheWrite: 0,
-                output: 0,
-                reasoning: 0,
-              }
-      }
-      else {
-        const turn = await runParsedAgentTurn({
-          ...options,
-          parse: parseReviewResponse,
-          runtime: () => reviewRuntime,
-        }, {
-          toolPolicy: {
-            _tag: 'Review',
-            baseSha: task.pullRequest.baseSha,
-            headSha: task.pullRequest.headSha,
-            workerId: task.state.workerId,
-            fence: task.state.fence,
-          },
-          media: media.images,
-          freshSession: task.state.fence > 1 || freshReviewSession,
-          ...(memory === null
-            ? {}
-            : {
-                instructionPaths: [memory.indexPath],
-              }),
-          number: task.pullRequestNumber,
-          prompt: `${reviewPrompt(task, snapshot.value, workspace.value.path, preflight, repairedHeadFindings, memory)}\n${mediaEvidenceLines(media)}`,
-          progress: {
-            current: agentPhase('WorktreeReady', 'Git worktree ready'),
-            report: phase => reportReviewProgress(options, task, 'review', phase, signal),
-            work: 'review',
-          },
-          repository: task.repository,
-          role: 'adversarial_review',
-          taskId: task.id,
-          schema: reviewSchema,
-          scopeDigest: reviewSnapshotDigest(snapshot.value),
-          workspace: workspace.value.path,
-        }, signal)
-        if (turn._tag === 'Err')
-          return turn
-        response = turn.value.value
-        sessionId = turn.value.sessionId
-        turnUsage = turn.value.usage
-      }
+          workerId: task.state.workerId,
+          fence: task.state.fence,
+        },
+        media: media.images,
+        freshSession: task.state.fence > 1 || freshReviewSession,
+        ...(memory === null
+          ? {}
+          : {
+              instructionPaths: [memory.indexPath],
+            }),
+        number: task.pullRequestNumber,
+        prompt: `${reviewPrompt(task, snapshot.value, workspace.value.path, preflight, repairedHeadFindings, memory)}\n${mediaEvidenceLines(media)}`,
+        progress: {
+          current: agentPhase('WorktreeReady', 'Git worktree ready'),
+          report: phase => reportReviewProgress(options, task, 'review', phase, signal),
+          work: 'review',
+        },
+        repository: task.repository,
+        role: 'adversarial_review',
+        taskId: task.id,
+        schema: reviewSchema,
+        scopeDigest: reviewSnapshotDigest(snapshot.value),
+        workspace: workspace.value.path,
+      }, signal)
+      if (turn._tag === 'Err')
+        return turn
+      const response = turn.value.value
+      const sessionId = turn.value.sessionId
+      const turnUsage = turn.value.usage
       const cleanWorkspace = await options.workspaces.verifyReview(task, workspace.value, signal)
       if (cleanWorkspace._tag === 'Err')
         return cleanWorkspace
@@ -2451,16 +2249,10 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
       const scoped = await scopeFollowUps(options, task, findings, signal)
       // Persist the expensive Agent report before any later GitHub read or
       // write. A retry can now resume at the controller boundary.
-      const { gates: rawGates } = reviewGates(snapshot.value, response, repairsBaseline, {
+      const { gates } = reviewGates(snapshot.value, response, repairsBaseline, {
         reviewStartedAt: startedAt,
         now: options.now(),
       })
-      const gates: ReviewGates = pulldIncompleteCoverage && rawGates.review._tag === 'Passed'
-        ? {
-            ...rawGates,
-            review: { _tag: 'Failed', reason: 'Pulld review coverage was incomplete; inspect omitted or truncated files manually.', evidence: [] },
-          }
-        : rawGates
       const outcome = reviewOutcome(gates)
       const mergeRisk = resolveMergeRisk(task, response, changedFiles)
       const reviewRunId = randomUUID()
@@ -2488,9 +2280,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         mergeRisk,
         checked: response.checked,
         notChecked: response.notChecked,
-        direction,
-        directionMode,
-        plan,
+        direction: null,
+        directionMode: null,
+        plan: null,
       })
       if (recorded._tag === 'Rejected')
         return err(`The review result could not be saved: ${recorded.reason._tag}.`)
@@ -2538,9 +2330,9 @@ export function createReviewWorker(options: ReviewWorkerOptions): ReviewWorker {
         mergeRisk,
         checked: response.checked,
         notChecked: response.notChecked,
-        direction,
-        directionMode,
-        plan,
+        direction: null,
+        directionMode: null,
+        plan: null,
         feedback: null,
         publications: [],
       }, repairPreflight(task.repositoryMapping, frozen.value, await options.preflightRepair(task.repository, signal), repairRounds(options, frozen.value), isRepairApproved(frozen.value.pullRequest.author)), signal)
