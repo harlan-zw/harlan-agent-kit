@@ -21,6 +21,7 @@ input=$(cat)
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
 
 [ -n "$command" ] || exit 0
+[[ "$command" == *himalaya* ]] || exit 0
 
 # A global setting cannot prove approval of a specific draft.
 # Keep saves denied across providers until they can verify that approval.

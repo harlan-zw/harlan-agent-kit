@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse (Bash): keep public reads on the separate GitHub account.
 source "$(dirname "$0")/check-config.sh"
-source "$(dirname "$0")/command-text.sh"
 source "$(dirname "$0")/hit-log.sh"
 is_hook_disabled "github-read-routing" && exit 0
 
@@ -15,6 +14,10 @@ deny() {
 
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
+# Skip drop_prose unless gh appears or backslashes could split a token across lines.
+[[ "$command" == *\\* || "$command" == *gh* ]] || exit 0
+
+source "$(dirname "$0")/command-text.sh"
 code=$(command_code "$command" true)
 
 # The private exception belongs to one invocation and one explicit repository.

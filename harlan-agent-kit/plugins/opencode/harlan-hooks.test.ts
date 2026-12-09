@@ -138,6 +138,7 @@ describe('tool.execute.before', () => {
     'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private --repo owner/public',
     'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/public -f api repos/owner/private/issues',
     'gh api graphql -f query=query',
+    'g\\\nh api repos/owner/public/issues',
   ])('routes GitHub reads through the public CLI: %s', async (command) => {
     await expect(runShellHook(command)).rejects.toThrow(/agent-gh/)
   })
@@ -274,14 +275,16 @@ describe('tool.execute.before', () => {
 })
 
 describe('tool.execute.after', () => {
-  it('lints the written file', async () => {
+  it('lints the written file in a single pass', async () => {
     const project = projectWithRecordingEslint()
     const plugin = await loadPlugin(project.directory)
     await plugin['tool.execute.after']({
       tool: 'write',
       args: { filePath: 'src/index.ts' },
     })
-    expect(readFileSync(project.log, 'utf8')).toMatch(/src\/index\.ts --fix/)
+    const lines = readFileSync(project.log, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/src\/index\.ts --fix/)
     rmSync(project.directory, { recursive: true, force: true })
   })
 
