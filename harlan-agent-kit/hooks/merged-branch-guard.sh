@@ -57,20 +57,34 @@ if [ "$git_subcmd" != "push" ] && [ -f "$UNMERGED_CACHE_FILE" ]; then
   fi
 fi
 
-# Prefer agent-gh when available, falling back to gh.
+# Prefer agent-gh for public repos. Fall back to gh only when agent-gh is
+# absent or reports a repository not found (private repository), never on
+# agent-gh auth or token failures.
+lookup_ok=false
+merged_pr=""
 if command -v agent-gh &>/dev/null; then
-  gh_bin="agent-gh"
+  err_file=$(mktemp)
+  if merged_pr=$(agent-gh pr list --head "$branch" --state merged --json number --jq '.[0].number' 2>"$err_file"); then
+    lookup_ok=true
+  elif grep -Eiq 'Could not resolve to a Repository|HTTP 404|Not Found' "$err_file" && command -v gh &>/dev/null; then
+    if merged_pr=$(gh pr list --head "$branch" --state merged --json number --jq '.[0].number' 2>/dev/null); then
+      lookup_ok=true
+    fi
+  fi
+  rm -f "$err_file"
 elif command -v gh &>/dev/null; then
-  gh_bin="gh"
+  if merged_pr=$(gh pr list --head "$branch" --state merged --json number --jq '.[0].number' 2>/dev/null); then
+    lookup_ok=true
+  fi
 else
   exit 0
 fi
-
-merged_pr=$("$gh_bin" pr list --head "$branch" --state merged --json number --jq '.[0].number' 2>/dev/null)
 
 if [ -n "$merged_pr" ]; then
   echo "$branch" >> "$CACHE_FILE"
   deny "Branch \`$branch\` has a merged PR (#$merged_pr). Switch to a new branch or main before making changes."
 fi
 
-printf '%s\t%s\t%s\n' "$now" "$repo_root" "$branch" >> "$UNMERGED_CACHE_FILE"
+if [ "$lookup_ok" = true ]; then
+  printf '%s\t%s\t%s\n' "$now" "$repo_root" "$branch" >> "$UNMERGED_CACHE_FILE"
+fi

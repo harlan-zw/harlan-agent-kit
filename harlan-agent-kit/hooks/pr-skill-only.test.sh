@@ -110,8 +110,9 @@ expect deny "$(printf 'echo \"<<EOF\"\ngh pr create --fill')"
 expect deny "$(printf 'echo hi\\\"\ngh pr create --fill')"
 # A continuation line after a heredoc opener is command text, not body.
 expect deny "$(printf 'cat <<EOF \\\n&& gh pr create --fill\nbody\nEOF')"
-# A call split across a continuation is still one call.
+# A call split across a continuation is still one call (even inside a token).
 expect deny "$(printf 'gh \\\npr create --fill')"
+expect deny "$(printf 'g\\\nh pr cre\\\nate --fill')"
 # A heredoc body that names the call is still prose.
 expect allow "$(printf 'cat > /tmp/pr.md <<EOF\ngh pr create --fill\nEOF')"
 

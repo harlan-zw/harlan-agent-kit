@@ -97,5 +97,53 @@ out=$(run_guard "$bin_gh_only" 'git commit -m "feat: fallback"')
 [ -z "$out" ] || bad "gh fallback on unmerged branch should allow, got: $out"
 grep -q '^gh pr list' "$call_log" || bad "expected gh fallback call, log: $(cat "$call_log")"
 
+# 8. Private repo: agent-gh returns 404 / repo not found -> falls back to gh and blocks merged branch.
+bin_private="$work/bin-private"
+mkdir -p "$bin_private"
+cat > "$bin_private/agent-gh" <<EOF
+#!/usr/bin/env bash
+printf 'agent-gh %s\n' "\$*" >> "$call_log"
+printf 'GraphQL: Could not resolve to a Repository with the name owner/private.\n' >&2
+exit 1
+EOF
+cat > "$bin_private/gh" <<EOF
+#!/usr/bin/env bash
+printf 'gh %s\n' "\$*" >> "$call_log"
+printf '99\n'
+EOF
+chmod +x "$bin_private/agent-gh" "$bin_private/gh"
+rm -f "/tmp/claude-merged-branch-$session" "/tmp/claude-merged-branch-unmerged-$session"
+: > "$call_log"
+out=$(run_guard "$bin_private" 'git push origin feat/active')
+decision=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')
+[ "$decision" = "deny" ] || bad "private repo merged branch should deny via gh fallback, got: $out"
+grep -q '^gh pr list' "$call_log" || bad "expected gh fallback on private repo 404, log: $(cat "$call_log")"
+
+# 9. Transient or auth failure on agent-gh does NOT fall back to gh and does NOT cache unmerged.
+bin_auth_err="$work/bin-auth-err"
+mkdir -p "$bin_auth_err"
+cat > "$bin_auth_err/agent-gh" <<EOF
+#!/usr/bin/env bash
+printf 'agent-gh %s\n' "\$*" >> "$call_log"
+printf 'The public GitHub token is missing\n' >&2
+exit 1
+EOF
+cat > "$bin_auth_err/gh" <<EOF
+#!/usr/bin/env bash
+printf 'gh %s\n' "\$*" >> "$call_log"
+printf '99\n'
+EOF
+chmod +x "$bin_auth_err/agent-gh" "$bin_auth_err/gh"
+rm -f "/tmp/claude-merged-branch-$session" "/tmp/claude-merged-branch-unmerged-$session"
+: > "$call_log"
+out=$(run_guard "$bin_auth_err" 'git commit -m "feat: offline"')
+[ -z "$out" ] || bad "auth error should fail open, got: $out"
+if grep -q '^gh ' "$call_log"; then
+  bad "agent-gh auth failure must not fall back to gh, log: $(cat "$call_log")"
+fi
+if [ -f "/tmp/claude-merged-branch-unmerged-$session" ]; then
+  bad "failed lookup must not populate negative cache"
+fi
+
 [ "$fail" -eq 0 ] && echo 'ok    merged-branch-guard'
 exit "$fail"

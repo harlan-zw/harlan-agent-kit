@@ -20,7 +20,8 @@ deny() {
 
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
-[[ "$command" == *wrangler* ]] || exit 0
+# Skip drop_prose unless wrangler appears or backslashes could split a token across lines.
+[[ "$command" == *\\* || "$command" == *wrangler* ]] || exit 0
 # Without cf there is nothing to send the agent to.
 command -v cf >/dev/null 2>&1 || exit 0
 # An API token keeps wrangler signed in, so the call works as written.

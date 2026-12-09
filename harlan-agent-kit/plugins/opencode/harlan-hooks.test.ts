@@ -138,6 +138,7 @@ describe('tool.execute.before', () => {
     'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private --repo owner/public',
     'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/public -f api repos/owner/private/issues',
     'gh api graphql -f query=query',
+    'g\\\nh api repos/owner/public/issues',
   ])('routes GitHub reads through the public CLI: %s', async (command) => {
     await expect(runShellHook(command)).rejects.toThrow(/agent-gh/)
   })

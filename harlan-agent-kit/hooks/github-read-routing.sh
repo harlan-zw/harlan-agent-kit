@@ -14,7 +14,8 @@ deny() {
 
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
-[[ "$command" == *gh* ]] || exit 0
+# Skip drop_prose unless gh appears or backslashes could split a token across lines.
+[[ "$command" == *\\* || "$command" == *gh* ]] || exit 0
 
 source "$(dirname "$0")/command-text.sh"
 code=$(command_code "$command" true)

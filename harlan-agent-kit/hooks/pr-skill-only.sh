@@ -9,8 +9,9 @@ input=$(cat)
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
 
-# Fast-path guard before spawning awk in drop_prose.
-[[ "$command" == *gh* && "$command" == *pr* && ( "$command" == *create* || "$command" == *edit* ) ]] || exit 0
+# Fast-path guard before spawning awk in drop_prose. Commands with backslashes
+# (line continuations or escapes) go through drop_prose so split tokens match.
+[[ "$command" == *\\* || ( "$command" == *gh* && "$command" == *pr* && ( "$command" == *create* || "$command" == *edit* ) ) ]] || exit 0
 
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
 source "$(dirname "$0")/command-text.sh"

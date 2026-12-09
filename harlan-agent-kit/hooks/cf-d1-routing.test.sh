@@ -56,6 +56,7 @@ expect deny 'npx -y wrangler d1 execute app-db --command "SELECT 1" --remote'
 expect deny './node_modules/.bin/wrangler d1 execute app-db --remote --command "SELECT 1"'
 expect deny 'CLOUDFLARE_ACCOUNT_ID=abc wrangler --config wrangler.prod.toml d1 execute app-db --remote --command "SELECT 1"'
 expect deny 'git status; wrangler d1 execute app-db --remote --command "SELECT 1" | jq .'
+expect deny "$(printf 'wrang\\\nler d1 execute app-db --remote --command "SELECT 1"')"
 
 # Preview retries must not select the primary database_id from this fixture.
 expect allow 'wrangler d1 execute DB --remote --preview --config wrangler.toml --command "DELETE FROM sessions"'
