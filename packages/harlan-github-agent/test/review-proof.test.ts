@@ -9,19 +9,19 @@ const roots: string[] = []
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
 })
-async function fixture() {
+async function fixture(maximumAttempts = 3) {
   const root = await mkdtemp(join(tmpdir(), 'review-proof-'))
   roots.push(root)
   const workspace = join(root, 'workspace')
   await mkdir(workspace)
-  let reserved = false
+  let attempts = 0
   const receipts: ReviewProofReceipt[] = []
   const authority: ReviewProofAuthority = {
     async reserve() {
-      if (reserved)
-        return { _tag: 'Refused', reason: 'The central Task already reserved its proof.' }
-      reserved = true
-      return { _tag: 'Reserved', reservationId: 'reservation' }
+      if (attempts >= maximumAttempts)
+        return { _tag: 'Refused', reason: `The central Task already reserved all ${maximumAttempts} proofs.` }
+      attempts += 1
+      return { _tag: 'Reserved', reservationId: `reservation-${attempts}` }
     },
     async finish({ receipt }) {
       receipts.push(receipt)
@@ -36,8 +36,8 @@ async function fixture() {
   }
 }
 
-it('reserves exactly one invocation across concurrent calls and controller restarts', async () => {
-  const { workspace, ledger, authority, receipts } = await fixture()
+it('reserves up to three invocations across concurrent calls and controller restarts and refuses the fourth', async () => {
+  const { workspace, ledger, authority, receipts } = await fixture(3)
   const launched: string[] = []
   const options = {
     workspace,
@@ -52,18 +52,17 @@ it('reserves exactly one invocation across concurrent calls and controller resta
     },
   }
   const proof = createReviewProof(options)
-  const results = await Promise.all([
-    proof.run({ planId: 'node-typescript', source: 'throw new Error("split bytes lost")' }),
-    proof.run({ planId: 'node-typescript', source: 'console.log("weaker proof")' }),
+  const concurrent = await Promise.all([
+    proof.run({ planId: 'node-typescript', source: 'throw new Error("attempt 1")' }),
+    proof.run({ planId: 'node-typescript', source: 'throw new Error("attempt 2")' }),
   ])
-  expect(results.filter(value => value._tag === 'Finished')).toHaveLength(1)
-  expect(results.filter(value => value._tag === 'Refused')).toHaveLength(1)
-  expect(launched).toHaveLength(1)
-  const restarted = await createReviewProof(options).run({ planId: 'node-typescript', source: 'console.log("retry")' })
-  expect(restarted._tag).toBe('Refused')
-  expect(launched).toHaveLength(1)
-  expect(JSON.stringify(results)).toContain('split bytes lost')
-  expect(receipts).toHaveLength(1)
+  expect(concurrent.filter(value => value._tag === 'Finished')).toHaveLength(2)
+  const third = await createReviewProof(options).run({ planId: 'node-typescript', source: 'throw new Error("attempt 3")' })
+  expect(third._tag).toBe('Finished')
+  const fourth = await createReviewProof(options).run({ planId: 'node-typescript', source: 'console.log("attempt 4")' })
+  expect(fourth._tag).toBe('Refused')
+  expect(launched).toHaveLength(3)
+  expect(receipts).toHaveLength(3)
 })
 
 it('refuses arbitrary commands and oversized source before any invocation', async () => {
