@@ -7,7 +7,7 @@
 # exceptions, and enforce >= 60s polling on private CI watches.
 set -euo pipefail
 
-# Pure bash shim check: zero external commands, zero PATH lookups.
+# Pure bash shim check: zero external commands.
 is_shim_file() {
   [ -f "$1" ] || return 1
   local line1='' line2=''
@@ -26,60 +26,6 @@ is_public_wrapper_path() {
   esac
   return 1
 }
-
-# When invoked by agent-gh (scripts/github-public.sh), GH_TOKEN is already exported.
-# Strip GH_TOKEN before running any helper, avoid PATH lookups entirely, and pass
-# GH_TOKEN only to the final trusted host binary exec.
-if [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
-  saved_gh_token="${GH_TOKEN-}"
-  has_gh_token=0
-  if [ "${GH_TOKEN+x}" = x ]; then
-    has_gh_token=1
-  fi
-  unset GH_TOKEN
-
-  readlink_bin=''
-  for tool_candidate in /usr/bin/readlink /bin/readlink; do
-    if [ -x "$tool_candidate" ]; then
-      readlink_bin=$tool_candidate
-      break
-    fi
-  done
-
-  self_path="${BASH_SOURCE[0]}"
-  if [ -n "$readlink_bin" ]; then
-    self_path=$("$readlink_bin" -f "$self_path")
-  fi
-
-  trusted_gh=''
-  for candidate in \
-    /run/agent/host-tools/gh \
-    "${HOME:-}/.local/share/harlan-agent-kit/tools/bin/gh" \
-    "${HOME:-}/.local/share/harlan-agent-kit/shim-real/gh" \
-    /usr/local/bin/gh \
-    /usr/bin/gh \
-    /bin/gh; do
-    [ -x "$candidate" ] || continue
-    cand_real=$candidate
-    if [ -n "$readlink_bin" ]; then
-      cand_real=$("$readlink_bin" -f "$candidate")
-    fi
-    [ "$cand_real" != "$self_path" ] || continue
-    is_public_wrapper_path "$cand_real" && continue
-    is_shim_file "$cand_real" && continue
-    trusted_gh=$cand_real
-    break
-  done
-
-  if [ -z "$trusted_gh" ]; then
-    printf '%s\n' 'agent-shim: trusted gh binary not found' >&2
-    exit 127
-  fi
-  if [ "$has_gh_token" = 1 ]; then
-    GH_TOKEN="$saved_gh_token" exec "$trusted_gh" "$@"
-  fi
-  exec "$trusted_gh" "$@"
-fi
 
 self_file=$(readlink -f "${BASH_SOURCE[0]}")
 self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -225,18 +171,13 @@ api_public_unsupported=false
 api_has_hostname=false
 
 if [ "$family" = api ]; then
-  api_explicit_get=false
-  api_mutating=false
-  api_has_fields=false
+  api_explicit_method=''
+  api_has_body_flags=false
   expect_val=''
   for arg in "${rest_args[@]}"; do
     if [ -n "$expect_val" ]; then
       if [ "$expect_val" = method ]; then
-        if [ "${arg^^}" = GET ]; then
-          api_explicit_get=true
-        else
-          api_mutating=true
-        fi
+        api_explicit_method="${arg^^}"
       fi
       api_other_args+=("$arg")
       expect_val=''
@@ -249,38 +190,32 @@ if [ "$family" = api ]; then
         ;;
       -X?*)
         val=${arg#-X}
-        if [ "${val^^}" = GET ]; then
-          api_explicit_get=true
-        else
-          api_mutating=true
-        fi
+        api_explicit_method="${val^^}"
         api_other_args+=("$arg")
         ;;
       --method=*)
         val=${arg#--method=}
-        if [ "${val^^}" = GET ]; then
-          api_explicit_get=true
-        else
-          api_mutating=true
-        fi
+        api_explicit_method="${val^^}"
         api_other_args+=("$arg")
         ;;
       --input)
-        api_mutating=true
+        api_has_body_flags=true
+        api_public_unsupported=true
         expect_val=other
         api_other_args+=("$arg")
         ;;
       --input=*)
-        api_mutating=true
+        api_has_body_flags=true
+        api_public_unsupported=true
         api_other_args+=("$arg")
         ;;
       -f|-F|--field|--raw-field)
-        api_has_fields=true
+        api_has_body_flags=true
         expect_val=other
         api_other_args+=("$arg")
         ;;
       -f?*|-F?*|--field=*|--raw-field=*)
-        api_has_fields=true
+        api_has_body_flags=true
         api_other_args+=("$arg")
         ;;
       -H|--header)
@@ -321,22 +256,29 @@ if [ "$family" = api ]; then
   done
 
   trimmed_endpoint="${api_endpoint#/}"
-  if [ -z "$trimmed_endpoint" ]; then
-    is_governed_read=false
-  elif [ "$trimmed_endpoint" = user ]; then
-    is_governed_read=false
-  elif [ "$trimmed_endpoint" = graphql ]; then
-    # Raw GraphQL requires explicit -X POST (matching github-read-routing.sh);
-    # otherwise treat it as a governed read that fails closed for public calls.
-    if [ "$api_mutating" = false ]; then
-      is_governed_read=true
-      api_public_unsupported=true
-    fi
-  elif [ "$api_mutating" = false ] && { [ "$api_has_fields" = false ] || [ "$api_explicit_get" = true ]; }; then
-    is_governed_read=true
-    if [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
-      api_public_unsupported=true
-    fi
+  if [ "$trimmed_endpoint" = graphql ]; then
+    printf '%s\n' 'agent-shim: raw GraphQL API calls are restricted in agent sessions; use supported gh/agent-gh commands.' >&2
+    exit 1
+  fi
+
+  # Determine effective HTTP method: explicit -X/--method wins; else body flags imply POST; else GET.
+  if [ -n "$api_explicit_method" ]; then
+    effective_method=$api_explicit_method
+  elif [ "$api_has_body_flags" = true ]; then
+    effective_method=POST
+  else
+    effective_method=GET
+  fi
+
+  if [ -n "$trimmed_endpoint" ] && [ "$trimmed_endpoint" != user ]; then
+    case "$effective_method" in
+      GET|HEAD)
+        is_governed_read=true
+        if [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
+          api_public_unsupported=true
+        fi
+        ;;
+    esac
   fi
 else
   case "$family $action" in
@@ -351,7 +293,7 @@ else
   esac
 fi
 
-# Non-read commands (writes, auth status, api user, explicit POST/PATCH/DELETE) pass to real gh.
+# Non-read commands (writes, auth status, api user, REST POST/PATCH/PUT/DELETE) pass to real gh.
 if [ "$is_governed_read" = false ]; then
   exec "$real_gh" "$@"
 fi
@@ -413,13 +355,17 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
       elif [[ "$arg" == http://* || "$arg" == https://* ]]; then
         mismatch=true
       fi
-      # Search qualifiers like repo:owner/other override or widen repository scope.
+      # For search, never let inline repo: qualifiers satisfy matched=true (an output
+      # flag like --jq could carry them); reject widening flags or mismatched qualifiers.
       if [ "$family" = search ]; then
+        case "$arg" in
+          --owner|--owner=*)
+            mismatch=true
+            ;;
+        esac
         remaining=$arg
         while [[ "$remaining" =~ (^|[[:space:]])repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) ]]; do
-          if [ "${BASH_REMATCH[2]}" = "$private_repo" ]; then
-            matched=true
-          else
+          if [ "${BASH_REMATCH[2]}" != "$private_repo" ]; then
             mismatch=true
           fi
           remaining=${remaining#*"repo:${BASH_REMATCH[2]}"}
@@ -431,27 +377,31 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
     fi
     if [ "$family" = repo ] && [ "$action" = view ]; then
       skip_opt_val=false
+      after_dd=false
       for arg in "${rest_args[@]}"; do
         if [ "$skip_opt_val" = true ]; then
           skip_opt_val=false
           continue
         fi
-        case "$arg" in
-          --) break ;;
-          -b|--branch|-q|--jq|--json|-t|--template|-R|--repo|--hostname)
-            skip_opt_val=true
-            continue
-            ;;
-          -*)
-            continue
-            ;;
-          *)
-            if [[ "$arg" != http://* && "$arg" != https://* ]]; then
-              if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
-            fi
-            break
-            ;;
-        esac
+        if [ "$after_dd" = false ]; then
+          case "$arg" in
+            --)
+              after_dd=true
+              continue
+              ;;
+            -b|--branch|-q|--jq|--json|-t|--template|-R|--repo|--hostname)
+              skip_opt_val=true
+              continue
+              ;;
+            -*)
+              continue
+              ;;
+          esac
+        fi
+        if [[ "$arg" != http://* && "$arg" != https://* ]]; then
+          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        fi
+        break
       done
     fi
   fi
