@@ -22,13 +22,13 @@ case "${1:-} ${2:-}" in
       fi
       case "$arg" in
         -X|--method) previous=method ;;
-        -XGET|--method=GET) ;;
+        -XGET|-X=GET|--method=GET) ;;
         -X*|--method*) fail 'Agents may only read GitHub.' ;;
         -H*|--header*|--hostname*|--input*) fail 'This API option is not allowed for public reads.' ;;
       esac
     done
     [ -z "$previous" ] || fail 'The API method needs a value.'
-    set -- "$@" --method GET
+    set -- api "$endpoint" --method GET "${@:3}"
     ;;
   'pr view'|'pr list'|'pr checks'|'pr diff'|\
   'issue view'|'issue list'|'repo view'|'repo list'|\

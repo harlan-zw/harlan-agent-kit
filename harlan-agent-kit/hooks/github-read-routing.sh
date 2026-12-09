@@ -42,7 +42,7 @@ can_rewrite_simple_public_read() {
       [[ "$endpoint" != *:* && "$endpoint" != *//* && "$endpoint" != *\\* ]] || return 1
       [[ ! "$unquoted" =~ [[:space:]](-H|--header|--hostname|--input|--web|-w)([[:space:]=]|$) ]] || return 1
       if [[ "$unquoted" =~ [[:space:]](-f|-F|--field|--raw-field)([[:space:]=]|$) ]] \
-        && [[ ! "$unquoted" =~ [[:space:]](-X[[:space:]]*GET|--method[=[:space:]]+GET)([[:space:]]|$) ]]; then
+        && [[ ! "$unquoted" =~ [[:space:]](-X([[:space:]]*|=)GET|--method[=[:space:]]+GET)([[:space:]]|$) ]]; then
         return 1
       fi
       ;;

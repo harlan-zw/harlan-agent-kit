@@ -280,6 +280,7 @@ gh_routes_public search prs foo
 gh_routes_public api repos/owner/public/issues
 gh_routes_public api repos/owner/public/issues -X GET -f state=open
 gh_routes_public api repos/owner/public/issues -X=GET -f state=open
+gh_routes_public api repos/owner/public/contents/graphql
 
 # -X=GET normalizes to --method=GET for github-public.sh compatibility.
 reset_logs
@@ -403,6 +404,14 @@ reject_private_mismatch 'search mismatched repo: qualifier rejected' owner/priva
 reject_private_mismatch 'search org: qualifier rejected' owner/private search issues 'org:owner foo' --repo owner/private
 reject_private_mismatch 'wrong api repo' owner/private api repos/owner/public/issues
 reject_private_mismatch 'api hostname override' owner/private api repos/owner/private/issues --hostname evil.example
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private GH_HOST=ghe.example gh api repos/owner/private/issues >/dev/null 2>&1; then
+  bad 'inherited non-github GH_HOST should be rejected on private API read'
+elif [ -s "$real_gh_log" ] || [ -s "$agent_gh_log" ]; then
+  bad 'inherited non-github GH_HOST ran gh'
+else
+  pass 'private mismatch refused: inherited non-github GH_HOST'
+fi
 reject_private_mismatch 'wrong repo view target' owner/private repo view owner/public
 reject_private_mismatch 'wrong repo view target after option' owner/private repo view --json name owner/public
 reject_private_mismatch 'wrong repo view target after --' owner/private repo view -- owner/public
