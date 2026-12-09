@@ -1,0 +1,363 @@
+#!/usr/bin/env bash
+# Tests the agent-scoped PATH shims for gh and himalaya.
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+shim_src="$script_dir/agent-shims"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+fake_home="$work/home"
+shim_bin="$work/shim-bin"
+real_bin="$work/real-bin"
+link_bin="$work/link-bin"
+log_dir="$work/logs"
+mkdir -p "$fake_home" "$shim_bin" "$real_bin" "$link_bin" "$log_dir"
+
+install -m 755 "$shim_src/gh" "$shim_bin/gh"
+install -m 755 "$shim_src/himalaya" "$shim_bin/himalaya"
+ln -s "$shim_bin/gh" "$link_bin/gh"
+ln -s "$shim_bin/himalaya" "$link_bin/himalaya"
+
+real_gh_log="$log_dir/real-gh.log"
+real_himalaya_log="$log_dir/real-himalaya.log"
+agent_gh_log="$log_dir/agent-gh.log"
+
+cat > "$real_bin/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$REAL_GH_LOG"
+exit "${REAL_GH_EXIT:-0}"
+EOF
+
+cat > "$real_bin/himalaya" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$REAL_HIMALAYA_LOG"
+exit "${REAL_HIMALAYA_EXIT:-0}"
+EOF
+
+cat > "$shim_bin/agent-gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$AGENT_GH_LOG"
+if [ "${AGENT_GH_CALL_SHIM:-0}" = 1 ]; then
+  GH_CONFIG_DIR="$HOME/.config/harlan-agent-kit/gh-public" exec "$SHIM_BIN/gh" "$@"
+fi
+if [ "${AGENT_GH_CALL_SHIM_NO_CONFIG:-0}" = 1 ]; then
+  exec "$SHIM_BIN/gh" "$@"
+fi
+exit "${AGENT_GH_EXIT:-0}"
+EOF
+
+chmod +x "$real_bin/gh" "$real_bin/himalaya" "$shim_bin/agent-gh"
+
+fail=0
+pass() { printf 'ok    %s\n' "$1"; }
+bad() { printf 'FAIL  %s\n' "$1" >&2; fail=1; }
+
+reset_logs() {
+  : > "$real_gh_log"
+  : > "$real_himalaya_log"
+  : > "$agent_gh_log"
+}
+
+run_clean() {
+  local extra_path="${TEST_PATH:-$shim_bin:$real_bin:/usr/bin:/bin}"
+  env -i \
+    PATH="$extra_path" \
+    HOME="$fake_home" \
+    SHIM_BIN="$shim_bin" \
+    REAL_GH_LOG="$real_gh_log" \
+    REAL_HIMALAYA_LOG="$real_himalaya_log" \
+    AGENT_GH_LOG="$agent_gh_log" \
+    "$@"
+}
+
+# 1. Personal shell passthrough: no agent env vars -> untouched real binaries.
+reset_logs
+run_clean himalaya message send --to test@example.com
+run_clean himalaya message delete 42
+run_clean himalaya envelope list
+if [ "$(wc -l < "$real_himalaya_log" | tr -d ' ')" = 3 ]; then
+  pass 'personal shell himalaya passthrough'
+else
+  bad "personal shell himalaya passthrough: $(cat "$real_himalaya_log")"
+fi
+
+reset_logs
+run_clean gh pr view 1 --repo owner/public
+run_clean gh api repos/owner/public/issues
+run_clean gh run watch 123
+run_clean gh pr create --title x
+if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 4 ] && [ ! -s "$agent_gh_log" ]; then
+  pass 'personal shell gh passthrough'
+else
+  bad "personal shell gh passthrough: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
+# HARLAN_AGENT_SHIM=0 keeps personal passthrough.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=0 himalaya message delete 42
+run_clean HARLAN_AGENT_SHIM=0 gh pr view 1
+if [ "$(wc -l < "$real_himalaya_log" | tr -d ' ')" = 1 ] && [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] && [ ! -s "$agent_gh_log" ]; then
+  pass 'HARLAN_AGENT_SHIM=0 stays in personal mode'
+else
+  bad 'HARLAN_AGENT_SHIM=0 did not stay in personal mode'
+fi
+
+# 2. Every documented agent env var activates agent mode.
+for env_pair in \
+  CLAUDECODE=1 \
+  CLAUDE_CODE_ENTRYPOINT=cli \
+  CODEX_CI=1 \
+  CODEX_SANDBOX=seatbelt \
+  CODEX_THREAD_ID=thread-1 \
+  OPENCODE=1 \
+  ANTIGRAVITY_AGENT=1 \
+  ANTIGRAVITY_CLI_ALIAS=agy \
+  HARLAN_GITHUB_AGENT=1 \
+  HARLAN_AGENT_SHIM=1; do
+  reset_logs
+  run_clean "$env_pair" gh pr view 1 --repo owner/public
+  if grep -qxF 'pr view 1 --repo owner/public' "$agent_gh_log" && [ ! -s "$real_gh_log" ]; then
+    pass "agent detection ($env_pair)"
+  else
+    bad "agent detection failed for $env_pair"
+  fi
+done
+
+# 3. Agent session himalaya allowlist.
+himalaya_allow() {
+  reset_logs
+  if run_clean HARLAN_AGENT_SHIM=1 himalaya "$@" >/dev/null 2>&1 \
+    && [ "$(wc -l < "$real_himalaya_log" | tr -d ' ')" = 1 ]; then
+    pass "himalaya allows: $*"
+  else
+    bad "himalaya should allow: $*"
+  fi
+}
+
+himalaya_block() {
+  local err
+  reset_logs
+  if err=$(run_clean HARLAN_AGENT_SHIM=1 himalaya "$@" 2>&1); then
+    bad "himalaya should block: $*"
+  elif [ -s "$real_himalaya_log" ]; then
+    bad "himalaya invoked real binary while blocking: $*"
+  elif [[ "$err" != *'read only'* ]] || [[ "$err" != *'Blocked `himalaya'* ]]; then
+    bad "himalaya block stderr lacked clear reason for '$*': $err"
+  else
+    pass "himalaya blocks: $*"
+  fi
+}
+
+himalaya_allow --help
+himalaya_allow --version
+himalaya_allow help
+himalaya_allow message --help
+himalaya_allow account list
+himalaya_allow folder list
+himalaya_allow mailbox list
+himalaya_allow envelope list
+himalaya_allow envelope list --folder INBOX
+himalaya_allow envelope thread 42
+himalaya_allow envelope watch
+himalaya_allow message read 42
+himalaya_allow message export 42
+himalaya_allow attachment download 42
+himalaya_allow -c /tmp/cfg.toml -o json envelope list
+himalaya_allow -a harlanzw message read 42
+himalaya_allow manual /tmp/man
+himalaya_allow completion bash
+
+himalaya_block message send
+himalaya_block message reply 42
+himalaya_block message forward 42
+himalaya_block message write
+himalaya_block message save -a harlanzw -f Drafts
+himalaya_block message delete 42
+himalaya_block message move 42 Archive
+himalaya_block message copy 42 Archive
+himalaya_block flag add 42 Seen
+himalaya_block flag remove 42 Seen
+himalaya_block folder create Archive
+himalaya_block folder add Archive
+himalaya_block folder delete Archive
+himalaya_block folder expunge INBOX
+himalaya_block folder purge INBOX
+himalaya_block mailbox delete Archive
+himalaya_block template send
+himalaya_block template save
+himalaya_block template write
+himalaya_block account configure harlanzw
+himalaya_block send
+himalaya_block -a harlanzw message delete 42
+himalaya_block message -f INBOX delete 42
+
+# Explicit HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits mail writes.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_ALLOW_MAIL_WRITE=1 himalaya message delete 42
+if grep -qxF 'message delete 42' "$real_himalaya_log"; then
+  pass 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits write'
+else
+  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 did not permit write'
+fi
+
+# 4. Agent session gh public read routing.
+gh_routes_public() {
+  reset_logs
+  run_clean HARLAN_AGENT_SHIM=1 gh "$@"
+  if [ "$(wc -l < "$agent_gh_log" | tr -d ' ')" = 1 ] && [ ! -s "$real_gh_log" ]; then
+    pass "gh routes public read: $*"
+  else
+    bad "gh should route public read ($*): agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+  fi
+}
+
+gh_uses_real() {
+  reset_logs
+  run_clean HARLAN_AGENT_SHIM=1 gh "$@"
+  if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] && [ ! -s "$agent_gh_log" ]; then
+    pass "gh passes to real gh: $*"
+  else
+    bad "gh should use real gh ($*): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  fi
+}
+
+gh_routes_public pr view 1 --repo owner/public
+gh_routes_public pr list --repo owner/public
+gh_routes_public pr checks 1 --repo owner/public
+gh_routes_public pr diff 1 --repo owner/public
+gh_routes_public issue view 1 --repo owner/public
+gh_routes_public issue list --repo owner/public
+gh_routes_public repo view owner/public
+gh_routes_public repo list owner
+gh_routes_public run view 123 --repo owner/public
+gh_routes_public run list --repo owner/public
+gh_routes_public run watch 123 --repo owner/public
+gh_routes_public run download 123 --repo owner/public
+gh_routes_public release view v1.0.0 --repo owner/public
+gh_routes_public release list --repo owner/public
+gh_routes_public release download v1.0.0 --repo owner/public
+gh_routes_public search issues foo
+gh_routes_public search prs foo
+gh_routes_public api repos/owner/public/issues
+gh_routes_public api repos/owner/public/issues -X GET -f state=open
+
+# Leading -R/--repo is normalized after subcommand for agent-gh compatibility.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 gh -R owner/public pr view 1
+if grep -qxF 'pr view -R owner/public 1' "$agent_gh_log" && [ ! -s "$real_gh_log" ]; then
+  pass 'gh normalizes leading -R for agent-gh'
+else
+  bad "gh leading -R failed: agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+fi
+
+# Never fall back to personal gh when agent-gh fails.
+reset_logs
+status=0
+run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_EXIT=4 gh pr view 1 --repo owner/private || status=$?
+if [ "$status" = 4 ] && [ "$(wc -l < "$agent_gh_log" | tr -d ' ')" = 1 ] && [ ! -s "$real_gh_log" ]; then
+  pass 'gh never falls back to personal gh when agent-gh fails'
+else
+  bad "gh fallback check failed: status=$status agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+fi
+
+# Mutating and personal commands pass straight to real gh.
+gh_uses_real pr create --title x --body y
+gh_uses_real pr merge 1 --squash
+gh_uses_real pr edit 1 --title y
+gh_uses_real pr comment 1 --body hi
+gh_uses_real issue create --title x
+gh_uses_real release create v1.0.0
+gh_uses_real auth status
+gh_uses_real api user --jq .login
+gh_uses_real api repos/owner/public/issues -X POST -f title=hi
+gh_uses_real api repos/owner/public/issues -f title=hi
+gh_uses_real api repos/owner/public/issues/1 -X PATCH --input body.json
+gh_uses_real api graphql -X POST -f query=query
+
+# HARLAN_AGENT_GITHUB_PRIVATE routes to real gh and bounds CI watch polling.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private
+if grep -qxF 'pr view 1 --repo owner/private' "$real_gh_log" && [ ! -s "$agent_gh_log" ]; then
+  pass 'HARLAN_AGENT_GITHUB_PRIVATE uses real gh'
+else
+  bad "HARLAN_AGENT_GITHUB_PRIVATE failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
+check_private_watch() {
+  local label=$1 expected=$2
+  shift 2
+  reset_logs
+  run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh "$@"
+  if grep -qxF "$expected" "$real_gh_log" && [ ! -s "$agent_gh_log" ]; then
+    pass "private watch: $label"
+  else
+    bad "private watch ($label): expected '$expected', got '$(cat "$real_gh_log")'"
+  fi
+}
+
+check_private_watch 'missing interval injects 60' 'run watch 123 --repo owner/private --interval 60' run watch 123 --repo owner/private
+check_private_watch 'low --interval upgrades to 60' 'run watch 123 --interval 60 --repo owner/private' run watch 123 --interval 5 --repo owner/private
+check_private_watch 'low --interval= upgrades to 60' 'run watch 123 --interval=60 --repo owner/private' run watch 123 --interval=10 --repo owner/private
+check_private_watch 'low -i upgrades to 60' 'run watch 123 -i 60 --repo owner/private' run watch 123 -i 3 --repo owner/private
+check_private_watch 'low -iN upgrades to 60' 'run watch 123 -i60 --repo owner/private' run watch 123 -i15 --repo owner/private
+check_private_watch 'interval >= 60 preserved' 'run watch 123 --interval 120 --repo owner/private' run watch 123 --interval 120 --repo owner/private
+check_private_watch 'pr checks --watch injects 60' 'pr checks 1 --watch --repo owner/private --interval 60' pr checks 1 --watch --repo owner/private
+check_private_watch 'pr checks without --watch untouched' 'pr checks 1 --repo owner/private' pr checks 1 --repo owner/private
+
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh run watch 123 --interval nope --repo owner/private >/dev/null 2>&1; then
+  bad 'invalid private watch interval should fail'
+elif [ -s "$real_gh_log" ]; then
+  bad 'invalid private watch interval called real gh'
+else
+  pass 'invalid private watch interval refused'
+fi
+
+# 5. Recursion safety: agent-gh invoking ~/.local/bin/gh, direct GH_CONFIG_DIR bypass, symlinked shim, missing real binary.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM=1 gh pr view 1 --repo owner/public
+if grep -qxF 'pr view 1 --repo owner/public' "$agent_gh_log" \
+  && grep -qxF 'pr view 1 --repo owner/public' "$real_gh_log"; then
+  pass 'no recursion when agent-gh invokes shim gh with public config dir'
+else
+  bad "recursion check failed: agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+fi
+
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM_NO_CONFIG=1 gh pr view 1 --repo owner/public >/dev/null 2>&1; then
+  bad 'recursion without public config dir should fail'
+elif [ -s "$real_gh_log" ]; then
+  bad 'recursion without public config dir leaked to personal gh'
+else
+  pass 'recursion without public config dir fails closed'
+fi
+
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 GH_CONFIG_DIR="$fake_home/.config/harlan-agent-kit/gh-public" gh pr view 1 --repo owner/public
+if grep -qxF 'pr view 1 --repo owner/public' "$real_gh_log" && [ ! -s "$agent_gh_log" ]; then
+  pass 'GH_CONFIG_DIR gh-public bypasses shim for direct agent-gh calls'
+else
+  bad "GH_CONFIG_DIR bypass failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
+reset_logs
+TEST_PATH="$link_bin:$shim_bin:$real_bin:/usr/bin:/bin" run_clean gh --version
+if grep -qxF -- '--version' "$real_gh_log"; then
+  pass 'symlinked shim resolves real binary without recursion'
+else
+  bad "symlinked shim failed: real=$(cat "$real_gh_log")"
+fi
+
+reset_logs
+status=0
+TEST_PATH="$shim_bin:/usr/bin:/bin" run_clean himalaya --version >/dev/null 2>&1 || status=$?
+if [ "$status" = 127 ] && [ ! -s "$real_himalaya_log" ]; then
+  pass 'missing real binary exits 127 without recursion'
+else
+  bad "missing real binary test failed: status=$status"
+fi
+
+[ "$fail" -eq 0 ] || exit 1
+printf '\nAll agent shim tests passed.\n'

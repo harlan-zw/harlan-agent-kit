@@ -107,6 +107,10 @@ cmp "$repo_root/agent-context/context.md" "$test_home/.claude/CLAUDE.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.codex/AGENTS.md"
 cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
 cmp "$repo_root/agent-context/worker.md" "$test_home/.local/share/harlan-agent-kit/worker.md"
+cmp "$repo_root/scripts/agent-shims/gh" "$test_home/.local/bin/gh"
+[ -x "$test_home/.local/bin/gh" ]
+cmp "$repo_root/scripts/agent-shims/himalaya" "$test_home/.local/bin/himalaya"
+[ -x "$test_home/.local/bin/himalaya" ]
 # dev-browser 0.2 ships idle cleanup disabled, so every task browser stays alive
 # until the daemon dies. The managed config turns cleanup on for each host.
 cmp "$repo_root/scripts/dev-browser-config.json" "$test_home/.dev-browser/config.json"
@@ -178,8 +182,10 @@ printf '%s %s\n' plugin.json \
   "$(/usr/bin/sha256sum "$repo_root/harlan-agent-kit/.claude-plugin/plugin.json" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' worker.md \
   "$(/usr/bin/sha256sum "$repo_root/agent-context/worker.md" | cut -d' ' -f1)" >> "$opencode_hashes"
-printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' /home/harlan/.local/share/harlan-agent-kit/github-bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' /home/harlan/.local/bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/gh" | cut -d' ' -f1)" >> "$opencode_hashes"
+printf '%s %s\n' himalaya "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/himalaya" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
@@ -225,11 +231,16 @@ if [[ "$*" == *"sha256sum "* && "$*" == *harlan-hooks.ts.next* ]]; then
     case "$token" in
       *.next*)
         path=${token//\'/}
-        name=$(basename "${path%%.next*}")
-        if [ "$name" = "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_BAD" ]; then
+        target=${path%%.next*}
+        name=$(basename "$target")
+        if [ "$name" = "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_BAD" ] || [ "$target" = "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_BAD" ]; then
           printf 'different  %s\n' "$path"
         else
-          printf '%s  %s\n' "$(grep -m1 "^$name " "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_HASHES" | cut -d' ' -f2)" "$path"
+          hash=$(grep -m1 "^$target " "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_HASHES" | cut -d' ' -f2)
+          if [ -z "$hash" ]; then
+            hash=$(grep -m1 "^$name " "$HARLAN_AGENT_CONTEXT_TEST_OPENCODE_HASHES" | cut -d' ' -f2)
+          fi
+          printf '%s  %s\n' "$hash" "$path"
         fi
         ;;
     esac
@@ -309,6 +320,11 @@ grep -E "chmod 644 '$worker_target.next\.[0-9.]+'" "$calls" >/dev/null
 dev_browser_target=/home/harlan/.dev-browser/config.json
 grep -F "hogwild:$dev_browser_target.next" "$calls" >/dev/null
 grep -E "chmod 644 '$dev_browser_target.next\.[0-9.]+' && mv '$dev_browser_target.next\.[0-9.]+' '$dev_browser_target'" "$calls" >/dev/null
+for shim_name in gh himalaya; do
+  shim_target="/home/harlan/.local/bin/$shim_name"
+  grep -F "hogwild:$shim_target.next" "$calls" >/dev/null
+  grep -E "chmod 755 '$shim_target.next\.[0-9.]+' && mv '$shim_target.next\.[0-9.]+' '$shim_target'" "$calls" >/dev/null
+done
 
 # A hook added to plugin.json must reach both installs with no other edit.
 fixture="$test_root/fixture"
@@ -318,6 +334,8 @@ mkdir -p "$fixture/scripts" "$fixture/harlan-agent-kit/hooks" \
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
 cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$repo_root/scripts/dev-browser-config.json" "$fixture/scripts/"
+mkdir -p "$fixture/scripts/agent-shims"
+cp "$repo_root/scripts/agent-shims/gh" "$repo_root/scripts/agent-shims/himalaya" "$fixture/scripts/agent-shims/"
 cp "$repo_root/scripts/agent-cli.ts" "$repo_root/scripts/agent-cli-plan.ts" "$fixture/scripts/"
 mkdir -p "$fixture/harlan-agent-kit/skills/hogwild/scripts"
 cp "$repo_root/harlan-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/harlan-agent-kit/skills/hogwild/scripts/"
@@ -368,8 +386,10 @@ printf '%s %s\n' harlan-hooks.ts \
   "$(/usr/bin/sha256sum "$fixture/harlan-agent-kit/plugins/opencode/harlan-hooks.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 
 : > "$calls"
-printf '%s %s\n' gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' /home/harlan/.local/share/harlan-agent-kit/github-bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' /home/harlan/.local/bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/gh" | cut -d' ' -f1)" >> "$fixture_hashes"
+printf '%s %s\n' himalaya "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/himalaya" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$fixture_hashes"

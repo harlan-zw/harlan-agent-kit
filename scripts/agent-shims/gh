@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+# Agent-scoped PATH shim for gh.
+# Personal shells pass straight through to the real binary.
+# Agent sessions transparently route public reads to agent-gh (never falling back
+# to personal credentials on failure) and enforce >= 60s polling on private CI watches.
+set -euo pipefail
+
+resolve_real_binary() {
+  local name=$1
+  local self_file self_dir self_real_dir dir dir_real candidate cand_real
+  self_file=$(readlink -f "${BASH_SOURCE[0]}")
+  self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+  self_real_dir=$(dirname "$self_file")
+
+  local IFS=':'
+  local path_entries=()
+  read -r -a path_entries <<< "${PATH:-}"
+  for dir in "${path_entries[@]}"; do
+    [ -n "$dir" ] || dir='.'
+    [ -d "$dir" ] || continue
+    dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+    if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      continue
+    fi
+    candidate="$dir/$name"
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    cand_real=$(readlink -f "$candidate")
+    [ "$cand_real" != "$self_file" ] || continue
+    case "$cand_real" in
+      "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"|"${HOME:-}/.local/bin/agent-gh") continue ;;
+    esac
+    printf '%s\n' "$candidate"
+    return 0
+  done
+  return 1
+}
+
+is_agent_session() {
+  [ -n "${CLAUDECODE:-}" ] \
+    || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ] \
+    || [ -n "${CODEX_CI:-}" ] \
+    || [ -n "${CODEX_SANDBOX:-}" ] \
+    || [ -n "${CODEX_THREAD_ID:-}" ] \
+    || [ -n "${OPENCODE:-}" ] \
+    || [ -n "${ANTIGRAVITY_AGENT:-}" ] \
+    || [ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ] \
+    || [ -n "${HARLAN_GITHUB_AGENT:-}" ] \
+    || { [ -n "${HARLAN_AGENT_SHIM:-}" ] && [ "${HARLAN_AGENT_SHIM:-}" != "0" ]; }
+}
+
+real_gh=$(resolve_real_binary gh) || {
+  printf '%s\n' 'agent-shim: real gh binary not found in PATH' >&2
+  exit 127
+}
+
+# Zero overhead on personal shells, and bypass when invoked by agent-gh itself.
+if ! is_agent_session \
+  || [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
+  exec "$real_gh" "$@"
+fi
+if [ "${HARLAN_AGENT_GH_SHIM_ROUTED:-}" = "1" ]; then
+  printf '%s\n' 'agent-shim: recursion detected while routing through agent-gh' >&2
+  exit 1
+fi
+
+# Parse leading -R/--repo flags, command family, and action.
+leading_repo_args=()
+rest_args=()
+family=''
+action=''
+expect_repo_val=false
+for arg in "$@"; do
+  if [ "$expect_repo_val" = true ]; then
+    leading_repo_args+=("$arg")
+    expect_repo_val=false
+    continue
+  fi
+  if [ -z "$family" ]; then
+    case "$arg" in
+      -R|--repo)
+        leading_repo_args+=("$arg")
+        expect_repo_val=true
+        ;;
+      --repo=*)
+        leading_repo_args+=("$arg")
+        ;;
+      -*)
+        exec "$real_gh" "$@"
+        ;;
+      *)
+        family=$arg
+        ;;
+    esac
+  elif [ "$family" = api ]; then
+    rest_args+=("$arg")
+  elif [ -z "$action" ]; then
+    case "$arg" in
+      -R|--repo)
+        leading_repo_args+=("$arg")
+        expect_repo_val=true
+        ;;
+      --repo=*)
+        leading_repo_args+=("$arg")
+        ;;
+      *)
+        action=$arg
+        ;;
+    esac
+  else
+    rest_args+=("$arg")
+  fi
+done
+
+# Private repository exception: keep personal gh, but bound CI watch polling to >= 60s.
+if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
+  is_private_watch=false
+  if [ "$family" = run ] && [ "$action" = watch ]; then
+    is_private_watch=true
+  elif [ "$family" = pr ] && [ "$action" = checks ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        --watch|--watch=true) is_private_watch=true; break ;;
+      esac
+    done
+  fi
+
+  if [ "$is_private_watch" = false ]; then
+    exec "$real_gh" "$@"
+  fi
+
+  new_args=()
+  found_interval=false
+  pending_flag=''
+  after_dd=false
+  for arg in "$@"; do
+    if [ "$after_dd" = true ]; then
+      new_args+=("$arg")
+      continue
+    fi
+    if [ -n "$pending_flag" ]; then
+      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
+        printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+        exit 1
+      fi
+      if (( 10#$arg < 60 )); then
+        new_args+=("$pending_flag" 60)
+      else
+        new_args+=("$pending_flag" "$arg")
+      fi
+      pending_flag=''
+      found_interval=true
+      continue
+    fi
+    case "$arg" in
+      --)
+        if [ "$found_interval" = false ]; then
+          new_args+=(--interval 60)
+          found_interval=true
+        fi
+        after_dd=true
+        new_args+=("$arg")
+        ;;
+      --interval|-i)
+        pending_flag=$arg
+        ;;
+      --interval=*)
+        val=${arg#--interval=}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(--interval=60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      -i?*)
+        val=${arg#-i}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(-i60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      *)
+        new_args+=("$arg")
+        ;;
+    esac
+  done
+  if [ -n "$pending_flag" ]; then
+    printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+    exit 1
+  fi
+  if [ "$found_interval" = false ]; then
+    new_args+=(--interval 60)
+  fi
+  exec "$real_gh" "${new_args[@]}"
+fi
+
+# Classify whether this invocation is an unambiguous public read.
+is_public_read=false
+api_endpoint=''
+api_other_args=()
+
+if [ "$family" = api ]; then
+  api_explicit_get=false
+  api_mutating=false
+  api_has_fields=false
+  api_unsupported=false
+  expect_val=''
+  for arg in "${rest_args[@]}"; do
+    if [ -n "$expect_val" ]; then
+      if [ "$expect_val" = method ]; then
+        if [ "${arg^^}" = GET ]; then
+          api_explicit_get=true
+        else
+          api_mutating=true
+        fi
+      fi
+      api_other_args+=("$arg")
+      expect_val=''
+      continue
+    fi
+    case "$arg" in
+      -X|--method)
+        expect_val=method
+        api_other_args+=("$arg")
+        ;;
+      -X?*)
+        val=${arg#-X}
+        if [ "${val^^}" = GET ]; then
+          api_explicit_get=true
+        else
+          api_mutating=true
+        fi
+        api_other_args+=("$arg")
+        ;;
+      --method=*)
+        val=${arg#--method=}
+        if [ "${val^^}" = GET ]; then
+          api_explicit_get=true
+        else
+          api_mutating=true
+        fi
+        api_other_args+=("$arg")
+        ;;
+      --input)
+        api_mutating=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      --input=*)
+        api_mutating=true
+        api_other_args+=("$arg")
+        ;;
+      -f|-F|--field|--raw-field)
+        api_has_fields=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -f?*|-F?*|--field=*|--raw-field=*)
+        api_has_fields=true
+        api_other_args+=("$arg")
+        ;;
+      -H|--header|--hostname)
+        api_unsupported=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -H?*|--header=*|--hostname=*)
+        api_unsupported=true
+        api_other_args+=("$arg")
+        ;;
+      -q|--jq|-t|--template|--cache|-p|--preview)
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -*)
+        api_other_args+=("$arg")
+        ;;
+      *)
+        if [ -z "$api_endpoint" ]; then
+          api_endpoint=$arg
+        else
+          api_other_args+=("$arg")
+        fi
+        ;;
+    esac
+  done
+
+  trimmed_endpoint="${api_endpoint#/}"
+  if [ -n "$trimmed_endpoint" ] \
+    && [ "$trimmed_endpoint" != user ] \
+    && [ "$trimmed_endpoint" != graphql ] \
+    && [[ "$api_endpoint" != *:* && "$api_endpoint" != *//* && "$api_endpoint" != *\\* ]] \
+    && [ "$api_mutating" = false ] \
+    && [ "$api_unsupported" = false ] \
+    && { [ "$api_has_fields" = false ] || [ "$api_explicit_get" = true ]; }; then
+    is_public_read=true
+  fi
+else
+  case "$family $action" in
+    'pr view'|'pr list'|'pr checks'|'pr diff'|\
+    'issue view'|'issue list'|\
+    'repo view'|'repo list'|\
+    'run view'|'run list'|'run watch'|'run download'|\
+    'release view'|'release list'|'release download'|\
+    'search code'|'search commits'|'search issues'|'search prs'|'search repos')
+      is_public_read=true
+      ;;
+  esac
+fi
+
+if [ "$is_public_read" = true ]; then
+  agent_gh=$(command -v agent-gh 2>/dev/null || true)
+  if [ -n "$agent_gh" ] && [ -x "$agent_gh" ]; then
+    if [ "$family" = api ]; then
+      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" api "$api_endpoint" "${api_other_args[@]}"
+    elif [ "${#leading_repo_args[@]}" -gt 0 ]; then
+      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}"
+    else
+      HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$@"
+    fi
+  fi
+fi
+
+exec "$real_gh" "$@"

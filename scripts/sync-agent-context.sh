@@ -33,6 +33,10 @@ antigravity_skills_suffix='.gemini/config/skills.json'
 github_wrapper="$script_dir/github-public.sh"
 github_install_suffix='.local/share/harlan-agent-kit/github-bin/gh'
 github_cli_suffix='.local/bin/agent-gh'
+gh_shim="$script_dir/agent-shims/gh"
+gh_shim_suffix='.local/bin/gh'
+himalaya_shim="$script_dir/agent-shims/himalaya"
+himalaya_shim_suffix='.local/bin/himalaya'
 tools_sync="$script_dir/agent-tools.ts"
 tools_sync_suffix='.local/share/harlan-agent-kit/agent-tools.ts'
 plugins_sync="$script_dir/agent-plugins.ts"
@@ -102,6 +106,8 @@ require_sources() {
   [ -f "$template_gemini" ] || fail "Gemini template is missing: $template_gemini"
   [ -f "$commit_hook" ] || fail "The commit-msg hook is missing: $commit_hook"
   [ -f "$github_wrapper" ] || fail "The public GitHub CLI is missing: $github_wrapper"
+  [ -f "$gh_shim" ] || fail "The GitHub CLI shim is missing: $gh_shim"
+  [ -f "$himalaya_shim" ] || fail "The Himalaya CLI shim is missing: $himalaya_shim"
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
   [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
   [ -f "$plugins_sync" ] || fail "The plugin sync is missing: $plugins_sync"
@@ -221,6 +227,8 @@ sync_local() {
   mkdir -p "$target_home/$(dirname "$github_install_suffix")" "$target_home/.local/bin"
   install -m 755 "$github_wrapper" "$target_home/$github_install_suffix"
   install -m 755 "$github_wrapper" "$target_home/$github_cli_suffix"
+  install -m 755 "$gh_shim" "$target_home/$gh_shim_suffix"
+  install -m 755 "$himalaya_shim" "$target_home/$himalaya_shim_suffix"
   install -m 644 "$tools_sync" "$target_home/$tools_sync_suffix"
   install -m 644 "$plugins_sync" "$target_home/$plugins_sync_suffix"
   mkdir -p "$target_home/$(dirname "$dev_browser_config_suffix")"
@@ -269,6 +277,8 @@ opencode_remote_targets() {
   printf '%s\n' "$hogwild_home/$plugin_install_suffix"
   printf '%s\n' "$hogwild_home/$github_install_suffix"
   printf '%s\n' "$hogwild_home/$github_cli_suffix"
+  printf '%s\n' "$hogwild_home/$gh_shim_suffix"
+  printf '%s\n' "$hogwild_home/$himalaya_shim_suffix"
   printf '%s\n' "$hogwild_home/$tools_sync_suffix"
   printf '%s\n' "$hogwild_home/$plugins_sync_suffix"
   printf '%s\n' "$hogwild_home/$dev_browser_config_suffix"
@@ -291,6 +301,8 @@ opencode_local_sources() {
   printf '%s\n' "$opencode_plugin"
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$github_wrapper"
+  printf '%s\n' "$gh_shim"
+  printf '%s\n' "$himalaya_shim"
   printf '%s\n' "$tools_sync"
   printf '%s\n' "$plugins_sync"
   printf '%s\n' "$dev_browser_config"
