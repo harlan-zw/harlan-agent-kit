@@ -11,8 +11,7 @@ Detect project type and start the matching command in the background:
 3. **Vite app** (has `vite.config.ts`): `pnpm dev --port $REVIEW_PORT`
 
 ```bash
-DEV_LOG="{JOB_DIR}/review-dev-server.log"
-mkdir -p "$(dirname "$DEV_LOG")"
+DEV_LOG="${TMPDIR:-/tmp}/nuxt-review-dev-$REVIEW_PORT.log"
 ( <detected-command> ) > "$DEV_LOG" 2>&1 &
 DEV_PID=$!
 trap "kill $DEV_PID 2>/dev/null" EXIT
@@ -42,6 +41,6 @@ Look for HTTP errors, build errors in `$DEV_LOG`, Vue/SSR warnings, blank respon
 
 Any grep match is a finding. Hydration mismatches, missing components, `[Vue warn]`, and `[error]` lines are hard rejects; deprecation warnings are RUBRIC items.
 
-Confirm the response HTML contains a project-specific string (app name from `nuxt.config.ts`, or a component name from the handoff).
+Confirm the response HTML contains a project-specific string (app name from `nuxt.config.ts`, or a component name from the diff).
 
 If the server fails, capture `$DEV_LOG` output in the report and tell the user. You cannot fix code.

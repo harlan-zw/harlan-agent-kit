@@ -99,4 +99,4 @@ The verdict can never be PASS here. Flag it explicitly in the report:
 
 > Visual verification was limited to HTML/SSR inspection (no browser tools available). UNVERIFIED: interactive behavior, client-side rendering, layout at breakpoints, accessibility (contrast, focus, tab order), mobile responsiveness. Install dev-browser (`npm install -g dev-browser && dev-browser install`) for a complete review.
 
-If the handoff has `has_client_animations: true`, add that client-side animations were flagged but not verified.
+If the diff adds client-side animations, note that client-side animations were flagged but not verified.

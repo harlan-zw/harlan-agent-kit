@@ -133,7 +133,7 @@ Leave a human reviewer's thread open after Answered or Follow-up. That reviewer 
 If a bot reviewer already marked its comment addressed and resolved the thread, it needs nothing more. CodeRabbit writes "✅ Addressed in commit".
 A reply to CodeRabbit makes it answer. Post one reply per thread.
 
-Reply on the thread. Just before you resolve it, run the list again. If a comment arrived after your reply, respond to it first.
+Use the thread IDs and comment IDs already fetched in section 1. Do not re-run the full paginated thread list before each individual resolution. Reply on the thread, check resolution permission, and resolve allowed threads directly.
 Before replying or resolving, save the full root comment, including its body and `user.type`, in a scratch file.
 For a verified private repository, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh` instead of `agent-gh` for this read.
 Set `PR_SKILL_DIR` to the absolute directory of the installed `pr` Skill you read.
@@ -173,12 +173,14 @@ gh pr comment NUMBER --repo OWNER/REPO --body '🤖 Harlan Agent Kit Agent: ...'
 
 ## 4. Check the result
 
-Run the list again. Each unresolved thread must be one of these:
+Confirm from the section 1 snapshot and each reply or resolve result that every remaining unresolved thread is one of these:
 
 - a Service finding that waits for Service verification, or a Logged finding with its Repair control available to Harlan
 - a thread with an Agent reply from this sweep whose resolve failed and that the hand-back reports
 - a human reviewer's thread that waits for that reviewer
 - on a repository Harlan does not maintain, a thread whose drafted reply waits for Harlan
+
+Re-run the section 1 list only if a reply or resolve failed, or if new review activity arrived during a long session.
 
 Each top-level item from another reviewer must have an Agent answer or a drafted answer.
 Put the exact text of each draft in the hand-back. Report the counts there: Fixed, Answered, Follow-up, waiting, and drafted.

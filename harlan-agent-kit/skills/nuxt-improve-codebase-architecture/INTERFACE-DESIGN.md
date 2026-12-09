@@ -1,6 +1,8 @@
 # Interface Design (Nuxt)
 
-When the user wants to explore alternative interfaces for a chosen deepening candidate, use this parallel sub-agent pattern. Based on "Design It Twice" (Ousterhout) — your first idea is unlikely to be the best.
+When the user wants to explore alternative interfaces for a chosen deepening candidate, design at least two distinct options. Based on "Design It Twice" (Ousterhout): your first idea is rarely the best.
+
+For a small, focused module or straightforward convention gap, draft and compare 2 distinct alternatives directly in the current session. Fan out to 3 or 4 parallel sub-agents only when exploring genuinely distinct architectural alternatives across a large or cross-cutting surface pays for cold-start cost.
 
 Uses the vocabulary in [LANGUAGE.md](LANGUAGE.md) — **module**, **interface**, **seam**, **adapter**, **leverage** — and the seam catalogue in [NUXT-SEAMS.md](NUXT-SEAMS.md).
 
@@ -15,30 +17,34 @@ The design space depends on what kind of candidate the user picked:
 
 ### 1. Frame the problem space
 
-Write a user-facing explanation of the problem space before spawning sub-agents:
+Write a user-facing explanation of the problem space before drafting or delegating alternatives:
 
 - Constraints any new interface must satisfy (SSR/client, build vs runtime, public vs private exports, layer override, hook ordering)
 - Dependencies and category (see [DEEPENING.md](DEEPENING.md))
-- An illustrative code sketch (a `nuxt.config.ts` snippet, a composable usage line) — to ground constraints, not propose
+- An illustrative code sketch (a `nuxt.config.ts` snippet, a composable usage line) to ground constraints, not propose
 
-Then proceed to Step 2 immediately; sub-agents work in parallel while the user reads.
+Then proceed to Step 2 immediately.
 
-### 2. Spawn sub-agents
+### 2. Draft or fan out alternatives
+
+For small or focused candidates, design 2 contrasting options directly using the relevant constraints below, then skip to Step 3.
+
+When the surface is large enough to justify parallel exploration and the active provider supports sub-agent delegation, spawn parallel sub-agents using the shapes below. If delegation is unavailable, draft the alternatives sequentially in the current session.
 
 #### Seam-shaped sub-agents
 
-Spawn 4 sub-agents in parallel using the Agent tool. Each must produce a **radically different** interface for the deepened module, anchored in a different Nuxt seam from [NUXT-SEAMS.md](NUXT-SEAMS.md).
+Spawn up to 4 parallel sub-agents. Each must produce a **radically different** interface for the deepened module, anchored in a different Nuxt seam from [NUXT-SEAMS.md](NUXT-SEAMS.md).
 
 Prompt each sub-agent with a separate technical brief (file paths, coupling details, dependency category from [DEEPENING.md](DEEPENING.md), what sits behind the seam). The brief is independent of the user-facing problem-space explanation in Step 1. Give each agent a different Nuxt-shaped design constraint:
 
-- **Agent 1 — Module-shaped**: "Design as a single Nuxt module (`defineNuxtModule`). Minimise the options surface — aim for 3–5 keys. Maximise leverage per option. Use `addImports`/`addServerHandler` to wire the existing files as private implementation. Expose at most two hooks for downstream extension."
-- **Agent 2 — Composable + plugin pair**: "Design as one or two composables backed by a single plugin. Optimise for caller ergonomics — the most common use case should be a one-liner. Keep the plugin's `provide` private; the composable is the public seam."
-- **Agent 3 — Layer-shaped**: "Design as a Nuxt layer that hosts the feature as a self-contained vertical. Define the layer's public surface (components, composables, pages it exposes) and its override points (hooks, slots, named components). Optimise for the case where another app extends and partially overrides this layer."
-- **Agent 4 — Ports & adapters**: "Design around an explicit port at the seam, with at least two adapters (production + test). Use `runtimeConfig` or a module option to choose the adapter. Optimise for testability and for swapping providers."
+- **Agent 1 (Module-shaped)**: "Design as a single Nuxt module (`defineNuxtModule`). Minimise the options surface; aim for 3 to 5 keys. Maximise leverage per option. Use `addImports`/`addServerHandler` to wire the existing files as private implementation. Expose at most two hooks for downstream extension."
+- **Agent 2 (Composable + plugin pair)**: "Design as one or two composables backed by a single plugin. Optimise for caller ergonomics; the most common use case should be a one-liner. Keep the plugin's `provide` private; the composable is the public seam."
+- **Agent 3 (Layer-shaped)**: "Design as a Nuxt layer that hosts the feature as a self-contained vertical. Define the layer's public surface (components, composables, pages it exposes) and its override points (hooks, slots, named components). Optimise for the case where another app extends and partially overrides this layer."
+- **Agent 4 (Ports & adapters)**: "Design around an explicit port at the seam, with at least two adapters (production + test). Use `runtimeConfig` or a module option to choose the adapter. Optimise for testability and for swapping providers."
 
 #### Convention-shaped sub-agents
 
-Spawn 3 sub-agents, each designing a different *interface shape* for the chosen convention. Examples by convention type:
+Spawn up to 3 parallel sub-agents, each designing a different *interface shape* for the chosen convention. Examples by convention type:
 
 - **Validator** (NITRO-CONVENTIONS.md §1): Agent A returns a function `(event) => parsed | throws`; Agent B returns a tuple `[parse, schema]` for reuse on the client; Agent C returns an object `{ parse, partial, openApiSchema }` to drive docs + client + server from one definition.
 - **Policy** (NITRO-CONVENTIONS.md §2 / NUXT-APP-CONVENTIONS.md §2): Agent A is a pure predicate `(user, resource) => boolean`; Agent B is a method-on-resource `post.canBe('updated', user)`; Agent C is a registry `defineAbility(user).can('update', post)`.

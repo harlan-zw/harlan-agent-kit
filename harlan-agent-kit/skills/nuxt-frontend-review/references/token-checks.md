@@ -5,12 +5,11 @@ The YAML front matter in `DESIGN.md` is the machine-readable source of truth for
 ## Drift (git-diff based)
 
 ```bash
-HASH=$(jq -r '.git_hash // empty' {JOB_DIR}/build-handoff.json)
-git diff "$HASH" -- DESIGN.md | sed -n '/^---$/,/^---$/p'
+git diff origin/main -- DESIGN.md | sed -n '/^---$/,/^---$/p'
 ```
 
-- `design_system_changes == false` in the handoff: any front matter diff is drift. Flag **TOKEN DRIFT** (hard reject).
-- `design_system_changes == true`: the diff is expected. Verify it matches the contract's stated design intent.
+- When the request did not ask for design system changes, any unexpected front matter diff is drift. Flag **TOKEN DRIFT** (hard reject).
+- When design system changes were requested, verify the diff matches the stated design intent.
 
 ## Structural + contrast lint (preferred)
 

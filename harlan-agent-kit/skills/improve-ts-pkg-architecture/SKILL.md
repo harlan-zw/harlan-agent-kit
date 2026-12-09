@@ -22,7 +22,7 @@ Keep mutation in a task-owned `wt` worktree with a live claim. Keep the primary 
 - [DEEPENING.md](DEEPENING.md) — dependency categories, seam ladder (file → subpath export → `packages/*`), testing strategy.
 - [TS-PKG-SEAMS.md](TS-PKG-SEAMS.md) — catalogue of TS-package-native seams (`exports`, conditional exports, `packages/*`, catalogs, `bin`, hookable, unplugin, citty).
 - [PKG-CONVENTIONS.md](PKG-CONVENTIONS.md) — package conventions (factory shape, options + hooks, error modes, CLI shape, treeshake invariants, fixture layout, runtime portability).
-- [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md) — design-it-twice with parallel sub-agents for chosen candidates.
+- [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md): design-it-twice for chosen candidates, using parallel sub-agents when comparing distinct alternatives justifies the setup cost.
 - [code-comments.md](../../references/code-comments.md) — the comment contract for any code this skill writes.
 
 ## Process
@@ -71,7 +71,7 @@ Orient on the package shape:
 - Which TS-package-native seams are already used: subpath exports, conditional exports (`types`/`import`/`node`/`browser`/`workerd`), `packages/*`, `catalog:` versions, `hookable` hooks, `unplugin`/factory shape, `citty` subcommands, `c12` config loading?
 - Where does the package hand-roll its own seam (a singleton in a top-level file, a global `EventEmitter`, a custom plugin registry, ad-hoc env reads) instead of using one the ecosystem provides?
 
-Then use the Agent tool with `subagent_type=Explore` to walk the codebase. Note friction signals:
+For a small or focused package, inspect the relevant files directly. For a large monorepo or unfamiliar codebase, delegate a read-only exploration sub-agent to walk the codebase. Note friction signals:
 
 - **Shallow modules** — files re-exporting one function, factories that just `new` a class, utils that wrap one-liners. Spot via `tree --exports exported`.
 - **Bouncing** — understanding one feature requires five files with no central seam. `scan <symbol> --graph mermaid` spanning 10+ directories.
@@ -122,7 +122,7 @@ Side effects happen inline as decisions crystallize:
 - **Naming a deepened module after a concept not in `GLOSSARY.md`?** Read the installed Brundlefly `glossary` Skill and add the term there: the term, one sentence of meaning in this codebase, and where it lives.
 - **Sharpening a fuzzy term during the conversation?** Update `GLOSSARY.md` right there.
 - **User rejects the candidate with a load-bearing reason?** Offer an ADR, framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing — skip ephemeral reasons ("not worth it right now") and self-evident ones. Write it to `docs/adr/NNNN-slug.md` with context, decision, and consequences.
-- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). Sub-agents are pre-seeded with TS-pkg-native shapes (single factory, factory + hook bus, subpath-exposed surface, ports & adapters) so the design space is grounded in what the ecosystem already offers.
+- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). Draft alternatives directly for small modules, or fan out to sub-agents seeded with TS-pkg-native shapes (single factory, factory + hook bus, subpath-exposed surface, ports & adapters) when comparing distinct alternatives across a large surface justifies the setup cost.
 - **Need to know the true blast radius of a rename/move before committing?** `ripide scan <symbol>` (counts) or `ripide scan <symbol> --graph mermaid` (importer graph). Quote numbers before promising scope.
 - **Decision crystallized into a concrete refactor?** Execute through ripast, not Edit. Pick the primitive:
 

@@ -177,9 +177,9 @@ Ask what the reviewer must see that the diff and the description do not show. Ch
 
 Artifacts that show the result go in the description, after the why and before the AI disclosure. Never in a trailing comment.
 
-Before pushing, load the installed Brundlefly `im-part-human` Skill for the title and description.
-Preserve the Description gate, template, and disclosure.
-After prose edits, repeat the `pull-request-summary` description checks.
+For a long user-facing or complex pull request description, load the installed Brundlefly `im-part-human` Skill to polish the prose.
+Preserve the Description gate, template, and disclosure, then recheck those rules after prose edits.
+Skip `im-part-human` on small or routine pull requests.
 
 ## Step 4: Verify
 

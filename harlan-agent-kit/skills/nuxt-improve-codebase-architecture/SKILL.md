@@ -37,14 +37,16 @@ This skill is _informed_ by the project's domain model (`GLOSSARY.md`, `docs/arc
 - [NITRO-CONVENTIONS.md](NITRO-CONVENTIONS.md) — server-side conventions Nitro doesn't ship (validators, policies, presenters, error handling, service providers, event/listener registry, tasks, job dispatch, per-layer schema + migrations).
 - [VUE-CONVENTIONS.md](VUE-CONVENTIONS.md) — framework-agnostic Vue patterns (service composables as factory + `provide` + `use`, component thinness).
 - [NUXT-APP-CONVENTIONS.md](NUXT-APP-CONVENTIONS.md) — Nuxt-specific app layer (`$fetch` as port, async resource composables, `useState` for SSR-safe app-wide state, client policy mirror).
-- [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md) — design-it-twice with parallel sub-agents for chosen candidates.
+- [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md): design-it-twice for chosen candidates, using parallel sub-agents when comparing distinct alternatives justifies the setup cost.
 - [code-comments.md](../../references/code-comments.md) — the comment contract for any code this skill writes.
 
 ## Process
 
 ### 1. Explore
 
-**Always run ripast first.** Every claim about depth, caller counts, locality, or cross-scope leaks must cite a ripast invocation. Text search misses shadowed identifiers, type-only imports, Vue template refs, and Nuxt auto-imported callers.
+Read the Nuxt entry points and requested boundary first. Use scoped inspection to resolve a specific uncertainty.
+Read the installed `ripast` Skill before using RipIDE. Prefer a supplied launcher and preserve its version.
+Support architectural claims with the relevant exports, imports, call sites, or semantic tool evidence. Text matches miss shadowed identifiers, type-only imports, Vue template refs, and Nuxt auto-imported callers. State the evidence's scope and limits. Do not run every discovery command upfront.
 
 Pass `--tsconfig .nuxt/tsconfig.json` on `tree`/`rename`/`move`/`rename-file` so auto-imports resolve. Run `nuxi prepare` first if `.nuxt/` is stale. For `scan` (rg-driven) and when trimming `tree`, scope with `--glob`:
 
@@ -54,24 +56,24 @@ Pass `--tsconfig .nuxt/tsconfig.json` on `tree`/`rename`/`move`/`rename-file` so
 
 Adjust per project: drop `app/**` pre-Nuxt-4 (use `pages/**,components/**`), drop `layers/**` if none, add `packages/**` or a module's `src/**`.
 
-Opening pass — run before forming any candidate:
+Choose an inspection only when it can change the next decision:
 
 | Command | What it surfaces |
 | --- | --- |
-| `pnpm dlx @ripast/cli unused --tsconfig .nuxt/tsconfig.json --exports local` | Top-level declarations with zero project references → deletion-test slam-dunks |
-| `pnpm dlx @ripast/cli tree --exports exported --tsconfig .nuxt/tsconfig.json` | Public surface per file → shallow modules (tiny interface + tiny impl) |
-| `pnpm dlx @ripast/cli tree --exports local --tsconfig .nuxt/tsconfig.json` | Internals per file → locality opportunities |
-| `pnpm dlx @ripast/cli css-class-scan --glob 'app/**,layers/**,components/**,pages/**'` | Class-token inventory → design-token consolidation candidates |
+| `pnpm dlx @ripast/cli unused --tsconfig .nuxt/tsconfig.json --exports local` | Top-level declarations with zero project references -> deletion-test slam-dunks |
+| `pnpm dlx @ripast/cli tree --exports exported --tsconfig .nuxt/tsconfig.json` | Public surface per file -> shallow modules (tiny interface + tiny impl) |
+| `pnpm dlx @ripast/cli tree --exports local --tsconfig .nuxt/tsconfig.json` | Internals per file -> locality opportunities |
+| `pnpm dlx @ripast/cli css-class-scan --glob 'app/**,layers/**,components/**,pages/**'` | Class-token inventory -> design-token consolidation candidates |
 
-Per-candidate, before listing (`scan` is rg-driven — use `--glob` here):
+Per-candidate, before listing (`scan` is rg-driven; use `--glob` here):
 
 | Command | What it surfaces |
 | --- | --- |
-| `pnpm dlx @ripast/cli scan <symbol> --glob ...` | Caller count + kind classification → drives deletion test + §2 thresholds |
+| `pnpm dlx @ripast/cli scan <symbol> --glob ...` | Caller count + kind classification -> drives deletion test + §2 thresholds |
 | `pnpm dlx @ripast/cli scan <symbol> --kind identifier-reference,import-specifier --glob ...` | Same, minus string-literal noise |
-| `pnpm dlx @ripast/cli scan <symbol> --graph mermaid --glob ...` | Importer graph → cross-scope leaks (graph spanning `server/` + `composables/` + `plugins/`) |
+| `pnpm dlx @ripast/cli scan <symbol> --graph mermaid --glob ...` | Importer graph -> cross-scope leaks (graph spanning `server/` + `composables/` + `plugins/`) |
 
-Cite numbers when presenting ("`scan` returns 2 callers, both in `server/api/` — single-scope, deletion test fails").
+Cite supported numbers when presenting (for example, "`scan` returns 2 callers, both in `server/api/`: single-scope, deletion test fails"). Otherwise describe the verified relationship without an invented count.
 
 Read the project's domain glossary and any ADRs in the area first. Then orient on the Nuxt shape of the project:
 
@@ -79,7 +81,7 @@ Read the project's domain glossary and any ADRs in the area first. Then orient o
 - Which Nuxt extension points are already in use: `modules/`, `layers/`, `plugins/`, `composables/`, `server/api`, `server/middleware`, `nitro` plugins, `runtimeConfig`, `app:*`/`nitro:*`/`build:*` hooks, `addImports`, `addServerHandler`, `addComponent`, `addPlugin`?
 - Where does the project hand-roll its own seam (a singleton, a custom plugin pattern, a global registry) instead of using one Nuxt provides?
 
-Then use `subagent_type=Explore` to walk the codebase. Friction signals:
+For a small or focused Nuxt app or module, inspect the relevant files directly. For a large codebase or multi-layer workspace, delegate a read-only exploration sub-agent to walk the codebase. Note friction signals:
 
 - Feature requires bouncing across `composables/`, `plugins/`, `server/api`, `runtimeConfig` — `scan --graph mermaid` spanning ≥3 Nuxt scopes = no central seam.
 - **Shallow modules**: composable wrapping a single `useState`, plugin providing one untyped value, server util that's a one-line `$fetch` passthrough. Spot via `tree --exports exported`.
@@ -133,7 +135,7 @@ Side effects happen inline as decisions crystallize:
 - **Naming a deepened module after a concept not in `GLOSSARY.md`?** Read the installed Brundlefly `glossary` Skill and add the term there: the term, one sentence of meaning in this codebase, and where it lives.
 - **Sharpening a fuzzy term during the conversation?** Update `GLOSSARY.md` right there.
 - **User rejects the candidate with a load-bearing reason?** Offer an ADR, framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing — skip ephemeral reasons ("not worth it right now") and self-evident ones. Write it to `docs/adr/NNNN-slug.md` with context, decision, and consequences.
-- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). Sub-agents are pre-seeded with Nuxt-native shapes (module + hooks, layer, plugin + composable, nitro plugin) so the design space is grounded in what Nuxt already offers.
+- **Want to explore alternative interfaces for the deepened module?** See [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md). Draft alternatives directly for small modules, or fan out to sub-agents seeded with Nuxt-native shapes (module + hooks, layer, plugin + composable, nitro plugin) when comparing distinct alternatives across a large surface justifies the setup cost.
 - **Need to know the true blast radius of a rename/move before committing?** `pnpm dlx @ripast/cli scan <symbol>` (counts) or `pnpm dlx @ripast/cli scan <symbol> --graph mermaid` (importer graph). Quote numbers before promising scope.
 - **Decision crystallized into a concrete refactor?** Execute through ripast (`--tsconfig .nuxt/tsconfig.json` rewrites auto-imported callers too):
 

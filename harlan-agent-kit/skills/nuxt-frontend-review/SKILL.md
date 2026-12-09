@@ -1,7 +1,7 @@
 ---
 name: nuxt-frontend-review
 description: "Adversarially review a Nuxt frontend. Run it and verify its contract, UX, and visual behavior. Use for frontend review or testing."
-argument-hint: "[job-id] [inline]"
+argument-hint: "[target-path or route]"
 effort: high
 allowed-tools: Read, Bash, Glob, Grep
 license: MIT
@@ -20,19 +20,15 @@ Verify the intended Chrome profile and the target site's signed-in identity.
 
 Follow the [worktree isolation contract](../../references/worktree-isolation.md).
 
-Resolve the builder checkout before reading job state. Build candidate roots from the current checkout and every absolute `path` returned by `wt list --format=json`. Never create a worktree solely for review.
+Resolve the target checkout before reading files. Build candidate roots from the current checkout and every absolute `path` returned by `wt list --format=json`. Never create a worktree solely for review.
 
-## Job Resolution
+## Target Resolution
 
-`$ARGUMENTS` may contain a job ID or absolute builder path, for example `/nuxt-frontend-review landing-0331-1423`. Match an exact job ID across candidate roots or use the named absolute path.
+`$ARGUMENTS` may contain an absolute checkout path, a route, or specific files to review.
 
-If an exact ID exists in more than one root, or the builder root remains ambiguous, stop and request its absolute path. Never guess which diff to review.
+If `$ARGUMENTS` names an absolute path, set `REVIEW_ROOT` to that path. Otherwise use the current checkout when it holds uncommitted or branch changes. If the current checkout is clean on `main`, check candidate `wt` worktrees; if more than one active worktree has frontend changes, stop and ask for the absolute path. Never guess which diff to review.
 
-Without an ID or path, prefer the newest job in the current checkout. If the current checkout has no job, use another root only when exactly one candidate root contains jobs. If more than one other root contains jobs, require an exact job ID or absolute builder path.
-
-Set `REVIEW_ROOT` to the selected absolute checkout path. Set `JOB_DIR` to the absolute `{REVIEW_ROOT}/.claude/context/jobs/{resolved-job-id}` path. Pass `REVIEW_ROOT` as `workdir` to every repository command and use `JOB_DIR` for every artifact read or write.
-
-After resolving these paths, discover state at runtime. Read the handoff, contract, changed-file diff, and calibration from `JOB_DIR`. Allocate `REVIEW_PORT` against active listeners. Detect `DEV_BROWSER` from `REVIEW_ROOT`. If no job exists in any candidate root, warn and use `git diff HEAD` from the current checkout for a lightweight review without contract grading.
+Pass `REVIEW_ROOT` as `workdir` to every repository command. Discover changed files from `git diff` against the base branch (or `git diff HEAD` for uncommitted edits). Allocate `REVIEW_PORT` against active listeners, and detect `DEV_BROWSER` from `REVIEW_ROOT`. If the user supplied explicit acceptance criteria or target routes, grade against those too.
 
 ### Pasted code, no repository
 
@@ -51,13 +47,9 @@ the end, so the reader learns the defects first and the gaps second.
 The verdict is PARTIAL at best. Runtime checks did not run, so nothing is
 cleared by positive evidence. Say that in one line and stop there.
 
-Inline review shares the generator's context, which biases toward leniency. For high-stakes reviews, start a fresh conversation.
-
 ## Step 0: Calibration
 
-Weight evaluation toward historically missed categories from `JOB_DIR/review-calibration.md`; a category flagged as a leniency trap becomes a hard rejection criterion for this review.
-
-Guard against these in yourself, always:
+Guard against these biases in yourself, always:
 - "Works on desktop so mobile is probably fine": it is not. Check.
 - "Colors are close enough to the design system": close is a violation.
 - "This TODO is for a future iteration": if the contract says it works now, it is incomplete.
@@ -66,18 +58,12 @@ Guard against these in yourself, always:
 
 ## Step 1: Understand What Changed
 
-**Scope gate**: if ≤2 files changed AND all `.vue` with <20 lines changed, skip to mechanical checks + report. Do not read handoff/contract/design system for trivial cosmetics.
+**Scope gate**: if ≤2 files changed AND all `.vue` with <20 lines changed, skip to mechanical checks + report. Do not read the full design system for trivial cosmetics.
 
-**Schema check**: handoff `schema_version` should be `4`. On mismatch, warn that design and review skills may be out of sync, then proceed with available fields.
-
-**Theme spec first** (independent expectations): if the handoff names `theme_name`, read the theme spec from the sibling design skill before reading the generator's interpretation:
+**Theme spec first** (independent expectations): if `DESIGN.md` names a theme, read the theme spec from the sibling design skill before judging the implementation:
 `../nuxt-frontend-design/references/themes/{theme_name}.md` relative to `${CLAUDE_SKILL_DIR}`.
 
-**Handoff + contract**: read `{JOB_DIR}/build-handoff.json` and `{JOB_DIR}/build-contract.md` in full. The contract is the primary grading rubric.
-
-Do not let `self_assessment.weakest_area` steer where you look. Evaluate independently, then compare.
-
-**Changed files + design system**: read every changed file, and report the count ("Read X/Y changed files"). Then read the `DESIGN.md` core, the topic file its load map names for each changed layer, `app/assets/css/main.css`, `app.config.ts`.
+**Changed files + design system**: read every changed file, and report the count ("Read X/Y changed files"). Then read the `DESIGN.md` core, the topic file its load map names for each changed layer, `app/assets/css/main.css`, and `app.config.ts`.
 
 The decisions log records choices the user confirmed: `docs/design-decisions.md`, or `## Design Decisions` in `DESIGN.md`. Those are not findings.
 
@@ -109,17 +95,15 @@ Any ONE means FAIL. Each needs **positive evidence** to pass. "I didn't see erro
 
 "This is minor, it's fine" is the signal to investigate, not to skip.
 
-### Contract scorecard
+### Acceptance criteria (when supplied)
 
-Count criteria first ("Contract has N criteria"), then grade every ID. No skipping. Present before the general rubric.
+If the user or request named explicit acceptance criteria, count them first and grade every item with positive evidence before the general rubric.
 
 ```
-✅ PASS [C1]: {evidence — what you saw/clicked/verified}
-❌ FAIL [C2]: {what's wrong, file:line}
-⚠️ PARTIAL [C3]: {what's missing}
+✅ PASS [C1]: {evidence: what you saw, clicked, or verified}
+❌ FAIL [C2]: {what is wrong, file:line}
+⚠️ PARTIAL [C3]: {what is missing}
 ```
-
-Then compare against the generator's `contract_criteria_status` and `self_assessment`. Criteria the generator marked "met" that you found FAIL are **SELF-ASSESSMENT FAILURES**. This calibrates trust in future self-assessments.
 
 ### Mechanical checks
 
@@ -154,18 +138,19 @@ Without browser automation the verdict can never be PASS, only PARTIAL or FAIL.
 
 ## Step 5: Report and Present
 
-Write `{JOB_DIR}/review-report.md` (after `mkdir -p`), then present the verdict. Both formats: [references/report-format.md](references/report-format.md).
+Present the verdict directly in your response using [references/report-format.md](references/report-format.md).
 
 Verdict thresholds:
-- **PASS**: every hard rejection criterion has positive evidence, all contract criteria met, no rubric violations.
-- **FAIL**: any hard rejection criterion failed, or 2+ rubric violations.
-- **PARTIAL**: no hard rejections but verification was incomplete for specific criteria.
+- **PASS**: every hard rejection criterion has positive evidence, all supplied acceptance criteria are met, and no rubric violations remain.
+- **FAIL**: any hard rejection criterion failed, or 2+ rubric violations remain.
+- **PARTIAL**: no hard rejections, but verification was incomplete for specific criteria.
 
-Re-review is not a differential check. A fix for Issue A can introduce Issue B, so all hard rejection criteria are re-graded every pass.
+## Re-review After Fixes
 
-## Feedback Loop
+On a follow-up review after fixes, run a differential re-review:
 
-1. `/nuxt-frontend-design {job-id}` detects a FAIL verdict and enters repair mode with design system context.
-2. `/nuxt-frontend-review {job-id}` again to verify, same job ID, ideally in a fresh conversation so the reviewer cannot rationalize away issues it already accepted.
+1. Verify every previously failed `[HARD REJECT]` and `[RUBRIC]` item with positive evidence.
+2. Run a focused sanity check on adjacent views and shared components touched by the fixes to catch regressions.
+3. Re-grade untouched areas only when the fix modified shared tokens, layouts, or global components.
 
-After the user tests, update `{JOB_DIR}/review-calibration.md` with missed issues or false flags. If nothing was missed, write "No missed issues in this pass on {date}"; an empty file signals the loop never ran.
+Do not force a fresh conversation or a full from-scratch re-grade when a differential pass covers the changed surface. Keep the read-only evaluator boundary intact on every pass: never edit code while reviewing.

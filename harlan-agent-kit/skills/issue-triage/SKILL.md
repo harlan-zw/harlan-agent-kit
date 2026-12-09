@@ -73,10 +73,10 @@ These rules do not change the batch JSON shape below.
 
 4. **Merge results** from all agents into unified list.
 
-5. **Adversarially verify the candidate quick wins.** Verify every issue scored difficulty 1-2 AND impact 3+ before presenting.
-   Use a separate read-only verifier when available. Otherwise run a separate refutation pass in this Agent.
+5. **Verify ambiguous or high-risk quick wins.** Check candidate quick wins (difficulty 1-2 and impact 3+) when scope is ambiguous or carries risk, such as migrations, public API changes, shared state, or missing reproduction steps.
+   For those candidates, use a separate read-only verifier when available, or run a separate refutation pass in this Agent.
    Ask it to refute the score: "Read issue #N. Does hidden scope invalidate this difficulty or impact score? Check migration, public API, and shared state. Downgrade uncertain scores."
-   Demote any issue the verifier refutes. Skip this pass only when no issue clears the quick-win bar.
+   Demote any issue the verifier refutes. Skip this pass for straightforward quick wins with clear, isolated scope, or when no issue clears the quick-win bar.
 
 6. **Plan the report for the reader's predicted attention.** Lead with the decisions that matter most.
    Keep the complete triage evidence. If the full table would overwhelm the handoff, save a dated report and link that file.
@@ -91,7 +91,7 @@ These rules do not change the batch JSON shape below.
    | 42 | Fix CSS regression | bug | yes | 1 | 3 | | 1-line fix |
    | 17 | Add dark mode | enhancement | n/a | 2 | 4 | @dev | PR in progress |
 
-7. **Highlight quick wins** -- low difficulty (1-2), impact 2+; those scored impact 3+ have survived the refutation pass
+7. **Highlight quick wins**: low difficulty (1-2), impact 2+; note any ambiguous or high-risk candidates that cleared verification
 
 8. **Highlight high priorities** -- impact 4-5 regardless of difficulty
 
