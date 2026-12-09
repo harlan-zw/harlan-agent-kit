@@ -124,28 +124,6 @@ describe('stamping one agent label', () => {
     expect(hoisted.state.getCalls).toBe(1)
   })
 
-  it('confirms malformed approval additions through the same strict read boundary', async () => {
-    reset({
-      reads: [
-        ['harlan-agent-review'],
-      ],
-      added: [],
-    })
-    hoisted.state.malformedWrite = {}
-    expect(await source().addApprovalLabel(repositoryMapping(), 24, 'harlan-agent-review', AbortSignal.timeout(1000))).toEqual({ _tag: 'Ok', value: undefined })
-    expect(hoisted.state.getCalls).toBe(1)
-  })
-
-  it('reports both response contexts when the approval confirmation is also malformed', async () => {
-    reset({
-      reads: [[]],
-      added: [],
-    })
-    hoisted.state.malformedWrite = {}
-    hoisted.state.malformedRead = {}
-    expect(await source().addApprovalLabel(repositoryMapping(), 24, 'harlan-agent-review', AbortSignal.timeout(1000))).toEqual({ _tag: 'Err', error: 'GitHub addLabels returned invalid labels (object). GitHub issues.get after addLabels returned invalid labels (object).' })
-  })
-
   it('does not accept a malformed write when a fresh read lacks its intended label', async () => {
     reset({
       reads: [[], []],

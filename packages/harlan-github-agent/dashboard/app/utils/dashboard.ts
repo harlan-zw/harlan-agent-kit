@@ -200,7 +200,7 @@ export function providerCapacityPresentation(entry: ProviderCapacityStatus): Pro
 
 /** The highest priority System state visible at one glance. */
 export function systemState(snapshot: DashboardSnapshot): { label: string, tone: StatusTone } {
-  if (snapshot.incidents.some(incident => incident.recovery._tag === 'Exhausted' || incident.recovery._tag === 'ActionRequired') || snapshot.repairRecoveryCandidates.length > 0)
+  if (snapshot.incidents.some(incident => incident.recovery._tag === 'Exhausted' || incident.recovery._tag === 'ActionRequired'))
     return { label: 'Action required', tone: 'error' }
   if (snapshot.incidents.length > 0 || snapshot.status === 'degraded')
     return { label: 'Retrying', tone: 'warning' }

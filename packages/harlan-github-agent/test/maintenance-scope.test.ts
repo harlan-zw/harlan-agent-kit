@@ -1,12 +1,8 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { createMaintenanceCheckCommand, createMaintenanceScopeProvider } from '../src/maintenance-scope.ts'
-import { runRepairRecoveryChecks } from '../src/worktree.ts'
 
 function child() {
   return Object.assign(new EventEmitter(), {
@@ -202,72 +198,6 @@ describe('maintenance scope provider', () => {
     expect(events.at(-1)).toEqual(expect.objectContaining({ _tag: 'Failed', cause: 'resource-limit' }))
     expect(waits).toBe(0)
   })
-  it('keeps Review callbacks bound to the captured worker fence', async () => {
-    const worker = child()
-    const owners: unknown[] = []
-    const reservation = {
-      taskId: 'task-1',
-      headSha: 'a'.repeat(40),
-      sourceSha256: 'b'.repeat(64),
-      startedAt: '2026-10-12T00:00:00.000Z',
-    }
-    const callback = {
-      _tag: 'ReviewProofCallback',
-      id: '00000000-0000-4000-8000-000000000000',
-      action: 'reserve',
-      input: reservation,
-    }
-    let answer = ''
-    worker.stdin.on('data', (chunk) => {
-      answer += String(chunk)
-      ;(worker.stdout as PassThrough).end('{"_tag":"TurnCompleted"}\n')
-      worker.emit('close', 0)
-    })
-    const provider = createMaintenanceScopeProvider({
-      name: 'codex',
-      capacityCommand: '/capacity',
-      memoryGiB: 3,
-      status: async () => status,
-      reviewProofAuthority: (owner) => {
-        owners.push(owner)
-        return {
-          reserve: async () => ({ _tag: 'Reserved', reservationId: 'proof-1' }),
-          finish: async () => {},
-        }
-      },
-      spawn: () => {
-        setImmediate(() => (worker.stdout as PassThrough).write(`${JSON.stringify(callback)}\n`))
-        return worker
-      },
-    })
-    const events = []
-    for await (const event of provider.runTurn({
-      ...request,
-      toolPolicy: {
-        _tag: 'Review',
-        baseSha: 'c'.repeat(40),
-        headSha: reservation.headSha,
-        workerId: 'worker-1',
-        fence: 7,
-      },
-    }))
-      events.push(event)
-    expect(events).toEqual([
-      { _tag: 'TurnCompleted' },
-    ])
-    expect(owners).toEqual([
-      {
-        taskId: 'task-1',
-        headSha: reservation.headSha,
-        workerId: 'worker-1',
-        fence: 7,
-      },
-    ])
-    expect(JSON.parse(answer)).toEqual({
-      id: callback.id,
-      result: { _tag: 'Reserved', reservationId: 'proof-1' },
-    })
-  })
 })
 
 describe('maintenance recovery admission', () => {
@@ -327,17 +257,6 @@ describe('maintenance recovery admission', () => {
       signal: request.signal,
     })).toEqual({ exitCode: 1, stdout: 'assertion failed', stderr: '' })
     expect(starts).toBe(2)
-  })
-  it('requires explicit admission for recovery instead of launching a direct sandbox', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'maintenance-recovery-'))
-    try {
-      await writeFile(join(root, 'package.json'), '{"scripts":{"test":"vitest"}}')
-      await writeFile(join(root, 'selected.test.ts'), 'export {}')
-      await expect(runRepairRecoveryChecks(root, ['selected.test.ts'], request.signal)).rejects.toThrow('Recovery commands require shared host admission.')
-    }
-    finally {
-      await rm(root, { recursive: true, force: true })
-    }
   })
   it('returns the admitted sandbox exit code without changing check failures', async () => {
     const worker = child()

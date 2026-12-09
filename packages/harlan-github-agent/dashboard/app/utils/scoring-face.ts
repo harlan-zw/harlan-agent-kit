@@ -1,12 +1,24 @@
 import type { IssueScore } from '../../../src/issue-scoring.ts'
-import type { EaseTier } from '../../../src/merge-risk.ts'
-import type { PullRequestAssessment, PullRequestVerdict, ScopeFit, VisionFit, WorthTier } from '../../../src/review-score.ts'
-import type { PresetBucket, ReviewPolicy, RiskTriangle } from '../../../src/risk-profile.ts'
+import type { EaseTier, PresetBucket, ReviewPolicy, RiskTriangle, ScopeFit, VisionFit, WorthTier } from '../../../src/scoring-policy.ts'
 import type { DashboardSnapshot, ItemSummary, QueueEntry, RepositoryStatus, ReviewAgent } from '../../../src/types.ts'
 import type { BoardCard } from './dashboard.ts'
 import { parseStoredIssueTriage } from '../../../src/issue-triage.ts'
-import { sanitizeConfidence, worthToValue } from '../../../src/review-score.ts'
-import { BUILTIN_REVIEW_POLICIES, isPresetBucket } from '../../../src/risk-profile.ts'
+import { BUILTIN_REVIEW_POLICIES, isPresetBucket, sanitizeConfidence, worthToValue } from '../../../src/scoring-policy.ts'
+
+/** Canonical verdict for a pull request scoring assessment. */
+export type PullRequestVerdict = 'Fast' | 'Review' | 'Delicate' | 'Pending' | 'Unproven' | 'Blocked' | 'Reject'
+
+/** Structured pull request scoring payload consumed by dashboard scoring faces. */
+export interface PullRequestAssessment {
+  verdict: PullRequestVerdict
+  value: number
+  worth: WorthTier
+  confidence: number
+  ease: EaseTier
+  visionFit?: VisionFit | undefined
+  scopeFit?: ScopeFit | undefined
+  reason?: string | undefined
+}
 
 /** Strict 20-step Value grid rendered as `V0`, `V20`, `V40`, `V60`, `V80`, `V100`. */
 export type ValueGridStep = 0 | 20 | 40 | 60 | 80 | 100
@@ -387,40 +399,18 @@ export function derivePullRequestScoringFace(
 
   const openFindings = review.findings.filter(finding => finding._tag === 'Open')
   const hasDismissal = openFindings.some(finding => finding.resolution === 'Dismissal')
-  const visionFit: VisionFit = review.direction?._tag ?? 'Aligned'
 
-  let worth: WorthTier
-  if (hasDismissal || visionFit === 'Misaligned') {
-    worth = 0
-  }
-  else if (review.direction?.score !== undefined && Number.isFinite(review.direction.score)) {
-    worth = clampWorth(Math.max(1, Math.round(review.direction.score / 20)))
-  }
-  else if (review.mergeRisk?.combined._tag === 'Sensitive') {
-    worth = 4
-  }
-  else {
-    worth = 3
-  }
+  const worth: WorthTier = hasDismissal
+    ? 0
+    : 3
 
   let ease: EaseTier
-  if (item?.kind === 'pull_request' && item.mergeState === 'conflicting') {
+  if (item?.kind === 'pull_request' && item.mergeState === 'conflicting')
     ease = 1
-  }
-  else if (review.gates.merge._tag === 'Failed') {
+  else if (review.gates.merge._tag === 'Failed')
     ease = 1
-  }
-  else if (review.mergeRisk?.combined._tag === 'Contained') {
-    ease = review.mergeRisk.floor._tag === 'Contained'
-      ? 5
-      : 4
-  }
-  else if (review.mergeRisk?.combined._tag === 'Sensitive') {
-    ease = 2
-  }
-  else {
+  else
     ease = 3
-  }
 
   let confidence: number
   if (review.outcome._tag === 'Ready' && review.outcome.confidence !== undefined) {
@@ -439,15 +429,12 @@ export function derivePullRequestScoringFace(
   }
 
   const delicateMaxEase = repoRecord?.reviewPolicy?.delicateMaxEase ?? policy.delicateMaxEase
-  const fastMinEase = repoRecord?.reviewPolicy?.fastMerge?.minEase ?? policy.fastMerge.minEase
-  const fastMinConfidence = repoRecord?.reviewPolicy?.fastMerge?.minConfidence ?? policy.fastMerge.minConfidence
-  const needsApproval = item?.kind === 'pull_request' && item.approval._tag === 'ReviewRequired'
 
   let verdict: PullRequestVerdict
   let reason: string
-  if (hasDismissal || visionFit === 'Misaligned') {
+  if (hasDismissal) {
     verdict = 'Reject'
-    reason = review.direction?.reason ?? 'Pull request premise or vision does not align. Dismissal recommended.'
+    reason = 'Pull request premise or vision does not align. Dismissal recommended.'
   }
   else if (review.outcome._tag === 'Blocked' || openFindings.length > 0) {
     verdict = 'Blocked'
@@ -467,26 +454,9 @@ export function derivePullRequestScoringFace(
       ? review.gates.ci.reason
       : 'Required checks are still running.'
   }
-  else if (visionFit === 'Reconsider') {
-    verdict = 'Review'
-    reason = review.direction?.reason ?? 'Direction flagged Reconsider. Confirm trade-off before merging.'
-  }
-  else if (ease <= delicateMaxEase || worth === 5) {
+  else if (ease <= delicateMaxEase) {
     verdict = 'Delicate'
-    const riskReason = review.mergeRisk?.combined !== undefined && 'reason' in review.mergeRisk.combined
-      ? review.mergeRisk.combined.reason
-      : undefined
-    reason = riskReason ?? 'High coupling or sensitive paths require human review.'
-  }
-  else if (
-    review.outcome._tag === 'Ready'
-    && review.mergeRisk?.combined._tag === 'Contained'
-    && !needsApproval
-    && ease >= fastMinEase
-    && confidence >= fastMinConfidence
-  ) {
-    verdict = 'Fast'
-    reason = 'Proven and isolated pull request eligible for auto-merge.'
+    reason = 'High coupling or sensitive paths require human review.'
   }
   else {
     verdict = 'Review'
@@ -495,7 +465,7 @@ export function derivePullRequestScoringFace(
 
   const value = verdict === 'Reject'
     ? 0
-    : snapToValueGrid(worthToValue(worth, visionFit))
+    : snapToValueGrid(worthToValue(worth))
   return buildScoringFace({
     verdict,
     value,
@@ -504,7 +474,6 @@ export function derivePullRequestScoringFace(
       worth,
       confidence,
       ease,
-      visionFit,
       ...(hasDismissal
         ? { scopeFit: 'WrongPremise' as const }
         : {}),

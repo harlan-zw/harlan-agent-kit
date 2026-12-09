@@ -2,11 +2,11 @@ import type { PackageReleaseRecord, PackageReleaseState, PackageReleaseStore, Re
 import type { PackageReleaseOffer, PackageReleasePlan } from './package-release.ts'
 import type { RepositoryMapping } from './types.ts'
 import { publicFailureCause } from './failure.ts'
+import { statusLine } from './github-comment-format.ts'
 import { parseRateLimit } from './github-rate-limit.ts'
 import { RELEASE_NOTE_APPLY_LABEL, releaseComment, releaseName, renderManualMajorRelease, renderPackageRelease } from './package-release.ts'
 import { isPublishedForm } from './public-text.ts'
 import { canReleasePackages } from './repository-policy.ts'
-import { statusLine } from './review-comment.ts'
 import { cleanLine } from './text.ts'
 
 export interface PackageReleaseSource {

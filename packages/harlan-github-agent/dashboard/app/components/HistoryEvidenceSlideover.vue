@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AgentActivityItem, AgentFeedbackInput } from '../../../src/types.ts'
-import type { FeedbackVerdict, HistoryRow } from '../utils/history.ts'
+import type { AgentActivityItem } from '../../../src/types.ts'
+import type { HistoryRow } from '../utils/history.ts'
 import type { DetailItem } from './DetailList.vue'
 import { useClipboard } from '@vueuse/core'
 import SessionMarkdown from '../pages/_SessionMarkdown.vue'
@@ -16,9 +16,6 @@ import {
   taskSubjectUrl,
 } from '../utils/dashboard.ts'
 import {
-  canRerunReview,
-  directionTone,
-  feedbackFormState,
   feedbackLabel,
   feedbackTone,
   gateRows,
@@ -46,27 +43,10 @@ const open = defineModel<boolean>('open', { default: false })
 
 const {
   snapshot,
-  controlsUnavailable,
   relativeTime,
   duration,
-  feedbackPending,
-  feedbackErrors,
-  recordAgentFeedback,
-  rerunPending,
-  rerunErrors,
-  rerunReview,
-  itemKey,
 } = useDashboard()
 const { copy, copied, isSupported: clipboardSupported } = useClipboard()
-
-const reason = ref('')
-const chosen = ref<FeedbackVerdict>()
-
-/* A new row means a new judgment. The draft never carries over. */
-watch(() => row?.key, () => {
-  reason.value = ''
-  chosen.value = undefined
-})
 
 const review = computed(() => row?._tag === 'Review'
   ? row.agent
@@ -157,19 +137,6 @@ const findings = computed(() => review.value?.findings ?? [])
 const candidates = computed(() => row?._tag === 'Routine'
   ? row.run.candidates
   : [])
-
-const rerunKey = computed(() => review.value === undefined
-  ? undefined
-  : itemKey(review.value.repository, review.value.pullRequestNumber, review.value.revisionId))
-const rerunAllowed = computed(() => review.value !== undefined && canRerunReview(review.value, snapshot.value))
-const rerunning = computed(() => rerunKey.value !== undefined && rerunPending.value === rerunKey.value)
-const rerunError = computed(() => rerunKey.value === undefined
-  ? undefined
-  : rerunErrors.value[rerunKey.value])
-
-const feedback = computed(() => review.value === undefined
-  ? undefined
-  : feedbackFormState(review.value, reason.value, feedbackPending.value === review.value.id, feedbackErrors.value[review.value.id]))
 
 const details = computed<DetailItem[]>(() => {
   if (row === undefined)
@@ -291,27 +258,6 @@ const details = computed<DetailItem[]>(() => {
   ]
 })
 
-function save(verdict: FeedbackVerdict): void {
-  if (controlsUnavailable.value || review.value === undefined || feedback.value?._tag !== 'Open')
-    return
-  const text = feedback.value.reason
-  const input: AgentFeedbackInput = verdict === 'Useful'
-    ? {
-        _tag: 'Useful',
-        reason: text.length > 0
-          ? text
-          : null,
-      }
-    : { _tag: verdict, reason: text }
-  chosen.value = verdict
-  void recordAgentFeedback(review.value.id, input)
-}
-
-function rerun(): void {
-  if (review.value !== undefined)
-    void rerunReview(review.value.repository, review.value.pullRequestNumber, review.value.revisionId)
-}
-
 function activityLine(item: AgentActivityItem): string {
   switch (item._tag) {
     case 'Command': return `$ ${item.command}${item.exitCode !== null && item.exitCode !== 0
@@ -381,29 +327,6 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </ul>
         </section>
 
-        <section v-if="review && (review.direction || review.plan)">
-          <p class="field-label mb-2">
-            Direction &amp; gate
-          </p>
-          <div v-if="review.direction" class="flex flex-col gap-1.5 text-sm">
-            <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="directionTone(review.direction._tag)" :label="review.direction._tag" />
-              <span class="font-mono text-xs text-muted">{{ review.direction.score }}/100</span>
-              <span v-if="review.directionMode === 'shadow'" class="text-xs text-dimmed">shadow</span>
-              <span v-if="review.direction._tag !== 'Aligned'" class="font-mono text-xs text-muted">{{ review.direction.basis }}</span>
-            </div>
-            <p class="text-default">
-              {{ review.direction.reason }}
-            </p>
-            <p v-if="review.direction._tag !== 'Aligned' && review.direction.alternative" class="text-muted">
-              Alternative: {{ review.direction.alternative }}
-            </p>
-          </div>
-          <p v-if="review.plan" class="mt-2 font-mono text-xs text-muted">
-            Checks: {{ review.plan.checksRun.length > 0 ? review.plan.checksRun.join(', ') : 'skipped by gate' }}
-          </p>
-        </section>
-
         <section v-if="review">
           <p class="field-label mb-2">
             Findings
@@ -427,75 +350,17 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           </p>
         </section>
 
-        <section v-if="review && feedback">
+        <section v-if="review?.feedback">
           <p class="field-label mb-2">
             Agent feedback
           </p>
-          <template v-if="feedback._tag === 'Recorded'">
-            <div class="flex flex-wrap items-center gap-2">
-              <StateBadge :tone="feedbackTone(feedback.feedback._tag)" :label="feedbackLabel(feedback.feedback._tag)" />
-              <time class="font-mono text-sm text-dimmed" :datetime="feedback.feedback.updatedAt">{{ relativeTime(feedback.feedback.updatedAt) }}</time>
-            </div>
-            <p v-if="feedback.feedback.reason" class="mt-2 text-sm text-muted">
-              {{ feedback.feedback.reason }}
-            </p>
-          </template>
-          <template v-else>
-            <UTextarea
-              v-model="reason"
-              :rows="2"
-              autoresize
-              class="w-full"
-              placeholder="Reason. Noisy, Wrong, and Wrong direction require one."
-              aria-label="Agent feedback reason"
-              :disabled="controlsUnavailable || feedback.pending"
-            />
-            <div class="mt-2 flex flex-wrap items-center gap-2" role="group" aria-label="Agent feedback">
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Useful'"
-                :disabled="controlsUnavailable || !feedback.usefulEnabled"
-                @click="save('Useful')"
-              >
-                Useful
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Noisy'"
-                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
-                @click="save('Noisy')"
-              >
-                Noisy
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'Wrong'"
-                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
-                @click="save('Wrong')"
-              >
-                Wrong
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                color="neutral"
-                :loading="feedback.pending && chosen === 'WrongDirection'"
-                :disabled="controlsUnavailable || !feedback.reasonedEnabled"
-                @click="save('WrongDirection')"
-              >
-                Wrong direction
-              </UButton>
-            </div>
-            <p v-if="feedback.error" role="alert" class="status-error mt-2 text-sm">
-              {{ feedback.error }}
-            </p>
-          </template>
+          <div class="flex flex-wrap items-center gap-2">
+            <StateBadge :tone="feedbackTone(review.feedback._tag)" :label="feedbackLabel(review.feedback._tag)" />
+            <time class="font-mono text-sm text-dimmed" :datetime="review.feedback.updatedAt">{{ relativeTime(review.feedback.updatedAt) }}</time>
+          </div>
+          <p v-if="review.feedback.reason" class="mt-2 text-sm text-muted">
+            {{ review.feedback.reason }}
+          </p>
         </section>
 
         <section v-if="row._tag === 'Routine'">
@@ -553,10 +418,6 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
             {{ copied ? 'Copied' : 'Copy session id' }}
           </UButton>
         </div>
-
-        <p v-if="rerunError" role="alert" class="status-error text-sm">
-          {{ rerunError }}
-        </p>
       </div>
     </template>
 
@@ -573,18 +434,6 @@ function candidateTone(result: { _tag: string }): 'success' | 'warning' | 'error
           rel="noreferrer"
         >
           Open on GitHub
-        </UButton>
-        <UButton
-          v-if="rerunAllowed"
-          size="sm"
-          variant="outline"
-          color="neutral"
-          icon="i-octicon-sync-16"
-          :loading="rerunning"
-          :disabled="rerunPending !== undefined || controlsUnavailable"
-          @click="rerun"
-        >
-          Rerun review
         </UButton>
       </div>
     </template>

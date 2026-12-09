@@ -1,7 +1,8 @@
 import type { IssueTriageState } from './issue-triage.ts'
-import type { PullRequestTriageState } from './pull-request-triage.ts'
 import type { RepositoryMapping, ReviewOutcomeName } from './types.ts'
 import { APPROVAL_LABELS } from './approval-labels.ts'
+
+type PullRequestTriageState = 'ADVERSARIAL_REVIEW_REQUIRED' | 'ADVERSARIAL_REVIEW_SKIPPED'
 
 /**
  * What one Agent label says about an Item right now.

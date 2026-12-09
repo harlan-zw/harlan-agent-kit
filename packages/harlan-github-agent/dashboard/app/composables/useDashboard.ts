@@ -1,10 +1,8 @@
 import type {
   ActiveAgent,
-  AgentFeedbackInput,
   AgentSelection,
   AgentTask,
   DashboardSnapshot,
-  ItemSummary,
   PinnedAgentSelection,
   QueueEntry,
   ReviewAgent,
@@ -33,6 +31,8 @@ function emptySnapshot(): DashboardSnapshot {
     selectionMode: 'auto',
     openPullRequests: 0,
     maxOpenPullRequests: 8,
+    triageDecisions: { reviewRequired: 0, reviewSkipped: 0, couldNotDecide: 0 },
+    triageSkips: [],
     agentProfile: CODEX_AGENT_PROFILE,
     agentSelection: { _tag: 'FollowsConfiguration' },
     agentStart: { _tag: 'WritesDisabled' },
@@ -44,7 +44,6 @@ function emptySnapshot(): DashboardSnapshot {
     providerCircuits: [],
     agents: [],
     incidents: [],
-    repairRecoveryCandidates: [],
     queue: [],
     repositories: [],
     items: [],
@@ -77,10 +76,6 @@ function createDashboard() {
   const approvalErrors = ref<Record<string, string>>({})
   const cancelPending = ref<string>()
   const cancelErrors = ref<Record<string, string>>({})
-  const rerunPending = ref<string>()
-  const rerunErrors = ref<Record<string, string>>({})
-  const feedbackPending = ref<string>()
-  const feedbackErrors = ref<Record<string, string>>({})
   const repositoryPending = ref<string>()
   const dismissPending = ref<string>()
   const dismissErrors = ref<Record<string, string>>({})
@@ -290,46 +285,6 @@ function createDashboard() {
     return `${repository}:${number}:${revisionId}`
   }
 
-  async function rerunReview(repository: string, pullRequestNumber: number, revisionId: string): Promise<void> {
-    if (refuseUnavailableControl())
-      return
-    const key = itemKey(repository, pullRequestNumber, revisionId)
-    rerunPending.value = key
-    rerunErrors.value = without(rerunErrors.value, key)
-    return $fetch('/api/reviews/rerun', {
-      method: 'POST',
-      body: { repository, pullRequestNumber, revisionId },
-    })
-      .then(() => loadState())
-      .catch((error: unknown) => {
-        rerunErrors.value = { ...rerunErrors.value, [key]: `${failed(error)} Refresh and retry.` }
-      })
-      .finally(() => {
-        rerunPending.value = undefined
-      })
-  }
-
-  async function recordAgentFeedback(reviewRunId: string, feedback: AgentFeedbackInput): Promise<void> {
-    if (refuseUnavailableControl())
-      return
-    feedbackPending.value = reviewRunId
-    feedbackErrors.value = without(feedbackErrors.value, reviewRunId)
-    return $fetch('/api/reviews/feedback', {
-      method: 'POST',
-      body: { reviewRunId, feedback },
-    })
-      .then(() => loadState())
-      .catch((error: unknown) => {
-        feedbackErrors.value = {
-          ...feedbackErrors.value,
-          [reviewRunId]: failed(error),
-        }
-      })
-      .finally(() => {
-        feedbackPending.value = undefined
-      })
-  }
-
   async function cancelAgentTask(taskId: string): Promise<void> {
     if (refuseUnavailableControl())
       return
@@ -351,26 +306,15 @@ function createDashboard() {
   async function approveQueueEntry(entry: QueueEntry): Promise<void> {
     if (refuseUnavailableControl())
       return
-    if (entry.state._tag !== 'AwaitingApproval')
+    if (entry.state._tag !== 'AwaitingApproval' || entry.state.kind === 'review')
       return
     const key = itemKey(entry.repository, entry.number, entry.revisionId)
     approvalPending.value = `${key}:${entry.state.kind}`
     approvalErrors.value = without(approvalErrors.value, key)
-    const request = entry.state.kind !== 'review'
-      ? $fetch('/api/issues/approve', {
-          method: 'POST',
-          body: { repository: entry.repository, issueNumber: entry.number, revisionId: entry.revisionId },
-        })
-      : $fetch('/api/approvals', {
-          method: 'POST',
-          body: {
-            repository: entry.repository,
-            pullRequestNumber: entry.number,
-            revisionId: entry.revisionId,
-            kind: entry.state.kind,
-          },
-        })
-    return request
+    return $fetch('/api/issues/approve', {
+      method: 'POST',
+      body: { repository: entry.repository, issueNumber: entry.number, revisionId: entry.revisionId },
+    })
       .then(() => loadState())
       .catch((error: unknown) => {
         approvalErrors.value = { ...approvalErrors.value, [key]: `${failed(error)} Refresh and retry.` }
@@ -493,32 +437,6 @@ function createDashboard() {
     )
   }
 
-  /**
-   * Whether the controller would accept a review run for this pull request.
-   *
-   * Mirrors the store's own refusal rules, so the board never offers a control
-   * that is certain to fail.
-   */
-  function canRunReview(entry: QueueEntry): boolean {
-    const pullRequest = pullRequestFor(entry)
-    if (pullRequest === undefined || pullRequest.kind !== 'pull_request')
-      return false
-    return pullRequest.state === 'open'
-      && !pullRequest.draft
-      && pullRequest.mergeState === 'clean'
-      && pullRequest.approval._tag !== 'ReviewRequired'
-  }
-
-  /** A review can only be rerun while its pull request is still the current one. */
-  function isCurrentRevision(agent: ReviewAgent): boolean {
-    return snapshot.value.items.some((subject: ItemSummary) =>
-      subject.kind === 'pull_request'
-      && subject.repository === agent.repository
-      && subject.number === agent.pullRequestNumber
-      && subject.revisionId === agent.revisionId,
-    )
-  }
-
   function start(): void {
     if (started)
       return
@@ -568,10 +486,6 @@ function createDashboard() {
     approvalErrors,
     cancelPending,
     cancelErrors,
-    rerunPending,
-    rerunErrors,
-    feedbackPending,
-    feedbackErrors,
     repositoryPending,
     dismissPending,
     dismissErrors,
@@ -601,16 +515,12 @@ function createDashboard() {
     setAgentSlots,
     setRepositoryPaused,
     setRepositoryWritesEnabled,
-    rerunReview,
-    recordAgentFeedback,
     cancelAgentTask,
     approveQueueEntry,
     approvalKeyFor,
     approvalErrorFor,
     taskFor,
     pullRequestFor,
-    canRunReview,
-    isCurrentRevision,
     itemKey,
     trustedContributors,
     trustedContributorPending,

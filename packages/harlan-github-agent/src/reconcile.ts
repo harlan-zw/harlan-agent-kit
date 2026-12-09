@@ -1,8 +1,6 @@
 import type { ApprovalController } from './approval-controller.ts'
-import type { AutoMergeController } from './auto-merge-controller.ts'
 import type { GitHubSource } from './github.ts'
 import type { IssueClassificationController, IssueClassificationDecision, IssueRouteSettlement } from './issue-classification.ts'
-import type { PullRequestTriageController, PullRequestTriageVerdict } from './pull-request-triage.ts'
 import type { Result } from './result.ts'
 import type { JournalStore, RecordObservationResult } from './store.ts'
 import type { RepositoryMapping } from './types.ts'
@@ -26,12 +24,9 @@ export interface ReconciliationError {
 
 export interface ReconciliationDependencies {
   approvals?: ApprovalController
-  autoMerge?: AutoMergeController
   issueClassification?: IssueClassificationController
   /** False on a read-only deployment: no classification budget, no GitHub writes. Defaults to true. */
   mutationsEnabled?: boolean
-  pullRequestTriage?: PullRequestTriageController
-  refreshReviewGates?: (repository: RepositoryMapping, signal: AbortSignal) => Promise<Result<void, string>>
   recoverRunnerIncidents?: (repository: RepositoryMapping, signal: AbortSignal) => Promise<Result<number, string>>
   github: Pick<GitHubSource, 'getIssue' | 'getPullRequest' | 'listOpenItems'>
   store: JournalStore
@@ -141,44 +136,6 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     ...finalIssues,
     ...finalPullRequests,
   ]
-  // Pull request triage decides before the observation is recorded, so the
-  // planner never queues a Review Task it would skip. Only an open, writable,
-  // review-enabled repository is worth a decision.
-  const triageSignal = dependencies.signal ?? AbortSignal.timeout(30_000)
-  const triageVerdicts = new Map<number, PullRequestTriageVerdict>()
-  if (writesEnabled && dependencies.pullRequestTriage !== undefined) {
-    const verdicts = await Promise.all(eligibleItems.map(async (subject) => {
-      if (subject.kind !== 'pull_request' || subject.state !== 'open' || !repository.pullRequestReview || !repository.enabled)
-        return null
-      // A Dismissal outranks every planner and every classifier: a dismissed
-      // pull request must not be read, classified, or settled on every poll
-      // for a decision that can never land.
-      if (dependencies.store.isItemDismissed(repository.github, 'pull_request', subject.number))
-        return null
-      // The planner queues a Review only for a clean, non-draft pull request
-      // from a trusted author or one the manual label approves. The verdict
-      // asks only those, so an ineligible head is never read or classified
-      // on every poll for a decision that cannot land.
-      if (subject.draft || subject.mergeState !== 'clean')
-        return null
-      // Match the planner's own approval rule: Manual Selection or an
-      // untrusted author needs Approval before a Review is planned, so no
-      // decision could land and asking would re-pay the classification and
-      // re-settle the comment on every poll. The manual Review label is the
-      // exception: it carries its own override decision.
-      const trustedAuthor = repository.writablePullRequestAuthors.some(author => author.toLowerCase() === subject.author.toLowerCase())
-        || dependencies.store.isTrustedContributor(subject.author)
-      const approvalRequired = dependencies.store.getSelectionMode() === 'manual' || !trustedAuthor
-      if (approvalRequired && !subject.approvalLabels.includes('review'))
-        return null
-      return dependencies.pullRequestTriage?.verdict(repository, subject, triageSignal)
-    }))
-    eligibleItems.forEach((subject, index) => {
-      const verdict = verdicts[index]
-      if (verdict !== null && verdict !== undefined)
-        triageVerdicts.set(subject.number, verdict)
-    })
-  }
   // Issue triage classification decides at observation time too. A Revision
   // with a stored route needs no second decision, so only new content pays
   // for the read and the classification.
@@ -223,26 +180,12 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     }))
   }
   const eligibleWrites = eligibleItems.map((subject) => {
-    const verdict = subject.kind === 'pull_request'
-      ? triageVerdicts.get(subject.number)
-      : undefined
     const issueDecision = subject.kind === 'issue'
       ? issueDecisions.get(subject.number)
       : undefined
     return dependencies.store.recordPollObservation({
       observedAt,
       subject,
-      ...(verdict === undefined
-        ? {}
-        : {
-            pullRequestTriage: verdict.decision,
-            ...(verdict.files === null
-              ? {}
-              : { pullRequestFiles: verdict.files }),
-            ...(verdict.pathRuleShadow === undefined
-              ? {}
-              : { pathRuleShadow: verdict.pathRuleShadow }),
-          }),
       ...(issueDecision === undefined
         ? {}
         : { issueTriage: issueDecision }),
@@ -289,27 +232,6 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     return err({ repository: repository.github, message })
   }
 
-  // The decision rows landed with the observations above, so the visible half
-  // of each decision can follow. A failure here retries on the next poll,
-  // because the stored decision is reused and settled again.
-  if (writesEnabled && dependencies.pullRequestTriage !== undefined) {
-    const settled = await Promise.all(eligibleItems.map((subject, index) => {
-      if (subject.kind !== 'pull_request')
-        return Promise.resolve(ok(undefined))
-      const verdict = triageVerdicts.get(subject.number)
-      const write = eligibleWrites[index]
-      if (verdict === undefined || write === undefined || (write._tag !== 'Inserted' && write._tag !== 'Duplicate'))
-        return Promise.resolve(ok(undefined))
-      return dependencies.pullRequestTriage?.settle(repository, subject, verdict.decision, dependencies.signal ?? AbortSignal.timeout(30_000)) ?? Promise.resolve(ok(undefined))
-    }))
-    // A failed settle records the failure and lets the pass continue: the
-    // decision row landed with the observation, the settle retries from it on
-    // the next poll, and Approvals and Auto merge are independent of it.
-    const failedSettle = settled.find(result => result._tag === 'Err')
-    if (failedSettle?._tag === 'Err' && dependencies.signal?.aborted !== true)
-      dependencies.store.recordPollFailure(repository.github, observedAt, failedSettle.error)
-  }
-
   // A routed Issue triage decision publishes its comment and label after the
   // row landed with the observation. A fresh decision settles only when its
   // observation landed: a Stale or Conflicting write recorded no row, so
@@ -338,8 +260,8 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     }))
     const failedIssueSettle = settledIssues.find(result => result._tag === 'Err')
     // A failed settle records the failure and lets the pass continue: the
-    // stored decision retries on the next poll, and Approvals and Auto
-    // merge must not starve behind one refused comment.
+    // stored decision retries on the next poll, and Approvals must not starve
+    // behind one refused comment.
     if (failedIssueSettle?._tag === 'Err' && dependencies.signal?.aborted !== true)
       dependencies.store.recordPollFailure(repository.github, observedAt, failedIssueSettle.error)
   }
@@ -357,19 +279,6 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
         dependencies.store.recordPollFailure(repository.github, observedAt, failed.error)
       return err({ repository: repository.github, message: failed.error })
     }
-  }
-
-  const reviewGates = writesEnabled && dependencies.refreshReviewGates !== undefined
-    ? await dependencies.refreshReviewGates(repository, dependencies.signal ?? AbortSignal.timeout(30_000))
-    : ok(undefined)
-
-  if (writesEnabled && reviewGates._tag === 'Ok' && dependencies.autoMerge !== undefined) {
-    const merges = dependencies.autoMerge
-    await Promise.all(eligibleItems.map(subject => merges.reconcile(
-      repository,
-      subject,
-      dependencies.signal ?? AbortSignal.timeout(30_000),
-    )))
   }
 
   const missingIssues = new Set(missingIssueNumbers)

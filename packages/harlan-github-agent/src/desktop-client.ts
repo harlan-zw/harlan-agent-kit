@@ -17,7 +17,6 @@ import { createDesktopTurnLease, DesktopControllerRejection, readDesktopControll
 import { desktopCommand } from './desktop-worktree.ts'
 import { setHostSlotPolicy } from './host-slot-policy.ts'
 import { parseMaintenanceAuthority } from './maintenance-scope.ts'
-import { parseReviewProofCallback } from './review-proof-duplex.ts'
 import { parseRunnerJobs } from './runner-jobs.ts'
 
 async function main(): Promise<void> {
@@ -200,19 +199,6 @@ export async function runDesktopTurn(turn: DesktopTurn, options: {
   try {
     for await (const line of createInterface({ input: child.stdout })) {
       const event: unknown = JSON.parse(line)
-      const proof = parseReviewProofCallback(event)
-      if (proof !== null) {
-        const answer = await api<unknown>('/api/desktop/proof', { id: turn.id, action: proof.action, input: proof.input })
-          .then(result => ({ id: proof.id, result }))
-          .catch((error: unknown) => ({
-            id: proof.id,
-            error: error instanceof Error
-              ? error.message.slice(0, 500)
-              : 'The controller proof callback failed.',
-          }))
-        child.stdin.write(`${JSON.stringify(answer)}\n`)
-        continue
-      }
       // Capacity refusal is handled after exit, before any provider starts.
       if (typeof event === 'object' && event !== null && '_tag' in event && event._tag === 'AtCapacity')
         continue

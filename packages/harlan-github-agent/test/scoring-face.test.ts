@@ -20,8 +20,7 @@ import {
   verdictTone,
 } from '../dashboard/app/utils/scoring-face.ts'
 import { evaluateIssueScore } from '../src/issue-scoring.ts'
-import { assessPullRequest } from '../src/review-score.ts'
-import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
+import { BUILTIN_REVIEW_POLICIES } from '../src/scoring-policy.ts'
 import { dashboardSnapshot, issueItem, pullRequestItem } from './fixtures.ts'
 
 function repo(overrides: Partial<RepositoryWithPolicy> = {}): RepositoryWithPolicy {
@@ -212,41 +211,28 @@ describe('resolveRepositoryProfile', () => {
 
 describe('structured assessment and issue score conversion', () => {
   it('preserves strict 20-step grid, Reconsider V60 cap, and Dismissal recommended label', () => {
-    const floor = {
-      risk: { _tag: 'Contained' as const, reason: 'Isolated diff.' },
-      easeFloor: 5 as const,
-      hasProtectedPaths: false,
-      hasSensitivePaths: false,
-      prodFiles: 1,
-      prodLines: 20,
-      testFiles: 1,
-      lockFiles: 0,
-      isProseOnly: false,
-      reasons: [],
-    }
-
-    const reconsider = assessPullRequest({
+    const reconsiderFace = scoringFaceFromPullRequestAssessment({
+      verdict: 'Review',
+      value: 100,
       worth: 5,
+      confidence: 95,
+      ease: 5,
       visionFit: 'Reconsider',
-      floor,
-      ciStatus: 'passing',
-      hasTargetedTest: true,
-      mergeProofEligible: true,
+      reason: 'Confirm direction before merging.',
     })
-    const reconsiderFace = scoringFaceFromPullRequestAssessment(reconsider)
     expect(reconsiderFace.verdict).toBe('Review')
     expect(reconsiderFace.value).toBe(60)
     expect(reconsiderFace.face).toBe('Review · V60')
 
-    const rejected = assessPullRequest({
+    const rejectedFace = scoringFaceFromPullRequestAssessment({
+      verdict: 'Reject',
+      value: 100,
       worth: 5,
+      confidence: 95,
+      ease: 5,
       visionFit: 'Misaligned',
-      citedVisionDoc: 'VISION.md',
-      floor,
-      ciStatus: 'passing',
-      hasTargetedTest: true,
+      reason: 'Outside VISION.md.',
     })
-    const rejectedFace = scoringFaceFromPullRequestAssessment(rejected)
     expect(rejectedFace.verdict).toBe('Reject')
     expect(rejectedFace.label).toBe('Dismissal recommended')
     expect(rejectedFace.value).toBe(0)
@@ -270,26 +256,19 @@ describe('structured assessment and issue score conversion', () => {
 })
 
 describe('graceful snapshot derivation', () => {
-  it('derives Fast, Delicate, Blocked, Pending, Unproven, and Dismissal recommended from existing ReviewAgents', () => {
-    const containedReview = reviewAgent({
+  it('derives Review, Delicate, Blocked, Pending, Unproven, Dismissal recommended, and structured Fast faces', () => {
+    const readyReview = reviewAgent({
       pullRequestNumber: 10,
-      mergeRisk: {
-        floor: { _tag: 'Contained' },
-        claim: { _tag: 'Contained' },
-        combined: { _tag: 'Contained' },
-      },
-      direction: { _tag: 'Aligned', score: 82, reason: 'Matches product goals.' },
       outcome: { _tag: 'Ready', confidence: 95 },
     })
     const delicateReview = reviewAgent({
       pullRequestNumber: 11,
-      mergeRisk: {
-        floor: { _tag: 'Sensitive', reason: 'Touches auth.' },
-        claim: { _tag: 'Sensitive', reason: 'Touches auth.' },
-        combined: { _tag: 'Sensitive', reason: 'Touches auth.' },
-      },
-      direction: { _tag: 'Aligned', score: 96, reason: 'Closes tenant gap.' },
       outcome: { _tag: 'Ready', confidence: 92 },
+      gates: {
+        merge: { _tag: 'Failed', reason: 'Branch has merge conflicts.', evidence: [] },
+        review: { _tag: 'Passed', evidence: [] },
+        ci: { _tag: 'Passed', evidence: [] },
+      },
     })
     const dismissalReview = reviewAgent({
       pullRequestNumber: 12,
@@ -327,7 +306,7 @@ describe('graceful snapshot derivation', () => {
         repo(),
       ],
       agents: [
-        containedReview,
+        readyReview,
         delicateReview,
         dismissalReview,
         pendingReview,
@@ -335,8 +314,21 @@ describe('graceful snapshot derivation', () => {
       ],
     })
 
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)?.face).toBe('Fast · V80')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 11 }, snapshot)?.face).toBe('Delicate · V100')
+    expect(derivePullRequestScoringFace({
+      repository: 'harlan-zw/nuxt-seo',
+      number: 10,
+      assessment: {
+        verdict: 'Fast',
+        value: 80,
+        worth: 4,
+        confidence: 95,
+        ease: 5,
+      },
+    }, snapshot)?.face).toBe('Fast · V80')
+    const readyFace = derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)
+    expect(readyFace?.face).toBe('Review · V60')
+    expect(readyFace?.breakdown.visionFit).toBeUndefined()
+    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 11 }, snapshot)?.face).toBe('Delicate · V60')
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 12 }, snapshot)?.face).toBe('Dismissal recommended · V0')
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 13 }, snapshot)?.face).toBe('Pending · V60')
     expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 14 }, snapshot)?.face).toBe('Unproven · V60')
@@ -396,9 +388,7 @@ describe('graceful snapshot derivation', () => {
   })
 
   it('keeps V## off Done card faces while exposing it for slideovers', () => {
-    const review = reviewAgent({
-      direction: { _tag: 'Aligned', score: 92, reason: 'High value.' },
-    })
+    const review = reviewAgent()
     const snapshot = dashboardSnapshot({
       agents: [review],
     })
@@ -414,19 +404,13 @@ describe('graceful snapshot derivation', () => {
     }
 
     expect(deriveBoardCardScoringFace(doneCard, snapshot)).toBeUndefined()
-    expect(deriveBoardCardScoringFace(doneCard, snapshot, { includeDone: true })?.face).toBe('Delicate · V100')
+    expect(deriveBoardCardScoringFace(doneCard, snapshot, { includeDone: true })?.face).toBe('Review · V60')
   })
 
   it('derives scoring faces for open pull requests and issues on Watching', () => {
     const review = reviewAgent({
       repository: 'harlan-zw/nuxt-seo',
       pullRequestNumber: 412,
-      direction: { _tag: 'Aligned', score: 80, reason: 'Helpful fix.' },
-      mergeRisk: {
-        floor: { _tag: 'Contained' },
-        claim: { _tag: 'Contained' },
-        combined: { _tag: 'Contained' },
-      },
     })
     const openPr = {
       ...pullRequestItem({
@@ -480,8 +464,8 @@ describe('graceful snapshot derivation', () => {
       ],
     })
 
-    expect(deriveItemScoringFace(openPr, snapshot)?.face).toBe('Fast · V80')
-    expect(deriveItemScoringFace(conflictingPr, snapshot)?.face).toBe('Delicate · V80')
+    expect(deriveItemScoringFace(openPr, snapshot)?.face).toBe('Review · V60')
+    expect(deriveItemScoringFace(conflictingPr, snapshot)?.face).toBe('Delicate · V60')
     expect(deriveItemScoringFace(openIssue, snapshot)?.face).toBe('Needs info · V60')
   })
 })
@@ -539,7 +523,6 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
           pullRequestNumber: 1,
           revisionId: 'r1',
           headSha: 'sha1',
-          direction: { _tag: 'Aligned', score: 80, reason: 'Good.' },
         }),
         reviewAgent({
           id: 'rev-strict',
@@ -547,7 +530,6 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
           pullRequestNumber: 2,
           revisionId: 'r2',
           headSha: 'sha2',
-          direction: { _tag: 'Aligned', score: 80, reason: 'Good.' },
         }),
         reviewAgent({
           id: 'rev-balanced',
@@ -555,7 +537,6 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
           pullRequestNumber: 3,
           revisionId: 'r3',
           headSha: 'sha3',
-          direction: { _tag: 'Aligned', score: 80, reason: 'Good.' },
         }),
       ],
       queue: [

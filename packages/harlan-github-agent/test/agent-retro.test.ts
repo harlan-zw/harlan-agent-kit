@@ -108,7 +108,6 @@ describe('agent retro evidence', () => {
   it('refuses scans on another repository', () => {
     expect(getRoutine('agent-retro').prepare('harlan-zw/example', {
       listAgentFeedback: () => [],
-      listImplicitSignals: () => [],
     })._tag).toBe('Err')
   })
 

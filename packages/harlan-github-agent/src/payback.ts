@@ -1,8 +1,16 @@
 import type { AgentTokenUsage } from './agent-provider.ts'
 import type { AgentTurnRecord } from './agent-turn-store.ts'
-import type { ImplicitSignalKind, OpeningWork } from './implicit-signal-store.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { AgentRole, RoutineMode, RoutineRunState } from './types.ts'
+
+export type ImplicitSignalKind
+  = | 'HumanCommit'
+    | 'ClosedUnmerged'
+    | 'MergedUntouched'
+    | 'LoggedFindingPickedUp'
+    | 'Reverted'
+
+export type OpeningWork = 'issue_work' | 'routine_fix' | 'batch_plan'
 
 type RoutineRole = Extract<AgentRole, 'routine_scan' | 'routine_fix'>
 

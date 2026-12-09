@@ -129,14 +129,14 @@ describe('focused Control reads', () => {
     finally { store.close() }
   })
 
-  it('reads a Review Task from the worker Task store', async () => {
+  it('reads an Issue triage Task from the worker Task store', async () => {
     const { store, client, activityLog } = fixture()
     store.recordPollObservation({
       observedAt: at,
-      subject: pullRequestItem({ number: 25, mergeState: 'clean' }),
+      subject: issueItem({ number: 25, author: 'harlan-zw' }),
     })
-    const task = store.claimNextAdversarialReviewTask('reviewer', at, 60_000)!
-    const activity = { _tag: 'Reasoning' as const, at, text: 'Reviewing the diff.' }
+    const task = store.claimNextIssueTriageTask('triage', at, 60_000)!
+    const activity = { _tag: 'Reasoning' as const, at, text: 'Triaging the issue.' }
     activityLog.record(task.id, activity)
     try {
       expect(await client.activity(task.id)).toEqual({
@@ -148,7 +148,7 @@ describe('focused Control reads', () => {
         workerId: task.state.workerId,
         fence: task.state.fence,
         at,
-        evidence: 'review-result',
+        evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
       })
       expect(await client.activity(task.id)).toMatchObject({
         _tag: 'Err',

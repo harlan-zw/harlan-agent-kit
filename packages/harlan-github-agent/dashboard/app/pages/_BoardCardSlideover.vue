@@ -108,6 +108,8 @@ const text = computed(() => {
       return reviewOutcomeDetail(card.record.agent)
     if (card.record._tag === 'Routine')
       return card.record.run.name
+    if (card.record._tag === 'TriageSkip')
+      return card.record.skip.reason
     return taskStateDetail(card.record.task) ?? taskProgressDetail(card.record.task) ?? ''
   }
   const line = cardStateLine(card.entry, snapshot.value, now.value).text

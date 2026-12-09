@@ -290,83 +290,6 @@ it('upgrades version 88 Routine runs for manual Agent selection', () => {
   }
 })
 
-it('preserves current and cancelled Review authority when upgrading Task lookups', () => {
-  const path = join(directory, 'state.sqlite')
-  const before = openJournalStore(path)
-  before.syncRepositories([
-    repositoryMapping(),
-  ], '2026-08-13T00:00:00.000Z')
-  for (const number of [24, 25]) {
-    const subject = pullRequestItem({ number, mergeState: 'clean' })
-    const observed = before.recordObservation({
-      externalId: `review-${number}`,
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject,
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a Review Revision.')
-    const task = before.claimNextAdversarialReviewTask('reviewer', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected a Review Task.')
-    const reviewRunId = `run-${number}`
-    before.recordReviewRun({
-      id: reviewRunId,
-      repository: subject.repository,
-      pullRequestNumber: number,
-      revisionId: observed.revisionId,
-      headSha: subject.headSha,
-      provider: 'codex',
-      sessionId: 'session',
-      model: 'model',
-      agentVersion: '1',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-      confidence: 95,
-      findings: [],
-    })
-    before.recordReviewPublication({
-      id: `publication-${number}`,
-      reviewRunId,
-      body: '### READY',
-      at: '2026-08-13T01:03:00.000Z',
-      result: { _tag: 'Published', githubCommentId: number, url: `${subject.url}#comment-${number}` },
-    })
-    if (number === 24) {
-      before.completeWorkerTask({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at: '2026-08-13T01:03:01.000Z',
-        evidence: reviewRunId,
-      })
-    }
-    else {
-      before.cancelTask({ taskId: task.id, at: '2026-08-13T01:03:01.000Z' })
-    }
-  }
-  const eligible = before.listReviewGateRefreshes()
-  expect(eligible.map(review => review.pullRequestNumber)).toEqual([24])
-  before.close()
-  const legacy = new DatabaseSync(path)
-  legacy.exec('DROP INDEX IF EXISTS worker_tasks_subject_kind; DROP INDEX IF EXISTS tasks_subject_kind; PRAGMA user_version = 83;')
-  legacy.close()
-
-  for (let reopen = 0; reopen < 2; reopen += 1) {
-    const migrated = openJournalStore(path)
-    try {
-      expect(migrated.listReviewGateRefreshes()).toEqual(eligible)
-    }
-    finally { migrated.close() }
-  }
-})
-
 it('backfills an issue Approval from every issue work Task an older journal queued', () => {
   const path = join(directory, 'state.sqlite')
   const before = openJournalStore(path)
@@ -549,10 +472,10 @@ function journalAtVersion22(path: string): void {
   ], '2026-08-18T00:00:00.000Z')
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
   store.recordObservation({
-    externalId: 'legacy-pr',
+    externalId: 'legacy-issue',
     observedAt: '2026-08-18T00:00:00.000Z',
     source: 'poll',
-    subject: pullRequestItem({ mergeState: 'clean' }),
+    subject: issueItem({ author: 'harlan-zw' }),
   })
   store.close()
 
@@ -609,43 +532,50 @@ function journalAtVersion25(path: string): void {
   ], '2026-08-18T00:00:00.000Z')
   store.setRepositoryWritesEnabled('harlan-zw/example', true)
   store.recordObservation({
-    externalId: 'migrated-pr',
+    externalId: 'migrated-issue',
     observedAt: '2026-08-18T00:00:00.000Z',
     source: 'poll',
-    subject: pullRequestItem({ mergeState: 'clean' }),
+    subject: issueItem({ author: 'harlan-zw' }),
   })
-  const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-18T00:01:00.000Z', 600_000)
-  if (review === null)
-    throw new Error('Expected the review Task.')
-  const queued = store.queueBaselineRepairForReview({
-    taskId: review.id,
-    workerId: review.state.workerId,
-    fence: review.state.fence,
-    baseSha: review.pullRequest.baseSha,
+  const triage = store.claimNextIssueTriageTask('triage-agent', '2026-08-18T00:01:00.000Z', 600_000)
+  if (triage === null)
+    throw new Error('Expected the issue triage Task.')
+  store.completeWorkerTask({
+    taskId: triage.id,
+    workerId: triage.state.workerId,
+    fence: triage.state.fence,
     at: '2026-08-18T00:02:00.000Z',
+    evidence: JSON.stringify({
+      _tag: 'READY_TO_IMPLEMENT',
+      difficulty: 2,
+      impact: 4,
+      hasReproduction: true,
+      needsCodebaseReview: false,
+      summary: 'Ready.',
+      nextAction: 'Implement.',
+    }),
   })
-  if (queued._tag === 'Rejected' || queued._tag === 'NotAuthorized')
-    throw new Error(queued.reason)
-  const repair = store.claimNextBaselineRepairTask('baseline-agent', '2026-08-18T00:03:00.000Z', 600_000)
-  if (repair === null)
-    throw new Error('Expected the Baseline repair Task.')
+  const work = store.claimNextIssueWorkTask('issue-agent', '2026-08-18T00:03:00.000Z', 600_000)
+  if (work === null)
+    throw new Error('Expected the Issue work Task.')
   const staged = store.stagePublication({
-    taskId: repair.id,
-    workerId: repair.state.workerId,
-    fence: repair.state.fence,
+    taskId: work.id,
+    workerId: work.state.workerId,
+    fence: work.state.fence,
     at: '2026-08-18T00:04:00.000Z',
     publication: {
       _tag: 'OpenPullRequest',
-      taskKind: 'baseline_repair',
-      pullRequestNumber: repair.pullRequestNumber,
-      pullRequestTitle: 'fix(ci): repair the default branch',
-      pullRequestBody: 'Repairs default branch CI.',
-      commitSha: 'baseline-commit',
-      baseSha: repair.pullRequest.baseSha,
+      taskKind: 'issue_work',
+      issueNumber: work.issueNumber,
+      pullRequestTitle: 'fix: resolve issue',
+      pullRequestBody: 'Fixes #41.',
+      diagram: null,
+      commitSha: 'issue-commit',
+      baseSha: 'base123',
       baseRef: 'main',
-      expectedHeadSha: repair.pullRequest.baseSha,
-      headRef: 'fix/baseline-ci-abcdef012345',
-      artifactRef: 'refs/harlan-github-agent/publications/baseline',
+      expectedHeadSha: 'base123',
+      headRef: 'fix/issue-41',
+      artifactRef: 'refs/harlan-github-agent/publications/issue-41',
       patchDigest: 'patch',
       changedFiles: 1,
     },
@@ -739,7 +669,7 @@ describe('stacked pull request migration', () => {
     const claimed = store.claimNextPublication('publisher', '2026-08-18T00:05:00.000Z', 60_000)
     store.close()
 
-    expect(claimed).toEqual(expect.objectContaining({ baseRef: 'main', headRef: 'fix/baseline-ci-abcdef012345' }))
+    expect(claimed).toEqual(expect.objectContaining({ baseRef: 'main', headRef: 'fix/issue-41' }))
   })
 })
 
@@ -754,112 +684,6 @@ describe('review usage migration', () => {
     }
     finally {
       store.close()
-    }
-  })
-})
-
-describe('pull request closure verification migration', () => {
-  it('rechecks closure resolutions written before exact verification existed', () => {
-    const path = join(directory, 'state.sqlite')
-    const store = openJournalStore(path, true, CODEX_AGENT_PROFILE)
-    const repository = repositoryMapping()
-    const pullRequest = pullRequestItem({ mergeState: 'clean' })
-    store.syncRepositories([repository], '2026-08-18T00:00:00.000Z')
-    store.setRepositoryWritesEnabled(repository.github, true)
-    const observed = store.recordObservation({
-      externalId: 'review-before-legacy-closure',
-      observedAt: '2026-08-18T00:00:00.000Z',
-      source: 'poll',
-      subject: pullRequest,
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected the open pull request Revision.')
-    const review = store.claimNextAdversarialReviewTask('review-agent', '2026-08-18T00:01:00.000Z', 600_000)
-    if (review === null)
-      throw new Error('Expected the Review Task.')
-    const staged = store.stageReviewStatus({
-      taskKind: 'adversarial_review',
-      phase: 'terminal',
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-18T00:02:00.000Z',
-      revisionId: review.revisionId,
-      expectedHeadSha: pullRequest.headSha,
-      body: '### 🤖 READY',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimReviewStatus(staged.commandId, 'status-agent', '2026-08-18T00:02:01.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected the Review status command.')
-    store.completeReviewStatus({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-18T00:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-    })
-    store.completeWorkerTask({
-      taskId: review.id,
-      workerId: review.state.workerId,
-      fence: review.state.fence,
-      at: '2026-08-18T00:02:03.000Z',
-      evidence: 'Review finished.',
-    })
-    const merged = store.recordObservation({
-      externalId: 'legacy-closure-resolution',
-      observedAt: '2026-08-18T00:03:00.000Z',
-      source: 'poll',
-      subject: {
-        ...pullRequest,
-        state: 'closed',
-        mergedAt: '2026-08-18T00:03:00.000Z',
-        updatedAt: '2026-08-18T00:03:00.000Z',
-      },
-    })
-    if (merged._tag !== 'Inserted')
-      throw new Error('Expected the merged pull request Revision.')
-    expect(store.recordVerifiedPullRequestClosure({
-      repository: repository.github,
-      pullRequestNumber: pullRequest.number,
-      revisionId: merged.revisionId,
-      headSha: pullRequest.headSha,
-      baseSha: pullRequest.baseSha,
-      disposition: { _tag: 'Merged' },
-      at: '2026-08-18T00:03:00.000Z',
-    })).toBe(true)
-    expect(store.recordReviewClosure({
-      repository: repository.github,
-      pullRequestNumber: pullRequest.number,
-      revisionId: merged.revisionId,
-      headSha: pullRequest.headSha,
-      baseSha: pullRequest.baseSha,
-      disposition: { _tag: 'Merged' },
-      result: { _tag: 'Superseded' },
-      at: '2026-08-18T00:04:00.000Z',
-    })).toBe(true)
-    store.close()
-
-    const oldJournal = new DatabaseSync(path)
-    dropReviewResolutionAdditions(oldJournal)
-    oldJournal.exec(`
-      DROP TABLE provider_circuits;
-      DROP TABLE workflow_events;
-      ALTER TABLE routine_runs DROP COLUMN usage;
-      DROP TABLE pull_request_closure_verifications;
-      PRAGMA user_version = 48;
-    `)
-    restoreExpectedUpdatedAt(oldJournal)
-    oldJournal.close()
-
-    const migrated = openJournalStore(path, true, CODEX_AGENT_PROFILE)
-    try {
-      expect(migrated.listUnverifiedClosedPullRequestNumbers(repository.github)).toEqual([pullRequest.number])
-    }
-    finally {
-      migrated.close()
     }
   })
 })
@@ -1254,39 +1078,6 @@ describe('candidate title migration', () => {
   })
 })
 
-it('converges a sibling journal that skipped the settled column', () => {
-  const path = join(directory, 'state.sqlite')
-  const before = openJournalStore(path)
-  before.syncRepositories([
-    repositoryMapping(),
-  ], '2026-09-18T00:00:00.000Z')
-  const subject = pullRequestItem({ mergeState: 'clean' })
-  const observed = before.recordObservation({
-    externalId: 'sibling-settled',
-    observedAt: '2026-09-18T00:01:00.000Z',
-    source: 'poll',
-    subject,
-    pullRequestTriage: { _tag: 'Skipped', reason: 'model: classification chose skip with confidence 0.93.', source: 'model' },
-  })
-  if (observed._tag !== 'Inserted')
-    throw new Error('Expected a pull request Revision.')
-  before.close()
-  // A stacked sibling branch carried this journal past the settled column's
-  // own step, so its version number outruns its schema.
-  const sibling = new DatabaseSync(path)
-  sibling.exec('ALTER TABLE pull_request_triage_runs DROP COLUMN settled_at; PRAGMA user_version = 76;')
-  sibling.close()
-
-  const migrated = openJournalStore(path)
-  try {
-    expect(migrated.getLatestPullRequestTriageRun('harlan-zw/example', subject.number, subject.headSha)).toMatchObject({ outcome: 'ReviewSkipped' })
-    expect(migrated.markPullRequestTriageSettled('harlan-zw/example', subject.number, subject.headSha, '2026-09-18T00:02:00.000Z')).toBe(true)
-  }
-  finally {
-    migrated.close()
-  }
-})
-
 it('converges a sibling journal that carries no issue triage runs', () => {
   const path = join(directory, 'state.sqlite')
   const before = openJournalStore(path)
@@ -1409,10 +1200,10 @@ it('preserves incident resolution evidence and receipts across reopen and schema
     externalId: 'resolution-migration',
     observedAt: at,
     source: 'poll',
-    subject: pullRequestItem({ mergeState: 'clean' }),
+    subject: pullRequestItem({ mergeState: 'conflicting' }),
   })
-  if (before.claimNextAdversarialReviewTask('worker', at, 10000) === null)
-    throw new Error('Expected Review Task with workflow history.')
+  if (before.claimNextConflictTask('worker', at, 10000) === null)
+    throw new Error('Expected Conflict Task with workflow history.')
   const existingEvents = before.listWorkflowEvents()
   const incident = before.recordIncident({
     scope: { _tag: 'Service' },
@@ -1447,135 +1238,4 @@ it('preserves incident resolution evidence and receipts across reopen and schema
   expect(after.listWorkflowEvents().filter(event => event.stream !== 'incident')).toEqual(existingEvents)
   expect(after.listWorkflowEvents({ stream: 'incident' }).map(event => event.reason)).toEqual([request.evidence])
   after.close()
-})
-
-it('upgrades version 111 Implicit signals so a merged revert records one', () => {
-  const path = join(directory, 'state.sqlite')
-  const at = (minute: number) => new Date(Date.parse('2026-11-24T00:00:00.000Z') + minute * 60_000).toISOString()
-  const passed = { _tag: 'Passed' as const, evidence: [] }
-  const kinds = {
-    kinds: [
-      'HumanCommit',
-      'ClosedUnmerged',
-      'MergedUntouched',
-      'LoggedFindingPickedUp',
-      'Reverted',
-    ] as const,
-    limitPerKind: 10,
-    origin: 'Any' as const,
-  }
-  type Store = ReturnType<typeof openJournalStore>
-  const observe = (store: Store, minute: number, overrides: Parameters<typeof pullRequestItem>[0]) => {
-    const subject = pullRequestItem({
-      mergeState: 'clean',
-      updatedAt: at(minute),
-      ...overrides,
-    })
-    const write = store.recordPollObservation({
-      observedAt: at(minute),
-      subject,
-    })
-    if (write._tag !== 'Inserted' && write._tag !== 'Duplicate')
-      throw new Error(`Expected a recorded pull request: ${JSON.stringify(write)}`)
-    return { revisionId: write.revisionId, subject }
-  }
-  const review = (store: Store, minute: number, observed: ReturnType<typeof observe>) => {
-    store.recordReviewRun({
-      id: `review-${observed.subject.number}-${minute}`,
-      repository: observed.subject.repository,
-      pullRequestNumber: observed.subject.number,
-      revisionId: observed.revisionId,
-      headSha: observed.subject.headSha,
-      provider: 'codex',
-      sessionId: `session-${minute}`,
-      model: 'gpt-6.1-sol',
-      agentVersion: '1',
-      skillDigest: 'f'.repeat(64),
-      startedAt: at(minute),
-      completedAt: at(minute),
-      gates: { merge: passed, review: passed, ci: passed },
-      findings: [],
-    })
-  }
-  const close = (store: Store, minute: number, overrides: Parameters<typeof pullRequestItem>[0]) => {
-    const observed = observe(store, minute, { state: 'closed', ...overrides })
-    return store.recordVerifiedPullRequestClosure({
-      repository: observed.subject.repository,
-      pullRequestNumber: observed.subject.number,
-      revisionId: observed.revisionId,
-      headSha: observed.subject.headSha,
-      baseSha: observed.subject.baseSha,
-      disposition: observed.subject.mergedAt === null
-        ? { _tag: 'Closed' }
-        : { _tag: 'Merged' },
-      at: at(minute),
-    })
-  }
-
-  const before = openJournalStore(path)
-  before.syncRepositories([
-    repositoryMapping(),
-  ], at(0))
-  review(before, 1, observe(before, 1, { number: 24, headSha: 'head-24' }))
-  close(before, 2, {
-    number: 24,
-    headSha: 'head-24',
-    mergedAt: at(2),
-  })
-  review(before, 3, observe(before, 3, { number: 25, headSha: 'head-25' }))
-  observe(before, 4, { number: 25, headSha: 'next-25' })
-  review(before, 5, observe(before, 5, { number: 26, headSha: 'head-26' }))
-  close(before, 6, { number: 26, headSha: 'head-26' })
-  const kept = before.listImplicitSignals(kinds)
-  before.close()
-  expect(kept.map(signal => signal._tag).sort()).toEqual(['ClosedUnmerged', 'HumanCommit', 'MergedUntouched'])
-
-  // The journal as version 111 left it: four kinds and no reverted_by column.
-  const legacy = new DatabaseSync(path)
-  legacy.exec(`PRAGMA foreign_keys = OFF;
-    CREATE TABLE implicit_signals_v111 (
-      id TEXT PRIMARY KEY,
-      subject_id INTEGER NOT NULL REFERENCES subjects(id),
-      kind TEXT NOT NULL CHECK (kind IN ('HumanCommit', 'ClosedUnmerged', 'MergedUntouched', 'LoggedFindingPickedUp')),
-      head_sha TEXT NOT NULL,
-      fingerprint TEXT,
-      review_run_id TEXT REFERENCES review_runs(id),
-      opened_by TEXT CHECK (opened_by IS NULL OR opened_by IN ('issue_work', 'baseline_repair', 'review_fix', 'conflict_resolution')),
-      occurred_at TEXT NOT NULL,
-      recorded_at TEXT NOT NULL,
-      CHECK ((kind = 'LoggedFindingPickedUp') = (fingerprint IS NOT NULL)),
-      CHECK (kind != 'HumanCommit' OR review_run_id IS NOT NULL)
-    );
-    INSERT INTO implicit_signals_v111 SELECT id, subject_id, kind, head_sha, fingerprint, review_run_id, opened_by, occurred_at, recorded_at FROM implicit_signals;
-    DROP TABLE implicit_signals;
-    ALTER TABLE implicit_signals_v111 RENAME TO implicit_signals;
-    PRAGMA user_version = 111;`)
-  legacy.close()
-
-  const migrated = openJournalStore(path)
-  try {
-    expect(migrated.listImplicitSignals(kinds)).toEqual(kept)
-    observe(migrated, 7, {
-      number: 30,
-      headSha: 'head-30',
-      title: 'Revert "Fix the broken thing"',
-      body: 'Reverts harlan-zw/example#24',
-    })
-    expect(close(migrated, 8, {
-      number: 30,
-      headSha: 'head-30',
-      title: 'Revert "Fix the broken thing"',
-      body: 'Reverts harlan-zw/example#24',
-      mergedAt: at(8),
-    })).toBe(true)
-    expect(migrated.listImplicitSignals({
-      ...kinds,
-      kinds: ['Reverted'],
-    })).toEqual([
-      expect.objectContaining({ pullRequestNumber: 24, revertedBy: 30 }),
-    ])
-  }
-  finally {
-    migrated.close()
-  }
 })

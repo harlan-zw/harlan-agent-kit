@@ -1,9 +1,6 @@
 import type { IssueTriageState } from './issue-triage.ts'
-import type { EaseTier } from './merge-risk.ts'
-import type { VisionFit, WorthTier } from './review-score.ts'
-import type { ReviewPolicy } from './risk-profile.ts'
-import { sanitizeConfidence, worthToValue } from './review-score.ts'
-import { BUILTIN_REVIEW_POLICIES } from './risk-profile.ts'
+import type { EaseTier, ReviewPolicy, VisionFit, WorthTier } from './scoring-policy.ts'
+import { BUILTIN_REVIEW_POLICIES, sanitizeConfidence, worthToValue } from './scoring-policy.ts'
 
 export type IssueScoringRoute = IssueTriageState | 'DISCUSSION'
 export type IssueKind = 'bug' | 'feature' | 'chore' | 'question'

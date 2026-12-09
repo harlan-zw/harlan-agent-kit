@@ -12,7 +12,7 @@ const { show } = useSystemPane()
 const chip = computed(() => systemChipState(snapshot.value, now.value, lastLiveAt.value || snapshot.value.generatedAt))
 
 const tone = computed(() => {
-  if (chip.value._tag === 'Incident' || chip.value._tag === 'RepairRecovery')
+  if (chip.value._tag === 'Incident')
     return 'error'
   return chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired'
     ? 'warning'
@@ -23,9 +23,6 @@ const incidentLabel = computed(() => chip.value._tag === 'Incident'
   ? `${chip.value.incidents} ${chip.value.incidents === 1
     ? 'Incident'
     : 'Incidents'}`
-  : undefined)
-const recoveryLabel = computed(() => chip.value._tag === 'RepairRecovery'
-  ? `Repair recovery: ${chip.value.repairs}`
   : undefined)
 
 const ariaLabel = computed(() => {
@@ -38,8 +35,6 @@ const ariaLabel = computed(() => {
     return `System: ${agents}, ${incidentLabel.value}`
   if (chip.value._tag === 'GitHubRateLimited')
     return `System: ${agents}, GitHub rate limit, ${chip.value.incidents} other Incidents`
-  if (chip.value._tag === 'RepairRecovery')
-    return `System: ${agents}, ${recoveryLabel.value}`
   if (chip.value._tag === 'CannotStart')
     return `System: ${agents}, ${chip.value.reason}`
   if (chip.value._tag === 'DesktopUpdateRequired')
@@ -68,7 +63,6 @@ const ariaLabel = computed(() => {
       </template>
 
       <span v-else-if="chip._tag === 'Incident'" class="border-s border-default ps-2 status-error">{{ incidentLabel }}</span>
-      <span v-else-if="chip._tag === 'RepairRecovery'" class="border-s border-default ps-2 status-error">{{ recoveryLabel }}</span>
     </span>
   </UButton>
 </template>

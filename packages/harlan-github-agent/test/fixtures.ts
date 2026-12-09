@@ -1,39 +1,10 @@
 import type { AgentRuntimeSource } from '../src/agent-profile.ts'
 import type { AgentEvent, AgentProvider, AgentProviderName, AgentTurnRequest } from '../src/agent-provider.ts'
-import type { HeadChangedFiles } from '../src/auto-merge.ts'
-import type { ChangedFile } from '../src/finding-scope.ts'
-import type { ChangedLinesReader } from '../src/github-changed-lines.ts'
 import type { PublicTextGuard } from '../src/public-text.ts'
 import type { AgentProfile, DashboardSnapshot, GitHubIssueItem, GitHubPullRequestItem, RepositoryMapping } from '../src/types.ts'
 import type { GitHubOwnershipEvidence } from '../src/worker-github-evidence.ts'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
-import { comparedChangedFiles } from '../src/auto-merge.ts'
-import { ok } from '../src/result.ts'
-import { BUILTIN_REVIEW_POLICIES } from '../src/risk-profile.ts'
-
-/** One changed file in a GitHub comparison. Pass the old path for a rename. */
-export function comparedFile(path: string, previousPath: string | null = null): ChangedFile {
-  return {
-    _tag: 'Changed',
-    path,
-    previousPath,
-    added: new Set([1]),
-  }
-}
-
-/** A complete comparison of the fixture pull request's base and head. The default is one ordinary source file. */
-export function headChangedFiles(files: ChangedFile[] = [
-  comparedFile('src/index.ts'),
-], commits = { baseSha: 'base123', headSha: 'abc123' }): HeadChangedFiles {
-  return comparedChangedFiles(commits, ok({ files, complete: true }))
-}
-
-/** A reader that finds the same changed files between any two commits. */
-export function changedLinesSource(files: ChangedFile[] = [
-  comparedFile('src/index.ts'),
-]): ChangedLinesReader {
-  return async () => ok({ files, complete: true })
-}
+import { BUILTIN_REVIEW_POLICIES } from '../src/scoring-policy.ts'
 
 /** A guard with nothing to redact, for tests about something other than private details. */
 export const testPublicText: PublicTextGuard = {
@@ -132,7 +103,6 @@ export function pullRequestItem(overrides: Partial<GitHubPullRequestItem> = {}):
     mergeState: 'conflicting',
     purpose: { _tag: 'Change' },
     controllerOwned: false,
-    priorAutomatedReview: { _tag: 'None' },
     ...overrides,
   }
 }
@@ -177,7 +147,6 @@ export function dashboardSnapshot(overrides: Partial<DashboardSnapshot> = {}): D
     providerCircuits: [],
     agents: [],
     incidents: [],
-    repairRecoveryCandidates: [],
     queue: [],
     repositories: [],
     items: [],

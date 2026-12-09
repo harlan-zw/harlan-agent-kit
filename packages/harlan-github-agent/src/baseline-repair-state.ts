@@ -70,3 +70,16 @@ export function baselineChecksPassed(checks: GitHubChecksSnapshot): boolean {
       && ['success', 'skipped', 'neutral'].includes(check.conclusion ?? '')
       && check.failure._tag !== 'RunnerLost')
 }
+
+/** True when completed default branch CI reports a real failure rather than a lost runner. */
+export function baselineChecksFailed(checks: GitHubChecksSnapshot): boolean {
+  return checks._tag === 'Available'
+    && checks.checks.some(check => check.status === 'completed'
+      && [
+        'failure',
+        'timed_out',
+        'action_required',
+        'startup_failure',
+      ].includes(check.conclusion ?? '')
+      && check.failure._tag !== 'RunnerLost')
+}

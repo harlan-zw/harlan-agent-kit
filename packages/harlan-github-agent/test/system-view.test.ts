@@ -211,23 +211,6 @@ describe('systemChipState', () => {
     expect(systemChipState(snapshot, new Date('2026-08-13T01:01:31Z'))).toEqual({ _tag: 'Unavailable', lastUpdatedAt: snapshot.generatedAt })
   })
 
-  it('shows retained Repair recovery after its Incident has cleared', () => {
-    const snapshot = dashboardSnapshot({
-      agentStart: { _tag: 'Available' },
-      repairRecoveryCandidates: [
-        {
-          _tag: 'Plan',
-          taskId: `logged-finding:${'a'.repeat(64)}`,
-          commitSha: 'b'.repeat(40),
-          repository: 'harlan-zw/example',
-          pullRequestNumber: 24,
-          reason: 'Recovery was interrupted.',
-        },
-      ],
-    })
-    expect(systemChipState(snapshot, new Date(snapshot.generatedAt))).toMatchObject({ _tag: 'RepairRecovery', repairs: 1 })
-    expect(systemState(snapshot)).toEqual({ label: 'Action required', tone: 'error' })
-  })
   it('reports nothing before the first snapshot, so placeholder state never reads as amber', () => {
     expect(systemChipState(dashboardSnapshot({
       generatedAt: '',

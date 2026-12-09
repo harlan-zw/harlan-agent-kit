@@ -1,6 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import type { AgentEvent, AgentProvider, AgentProviderName, AgentTurnRequest } from './agent-provider.ts'
-import type { ReviewProofAuthority, ReviewProofAuthorityFactory } from './review-proof-authority.ts'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -12,8 +11,6 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { parseDesktopEvents } from './desktop-protocol.ts'
-import { parseReviewProofReceipt, parseReviewProofReservation } from './review-proof-controller.ts'
-import { parseReviewProofCallback } from './review-proof-duplex.ts'
 
 export interface MaintenanceScopeOptions {
   capacityCommand: string
@@ -49,26 +46,12 @@ export function parseMaintenanceAuthority(input: unknown): void {
   }
 }
 
-async function proofAnswer(authority: ReviewProofAuthority | undefined, action: 'reserve' | 'finish', input: unknown): Promise<unknown> {
-  if (authority === undefined)
-    throw new Error('This Task has no Review proof authority.')
-  if (action === 'reserve')
-    return authority.reserve(parseReviewProofReservation(input))
-  if (typeof input !== 'object' || input === null || !('reservationId' in input) || typeof input.reservationId !== 'string' || !('receipt' in input))
-    throw new Error('The Review proof receipt is invalid.')
-  await authority.finish({
-    reservationId: input.reservationId,
-    receipt: parseReviewProofReceipt(input.receipt),
-  })
-  return { _tag: 'Recorded' }
-}
-
 type AdmissionPhase
   = | { _tag: 'Awaiting' }
     | { _tag: 'Started' }
     | { _tag: 'AtCapacity' }
     | { _tag: 'HostFailure', reason: string }
-async function* executeAttempt(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal, authority?: ReviewProofAuthority): AsyncGenerator<unknown, { _tag: 'Completed' } | { _tag: 'AtCapacity' }> {
+async function* executeAttempt(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal): AsyncGenerator<unknown, { _tag: 'Completed' } | { _tag: 'AtCapacity' }> {
   if (signal.aborted)
     throw new Error('The maintenance Task was cancelled.')
   const environment = options.environment ?? process.env
@@ -162,21 +145,7 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
       if (admission._tag === 'AtCapacity')
         throw new Error('The maintenance worker sent a mixed admission response.')
       admission = { _tag: 'Started' }
-      const callback = parseReviewProofCallback(value)
-      if (callback !== null) {
-        const answer = await proofAnswer(authority, callback.action, callback.input)
-          .then(result => ({ id: callback.id, result }))
-          .catch((error: unknown) => ({
-            id: callback.id,
-            error: error instanceof Error
-              ? error.message.slice(0, 500)
-              : 'The Review proof callback failed.',
-          }))
-        worker.stdin.write(`${JSON.stringify(answer)}\n`)
-      }
-      else {
-        yield value
-      }
+      yield value
     }
     const code = await completion
     if (code === 75 && admission._tag === 'AtCapacity')
@@ -199,9 +168,9 @@ async function* executeAttempt(options: MaintenanceScopeOptions, key: string, in
   }
 }
 
-async function* execute(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal, authority?: ReviewProofAuthority): AsyncGenerator<unknown> {
+async function* execute(options: MaintenanceScopeOptions, key: string, input: MaintenanceExecution, signal: AbortSignal): AsyncGenerator<unknown> {
   while (true) {
-    const result = yield* executeAttempt(options, key, input, signal, authority)
+    const result = yield* executeAttempt(options, key, input, signal)
     if (result._tag === 'Completed')
       return
     // The broker refused before provider execution. Its next admission remains authoritative.
@@ -210,22 +179,13 @@ async function* execute(options: MaintenanceScopeOptions, key: string, input: Ma
 }
 
 /** One admission covers the provider, its servers, and all repository commands. */
-export function createMaintenanceScopeProvider(options: MaintenanceScopeOptions & { name: AgentProviderName, reviewProofAuthority?: ReviewProofAuthorityFactory }): AgentProvider {
+export function createMaintenanceScopeProvider(options: MaintenanceScopeOptions & { name: AgentProviderName }): AgentProvider {
   return {
     name: options.name,
     async* runTurn(request) {
       const { signal, ...serialized } = request
-      const policy = request.toolPolicy
-      const authority = policy?._tag === 'Review' && request.taskId !== undefined
-        ? options.reviewProofAuthority?.({
-            taskId: request.taskId,
-            headSha: policy.headSha,
-            workerId: policy.workerId,
-            fence: policy.fence,
-          })
-        : undefined
       try {
-        for await (const value of execute(options, request.taskId ?? request.workspace, { _tag: 'Turn', name: options.name, request: serialized }, signal, authority))
+        for await (const value of execute(options, request.taskId ?? request.workspace, { _tag: 'Turn', name: options.name, request: serialized }, signal))
           yield* parseDesktopEvents([value])
       }
       catch (error) {

@@ -19,6 +19,17 @@ const ALLOWED_ENTRY_KEYS = new Set([
   'when',
 ])
 
+/**
+ * Routine names retired when internal PR review moved to Pulld.
+ *
+ * Repositories still list these entries during migration; skipping them keeps
+ * every surviving Routine in `.github/routines.yml` scheduling cleanly.
+ */
+const RETIRED_ROUTINE_NAMES = new Set([
+  'ready-digest',
+  'agent-feedback',
+])
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -62,13 +73,16 @@ function parseCronList(value: unknown): Result<string[], string> {
   return ok(crons)
 }
 
-function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry, string> {
+function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry | null, string> {
   if (!isRecord(value))
     return err(`Write routine ${index + 1} as an object.`)
 
   const unknownKey = Object.keys(value).find(key => !ALLOWED_ENTRY_KEYS.has(key))
   if (unknownKey !== undefined)
     return err(`Remove \`${unknownKey}\` from routine ${index + 1}. A repository sets the schedule, the mode, and enabled.`)
+
+  if (typeof value.name === 'string' && RETIRED_ROUTINE_NAMES.has(value.name))
+    return ok(null)
 
   const name = ROUTINE_NAMES.find(candidate => candidate === value.name)
   if (name === undefined)
@@ -160,9 +174,12 @@ export function parseRoutineSpec(text: string): Result<RoutineSpec, string> {
     const entry = parseEntry(value, index)
     if (entry._tag === 'Err')
       return entry
-    if (entries.some(existing => existing.name === entry.value.name))
-      return err(`Declare ${entry.value.name} once. Give one Routine every schedule it needs.`)
-    entries.push(entry.value)
+    const parsed = entry.value
+    if (parsed === null)
+      continue
+    if (entries.some(existing => existing.name === parsed.name))
+      return err(`Declare ${parsed.name} once. Give one Routine every schedule it needs.`)
+    entries.push(parsed)
   }
   return ok({ routines: entries })
 }

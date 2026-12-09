@@ -375,59 +375,6 @@ describe('building the scan prompt', () => {
     }
   })
 
-  it('keeps Agent feedback proposals inside one skill and its replay', () => {
-    expect(getRoutine('agent-feedback').selectCandidates([
-      { ...candidate, target: 'src/controller.ts' },
-      {
-        ...candidate,
-        estimatedChangedFiles: 3,
-        fingerprint: 'skill-a',
-        target: 'harlan-agent-kit/skills/adversarial-review/SKILL.md',
-      },
-      {
-        ...candidate,
-        estimatedChangedFiles: 3,
-        fingerprint: 'skill-b',
-        target: 'harlan-agent-kit/skills/pr-triage/SKILL.md',
-      },
-    ])).toEqual([
-      {
-        ...candidate,
-        estimatedChangedFiles: 3,
-        fingerprint: 'skill-a',
-        target: 'harlan-agent-kit/skills/adversarial-review/SKILL.md',
-      },
-    ])
-  })
-
-  it('passes explicit signals to the Agent feedback skill as evidence', () => {
-    const prompt = routineScanPrompt({
-      mode: 'propose',
-      name: 'agent-feedback',
-      priorCandidates: [],
-      repository: 'harlan-zw/harlan-agent-kit',
-      feedback: [
-        {
-          reviewRunId: 'review-1',
-          repository: 'harlan-zw/example',
-          pullRequestNumber: 24,
-          headSha: 'abc123',
-          completedAt: '2026-08-29T00:00:00.000Z',
-          durationMs: 2_000,
-          reviewRunsForHead: 1,
-          usage: { _tag: 'Unavailable' },
-          outcome: { _tag: 'Ready' },
-          findings: [],
-          feedback: { _tag: 'Wrong', reason: 'The finding did not reproduce.', updatedAt: '2026-08-29T00:01:00.000Z' },
-        },
-      ],
-    })
-
-    expect(prompt).toContain('harlan-agent-kit/skills/agent-feedback/SKILL.md')
-    expect(prompt).toContain('The finding did not reproduce.')
-    expect(prompt).toContain('controller defect')
-  })
-
   it('lets a proposing Sentry Routine close verified fixes and persist its ledger', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
@@ -905,43 +852,6 @@ describe('running one scan', () => {
     }
   })
 
-  it('refuses the global Agent feedback Routine in another repository', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      store.syncRepositories([
-        repositoryMapping(),
-      ], '2026-08-27T00:00:00.000Z')
-      store.syncRoutines({
-        repository: 'harlan-zw/example',
-        specSha: 'abc123',
-        entries: [
-          {
-            name: 'agent-feedback',
-            crons: ['0 7 * * *'],
-            timeZone: 'UTC',
-            mode: 'propose',
-            enabled: true,
-          },
-        ],
-        at: '2026-08-27T00:00:00.000Z',
-      })
-      store.openRoutineRun({
-        routineId: 'harlan-zw/example:agent-feedback',
-        scheduledFor: '2026-08-27T07:00:00.000Z',
-        specSha: 'abc123',
-        at: '2026-08-27T07:00:05.000Z',
-      })
-
-      const result = await workerFor(store, scanning({ candidates: [] }))
-        .run(claimStoredRun(store), new AbortController().signal)
-
-      expect(result).toEqual({ _tag: 'Err', error: 'The Agent feedback Routine only runs in harlan-zw/harlan-agent-kit.' })
-    }
-    finally {
-      store.close()
-    }
-  })
-
   it('reports live progress and provider activity', async () => {
     const store = openJournalStore(':memory:')
     try {
@@ -1058,60 +968,6 @@ describe('running one scan', () => {
           },
         ],
       })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('writes nothing when Agent feedback has nothing to check', async () => {
-    const store = openJournalStore(':memory:')
-    const repository = 'harlan-zw/harlan-agent-kit'
-    try {
-      store.syncRepositories([
-        repositoryMapping({ github: repository }),
-      ], now().toISOString())
-      store.setRepositoryWritesEnabled(repository, true)
-      store.syncRoutines({
-        repository,
-        specSha: 'abc123',
-        entries: [
-          {
-            name: 'agent-feedback',
-            crons: ['0 7 * * *'],
-            timeZone: 'UTC',
-            mode: 'propose',
-            enabled: true,
-          },
-        ],
-        at: now().toISOString(),
-      })
-      store.openRoutineRun({
-        routineId: `${repository}:agent-feedback`,
-        scheduledFor: now().toISOString(),
-        specSha: 'abc123',
-        at: now().toISOString(),
-      })
-      const capture = { prompts: [] as string[] }
-      const task = claimStoredRun(store)
-      const result = await workerFor(store, scanning({ candidates: [] }, capture))
-        .run(task, new AbortController().signal)
-      store.completeRoutineRun({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at: now().toISOString(),
-        evidence: 'settled',
-      })
-
-      expect(result).toMatchObject({
-        _tag: 'Ok',
-        value: {
-          evidence: expect.stringContaining('0 signals'),
-        },
-      })
-      expect(capture.prompts).toEqual([])
-      expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
     }
     finally {
       store.close()
@@ -1749,7 +1605,7 @@ describe('trial report scan', () => {
           : '',
       })
       expect(capture.prompts[0]).toContain('"id":"daily-checkin-when-changed"')
-      expect(capture.prompts[0]).toContain('"id":"path-rule-shadow"')
+      expect(capture.prompts[0]).toContain('"id":"retro-follow-through"')
       expect(capture.prompts[0]).not.toContain('Private controller issue')
       expect(store.listCandidates(`${repository}:trial-report`)).toEqual([])
       expect(store.claimNextCandidateIssue('publisher', now().toISOString(), 60_000)).toBeNull()
@@ -1763,7 +1619,6 @@ describe('trial report scan', () => {
   it('refuses a scan outside the kit before reading any evidence', () => {
     expect(getRoutine('trial-report').prepare('harlan-zw/example', {
       listAgentFeedback: () => [],
-      listImplicitSignals: () => [],
     })._tag).toBe('Err')
   })
 

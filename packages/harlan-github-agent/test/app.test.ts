@@ -95,14 +95,11 @@ const agentControls = {
 
 afterEach(() => vi.useRealTimers())
 
-function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, repairRecovery?: AgentAppOptions['repairRecovery'], root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis' | 'wakeRepositories'> = {}) {
+function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof createDesktopBroker>, root = dashboardRoot, overrides: Partial<AgentAppOptions['store']> = {}, appOptions: Pick<AgentAppOptions, 'pullRequestDiff' | 'contributorAnalysis' | 'wakeRepositories'> = {}) {
   return createAgentApp({
     ...(desktop === undefined
       ? {}
       : { desktop }),
-    ...(repairRecovery === undefined
-      ? {}
-      : { repairRecovery }),
     ...appOptions,
     allowedOrigin,
     dashboardPassword,
@@ -146,7 +143,7 @@ describe('dashboard HTTP app', () => {
       runs: [],
       error: null,
     })
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, { approveIssue, approvePullRequest }, {
+    const app = createApp(undefined, undefined, dashboardRoot, { approveIssue, approvePullRequest }, {
       contributorAnalysis: { change, status },
     })
     const url = `${allowedOrigin}/api/contributor-analysis`
@@ -188,7 +185,7 @@ describe('dashboard HTTP app', () => {
     }))
     const removeTrustedContributor = vi.fn(() => ({ contributors: [], affectedRepositories: [] }))
     const wakeRepositories = vi.fn()
-    const app = createApp(undefined, undefined, undefined, dashboardRoot, {
+    const app = createApp(undefined, undefined, dashboardRoot, {
       listTrustedContributors: () => contributors,
       setTrustedContributor,
       removeTrustedContributor,
@@ -253,7 +250,7 @@ describe('dashboard HTTP app', () => {
         },
       ],
     })
-    const app = createApp(snapshot, undefined, undefined, dashboardRoot, {}, {
+    const app = createApp(snapshot, undefined, dashboardRoot, {}, {
       pullRequestDiff: { list, file },
     })
     const url = `${allowedOrigin}/api/items/pull-request-diff?repository=harlan-zw/example&number=24&base=${base}&head=${head}`
@@ -278,7 +275,7 @@ describe('dashboard HTTP app', () => {
     writeFileSync(join(root, 'index.html'), 'Board')
     writeFileSync(join(root, 'sessions', 'index.html'), '<main>Agent conversation</main>')
     writeFileSync(join(root, 'sessions', '_payload.json'), '{"page":"sessions"}')
-    const app = createApp(undefined, undefined, undefined, root)
+    const app = createApp(undefined, undefined, root)
     const headers = { authorization, host: allowedHost }
     try {
       const page = await app.request(`${allowedOrigin}/sessions?session=saved-session`, { headers })
@@ -308,11 +305,11 @@ describe('dashboard HTTP app', () => {
     mkdirSync(join(root, '_nuxt'))
     writeFileSync(join(root, 'index.html'), '<script src="/_nuxt/old.js"></script>Old dashboard')
     writeFileSync(join(root, '_nuxt/old.js'), 'old controller client')
-    const oldApp = createApp(undefined, undefined, undefined, root)
+    const oldApp = createApp(undefined, undefined, root)
     rmSync(join(root, '_nuxt/old.js'))
     writeFileSync(join(root, 'index.html'), '<script src="/_nuxt/new.js"></script>New dashboard')
     writeFileSync(join(root, '_nuxt/new.js'), 'new controller client')
-    const newApp = createApp(undefined, undefined, undefined, root)
+    const newApp = createApp(undefined, undefined, root)
     // Remove the build completely, as prepare-update does before generating it.
     rmSync(root, { recursive: true })
 
@@ -330,114 +327,6 @@ describe('dashboard HTTP app', () => {
     expect((await oldApp.request(`${allowedOrigin}/_nuxt/old.js`, {
       headers: { host: allowedHost },
     })).status).toBe(401)
-  })
-
-  it('accepts explicit Repair recovery only through authenticated control', async () => {
-    const taskId = `logged-finding:${'a'.repeat(64)}`
-    const recover = vi.fn(async () => ({
-      _tag: 'Ok' as const,
-      value: { _tag: 'Accepted' as const, taskId, fence: 4 },
-    }))
-    const app = createApp(undefined, undefined, recover)
-    const path = `http://${allowedHost}/api/tasks/recover-repair`
-    const body = JSON.stringify({
-      _tag: 'Apply',
-      taskId,
-      commitSha: 'c'.repeat(40),
-      expectedBase: 'b'.repeat(40),
-    })
-    const headers = {
-      authorization,
-      'host': allowedHost,
-      'origin': allowedOrigin,
-      'content-type': 'application/json',
-    }
-    const accepted = await app.request(path, { method: 'POST', headers, body })
-    expect(accepted.status).toBe(202)
-    expect(await accepted.json()).toEqual({ _tag: 'Accepted', taskId, fence: 4 })
-    const denied = await app.request(path, {
-      method: 'POST',
-      headers: { ...headers, authorization: '' },
-      body,
-    })
-    expect(denied.status).toBe(401)
-    const invalid = await app.request(path, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        _tag: 'Apply',
-        taskId,
-        commitSha: 'c'.repeat(40),
-      }),
-    })
-    expect(invalid.status).toBe(400)
-    expect(recover).toHaveBeenCalledTimes(1)
-  })
-  it('stops Service Review only for the requested head', async () => {
-    const requests: unknown[] = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        stopReviewForHead: (input) => {
-          requests.push(input)
-          return { _tag: 'Stopped' }
-        },
-        approveIssue: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        approvePullRequest: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        cancelTask: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'TaskNotFound' },
-        }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
-      },
-    })
-    const path = `http://${allowedHost}/api/reviews/stop`
-    const body = JSON.stringify({
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      headSha: 'a'.repeat(40),
-    })
-    const response = await app.request(path, {
-      method: 'POST',
-      headers: {
-        authorization,
-        'host': allowedHost,
-        'origin': allowedOrigin,
-        'content-type': 'application/json',
-      },
-      body,
-    })
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ _tag: 'Stopped' })
-    expect(requests).toEqual([
-      {
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        headSha: 'a'.repeat(40),
-        at: now().toISOString(),
-      },
-    ])
-    const unauthorized = await app.request(path, {
-      method: 'POST',
-      headers: { 'host': allowedHost, 'origin': allowedOrigin, 'content-type': 'application/json' },
-      body,
-    })
-    expect(unauthorized.status).toBe(401)
   })
   it('reads one tracked pull request status through the authenticated API', async () => {
     const app = createAgentApp({
@@ -488,67 +377,6 @@ describe('dashboard HTTP app', () => {
       },
     )
     expect(response.status).toBe(404)
-  })
-
-  it('records parsed Agent feedback', async () => {
-    const recorded: unknown[] = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        approvePullRequest: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        cancelTask: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'TaskNotFound' },
-        }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
-        recordAgentFeedback(input) {
-          recorded.push(input)
-          return {
-            _tag: 'Recorded',
-            feedback: { ...input.feedback, updatedAt: input.at },
-          }
-        },
-      },
-    })
-
-    const response = await app.request(`http://${allowedHost}/api/reviews/feedback`, {
-      method: 'POST',
-      headers: {
-        'authorization': authorization,
-        'content-type': 'application/json',
-        'host': allowedHost,
-        'origin': allowedOrigin,
-      },
-      body: JSON.stringify({
-        reviewRunId: 'review-1',
-        feedback: { _tag: 'Wrong', reason: 'It did not reproduce.' },
-      }),
-    })
-
-    expect(response.status).toBe(200)
-    expect(recorded).toEqual([
-      {
-        reviewRunId: 'review-1',
-        feedback: { _tag: 'Wrong', reason: 'It did not reproduce.' },
-        at: now().toISOString(),
-      },
-    ])
   })
 
   it('attaches live activity to a running Routine', async () => {
@@ -1541,7 +1369,7 @@ describe('dashboard HTTP app', () => {
 
   it('does not give a competing helper ownership of existing preparation', async () => {
     const targetCommit = 'c'.repeat(40)
-    const app = createApp(undefined, undefined, undefined, undefined, {
+    const app = createApp(undefined, undefined, undefined, {
       requestRestart: input => ({
         _tag: 'Requested',
         ...input,
@@ -1578,7 +1406,7 @@ describe('dashboard HTTP app', () => {
 
   it('passes the exact preparation receipt to the Journal', async () => {
     const finishUpdatePreparation = vi.fn(() => null)
-    const app = createApp(undefined, undefined, undefined, undefined, { finishUpdatePreparation })
+    const app = createApp(undefined, undefined, undefined, { finishUpdatePreparation })
     const response = await app.request(`http://${allowedHost}/api/service/update/preparation`, {
       method: 'POST',
       headers: {
@@ -1778,64 +1606,6 @@ describe('dashboard HTTP app', () => {
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
     expect(await response.text()).toContain('loadedModules')
-  })
-
-  it('returns local review history for one pull request', async () => {
-    const requests: Array<{ repository: string, pullRequestNumber: number }> = []
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        approvePullRequest: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        cancelTask: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'TaskNotFound' },
-        }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns(repository, pullRequestNumber) {
-          requests.push({ repository, pullRequestNumber })
-          return []
-        },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
-      },
-    })
-
-    const response = await app.request(
-      `http://${allowedHost}/api/reviews?repository=harlan-zw%2Fexample&pull_request=24`,
-      {
-        headers: { authorization, host: allowedHost },
-      },
-    )
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ runs: [] })
-    expect(requests).toEqual([
-      { repository: 'harlan-zw/example', pullRequestNumber: 24 },
-    ])
-  })
-
-  it('rejects an invalid review history query', async () => {
-    const response = await createApp().request(
-      `http://${allowedHost}/api/reviews?repository=harlan-zw%2Fexample&pull_request=zero`,
-      {
-        headers: { authorization, host: allowedHost },
-      },
-    )
-
-    expect(response.status).toBe(400)
   })
 
   it('returns Stats for one date range', async () => {
@@ -2063,74 +1833,6 @@ describe('dashboard HTTP app', () => {
     ])
   })
 
-  it('records a local Review and repair approval for the exact Revision', async () => {
-    const approvals: unknown[] = []
-    const revisionId = 'a'.repeat(64)
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        approvePullRequest(input) {
-          approvals.push(input)
-          return {
-            _tag: 'Approved',
-            approval: { _tag: 'ReviewApproved', approvedAt: input.at },
-          }
-        },
-        cancelTask: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'TaskNotFound' },
-        }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
-      },
-    })
-    const response = await app.request(`http://${allowedHost}/api/approvals`, {
-      method: 'POST',
-      headers: {
-        'authorization': authorization,
-        'content-type': 'application/json',
-        'host': allowedHost,
-        'origin': allowedOrigin,
-      },
-      body: JSON.stringify({
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        revisionId,
-        kind: 'review',
-      }),
-    })
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      _tag: 'Approved',
-      approval: {
-        _tag: 'ReviewApproved',
-        approvedAt: now().toISOString(),
-      },
-    })
-    expect(approvals).toEqual([
-      {
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        revisionId,
-        kind: 'review',
-        at: now().toISOString(),
-      },
-    ])
-  })
-
   it('approves issue work for the exact issue state', async () => {
     const approvals: unknown[] = []
     const revisionId = 'a'.repeat(64)
@@ -2193,7 +1895,7 @@ describe('dashboard HTTP app', () => {
   })
 
   it('rejects Approval requests from another origin', async () => {
-    const response = await createApp().request(`http://${allowedHost}/api/approvals`, {
+    const response = await createApp().request(`http://${allowedHost}/api/issues/approve`, {
       method: 'POST',
       headers: {
         'authorization': authorization,
@@ -2203,9 +1905,8 @@ describe('dashboard HTTP app', () => {
       },
       body: JSON.stringify({
         repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
+        issueNumber: 12,
         revisionId: 'a'.repeat(64),
-        kind: 'review',
       }),
     })
 
@@ -2343,78 +2044,6 @@ describe('dashboard HTTP app', () => {
 
     expect(response.status).toBe(404)
     expect(cancellations).toEqual([])
-  })
-
-  it.each([
-    undefined,
-    'c'.repeat(40),
-  ])('queues one review rerun from the dashboard with stopped head %s', async (resumeStoppedHead) => {
-    const requests: unknown[] = []
-    const revisionId = 'a'.repeat(64)
-    const app = createAgentApp({
-      allowedOrigin,
-      dashboardPassword,
-      dashboardRoot,
-      now,
-      store: {
-        ...agentControls,
-        approveIssue: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        approvePullRequest: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'RevisionMismatch' },
-        }),
-        cancelTask: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'TaskNotFound' },
-        }),
-        getDashboardSnapshot: () => dashboardSnapshot(),
-        listReviewRuns: () => [],
-        requestReviewRerun(input) {
-          requests.push(input)
-          return {
-            _tag: 'Queued',
-            taskId: 'b'.repeat(64),
-          }
-        },
-      },
-    })
-
-    const response = await app.request(`http://${allowedHost}/api/reviews/rerun`, {
-      method: 'POST',
-      headers: {
-        'authorization': authorization,
-        'content-type': 'application/json',
-        'host': allowedHost,
-        'origin': allowedOrigin,
-      },
-      body: JSON.stringify({
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        revisionId,
-        resumeStoppedHead,
-      }),
-    })
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({
-      _tag: 'Queued',
-      taskId: 'b'.repeat(64),
-    })
-    expect(requests).toEqual([
-      expect.objectContaining({
-        repository: 'harlan-zw/example',
-        pullRequestNumber: 24,
-        revisionId,
-        ...(resumeStoppedHead === undefined
-          ? {}
-          : { resumeStoppedHead }),
-        source: 'dashboard',
-        requestedBy: 'dashboard',
-      }),
-    ])
   })
 
   it('stops live updates before the store closes', async () => {

@@ -1,5 +1,5 @@
 import ts from 'typescript'
-import { automatedDisclosure, statusLine } from './review-comment.ts'
+import { automatedDisclosure, statusLine } from './github-comment-format.ts'
 
 /**
  * Which GitHub credential writes a package release.

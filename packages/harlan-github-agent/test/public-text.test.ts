@@ -1,24 +1,24 @@
 import type { Octokit } from 'octokit'
 import type { PackageReleaseRecord, ReleaseNote } from '../src/package-release-store.ts'
 import type { PrivateDetailLeak, PublicTextWriter } from '../src/public-text.ts'
-import type { ReviewFindingThread, ReviewFindingThreadMirror, ReviewFindingThreadsOutcome } from '../src/review-finding-threads.ts'
-import type { ReviewFinding } from '../src/types.ts'
+import { Buffer } from 'node:buffer'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { candidateIssueBody, candidateIssueTitle } from '../src/candidate-issue-controller.ts'
-import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { createGitHubIssuePublisher } from '../src/github.ts'
-import { nativeReviewBody } from '../src/native-review.ts'
 import { packageReleaseStatus } from '../src/package-release-controller.ts'
 import { releaseNoteApproval } from '../src/package-release.ts'
 import { createPublicTextGuard, encodeEntities, isPublishedForm, privateDetailsFor, publicBody, publicFields, redactPrivateDetails, removalsByPosition } from '../src/public-text.ts'
 import { ok } from '../src/result.ts'
-import { mirrorReviewFindingThreads, reviewFindingThreadBody, reviewFindingThreadFingerprint, reviewFindingThreadMarker } from '../src/review-finding-threads.ts'
 import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
+
+function encodedFindingMarker(fingerprint: string, identity: string): string {
+  return `<!-- review-finding: ${fingerprint} ${Buffer.from(identity, 'utf8').toString('base64url')} -->`
+}
 
 /** The line that replaces any line naming a private detail. */
 const removed = '_One line removed: it named a private path or host._'
@@ -522,22 +522,11 @@ describe('the publish boundary', () => {
       'cc -Wl,-rpath,/home/fixture/pkg/example/lib input.c',
       'export LD_LIBRARY_PATH=/opt/lib:/home/fixture/pkg/example/lib',
     ]
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'Compiler diagnostic',
-      nextAction: 'Check the include path.',
-      details: {
-        fingerprint: 'e'.repeat(64),
-        identity: diagnostics[0]!,
-        location: { path: 'src/a.c', line: 3 },
-        proof: 'Compilation failed.',
-      },
-    }
+    const fingerprint = 'e'.repeat(64)
     const diagnostic = diagnostics.join('\n')
     const input = `${writer === 'review'
       ? encodeEntities(diagnostic)
-      : diagnostic}\n${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}`
+      : diagnostic}\n${encodedFindingMarker(fingerprint, diagnostics[0]!)}`
     const sent = await publicBody(createPublicTextGuard({
       details: fixtureDetails,
       store,
@@ -547,7 +536,7 @@ describe('the publish boundary', () => {
 
     expect(sent.split('\n').slice(0, diagnostics.length)).toEqual(diagnostics.map(() => removed))
     expect(sent).not.toContain('/home/')
-    expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
+    expect(sent).toContain(`<!-- review-finding: ${fingerprint} -->`)
     expect(store.listIncidents()).toEqual([
       expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
     ])
@@ -607,23 +596,12 @@ describe('the publish boundary', () => {
       '~agent/.codex/private-session.json',
     ]
     const example = 'Example: /home/harlan/.config/example/config.json'
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'Worker diagnostic',
-      nextAction: 'Check the diagnostic.',
-      details: {
-        fingerprint: 'd'.repeat(64),
-        identity: paths[1]!,
-        location: { path: 'src/cache.ts', line: 3 },
-        proof: 'Worker diagnostic.',
-      },
-    }
+    const fingerprint = 'd'.repeat(64)
     const diagnostic = [
       ...paths.map(path => `Failed to read ${path}`),
       example,
     ].join('\n')
-    const input = `${reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })}\n${writer === 'review'
+    const input = `${encodedFindingMarker(fingerprint, paths[1]!)}\n${writer === 'review'
       ? encodeEntities(diagnostic)
       : diagnostic}`
     const sent = await publicBody(createPublicTextGuard({
@@ -638,7 +616,7 @@ describe('the publish boundary', () => {
       example,
     ].join('\n'))
     expect(sent).not.toContain('private-session')
-    expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
+    expect(sent).toContain(`<!-- review-finding: ${fingerprint} -->`)
     expect(store.listIncidents()).toEqual([
       expect.objectContaining({ kind: 'private_detail' }),
     ])
@@ -656,19 +634,8 @@ describe('the publish boundary', () => {
     'GitHub release',
   ])('guards encoded finding identities and parent paths for %s', async (writer) => {
     const store = journal()
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'The cache leaks',
-      nextAction: 'Reset the cache.',
-      details: {
-        fingerprint: 'c'.repeat(64),
-        identity: '/home/harlan/public/../notes/private-evidence.md',
-        location: { path: 'src/cache.ts', line: 3 },
-        proof: 'Two tests share one cache.',
-      },
-    }
-    const source = reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })
+    const fingerprint = 'c'.repeat(64)
+    const source = encodedFindingMarker(fingerprint, '/home/harlan/public/../notes/private-evidence.md')
     const diagnostic = 'Failed to read /home/harlan/public/../notes/private-evidence.md'
     const input = `${source}\n${writer === 'review'
       ? encodeEntities(diagnostic)
@@ -680,7 +647,7 @@ describe('the publish boundary', () => {
       log: () => {},
     }), { repository: 'harlan-zw/example', itemNumber: 24, writer }, input).send(async body => body)
 
-    expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null })
+    expect(sent).toContain(`<!-- review-finding: ${fingerprint} -->`)
     expect(sent).not.toContain('private-evidence')
     expect(sent).toContain(removed)
     expect(store.listIncidents()).toEqual([
@@ -1190,365 +1157,11 @@ describe('the publish boundary', () => {
       }),
     ])
   })
-
-  it('cleans a canonical comment GitHub already holds with a leak, and confirms the edit', async () => {
-    const store = journal()
-    const leaked = reviewBody('Notes: ~/notes/review-24.md', 'REVIEWING')
-    const host = commentHost([
-      { id: 5, body: leaked },
-    ])
-
-    const result = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, 5, leaked, reviewBody('Notes: ~/notes/review-24.md', 'STOPPED'), new AbortController().signal)
-
-    expect(result).toEqual(ok(expect.objectContaining({ _tag: 'Edited', commentId: 5 })))
-    expect(host.comments[0]?.body).toBe(reviewBody(removed, 'STOPPED'))
-    expect(store.listIncidents()).toEqual([
-      expect.objectContaining({
-        kind: 'private_detail',
-        message: expect.stringContaining('harlan-zw/example#24'),
-      }),
-    ])
-  })
-
-  it('keeps editing a canonical comment after the deny list changes', async () => {
-    const store = journal()
-    const host = commentHost()
-    const before = reviewBody('Dashboard: https://hogwild.tail1234.ts.net/items/24')
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, new AbortController().signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-    const restarted = privateDetailsFor({
-      home: '/home/harlan',
-      storagePath: ':memory:',
-      checkoutRoots: [],
-      workerHomes: [],
-      serviceOrigins: ['https://other.tail1234.ts.net'],
-    })
-
-    const edited = await agentSource(host.client, store, restarted).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody('Stopped.'), new AbortController().signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(host.comments[0]?.body).toContain('Stopped.')
-  })
-
-  it('records one Incident for a body written once, and none for a refused write', async () => {
-    const store = journal()
-    const host = commentHost()
-    const source = agentSource(host.client, store)
-    const body = reviewBody('Notes: ~/notes/review-24.md')
-
-    expect(await source.upsertReviewStatus(repositoryMapping(), 24, null, body, false, new AbortController().signal, () => ok(undefined))).toEqual(ok(expect.anything()))
-    expect(await source.upsertReviewStatus(repositoryMapping(), 24, null, body, false, new AbortController().signal, () => ok(undefined))).toEqual(ok(expect.anything()))
-    expect(host.writes).toHaveLength(1)
-    expect(store.listIncidents()).toEqual([
-      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
-    ])
-
-    const refused = journal()
-    const refusedHost = commentHost()
-    expect(await agentSource(refusedHost.client, refused).upsertReviewStatus(repositoryMapping(), 24, null, body, false, new AbortController().signal, () => ({ _tag: 'Err', error: 'Lease expired.' }))).toEqual({ _tag: 'Err', error: 'Lease expired.' })
-    expect(refusedHost.writes).toHaveLength(0)
-    expect(refused.listIncidents()).toEqual([])
-  })
-
-  it.each([
-    '<a href="https://notes.localhost/\nacquisition.pdf">evidence</a>',
-    '/home/har<span title="&quot; > context\nmore context"></span>lan/notes/acquisition.pdf',
-    'The trace in ~/pkg/cache_trace/run.log shows two locales sharing one key.',
-    'The cache at /srv/agent_home/cache is stale.',
-    'The file `~/notes/client handover/a.pdf` is stale.',
-    'The file `~/notes/acquisition(final)[internal].pdf` is stale.',
-  ])('removes a native review line after its text was entity-encoded: %s', async (proof) => {
-    const store = journal()
-    const written: string[] = []
-    const withEncodedRoot = privateDetailsFor({
-      home: '/home/harlan',
-      storagePath: ':memory:',
-      checkoutRoots: ['/home/harlan/pkg'],
-      workerHomes: ['/srv/agent_home'],
-      serviceOrigins: [],
-    })
-    const client = {
-      paginate: async () => [],
-      rest: {
-        pulls: {
-          listReviews: () => undefined,
-          createReview: async (input: { commit_id: string, body: string }) => {
-            written.push(input.body)
-            return {
-              data: {
-                id: 1,
-                user: { login: 'harlan-github-agent[bot]' },
-                state: 'COMMENTED',
-                commit_id: input.commit_id,
-                body: input.body,
-              },
-            }
-          },
-        },
-      },
-    } as unknown as Octokit
-    // The native review omits finding text, so supply encoded evidence at the writer boundary.
-    const body = `${nativeReviewBody({
-      headSha: reviewHead,
-      outcome: 'READY',
-      commentUrl: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-      findings: [],
-    })}\n\n${encodeEntities(proof)}\n`
-
-    expect(await agentSource(client, store, withEncodedRoot).upsertNativeReview(repositoryMapping(), 24, reviewHead, body, new AbortController().signal, () => ok(undefined))).toEqual(ok(undefined))
-    expect(written[0]).toContain(`\n${removed}\n`)
-    expectNoFragment(written[0]!)
-    expect(written[0]).not.toContain('agent&#95;home')
-    expect(store.listIncidents()).toEqual([
-      expect.objectContaining({
-        kind: 'private_detail',
-        message: expect.stringContaining('the review on harlan-zw/example#24'),
-      }),
-    ])
-  })
 })
-
-/** One pull request whose comments live in memory, so a source can publish and read them back. */
-function commentHost(initial: Array<{ id: number, body: string }> = []) {
-  const comments = initial.map(comment => ({
-    ...comment,
-    author_association: 'NONE',
-    html_url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${comment.id}`,
-    issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/24',
-    user: { login: 'harlan-github-agent[bot]' },
-  }))
-  const writes: string[] = []
-  const write = (id: number | undefined, body: string) => {
-    writes.push(body)
-    const existing = comments.find(comment => comment.id === id)
-    if (existing !== undefined) {
-      existing.body = body
-      return Promise.resolve({ data: existing })
-    }
-    const created = {
-      id: 50 + comments.length,
-      body,
-      author_association: 'NONE',
-      html_url: `https://github.com/harlan-zw/example/pull/24#issuecomment-${50 + comments.length}`,
-      issue_url: 'https://api.github.com/repos/harlan-zw/example/issues/24',
-      user: { login: 'harlan-github-agent[bot]' },
-    }
-    comments.push(created)
-    return Promise.resolve({ data: created })
-  }
-  const client = {
-    paginate: () => Promise.resolve(comments),
-    rest: {
-      issues: {
-        listComments: () => undefined,
-        getComment: (input: { comment_id: number }) => Promise.resolve({
-          data: comments.find(comment => comment.id === input.comment_id),
-        }),
-        createComment: (input: { body: string }) => write(undefined, input.body),
-        updateComment: (input: { comment_id: number, body: string }) => write(input.comment_id, input.body),
-      },
-    },
-  } as unknown as Octokit
-  return { client, comments, writes }
-}
-
-function agentSource(client: Octokit, store: ReturnType<typeof journal>, sourceDetails = details) {
-  return createGitHubAgentSource({
-    actorLogin: () => 'harlan-github-agent[bot]',
-    createClient: () => client,
-    ownAppId: 98114,
-    publicText: createPublicTextGuard({
-      log: () => {},
-      details: sourceDetails,
-      store,
-      now: () => new Date('2026-11-22T06:05:00.000Z'),
-    }),
-    tokens: {
-      getToken: async () => ok({ token: 'token', expiresAt: '2099-01-01T00:00:00.000Z' }),
-      invalidate: () => undefined,
-    },
-  })
-}
 
 const reviewHead = '1031dc93dddca88266cb32a085c7b90dcd58ec23'
-function reviewBody(line: string, state = 'READY') {
-  return `<!-- harlan-agent-kit:pr-triage -->
-<!-- reviewed-sha: ${reviewHead} -->
-### 🤖 ${state}
-
-${line}`
-}
-
-describe('a review comment on a line', () => {
-  it.each([
-    '~/notes/private-evidence.md',
-    '/home/harlan/public/../notes/private-evidence.md',
-    'https://notes.localhost/private-evidence',
-    'context\n~/notes/private-evidence.md',
-    '/home/har<span title="&quot; > context\nmore context"></span>lan/notes/private-evidence.md',
-  ])('protects an identity on inline creation and later edits: %s', async (identity) => {
-    const store = journal()
-    const written: string[] = []
-    const write = async (input: { body: string }) => {
-      written.push(input.body)
-      return {
-        data: { id: 101, body: input.body },
-      }
-    }
-    const client = {
-      rest: {
-        pulls: {
-          createReviewComment: write,
-          updateReviewComment: write,
-          getReviewComment: async () => ({
-            data: {
-              id: 101,
-              body: written[0],
-              user: { login: 'harlan-github-agent[bot]' },
-            },
-          }),
-        },
-      },
-    } as unknown as Octokit
-    const source = agentSource(client, store)
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'The cache leaks',
-      nextAction: 'Reset the cache.',
-      details: {
-        fingerprint: 'c'.repeat(64),
-        identity,
-        location: { path: 'src/cache.ts', line: 3 },
-        proof: 'Two tests share one cache.',
-      },
-    }
-    const body = reviewFindingThreadBody(finding, { headSha: reviewHead, repairOnHead: true })
-    const signal = new AbortController().signal
-
-    expect(await source.postReviewFindingComment(repositoryMapping(), 24, {
-      headSha: reviewHead,
-      path: 'src/cache.ts',
-      line: 3,
-      body,
-    }, signal, () => ok(undefined))).toEqual(ok(expect.objectContaining({ _tag: 'Posted' })))
-    expect(await source.editReviewFindingComment!(repositoryMapping(), { id: 101, body: written[0]! }, `${body}\nPublic update.`, signal, () => ok(undefined), 24)).toEqual(ok(expect.objectContaining({ id: 101 })))
-
-    expect(written).toHaveLength(2)
-    for (const sent of written) {
-      expect(reviewFindingThreadMarker(sent)).toMatchObject({ fingerprint: finding.details.fingerprint, identity: null, logged: true })
-      expect(sent).not.toContain('private-evidence')
-      expect(sent).not.toContain(identity)
-    }
-    expect(written[1]).toContain('Public update.')
-    expect(store.listIncidents()).toEqual([
-      expect.objectContaining({ kind: 'private_detail', occurrences: 1 }),
-    ])
-  })
-
-  it('preserves a public identity and does not report a private detail', () => {
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'The cache leaks',
-      nextAction: 'Reset the cache.',
-      details: {
-        fingerprint: 'c'.repeat(64),
-        identity: 'cache-leak',
-        location: { path: 'src/cache.ts', line: 3 },
-        proof: 'Two tests share one cache.',
-      },
-    }
-    const body = reviewFindingThreadBody(finding)
-
-    expect(redactPrivateDetails(body, details)).toEqual({ text: body, hits: [] })
-    expect(reviewFindingThreadMarker(body)?.identity).toBe('cache-leak')
-  })
-
-  it('stays the Service thread for its finding after its heading line was removed', async () => {
-    const guard = {
-      details,
-      report: () => {},
-    }
-    const threads: ReviewFindingThread[] = []
-    const posted: string[] = []
-    const reports: ReviewFindingThreadsOutcome[] = []
-    const mirror: ReviewFindingThreadMirror = {
-      source: {
-        listReviewFindingThreads: async () => ok(threads),
-        postReviewFindingComment: async (_repository, _number, comment) => {
-          const body = await publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, comment.body).send(async sent => sent)
-          posted.push(body)
-          const fingerprint = reviewFindingThreadFingerprint(body)
-          if (fingerprint !== null) {
-            threads.push({
-              threadId: `thread-${threads.length}`,
-              fingerprint,
-              resolved: false,
-              comment: { id: 100 + threads.length, body },
-            })
-          }
-          return ok({
-            _tag: 'Posted',
-            comment: { id: 100 + threads.length, body },
-          })
-        },
-        editReviewFindingComment: async (_repository, comment, bodyText) => {
-          const body = publicBody(guard, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, bodyText).text
-          return ok({ ...comment, body })
-        },
-        resolveReviewFindingThread: async () => ok(undefined),
-      },
-      report: (_repository, outcome) => reports.push(outcome),
-    }
-    const finding: ReviewFinding = {
-      _tag: 'Logged',
-      impact: 42,
-      summary: 'The cache at ~/pkg/example/cache leaks between tests',
-      nextAction: 'Reset the cache.',
-      details: {
-        fingerprint: 'c'.repeat(64),
-        identity: 'cache-leak',
-        location: { path: 'src/cache.ts', line: 3 },
-        proof: 'Two tests share one cache.',
-      },
-    }
-
-    for (let pass = 0; pass < 2; pass++) {
-      await mirrorReviewFindingThreads(mirror, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined), 'open', {
-        controls: { repairOnHead: true },
-      })
-    }
-
-    expect(posted).toHaveLength(1)
-    expect(posted[0]).toContain(removed)
-    expectNoFragment(posted[0]!)
-    expect(reports.every(outcome => outcome._tag === 'Written')).toBe(true)
-  })
-})
 
 describe('ported from the Service Repair 0b4efc07', () => {
-  it('keeps a repeated line removed in a MERGED edit after the dashboard hostname changes', async () => {
-    const store = journal()
-    const host = commentHost()
-    const action = 'Read https://hogwild.tail1234.ts.net/items/24/private-evidence for the next action.'
-    const before = reviewBody(action)
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, new AbortController().signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-    expect(host.comments[0]?.body).toBe(reviewBody(removed))
-    const restarted = {
-      paths: [],
-      hosts: ['other.tail1234.ts.net'],
-    }
-
-    const edited = await agentSource(host.client, store, restarted).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\n${action}\n${action}`), new AbortController().signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(host.comments[0]?.body).toBe(reviewBody(`MERGED\n\n${removed}\n${removed}`))
-  })
-
   it.each([
     'Read https://fixture-user:fixture\'password@notes.localhost/report.md first.',
     '\'https://fixture-user:fixture\'password@notes.localhost\'',
@@ -1563,55 +1176,6 @@ describe('ported from the Service Repair 0b4efc07', () => {
 })
 
 describe('review findings on #754, fourth round', () => {
-  it('keeps a removed line removed when an inline review comment is rebuilt after the deny list changes', async () => {
-    const store = journal()
-    const written: string[] = []
-    const source = privateDetailsFor({
-      home: '/home/harlan',
-      storagePath: ':memory:',
-      checkoutRoots: [],
-      workerHomes: [],
-      serviceOrigins: ['https://hogwild.tail1234.ts.net'],
-    })
-    const restarted = privateDetailsFor({
-      home: '/home/harlan',
-      storagePath: ':memory:',
-      checkoutRoots: [],
-      workerHomes: [],
-      serviceOrigins: ['https://other.tail1234.ts.net'],
-    })
-    const thread = '<!-- harlan-agent-kit:pr-triage -->\n**Minor (40/100): The cache leaks**\n\nSee https://hogwild.tail1234.ts.net/items/24 for the trace.\n\nReset the cache.'
-    const published = publicBody({
-      details: source,
-      report: () => {},
-    }, { repository: 'harlan-zw/example', itemNumber: 24, writer: 'review comment' }, thread).text
-    const client = {
-      rest: {
-        pulls: {
-          getReviewComment: async () => ({
-            data: {
-              id: 101,
-              body: published,
-              user: { login: 'harlan-github-agent[bot]' },
-            },
-          }),
-          updateReviewComment: async (input: { body: string }) => {
-            written.push(input.body)
-            return {
-              data: { id: 101, body: input.body },
-            }
-          },
-        },
-      },
-    } as unknown as Octokit
-
-    await agentSource(client, store, restarted).editReviewFindingComment!(repositoryMapping(), { id: 101, body: published }, `${thread}\n\n✅ Addressed in commit [abc1234](https://github.com/harlan-zw/example/commit/abc1234)`, new AbortController().signal, () => ok(undefined), 24)
-
-    expect(written).toHaveLength(1)
-    expect(written[0]).toContain(removed)
-    expectNoFragment(written[0]!)
-  })
-
   it.each([
     'Open **https://harlan-github-agent.localhost** now.',
     'Open **https://harlan-github-agent.localhost/tasks/1** now.',
@@ -1656,21 +1220,6 @@ describe('ported from the Service Repair 73c25d86', () => {
     expect(redactPrivateDetails(encodeEntities(input), details).text).toBe(`${encodeEntities('Read [evidence](')}${newline}${removed}${newline}) first.`)
   })
 
-  it('can edit a canonical comment after removing a multiline destination', async () => {
-    const store = journal()
-    const host = commentHost()
-    const link = 'Read [evidence](\nhttps://hogwild.tail1234.ts.net/docs/report(final)/private.pdf\n).'
-    const before = reviewBody(link)
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, new AbortController().signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-
-    const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\n${link}`), new AbortController().signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(host.comments[0]?.body).toBe(reviewBody(`MERGED\n\nRead [evidence](\n${removed}\n).`))
-  })
-
   it.each<PublicTextWriter>([
     'automated review',
     'automated triage',
@@ -1713,91 +1262,6 @@ describe('ported from the Service Repair 73c25d86', () => {
       second.close()
       rmSync(directory, { recursive: true })
     }
-  })
-
-  it('keeps a Logged finding private when the same finding syncs after a hostname change', async () => {
-    const store = journal()
-    let comment = { id: 51, body: '' }
-    const client = {
-      rest: {
-        pulls: {
-          createReviewComment: async (input: { body: string }) => {
-            comment = { id: 51, body: input.body }
-            return { data: comment }
-          },
-          getReviewComment: async () => ({
-            data: {
-              ...comment,
-              user: { login: 'harlan-github-agent[bot]' },
-            },
-          }),
-          updateReviewComment: async (input: { body: string }) => {
-            comment = { ...comment, body: input.body }
-            return { data: comment }
-          },
-        },
-      },
-    } as unknown as Octokit
-    const finding = {
-      _tag: 'Logged' as const,
-      impact: 40,
-      summary: 'Evidence needs attention.',
-      nextAction: 'Read the evidence.',
-      details: {
-        fingerprint: 'f'.repeat(64),
-        identity: 'private-evidence',
-        location: { path: 'src/a.ts', line: 3 },
-        proof: 'Read [evidence](https://hogwild.tail1234.ts.net/evidence).',
-      },
-    }
-    await agentSource(client, store).postReviewFindingComment(repositoryMapping(), 24, {
-      headSha: reviewHead,
-      path: 'src/a.ts',
-      line: 3,
-      body: reviewFindingThreadBody(finding),
-    }, new AbortController().signal, () => ok(undefined))
-    expect(comment.body).toContain(removed)
-    const restarted = agentSource(client, store, {
-      paths: [],
-      hosts: ['other.example'],
-    })
-
-    const result = await mirrorReviewFindingThreads({
-      source: {
-        ...restarted,
-        listReviewFindingThreads: async () => ok([
-          {
-            threadId: 'thread',
-            fingerprint: finding.details.fingerprint,
-            resolved: false,
-            comment,
-          },
-        ]),
-      },
-      report: () => {},
-    }, repositoryMapping(), 24, reviewHead, [finding], new AbortController().signal, () => ok(undefined))
-
-    expect(result._tag).toBe('Written')
-    expect(comment.body).toContain(removed)
-    expect(comment.body).not.toContain('hogwild.tail1234.ts.net')
-  })
-
-  it('keeps a destination private when a canonical edit removes Markdown formatting', async () => {
-    const store = journal()
-    const host = commentHost()
-    const url = 'https://hogwild.tail1234.ts.net/evidence'
-    const before = reviewBody(`Read [evidence](${url}).`)
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, new AbortController().signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-
-    const edited = await agentSource(host.client, store, {
-      paths: [],
-      hosts: ['other.example'],
-    }).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody(`MERGED\n\nRead ${url}.`), new AbortController().signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(host.comments[0]?.body).toBe(reviewBody(`MERGED\n\n${removed}`))
   })
 
   it.each<PublicTextWriter>([
@@ -2036,7 +1500,6 @@ describe('review findings on #754, follow-ups', () => {
       ])
     }
   })
-  const signal = new AbortController().signal
   const control = `  - [ ] Ask an agent to verify and fix this finding <!-- logged-finding: ${'f'.repeat(64)} -->`
 
   it.each([
@@ -2173,100 +1636,6 @@ describe('review findings on #754, follow-ups', () => {
     ['a code span with a comment', '`/home/har<!-- x -->lan/notes/a.pdf`', `${removed} <!-- x -->`],
   ])('removes a path that markup on one line splits inside %s', (_name, text, expected) => {
     expect(redactPrivateDetails(text, details).text).toBe(expected)
-  })
-
-  it('refuses a stale edit when GitHub holds a newer Review that differs only on a removed line', async () => {
-    const store = journal()
-    const host = commentHost()
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, reviewBody('Notes: ~/notes/review-24.md'), false, signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-    const newer = host.comments[0]?.body
-
-    const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, published.value.commentId, reviewBody('Notes: none.'), reviewBody('Notes: none.', 'STOPPED'), signal)
-
-    expect(edited).toEqual(ok({ _tag: 'Changed' }))
-    expect(host.comments[0]?.body).toBe(newer)
-  })
-
-  it('refuses a stale edit when GitHub holds a newer withheld Review with the same markers', async () => {
-    const store = journal()
-    const host = commentHost()
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, reviewBody('Open /home/har\nlan/pkg/example now.'), false, signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-    const newer = host.comments[0]?.body
-
-    const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, published.value.commentId, reviewBody('No notes.'), reviewBody('No notes.', 'STOPPED'), signal)
-
-    expect(newer).toContain(withheld)
-    expect(edited).toEqual(ok({ _tag: 'Changed' }))
-    expect(host.comments[0]?.body).toBe(newer)
-  })
-
-  it('removes the rest of a multi-line tag when an edit keeps an earlier removal of its host line', async () => {
-    const store = journal()
-    const link = 'See <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.'
-    const host = commentHost([
-      {
-        id: 5,
-        body: reviewBody(`${removed}\nacquisition.pdf">docs</a>.`),
-      },
-    ])
-
-    const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, 5, reviewBody(link), reviewBody(link, 'STOPPED'), signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(host.comments[0]?.body).toBe(reviewBody(`${removed}\n${removed}`, 'STOPPED'))
-  })
-
-  it('removes the rest of a multi-line tag when a finding comment edit keeps an earlier removal of its host line', async () => {
-    const store = journal()
-    const written: string[] = []
-    const thread = '<!-- harlan-agent-kit:pr-triage -->\n**Minor (40/100): The cache leaks**\n\nSee <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.'
-    const published = thread.replace('See <a href="https://notes.localhost/', removed)
-    const client = {
-      rest: {
-        pulls: {
-          getReviewComment: async () => ({
-            data: {
-              id: 101,
-              body: published,
-              user: { login: 'harlan-github-agent[bot]' },
-            },
-          }),
-          updateReviewComment: async (input: { body: string }) => {
-            written.push(input.body)
-            return {
-              data: { id: 101, body: input.body },
-            }
-          },
-        },
-      },
-    } as unknown as Octokit
-
-    await agentSource(client, store).editReviewFindingComment!(repositoryMapping(), { id: 101, body: published }, `${thread}\n\nResolved.`, signal, () => ok(undefined), 24)
-
-    expect(written).toEqual([
-      thread.replace('See <a href="https://notes.localhost/\nacquisition.pdf">docs</a>.', `${removed}\n${removed}`).concat('\n\nResolved.'),
-    ])
-    expectNoFragment(written[0]!)
-  })
-
-  it('edits a Review whose removed line and ticked control GitHub holds', async () => {
-    const store = journal()
-    const host = commentHost()
-    const before = reviewBody(`Notes: ~/notes/review-24.md\n\n- Follow-up\n${control}`)
-    const published = await agentSource(host.client, store).upsertReviewStatus(repositoryMapping(), 24, null, before, false, signal)
-    if (published._tag === 'Err')
-      throw new Error(published.error)
-    const comment = host.comments[0]!
-    comment.body = comment.body.replace('- [ ] Ask', '- [x] Ask')
-
-    const edited = await agentSource(host.client, store).editReviewStatus(repositoryMapping(), 24, published.value.commentId, before, reviewBody('Stopped.', 'STOPPED'), signal)
-
-    expect(edited).toEqual(ok(expect.objectContaining({ _tag: 'Edited' })))
-    expect(comment.body).toBe(reviewBody('Stopped.', 'STOPPED'))
   })
 })
 

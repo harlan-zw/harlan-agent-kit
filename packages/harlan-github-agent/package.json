@@ -11,10 +11,6 @@
       "types": "./dist/terminal.d.mts",
       "import": "./dist/terminal.mjs"
     },
-    "./repair-regression-reporter": {
-      "types": "./dist/repair-regression-reporter.d.mts",
-      "import": "./dist/repair-regression-reporter.mjs"
-    },
     ".": {
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs"

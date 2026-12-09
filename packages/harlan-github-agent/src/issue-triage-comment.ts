@@ -1,7 +1,7 @@
+import type { StatusDot } from './github-comment-format.ts'
 import type { IssueTriageResult } from './issue-triage.ts'
-import type { StatusDot } from './review-comment.ts'
+import { automatedDisclosure, statusLine } from './github-comment-format.ts'
 import { issueTriageStateLabel } from './issue-triage.ts'
-import { automatedDisclosure, statusLine } from './review-comment.ts'
 
 export const AUTOMATED_ISSUE_TRIAGE_MARKER = '<!-- harlan-agent-kit:issue-triage -->'
 

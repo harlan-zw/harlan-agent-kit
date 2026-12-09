@@ -1,17 +1,15 @@
 import type { ContributorAnalysisStatus, ContributorTrustChange } from './contributor-analysis.ts'
 import type { IncidentResolutionReceipt, IncidentResolutionRequest } from './incident-resolution.ts'
 import type { PullRequestWatchOptions, PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
-import type { RepairRecoveryRequest, RepairRecoveryResponse } from './repair-recovery.ts'
 import type { HandoffPage, HandoffQuery, PostHandoff, RepositoryHandoff } from './repository-handoff-types.ts'
 import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
 import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
 import type { TrustedContributor, TrustedContributorChange } from './trusted-contributors.ts'
-import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, PullRequestApprovalResult, RestartRequest, ReviewRun, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
+import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, RestartRequest, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { parsePullRequestWatchTarget, watchPullRequestStream } from './pull-request-watch.ts'
-import { parseRepairRecoveryCandidate, parseRepairRecoveryResponse } from './repair-recovery.ts'
 import { parseHandoffPage, parseHandoffReceipt } from './repository-handoff-types.ts'
 import { err, ok } from './result.ts'
 
@@ -60,17 +58,8 @@ export interface WorkflowEventQuery {
   limit?: number
 }
 
-export type ControlReviewRun = Pick<ReviewRun, 'id' | 'repository' | 'pullRequestNumber' | 'headSha' | 'startedAt' | 'completedAt' | 'outcome' | 'gates' | 'findings'>
-
-export interface ReviewQuery {
-  repository: string
-  number: number
-  head?: string
-}
-
 type TaskCancellation = Extract<CancelTaskResult, { _tag: 'Cancelled' | 'AlreadyCancelled' }>
 type IssueApproval = Exclude<IssueApprovalResult, { _tag: 'Rejected' }>
-type PullRequestApproval = Exclude<PullRequestApprovalResult, { _tag: 'Rejected' }>
 type Parsed<Value> = Result<Value, string>
 type ResponseParser<Value> = (value: unknown) => Parsed<Value>
 
@@ -80,9 +69,6 @@ export interface ControlClient {
   trustedContributors: () => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
   changeTrustedContributor: (body: TrustedContributorChange) => Promise<Result<{ contributors: TrustedContributor[] }, ControlApiError>>
   approveIssue: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<IssueApproval, ControlApiError>>
-  reviewAndRepair: (repository: string, pullRequestNumber: number, revisionId: string) => Promise<Result<PullRequestApproval, ControlApiError>>
-  reviews: (query: ReviewQuery) => Promise<Result<{ runs: ControlReviewRun[] }, ControlApiError>>
-  recoverRepair: (request: RepairRecoveryRequest) => Promise<Result<RepairRecoveryResponse, ControlApiError>>
   watchPullRequest: (target: PullRequestWatchTarget, options?: PullRequestWatchOptions) => Promise<Result<PullRequestWatchState, ControlApiError>>
   registerCompletion: (target: PullRequestWatchTarget) => Promise<Result<CompletionRegistrationReceipt, ControlApiError>>
   handoffs: (query: HandoffQuery) => Promise<Result<HandoffPage, ControlApiError>>
@@ -101,7 +87,6 @@ export interface ControlClient {
   reloadExternalWatches: () => Promise<Result<{ repositories: number, issues: number }, ControlApiError>>
   update: (targetCommit?: string) => Promise<Result<RestartRequest, ControlApiError>>
   cancelTask: (taskId: string) => Promise<Result<TaskCancellation, ControlApiError>>
-  stopReview: (repository: string, pullRequestNumber: number, headSha: string) => Promise<Result<{ _tag: 'Stopped' | 'AlreadyStopped' }, ControlApiError>>
   rerunIssueTriage: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<Exclude<IssueTriageRerunResult, { _tag: 'Rejected' }>, ControlApiError>>
   issueStatus: (repository: string, issueNumber: number) => Promise<Result<{ revisionId: string, dismissed: boolean }, ControlApiError>>
   /** Opens one run of a Routine for the current minute, ahead of its schedule. */
@@ -150,26 +135,6 @@ function parseIssueApproval(value: unknown): Parsed<IssueApproval> {
     return err('The Service returned an invalid Issue Approval.')
   }
   return ok({ _tag: input._tag, work: input.work, taskId: input.taskId })
-}
-
-function parsePullRequestApproval(value: unknown): Parsed<PullRequestApproval> {
-  const input = record(value)
-  const approval = record(input?.approval)
-  if (input?._tag !== 'Approved' && input?._tag !== 'Duplicate')
-    return err('The Service returned an invalid pull request Approval.')
-  if (approval?._tag === 'ReviewApproved' && typeof approval.approvedAt === 'string') {
-    return ok({
-      _tag: input._tag,
-      approval: { _tag: approval._tag, approvedAt: approval.approvedAt },
-    })
-  }
-  if (approval?._tag === 'ReviewRequired' || approval?._tag === 'NotRequired') {
-    return ok({
-      _tag: input._tag,
-      approval: { _tag: approval._tag },
-    })
-  }
-  return err('The Service returned an invalid pull request Approval.')
 }
 
 function validActivityItem(value: unknown): value is AgentActivityItem {
@@ -233,41 +198,6 @@ function parseIncidents(value: unknown): Parsed<Incident[]> {
     : err('The Service returned invalid Incidents.')
 }
 
-function parseReviews(value: unknown): Parsed<{ runs: ControlReviewRun[] }> {
-  const input = record(value)
-  if (!Array.isArray(input?.runs))
-    return err('The service returned invalid Review runs.')
-  for (const value of input.runs) {
-    const run = record(value)
-    const gates = record(run?.gates)
-    const outcome = record(run?.outcome)
-    if (run === undefined || typeof run.id !== 'string' || typeof run.repository !== 'string'
-      || !integer(run.pullRequestNumber) || run.pullRequestNumber < 1
-      || typeof run.headSha !== 'string' || !/^[a-f\d]{40}$/.test(run.headSha)
-      || typeof run.startedAt !== 'string' || typeof run.completedAt !== 'string'
-      || !['Ready', 'Pending', 'Blocked'].includes(String(outcome?._tag))
-      || !Array.isArray(run.findings) || gates === undefined) {
-      return err('The service returned an invalid Review run.')
-    }
-    for (const name of ['merge', 'review', 'ci']) {
-      const gate = record(gates[name])
-      if (!['Passed', 'Pending', 'Failed'].includes(String(gate?._tag)) || !Array.isArray(gate?.evidence)
-        || (gate._tag !== 'Passed' && typeof gate.reason !== 'string')) {
-        return err('The service returned invalid Review gates.')
-      }
-    }
-    for (const value of run.findings) {
-      const finding = record(value)
-      if (!['Fixed', 'Logged', 'Open'].includes(String(finding?._tag)) || typeof finding?.summary !== 'string'
-        || (finding._tag === 'Open' && typeof finding.nextAction !== 'string')
-        || (finding._tag === 'Logged' && typeof finding.impact !== 'number')) {
-        return err('The service returned invalid Review findings.')
-      }
-    }
-  }
-  return ok({ runs: input.runs as ControlReviewRun[] })
-}
-
 function parseHealth(value: unknown): Parsed<ControlHealth> {
   const input = record(value)
   if (input === undefined
@@ -297,19 +227,11 @@ function parseState(value: unknown): Parsed<DashboardSnapshot> {
     || typeof input.mutationsEnabled !== 'boolean'
     || !Array.isArray(input.agents)
     || !Array.isArray(input.incidents)
-    || !Array.isArray(input.repairRecoveryCandidates)
     || !Array.isArray(input.repositories)
     || !Array.isArray(input.tasks)) {
     return err('The service returned invalid state data.')
   }
-  const candidates: DashboardSnapshot['repairRecoveryCandidates'] = []
-  for (const candidate of input.repairRecoveryCandidates) {
-    const parsed = parseRepairRecoveryCandidate(candidate)
-    if (parsed._tag === 'Err')
-      return err(parsed.error)
-    candidates.push(parsed.value)
-  }
-  return ok({ ...input, repairRecoveryCandidates: candidates } as unknown as DashboardSnapshot)
+  return ok(input as unknown as DashboardSnapshot)
 }
 
 function parseAgentControl(value: unknown): Parsed<StoredAgentControl> {
@@ -373,13 +295,6 @@ function parseIssueTriageRerun(value: unknown): Parsed<Exclude<IssueTriageRerunR
   if ((input?._tag === 'Queued' || input?._tag === 'AlreadyQueued') && typeof input.taskId === 'string' && /^[a-f\d]{64}$/.test(input.taskId))
     return ok({ _tag: input._tag, taskId: input.taskId })
   return err('The service returned an invalid Issue triage rerun result.')
-}
-
-function parseStoppedReview(value: unknown): Parsed<{ _tag: 'Stopped' | 'AlreadyStopped' }> {
-  const input = record(value)
-  if (input?._tag === 'Stopped' || input?._tag === 'AlreadyStopped')
-    return ok({ _tag: input._tag })
-  return err('The service returned an invalid stopped Review result.')
 }
 
 function parseCompletionRegistration(value: unknown): Parsed<CompletionRegistrationReceipt> {
@@ -511,17 +426,6 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       body: { repository, issueNumber, revisionId },
       parse: parseIssueApproval,
     }),
-    reviewAndRepair: (repository, pullRequestNumber, revisionId) => request({
-      method: 'POST',
-      path: 'api/approvals',
-      body: {
-        repository,
-        pullRequestNumber,
-        revisionId,
-        kind: 'review',
-      },
-      parse: parsePullRequestApproval,
-    }),
     handoffs(query) {
       const search = new URLSearchParams({ repository: query.repository })
       for (const [key, value] of [
@@ -539,34 +443,6 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       path: 'api/handoffs',
       body: input,
       parse: parseHandoffReceipt,
-    }),
-    async reviews(query) {
-      const target = parsePullRequestWatchTarget(query)
-      if (target._tag === 'Err' || (query.head !== undefined && !/^[a-f\d]{40}$/.test(query.head))) {
-        return err({
-          _tag: 'InvalidResponse',
-          message: target._tag === 'Err'
-            ? target.error
-            : 'Set head to one full head SHA.',
-        })
-      }
-      const search = new URLSearchParams({
-        repository: query.repository,
-        pull_request: String(query.number),
-      })
-      const result = await request({ method: 'GET', path: `api/reviews?${search}`, parse: parseReviews })
-      return result._tag === 'Err'
-        ? result
-        : ok({
-            runs: result.value.runs.filter(run => query.head === undefined || run.headSha === query.head),
-          })
-    },
-    recoverRepair: body => request({
-      method: 'POST',
-      path: 'api/tasks/recover-repair',
-      body,
-      acceptedStatuses: [200, 202],
-      parse: parseRepairRecoveryResponse,
     }),
     registerCompletion: body => request({
       method: 'POST',
@@ -673,12 +549,6 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       path: 'api/tasks/cancel',
       body: { taskId },
       parse: parseCancellation,
-    }),
-    stopReview: (repository, pullRequestNumber, headSha) => request({
-      method: 'POST',
-      path: 'api/reviews/stop',
-      body: { repository, pullRequestNumber, headSha },
-      parse: parseStoppedReview,
     }),
     rerunIssueTriage: (repository, issueNumber, revisionId) => request({
       method: 'POST',
