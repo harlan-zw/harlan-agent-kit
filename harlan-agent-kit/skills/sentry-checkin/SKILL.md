@@ -22,10 +22,10 @@ Keep mutation in a task-owned `wt` worktree with a live claim. Keep the primary 
 Read these files completely before discovery:
 
 1. The site inventory. Check `$SITES_FILE`, `~/SITES.md`, then `~/sites/SITES.md`, in that order.
-2. `../unit-tests/SKILL.md`, for bug fix tests.
-3. `../pr/SKILL.md`, for worktree, PR, CI, and review rules.
-4. `references/site-agent-contract.md`, for the exact delegated workflow.
-5. `../../references/code-comments.md`, for the code comment contract.
+2. `references/site-agent-contract.md`, for the exact delegated workflow.
+3. `../../references/code-comments.md`, for the code comment contract.
+
+Load `../unit-tests/SKILL.md` and `../pr/SKILL.md` on demand only when a site repairs an issue or opens a pull request.
 
 If no inventory exists, stop before spawning agents or editing repositories. Report every path checked.
 
@@ -102,7 +102,7 @@ The history is evidence from a past run, not a verdict. It never shortens the le
 
 ## Delegate one agent per site
 
-Spawn exactly one agent for every mapped inventory site, including sites with zero open issues. Queue agents when concurrency slots are full. Never spawn two agents for one checkout.
+Spawn one agent for each mapped inventory site with one or more open issues. Queue agents when concurrency slots are full. Never spawn two agents for one checkout. Record sites with zero open issues directly in the run ledger as clean without spawning a sub-agent.
 
 Pass each agent:
 

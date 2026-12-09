@@ -70,7 +70,7 @@ When a release resembles a commit SHA, verify it with `git cat-file -e RELEASE^{
 
 ## Implement the complete site fix
 
-Fix every actionable root cause in the same worktree. Keep unrelated user changes out of the branch. Use repository skills and current framework guidance when they match the code touched. Follow `../../../references/code-comments.md` for every comment you write.
+Fix every actionable root cause in the same worktree. Keep unrelated user changes out of the branch. Load `../../unit-tests/SKILL.md` on demand before writing repair tests, and load `../../pr/SKILL.md` before opening a pull request. Use repository skills and current framework guidance when they match the code touched. Follow `../../../references/code-comments.md` for every comment you write.
 
 Run focused tests after each root-cause fix. Then run every check required by repository instructions and CI. Record exact commands and results.
 
@@ -120,4 +120,4 @@ Return:
 6. Every issue you resolved, with the release that closed it, and every `fixed` row you left open because its PR had not merged.
 7. Confidence out of 100, based on verified evidence.
 
-For a zero-issue site, confirm the project query and return without a branch, worktree, or PR.
+If a zero-issue site is delegated directly, confirm the project query and return without a branch, worktree, or pull request.

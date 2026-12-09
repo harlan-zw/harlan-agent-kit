@@ -2,7 +2,7 @@
 name: nuxt-frontend-design
 description: "Build or polish Nuxt UI v4+ pages and design systems. Use for landing pages, dashboards, tokens, motion, or generic-looking UX."
 argument-hint: "[component/page/area]"
-effort: max
+effort: high
 license: MIT
 ---
 
@@ -14,7 +14,7 @@ Full lifecycle frontend skill: setup, build, polish. Detects the right phase fro
 
 Before any edit, follow the [worktree isolation contract](../../references/worktree-isolation.md).
 
-Job artifacts, contract format, dev server, checkpointing, and the handoff schema live in [references/workflow.md](references/workflow.md). Read it before Phase 2 or Phase 3.
+Acceptance criteria, dev server setup, browser verification, and optional review guidance live in [references/workflow.md](references/workflow.md). Read it before Phase 2 or Phase 3.
 
 ## Project State
 
@@ -31,16 +31,16 @@ IS_NUXT=false: this skill needs a Nuxt project (`nuxt.config.ts`). Say so and st
 | HAS_COLORS / HAS_THEME / HAS_GUIDELINES all false | Phase 1 (setup) |
 | Mixed (some true, some false) | Phase 1 (repair a corrupted setup) |
 | `$ARGUMENTS` names a theme the design system doesn't use | Phase 1 with that theme |
-| PRIOR_REVIEW with FAIL verdict | Repair pass (below) |
+| Review findings need repair | Repair pass (below) |
 | `$ARGUMENTS` asks for new pages | Phase 2 (build) |
 | `$ARGUMENTS` asks to refine/polish, or existing pages need work | Phase 3 (polish) |
 | No arguments, design system exists | Phase 3 (audit existing pages) |
 
-**Repair pass**: read the full `{JOB_DIR}/review-report.md`, not just the verdict line. Fix every [HARD REJECT] and [RUBRIC] item at its referenced file:line, then re-emit the handoff with updated `contract_criteria_status`. Reuse the existing job ID.
+**Repair pass**: read every finding from the review report or conversation. Fix each `[HARD REJECT]` and `[RUBRIC]` item at its referenced file and line, then verify the fixed behavior and adjacent views in the browser.
 
-Phase 2 depends on a complete design system. If any of the three indicators is missing, run Phase 1 first and tell the user you're doing so.
+Phase 2 depends on a complete design system. If any of the three indicators is missing, run Phase 1 first and tell the user you are doing so.
 
-After Phase 1, emit the handoff and continue into Phase 2 when pages were asked for. Offer a fresh conversation with `/nuxt-frontend-design {page}` only after repair passes or for multi-page builds.
+After Phase 1, continue directly into Phase 2 when pages were requested. Build continuously in one session; do not pause between pages to split into a fresh conversation.
 
 ## Content & Asset Rules
 
@@ -73,7 +73,7 @@ If a section reads flat after removal, fix it with separation, scale, or layout.
 
 **Start with less.** Build the first version with the fewest elements. Each addition names its job. Never pad with placeholder sections, dummy stats, filler copy, icon grids, or logo bars. Ask before you add content the contract did not name.
 
-**Subtraction pass.** Before handoff, list each visible element with its job. Delete the ones with none. Show before and after screenshots.
+**Subtraction pass.** Before finishing, list each visible element with its job. Delete the ones with none. Show before and after screenshots when polishing an existing view.
 
 ### AI Slop Ban List
 
@@ -102,7 +102,7 @@ Scope: placeholders suit internal tools, dashboards, and prototypes. Landing and
 
 ### Minimum Scales
 
-Surface these in the build contract as testable criteria.
+Verify these criteria on every built page.
 
 - Body copy ≥ 16px; never below 14px
 - Mobile tap targets ≥ 44×44px (buttons, links, icon triggers, form controls)
@@ -113,7 +113,7 @@ Surface these in the build contract as testable criteria.
 
 ## Phase 1: Design System Setup
 
-Establish the visual foundation. Needed when no design system exists or a new theme is requested. No job ID: design system artifacts are shared, not job-scoped.
+Establish the visual foundation. Needed when no design system exists or a new theme is requested.
 
 ### Design Philosophy
 
@@ -189,9 +189,7 @@ Phase 1 failing mid-setup (build error, malformed config) means fixing the confi
 
 Compose pages and UI patterns with Nuxt UI v4+. Requires a design system.
 
-Run the dev server setup and contract steps in [references/workflow.md](references/workflow.md) before the first smoke test.
-
-**Build recovery**: `build-progress.md` present without `build-handoff.json` means a previous build was interrupted. Read the progress file for which pages completed and which criteria remain, resume from the last incomplete page, and re-run dev server setup since the old process is gone.
+Follow the dev server setup and browser verification steps in [references/workflow.md](references/workflow.md).
 
 ### Read the Foundation
 
@@ -279,7 +277,7 @@ Polish modifies an existing voice. Read 2-3 key `.vue` files first and state wha
 
 ### Audit Consistency
 
-Review's mechanical checks are the authoritative list (hardcoded hex/rgb, `slate-`/`gray-`/`zinc-`/`stone-` outside the configured neutral, `bg-white`/`text-black`, banned font families, custom `@theme` tokens duplicating `--ui-*`). See `harlan-agent-kit:nuxt-frontend-review` → `references/mechanical-checks.md`. Fix hits before handoff; review re-grades the same patterns.
+Review's mechanical checks are the authoritative list (hardcoded hex/rgb, `slate-`/`gray-`/`zinc-`/`stone-` outside the configured neutral, `bg-white`/`text-black`, banned font families, custom `@theme` tokens duplicating `--ui-*`). See `harlan-agent-kit:nuxt-frontend-review` -> `references/mechanical-checks.md`. Fix hits before finishing; review checks the same patterns.
 
 Lead with the class-token inventory, the same command review runs:
 
@@ -338,9 +336,9 @@ Once foundation and consistency are solid and the audit is confirmed. Read by sy
 
 For "make it better" or "polish everything": start with `interactions.md` + `motion.md` + `color.md` (highest impact), add `spatial.md`, `typography.md`, `responsive.md`, `ux-writing.md` only where the audit found issues, and consult `css-toolkit.md` whenever you are about to invent a token, add a JS scroll observer, or hand-code a popover, since the native CSS equivalent is usually one line.
 
-### Verify the Route Still Loads
+### Verify the Finished Result
 
-With `$DEV_PORT` / `$DEV_LOG` allocated (see workflow reference):
+With `$DEV_PORT` / `$DEV_LOG` allocated (see [references/workflow.md](references/workflow.md)), verify the route returns 200, the dev server log is clean, and the rendered page passes browser checks:
 
 ```bash
 curl -sf "http://localhost:$DEV_PORT/{route}" > /dev/null && echo OK || echo FAIL
@@ -348,7 +346,7 @@ grep -nE '^\s*(\[error\]|\[warn\]|ERROR|WARN|✖|✘|Hydration |Cannot find|Fail
   || echo "dev server log clean"
 ```
 
-That is the whole self-verification at this stage. Visual and interaction verification is review's job; duplicating it here wastes context.
+Inspect the finished result in the browser for layout, states, console errors, and visual polish. Invoke `nuxt-frontend-review` only when the user asks for an independent adversarial review.
 
 ### Polish Rules
 
@@ -366,7 +364,7 @@ That is the whole self-verification at this stage. Visual and interaction verifi
 - **Container queries**: need `container-type: inline-size` on the parent
 - **Don't refactor while polishing**: polish is visual refinement, not code cleanup
 
-Polish work emits the same handoff as a build; see [references/workflow.md](references/workflow.md).
+Polish work follows the same verification flow as a build; see [references/workflow.md](references/workflow.md).
 
 ---
 
