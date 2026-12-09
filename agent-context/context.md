@@ -51,9 +51,9 @@ Never publish under my name without approval. Draft it, show the exact text, wai
 
 - When using Claude, default to `claude-opus-5-5` (Opus 5.5) unless I select another model.
 - Public GitHub reads use `agent-gh`; if its token fails, stop and never fall back to Harlan's credentials. For verified private repos, set `HARLAN_AGENT_GITHUB_PRIVATE=owner/repo` on that `gh` command. Watch tracked PRs through the Service Control API.
-- Use `pnpm exec`, never `npx`.
+- Use `pnpm exec` (or `pnpm dlx` for one-off packages), never `npx`.
 - For wide cross-file AST refactors, use the `ripast` skill when helpful.
-- Wait for CI with `gh run watch <run-id>` or `gh pr checks <number> --watch`, never `sleep`.
+- For public CI, wait with `agent-gh run watch <run-id>` or `agent-gh pr checks <number> --watch`. For private CI, set `HARLAN_AGENT_GITHUB_PRIVATE=owner/repo` with `--interval 60`. Watch tracked PRs through the Service Control API, never with `sleep`.
 - Keep scratch output out of tracked files; put one-off scripts in gitignored `scripts/scratchpad/`.
 
 ## Cloudflare CLI: cf
@@ -100,7 +100,7 @@ Use latest APIs (reactive prop destructure, array event defines). Prefer VueUse 
 
 - My review rate is the bottleneck: prove your work (tests, typecheck, screenshots) before review.
 - Every change opens a PR, including Markdown; never push directly to `origin/main`.
-- When a default branch requires checks, skip Markdown-only runs at the job level (`changes` job + `if:`), never with event-level `paths-ignore`.
+- When a default branch requires checks, skip Markdown-only runs at the job level (`changes` job + `if:`), never with event-level `paths-ignore`. Event-level `paths-ignore` skips the workflow and leaves required checks pending forever.
 - Add `harlan-agent-auto-merge` only for changes needing no judgement (deps, formatting, generated files, non-instruction Markdown). Never label Skills, `agent-context/`, `CLAUDE.md`, `AGENTS.md`, `GLOSSARY.md`, or `.github` templates. Rules: `harlan-agent-kit/references/auto-merge.md`.
 
 ## Commits

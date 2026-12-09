@@ -52,11 +52,5 @@ got=$(printf '%s' "$repeat" | env -u CLAUDE_SESSION_ID bash "$dir/command-not-fo
 expect 'once per session' '^none$' "${got:-none}"
 rm -f "/tmp/claude-cmd-notfound-$session"
 
-got=$(context pre-commit-push.sh "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"git commit -m \"fix: x\""}}')")
-expect 'commit format' '^PreToolUse Commit format: type\(scope\)' "$got"
-
-got=$(context pre-commit-push.sh "$(jq -nc '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"git status"}}')")
-expect 'other git command' '^none$' "$got"
-
 [ "$fail" -eq 0 ] && echo 'ok    hook output contract'
 exit "$fail"

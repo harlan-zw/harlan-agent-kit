@@ -6,7 +6,7 @@
 
 <h1>harlan-agent-kit</h1>
 
-> 🤖 My agent kit for Nuxt and TypeScript work. 36 Skills, 8 hooks, and a service that works my [GitHub](https://github.com) repos on its own.
+> 🤖 My agent kit for Nuxt and TypeScript work. 36 Skills, 12 hooks, and a service that works my [GitHub](https://github.com) repos on its own.
 
 It installs as a [Claude Code](https://claude.com/code) plugin. Codex reads the
 same directory and picks up the Skills.
@@ -154,12 +154,12 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | WorktreeCreate | [`wt-worktree-create.sh`](./harlan-agent-kit/hooks/wt-worktree-create.sh) | Create Claude Code worktrees with `wt`, from the caller's HEAD |
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |
 | PreToolUse (Bash) | [`himalaya-read-only.sh`](./harlan-agent-kit/hooks/himalaya-read-only.sh) | Keep every agent's email access read only |
-| PreToolUse (Bash) | [`pr-skill-only.sh`](./harlan-agent-kit/hooks/pr-skill-only.sh) | Require the `pr` Skill to open a pull request or edit its description |
+| PreToolUse (Bash) | [`pr-skill-only.sh`](./harlan-agent-kit/hooks/pr-skill-only.sh) | Validate pull request body template, AI disclosure, and forbidden headings |
+| PreToolUse (Bash) | [`github-read-routing.sh`](./harlan-agent-kit/hooks/github-read-routing.sh) | Route public GitHub reads to `agent-gh` and limit private CI polling |
 | PreToolUse (Bash) | [`cf-d1-routing.sh`](./harlan-agent-kit/hooks/cf-d1-routing.sh) | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
 | PreToolUse (Bash) | [`merged-branch-guard.sh`](./harlan-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch |
-| PreToolUse (Bash) | [`pre-commit-push.sh`](./harlan-agent-kit/hooks/pre-commit-push.sh) | Run `check` before a commit, push, or pull request |
 | PostToolUse (Write, Edit) | [`eslint.sh`](./harlan-agent-kit/hooks/eslint.sh) | Autofix lint on the file that changed |
-| PostToolUse (Bash) | [`command-not-found.sh`](./harlan-agent-kit/hooks/command-not-found.sh) | Recover from a missing shell command |
+| PostToolUseFailure (Bash) | [`command-not-found.sh`](./harlan-agent-kit/hooks/command-not-found.sh) | Recover from a missing shell command |
 
 Two more scripts run outside the hook events:
 [`check.sh`](./harlan-agent-kit/hooks/check.sh) runs the configured project
@@ -170,7 +170,7 @@ Turn a hook off for one project with `.claude/hooks.json`:
 
 ```json
 {
-  "disabled": ["eslint", "pre-commit-push"]
+  "disabled": ["eslint", "merged-branch-guard"]
 }
 ```
 

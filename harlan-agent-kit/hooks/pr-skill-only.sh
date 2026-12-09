@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# PreToolUse (Bash): require the PR skill and valid PR body for creation and description changes.
+# PreToolUse (Bash): enforce PR body invariants (explicit body, AI disclosure, template, no verification section).
 
 source "$(dirname "$0")/check-config.sh"
-source "$(dirname "$0")/command-text.sh"
 source "$(dirname "$0")/hit-log.sh"
 is_hook_disabled "pr-skill-only" && exit 0
 
 input=$(cat)
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
-
 [ -n "$command" ] || exit 0
+
+# Fast-path guard before spawning awk in drop_prose.
+[[ "$command" == *gh* && "$command" == *pr* && ( "$command" == *create* || "$command" == *edit* ) ]] || exit 0
+
+cwd=$(printf '%s' "$input" | jq -r '.cwd // empty')
+source "$(dirname "$0")/command-text.sh"
 
 deny() {
   local reason="$1"
@@ -28,34 +31,14 @@ command_start='(^[[:space:]]*|[|&;\(`][[:space:]]*)'
 # position, so the patterns must see through a leading prefix of them.
 lead_item='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|timeout([[:space:]]+[^[:space:]]+)?'
 lead="((${lead_item})[[:space:]]+)*"
-# The allow patterns accept other inline assignments (such as
-# HARLAN_AGENT_GITHUB_PRIVATE=owner/repo) and wrappers around
-# HARLAN_AGENT_PR_SKILL=1, while rejecting a later override to another value.
-skill_lead="${lead}HARLAN_AGENT_PR_SKILL=1[[:space:]]+${lead}"
-skill_override='HARLAN_AGENT_PR_SKILL=1[[:space:]].*HARLAN_AGENT_PR_SKILL=([^1[:space:]]|1[^[:space:]]|$|[[:space:]])'
 body_flag='(--body-file|--body|-b|-F)(=|[[:space:]]|$)'
 pr_create="${command_start}${lead}gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"
 pr_body_edit="${command_start}${lead}gh[[:space:]]+pr[[:space:]]+edit[[:space:]][^|&;]*${body_flag}"
-skill_create="${command_start}${skill_lead}gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"
-skill_body_edit="${command_start}${skill_lead}gh[[:space:]]+pr[[:space:]]+edit[[:space:]][^|&;]*${body_flag}"
 
-is_skill_call=false
 is_create=false
-if [[ "$code" =~ $skill_create ]]; then
-  if [[ ! "${BASH_REMATCH[0]}" =~ $skill_override ]]; then
-    is_skill_call=true
-    is_create=true
-  fi
-elif [[ "$code" =~ $skill_body_edit ]]; then
-  if [[ ! "${BASH_REMATCH[0]}" =~ $skill_override ]]; then
-    is_skill_call=true
-  fi
-fi
-
-if [ "$is_skill_call" = false ]; then
-  if [[ "$code" =~ $pr_create ]] || [[ "$code" =~ $pr_body_edit ]]; then
-    deny 'Use the Harlan Agent Kit PR skill: `harlan-agent-kit:pr`. Claude Code invokes it as `/harlan-agent-kit:pr`. Codex invokes it as `$harlan-agent-kit:pr`. Antigravity loads the `pr` skill. It loads the repository template and required disclosure.'
-  fi
+if [[ "$code" =~ $pr_create ]]; then
+  is_create=true
+elif [[ ! "$code" =~ $pr_body_edit ]]; then
   exit 0
 fi
 
@@ -66,7 +49,7 @@ cd_re='(^|[|&;\(])[[:space:]]*cd[[:space:]]+([^[:space:]|&;\)]+)'
 IFS=';|&' read -r -a segments <<< "$code"
 gh_segment=""
 for segment in "${segments[@]}"; do
-  if [[ "$segment" =~ $skill_create ]] || [[ "$segment" =~ $skill_body_edit ]]; then
+  if [[ "$segment" =~ $pr_create ]] || [[ "$segment" =~ $pr_body_edit ]]; then
     gh_segment="$segment"
     break
   fi
@@ -97,7 +80,7 @@ fi
 
 # Require an explicit body on creation; --fill and empty bodies skip the template.
 if [ "$is_create" = true ] && [[ ! "$gh_segment" =~ [[:space:]]${body_flag} ]]; then
-  deny 'Pass --body or --body-file formatted with the Harlan Agent Kit PR skill instead of --fill or an empty body.'
+  deny 'Pass --body or --body-file formatted with the Harlan Agent Kit PR skill (`pr`) instead of --fill or an empty body.'
 fi
 
 # Extract body text from --body-file / -F when it points to an existing file not written in this command.
@@ -133,19 +116,22 @@ elif [[ "$command" != *'<<'* ]] && [[ "$command" =~ $cat_file_re ]]; then
   fi
 fi
 
-disclosure='> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
-if ! printf '%s\n' "$body_text" | grep -Fq -- "$disclosure"; then
-  deny 'PR body is missing the required AI disclosure. Re-read the Harlan Agent Kit PR skill (`pr`) and use the repository PR template with the exact disclosure line.'
-fi
-
 # Strip fenced code blocks before checking headings so markdown examples do not false-positive.
 body_no_fences=$(printf '%s\n' "$body_text" | awk '
   /^[[:space:]]*(```|~~~)/ { in_fence = !in_fence; next }
   !in_fence { print }
 ')
 
+# Collect all body invariant failures so one denial reports every issue together.
+failures=()
+
+disclosure='> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
+if ! printf '%s\n' "$body_text" | grep -Fq -- "$disclosure"; then
+  failures+=('missing the required AI disclosure line')
+fi
+
 if printf '%s\n' "$body_no_fences" | grep -Eiq '^[[:space:]]*#{1,6}[[:space:]]+(verification|test[[:space:]]+plan|testing|qa)[[:space:]]*:?[[:space:]]*$'; then
-  deny 'Omit verification, testing, and QA sections from the PR description. Follow the Harlan Agent Kit PR skill verification comment rule instead.'
+  failures+=('contains a forbidden Verification, Testing, or QA heading (post verification as a PR comment instead)')
 fi
 
 # Enforce the harlan-zw PR template headings when the repository uses that template.
@@ -193,8 +179,16 @@ fi
 if [ "$require_harlan_template" = true ]; then
   if ! printf '%s\n' "$body_no_fences" | grep -Fq '### ❓ Type of change' \
     || ! printf '%s\n' "$body_no_fences" | grep -Fq '### 📚 Description'; then
-    deny 'PR body does not match the repository template (`### ❓ Type of change` and `### 📚 Description`). Re-read the Harlan Agent Kit PR skill (`pr`) and fill the template.'
+    failures+=('missing required repository template headings (`### ❓ Type of change` and `### 📚 Description`)')
   fi
+fi
+
+if [ "${#failures[@]}" -gt 0 ]; then
+  joined="${failures[0]}"
+  for ((i=1; i<${#failures[@]}; i++)); do
+    joined="${joined}; ${failures[$i]}"
+  done
+  deny "PR body failed checks: ${joined}. Follow the Harlan Agent Kit PR skill (\`pr\`)."
 fi
 
 exit 0

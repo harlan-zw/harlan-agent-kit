@@ -46,12 +46,10 @@ type HookRun
  * The hook chains this plugin runs, read from the plugin manifest.
  *
  * `command` holds the PreToolUse Bash chain, in manifest order.
- * `pre-commit-push.sh` only prints `additionalContext`. opencode has no place
- * to put that, so the output is dropped. It stays in the chain for parity.
  *
  * `file` holds the PostToolUse Write and Edit chain.
  *
- * `shellPost` holds the PostToolUse Bash chain. Those hooks answer with
+ * `shellPost` holds the PostToolUse and PostToolUseFailure Bash chain. Those hooks answer with
  * `additionalContext`. Claude Code shows that beside the tool result; opencode
  * has no such contract, so the plugin appends it to the shell tool output.
  */
@@ -80,6 +78,7 @@ interface HarlanHookOptions {
 /** Claude Code hook events this plugin maps onto opencode tools. */
 const preToolUse = 'PreToolUse'
 const postToolUse = 'PostToolUse'
+const postToolUseFailure = 'PostToolUseFailure'
 
 /** Claude Code tool names, as the manifest matchers spell them. */
 const claudeShellTool = 'Bash'
@@ -180,6 +179,24 @@ function readChain(events: unknown, event: string, wanted: (tool: string) => boo
   return entries
 }
 
+function readUniqueChain(
+  events: unknown,
+  eventNames: readonly string[],
+  wanted: (tool: string) => boolean,
+): HookEntry[] {
+  const seen = new Set<string>()
+  const entries: HookEntry[] = []
+  for (const event of eventNames) {
+    for (const entry of readChain(events, event, wanted)) {
+      if (seen.has(entry.file))
+        continue
+      seen.add(entry.file)
+      entries.push(entry)
+    }
+  }
+  return entries
+}
+
 /**
  * Parses the manifest into the three chains, once, at plugin load.
  *
@@ -209,7 +226,7 @@ function readChains(manifestPath: string): ChainsRead {
     chains: {
       command: readChain(events, preToolUse, tool => tool === claudeShellTool),
       file: readChain(events, postToolUse, tool => claudeFileTools.has(tool)),
-      shellPost: readChain(events, postToolUse, tool => tool === claudeShellTool),
+      shellPost: readUniqueChain(events, [postToolUse, postToolUseFailure], tool => tool === claudeShellTool),
     },
   }
 }

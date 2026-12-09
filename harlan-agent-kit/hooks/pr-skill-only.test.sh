@@ -60,6 +60,8 @@ expect deny 'gh pr edit 42 --body-file /tmp/pr.md'
 expect deny 'gh pr edit 42 -F /tmp/pr.md'
 expect deny "$(printf 'gh pr edit 42 \\\n--body-file /tmp/pr.md')"
 expect deny "$(printf 'cd /repo \\\n&& gh pr edit 42 --body-file /tmp/pr.md')"
+expect allow "$(printf 'gh pr edit 42 \\\n--body-file %s' "$valid_file")"
+expect allow "gh pr edit 42 -F $valid_file"
 expect allow "$(printf 'HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 \\\n--body-file %s' "$valid_file")"
 expect allow "HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 -F $valid_file"
 
@@ -69,28 +71,33 @@ expect allow 'echo "see cat <<EOF notes"'
 expect deny 'FOO=1 gh pr create --fill'
 expect deny '`gh pr create --fill`'
 
-expected_reason='Use the Harlan Agent Kit PR skill: `harlan-agent-kit:pr`. Claude Code invokes it as `/harlan-agent-kit:pr`. Codex invokes it as `$harlan-agent-kit:pr`. Antigravity loads the `pr` skill. It loads the repository template and required disclosure.'
+expected_reason='Pass --body or --body-file formatted with the Harlan Agent Kit PR skill (`pr`) instead of --fill or an empty body.'
 actual_reason="$(block_reason 'gh pr create --fill')"
 if [ "$actual_reason" != "$expected_reason" ]; then
   printf 'FAIL  unexpected block reason: %s\n' "$actual_reason"
   fail=1
 fi
 
+# Valid PR bodies pass both without and with HARLAN_AGENT_PR_SKILL=1.
+expect allow "gh pr create --title \"fix: example\" --body \"$(valid_body)\""
+expect allow "gh pr edit 42 --body \"$(valid_body)\""
+expect allow "HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr create --title \"fix: example\" --body \"$(valid_body)\""
+expect allow "HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr edit 42 --body \"$(valid_body)\""
 expect allow "HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: example\" --body \"$(valid_body)\""
 expect allow "HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 --body \"$(valid_body)\""
-# Inline env assignments (such as HARLAN_AGENT_GITHUB_PRIVATE on private repos) may appear beside HARLAN_AGENT_PR_SKILL=1.
 expect allow "HARLAN_AGENT_GITHUB_PRIVATE=owner/repo HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: example\" --body \"$(valid_body)\""
 expect allow "HARLAN_AGENT_PR_SKILL=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr create --title \"fix: example\" --body \"$(valid_body)\""
 expect allow "HARLAN_AGENT_GITHUB_PRIVATE=owner/repo HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 --body \"$(valid_body)\""
 expect allow "HARLAN_AGENT_PR_SKILL=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr edit 42 --body \"$(valid_body)\""
 expect deny "HARLAN_AGENT_PR_SKILL=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr create --fill"
-expect deny "HARLAN_AGENT_PR_SKILL=0 HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr create --title \"fix: example\" --body \"$(valid_body)\""
-expect deny "HARLAN_AGENT_PR_SKILL=1 HARLAN_AGENT_PR_SKILL=0 gh pr create --title \"fix: example\" --body \"$(valid_body)\""
 expect deny "$(printf 'cd /repo\ngh pr create --fill')"
 expect deny "$(printf 'cat > /tmp/pr.md <<EOF\nbody\nEOF\ngh pr create --body-file /tmp/pr.md')"
 expect deny "$(printf 'cd /repo\ngh pr edit 42 --body-file /tmp/pr.md')"
+expect allow "$(printf 'cd %s\ngh pr create --title "fix: example" --body-file valid-named-pr.md' "$work")"
 expect allow "$(printf 'cd %s\nHARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body-file valid-named-pr.md' "$work")"
+expect allow "$(printf 'cd "%s" && gh pr create --title "fix: example" --body-file named-body.md' "$quoted_dir")"
 expect allow "$(printf 'cd "%s" && HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body-file named-body.md' "$quoted_dir")"
+expect allow "$(printf 'gh pr create --title "fix: example" --body "$(cat %s)"' "$valid_file")"
 expect allow "$(printf 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "$(cat %s)"' "$valid_file")"
 expect allow 'gh pr edit 42 --add-label ready'
 expect allow 'HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 --add-label harlan-agent-review'
@@ -108,14 +115,18 @@ expect deny "$(printf 'gh \\\npr create --fill')"
 # A heredoc body that names the call is still prose.
 expect allow "$(printf 'cat > /tmp/pr.md <<EOF\ngh pr create --fill\nEOF')"
 
-# Body validation even when HARLAN_AGENT_PR_SKILL=1 is set.
+# Body validation both with and without HARLAN_AGENT_PR_SKILL=1.
 expect deny 'HARLAN_AGENT_PR_SKILL=1 gh pr create --fill'
 expect deny 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "feat: missing body"'
+expect deny 'gh pr create --title "feat: missing body"'
 expect deny 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: example" --body "right"'
 expect deny 'HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 --body "right"'
 expect deny "HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: example\" --body-file $bad_no_disclosure"
+expect deny "gh pr create --title \"fix: example\" --body-file $bad_no_disclosure"
 expect deny "HARLAN_AGENT_PR_SKILL=1 gh pr edit 42 -F $bad_no_disclosure"
+expect deny "gh pr edit 42 -F $bad_no_disclosure"
 expect deny "HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: example\" --body-file $bad_verification"
+expect deny "gh pr create --title \"fix: example\" --body-file $bad_verification"
 
 # Exact replay of a drifted PR body (PR #323 shape).
 expect deny "$(cat <<'CMD'
@@ -148,8 +159,10 @@ done
 expect allow "$(printf 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body "$(cat <<'\''EOF'\''\n### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nBlocks headings like:\n\n```markdown\n## Verification\n```\n\n%s\nEOF\n)"' "$DISCLOSURE")"
 
 # File created via heredoc in the same command, and stdin via --body-file -.
+expect allow "$(printf 'cat > %s/new-pr.md <<'\''EOF'\''\n%s\nEOF\ngh pr create --title "fix: x" --body-file %s/new-pr.md' "$work" "$(valid_body)" "$work")"
 expect allow "$(printf 'cat > %s/new-pr.md <<'\''EOF'\''\n%s\nEOF\nHARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body-file %s/new-pr.md' "$work" "$(valid_body)" "$work")"
 expect deny "$(printf 'cat > %s/bad-new.md <<'\''EOF'\''\n## Why\n\nNo disclosure.\nEOF\nHARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body-file %s/bad-new.md' "$work" "$work")"
+expect allow "$(printf 'cat <<'\''EOF'\'' | gh pr create --title "fix: x" --body-file -\n%s\nEOF' "$(valid_body)")"
 expect allow "$(printf 'cat <<'\''EOF'\'' | HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body-file -\n%s\nEOF' "$(valid_body)")"
 
 # Template enforcement in harlan-zw repositories (inherited org template).
@@ -157,9 +170,33 @@ harlan_repo="$work/harlan-repo"
 git init -q "$harlan_repo"
 git -C "$harlan_repo" remote add origin https://github.com/harlan-zw/gscdump.git
 summary_with_disclosure="$(printf '## Summary\n\nSomething.\n\n%s\n' "$DISCLOSURE")"
+expect deny "gh pr create --title \"fix: x\" --body \"$summary_with_disclosure\"" "$harlan_repo"
 expect deny "HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: x\" --body \"$summary_with_disclosure\"" "$harlan_repo"
+expect allow "gh pr create --title \"fix: x\" --body \"$(valid_body)\"" "$harlan_repo"
 expect allow "HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: x\" --body \"$(valid_body)\"" "$harlan_repo"
 expect deny "cd $harlan_repo && HARLAN_AGENT_PR_SKILL=1 gh pr create --title \"fix: x\" --body \"$summary_with_disclosure\"" "$work"
+
+# Multiple body invariant failures are reported together in a single denial.
+multi_bad_cmd=$(cat <<'CMD'
+gh pr create --title "fix: x" --body "$(cat <<'EOF'
+## Summary
+
+Missing template headings and disclosure.
+
+## Verification
+
+- ran tests
+EOF
+)"
+CMD
+)
+multi_reason="$(block_reason "$multi_bad_cmd" "$harlan_repo")"
+for expected_part in 'AI disclosure' 'Verification' '### ❓ Type of change' 'PR skill'; do
+  if [[ "$multi_reason" != *"$expected_part"* ]]; then
+    printf 'FAIL  multi-failure reason missing %q: %s\n' "$expected_part" "$multi_reason"
+    fail=1
+  fi
+done
 
 # Custom local template overrides the org template headings.
 custom_repo="$work/custom-repo"

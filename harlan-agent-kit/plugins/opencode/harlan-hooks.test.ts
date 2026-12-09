@@ -274,14 +274,16 @@ describe('tool.execute.before', () => {
 })
 
 describe('tool.execute.after', () => {
-  it('lints the written file', async () => {
+  it('lints the written file in a single pass', async () => {
     const project = projectWithRecordingEslint()
     const plugin = await loadPlugin(project.directory)
     await plugin['tool.execute.after']({
       tool: 'write',
       args: { filePath: 'src/index.ts' },
     })
-    expect(readFileSync(project.log, 'utf8')).toMatch(/src\/index\.ts --fix/)
+    const lines = readFileSync(project.log, 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toMatch(/src\/index\.ts --fix/)
     rmSync(project.directory, { recursive: true, force: true })
   })
 

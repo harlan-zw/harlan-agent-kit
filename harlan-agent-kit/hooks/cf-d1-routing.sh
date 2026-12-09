@@ -7,7 +7,6 @@
 # config, environment, and preview mode that this one call selects, and the
 # shell text cannot settle all of those. The agent reads the id itself.
 source "$(dirname "$0")/check-config.sh"
-source "$(dirname "$0")/command-text.sh"
 source "$(dirname "$0")/hit-log.sh"
 is_hook_disabled "cf-d1-routing" && exit 0
 
@@ -21,6 +20,7 @@ deny() {
 
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
+[[ "$command" == *wrangler* ]] || exit 0
 # Without cf there is nothing to send the agent to.
 command -v cf >/dev/null 2>&1 || exit 0
 # An API token keeps wrangler signed in, so the call works as written.
@@ -34,6 +34,7 @@ command -v cf >/dev/null 2>&1 || exit 0
 
 # Quoted spans drop out, so SQL text and prose never read as flags.
 # A shell comment passes nothing to wrangler, so it drops out per command line.
+source "$(dirname "$0")/command-text.sh"
 code=$(printf '%s\n' "$command" | drop_prose | sed -E 's/(^|[[:space:]])#.*$//' | tr '\n' ';')
 lead_item='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|timeout[[:space:]]+[^[:space:]]+|do|then|else|!'
 runner='(pnpm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*([[:space:]]+(exec|dlx))?|pnpx|npx([[:space:]]+-[^[:space:]]+)*|bunx|bun[[:space:]]+x|yarn)[[:space:]]+'

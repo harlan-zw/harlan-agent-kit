@@ -112,6 +112,24 @@ function readChain(events: unknown, event: string, wanted?: (tool: string) => bo
   return entries
 }
 
+function readUniqueChain(
+  events: unknown,
+  eventNames: readonly string[],
+  wanted?: (tool: string) => boolean,
+): HookEntry[] {
+  const seen = new Set<string>()
+  const entries: HookEntry[] = []
+  for (const event of eventNames) {
+    for (const entry of readChain(events, event, wanted)) {
+      if (seen.has(entry.file))
+        continue
+      seen.add(entry.file)
+      entries.push(entry)
+    }
+  }
+  return entries
+}
+
 async function readChains(manifestPath: string): Promise<HookChains> {
   const empty: HookChains = {
     sessionStart: [],
@@ -134,7 +152,7 @@ async function readChains(manifestPath: string): Promise<HookChains> {
     sessionStart: readChain(parsed.hooks, 'SessionStart'),
     command: readChain(parsed.hooks, 'PreToolUse', tool => tool === 'Bash'),
     file: readChain(parsed.hooks, 'PostToolUse', tool => CLAUDE_FILE_TOOLS.has(tool)),
-    shellPost: readChain(parsed.hooks, 'PostToolUse', tool => tool === 'Bash'),
+    shellPost: readUniqueChain(parsed.hooks, ['PostToolUse', 'PostToolUseFailure'], tool => tool === 'Bash'),
   }
 }
 
@@ -327,7 +345,7 @@ async function handlePostToolUse(
           session_id: typeof input.conversationId === 'string'
             ? input.conversationId
             : undefined,
-          hook_event_name: 'PostToolUse',
+          hook_event_name: 'PostToolUseFailure',
           tool_input: { command },
           error: input.error,
         },
