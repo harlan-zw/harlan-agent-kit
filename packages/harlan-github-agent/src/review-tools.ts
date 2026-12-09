@@ -2,12 +2,12 @@ import type { ReviewRevisionEvidence } from './review-evidence-cli.ts'
 import { Buffer } from 'node:buffer'
 import { constants } from 'node:fs'
 import { open, realpath } from 'node:fs/promises'
-import { createReviewStaticReader } from './review-static.ts'
+import { createReviewStaticReader, REVIEW_READ_PAGE_BYTES } from './review-static.ts'
 
 export const REVIEW_TOOLS = [
   {
     name: 'review_read',
-    description: 'Page workspace files or immutable exact revision evidence. Use revision diff with empty path for text patches and all changed-file metadata. Base means the triple-dot merge base. Follow nextOffset until truncated is false. Binary and symlink revisions return metadata instead of text.',
+    description: 'Page workspace files or immutable exact revision evidence (64 KB per page). Use revision diff with empty path for text patches and all changed-file metadata. Base means the triple-dot merge base. Follow nextOffset until truncated is false. Binary and symlink revisions return metadata instead of text.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -24,11 +24,14 @@ export const REVIEW_TOOLS = [
   },
   {
     name: 'review_search',
-    description: 'Search bounded worktree files for literal text.',
+    description: 'Search bounded worktree files (up to 1 MB per file) for literal text or a regular expression. Optionally narrow by relative path prefix or glob.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string', minLength: 1, maxLength: 200 },
+        path: { type: 'string', maxLength: 500 },
+        glob: { type: 'string', minLength: 1, maxLength: 200 },
+        regex: { type: 'boolean' },
       },
       required: ['text'],
       additionalProperties: false,
@@ -36,7 +39,7 @@ export const REVIEW_TOOLS = [
   },
   {
     name: 'review_proof',
-    description: 'Spend this Review Task one controller Node invocation. Failure cannot be edited or retried. Use a standalone TypeScript probe of a workspace exported API. Setup and other runtimes are unsupported.',
+    description: 'Run a standalone TypeScript probe of a workspace exported API in a controller Node invocation. Each Review Task allows up to 3 attempts with a 30-second execution timeout per attempt. Setup and other runtimes are unsupported.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -90,7 +93,7 @@ export function createReviewTools(options: { workspace: string, evidencePath?: s
         if (text === undefined)
           return { _tag: 'Refused', reason: 'This revision has no supported changed file at that path.' }
         const bytes = Buffer.from(text)
-        let end = Math.min(Number(offset) + 16_000, bytes.length)
+        let end = Math.min(Number(offset) + REVIEW_READ_PAGE_BYTES, bytes.length)
         while (end > Number(offset) && end < bytes.length && (bytes[end]! & 0xC0) === 0x80)
           end--
         const truncated = end < bytes.length
@@ -106,8 +109,21 @@ export function createReviewTools(options: { workspace: string, evidencePath?: s
           mergeBaseSha: artifact.mergeBaseSha,
         }
       }
-      if (name === 'review_search')
-        return reader.search(record.text)
+      if (name === 'review_search') {
+        if (Object.keys(record).some(key => !['text', 'path', 'glob', 'regex'].includes(key)))
+          return { _tag: 'Refused', reason: 'review_search accepts only text, path, glob, and regex.' }
+        return reader.search(record.text, {
+          ...(record.path === undefined
+            ? {}
+            : { path: record.path }),
+          ...(record.glob === undefined
+            ? {}
+            : { glob: record.glob }),
+          ...(record.regex === undefined
+            ? {}
+            : { regex: record.regex }),
+        })
+      }
       if (name === 'review_proof')
         return options.proof(input)
       return { _tag: 'Refused', reason: 'This Review tool is unavailable.' }

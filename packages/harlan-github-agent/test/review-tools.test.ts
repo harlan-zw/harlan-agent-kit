@@ -42,10 +42,10 @@ it('pages late workspace code and immutable deleted base evidence without spendi
     expect(await tools.call('review_read', { revision: 'head', path: 'old.ts' })).toMatchObject({ _tag: 'Refused' })
     expect(await tools.call('review_read', { revision: 'base', path: '../secret' })).toMatchObject({ _tag: 'Refused' })
     expect(await tools.call('review_read', { path: 'large.ts', offset: -1 })).toMatchObject({ _tag: 'Refused' })
-    await writeFile(join(root, 'unicode.ts'), `${'x'.repeat(15_999)}☃end`)
+    await writeFile(join(root, 'unicode.ts'), `${'x'.repeat(63_999)}☃end`)
     const first = await tools.call('review_read', { path: 'unicode.ts' }) as { text: string, nextOffset: number }
     const second = await tools.call('review_read', { path: 'unicode.ts', offset: first.nextOffset }) as { text: string }
-    expect(first.text + second.text).toBe(`${'x'.repeat(15_999)}☃end`)
+    expect(first.text + second.text).toBe(`${'x'.repeat(63_999)}☃end`)
     expect(attempts).toBe(0)
   }
   finally { await rm(root, { recursive: true, force: true }) }
@@ -76,6 +76,20 @@ it('serves static reads and one fixed proof plan without arbitrary execution too
       'delegate',
     ])
       expect(await tools.call(name, {})).toEqual({ _tag: 'Refused', reason: 'This Review tool is unavailable.' })
+    expect(await tools.call('review_search', {
+      text: 'answer\\s*=\\s*\\d+',
+      regex: true,
+      glob: '*.ts',
+      path: 'source.ts',
+    })).toEqual({
+      _tag: 'Matches',
+      matches: [
+        { path: 'source.ts', line: 1, text: 'export const answer = 42' },
+      ],
+      truncated: false,
+    })
+    expect((await tools.call('review_search', { text: '(', regex: true }) as { _tag: string })._tag).toBe('Refused')
+    expect((await tools.call('review_search', { text: 'answer', extra: true }) as { _tag: string })._tag).toBe('Refused')
   }
   finally {
     await rm(root, { recursive: true, force: true })

@@ -1,8 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { createReviewProofAuthority } from '../src/review-proof-controller.ts'
+import { createReviewProofStore } from '../src/review-proof-store.ts'
 import { openJournalStore } from '../src/store.ts'
 import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -54,26 +56,46 @@ function fixture() {
   }
 }
 
-it('spends the reservation across controller restart and records actual failure output', () => {
+it('allows up to three reservations across controller restart, records each receipt, and refuses the fourth', () => {
   const { path, store, request } = fixture()
-  const reserved = store.reserveReviewProof(request)
-  expect(reserved._tag).toBe('Reserved')
-  expect(store.reserveReviewProof(request)._tag).toBe('Refused')
+  const first = store.reserveReviewProof(request)
+  const second = store.reserveReviewProof({
+    ...request,
+    sourceSha256: 'b'.repeat(64),
+  })
+  expect(first._tag).toBe('Reserved')
+  expect(second._tag).toBe('Reserved')
   const restarted = openJournalStore(path)
   stores.push(restarted)
+  const third = restarted.reserveReviewProof({
+    ...request,
+    sourceSha256: 'c'.repeat(64),
+  })
+  expect(third._tag).toBe('Reserved')
   expect(restarted.reserveReviewProof(request)._tag).toBe('Refused')
-  if (reserved._tag !== 'Reserved')
-    throw new Error('Expected reservation.')
-  const receipt = {
+  if (first._tag !== 'Reserved' || second._tag !== 'Reserved' || third._tag !== 'Reserved')
+    throw new Error('Expected three reservations.')
+  expect(new Set([first.reservationId, second.reservationId, third.reservationId]).size).toBe(3)
+  const firstReceipt = {
     taskId: request.taskId,
     headSha: request.headSha,
     sourceSha256: request.sourceSha256,
     startedAt: at,
+    outcome: { _tag: 'Exited' as const, exitCode: 1, output: 'typo in import' },
+  }
+  const thirdReceipt = {
+    taskId: request.taskId,
+    headSha: request.headSha,
+    sourceSha256: 'c'.repeat(64),
+    startedAt: at,
     outcome: { _tag: 'Exited' as const, exitCode: 1, output: 'actual failure' },
   }
-  expect(restarted.finishReviewProof({ ...request, reservationId: reserved.reservationId, receipt })).toBe(true)
-  expect(restarted.getReviewProofReceipt(request.taskId)).toEqual(receipt)
-  expect(restarted.finishReviewProof({ ...request, reservationId: reserved.reservationId, receipt })).toBe(false)
+  expect(restarted.finishReviewProof({ ...request, reservationId: first.reservationId, receipt: firstReceipt })).toBe(true)
+  expect(restarted.getReviewProofReceipt(request.taskId)).toEqual(firstReceipt)
+  expect(restarted.finishReviewProof({ ...request, reservationId: third.reservationId, receipt: thirdReceipt })).toBe(true)
+  expect(restarted.getReviewProofReceipt(request.taskId)).toEqual(thirdReceipt)
+  expect(restarted.getReviewProofReceipts(request.taskId)).toEqual([firstReceipt, thirdReceipt])
+  expect(restarted.finishReviewProof({ ...request, reservationId: third.reservationId, receipt: thirdReceipt })).toBe(false)
 })
 
 it('rejects wrong head, wrong fence, expired lease and changed current head', () => {
@@ -98,8 +120,8 @@ it('rejects wrong head, wrong fence, expired lease and changed current head', ()
 
 it('keeps disconnected or expired reservations spent and rejects fabricated receipt identity', () => {
   const { store, request } = fixture()
-  const reserved = store.reserveReviewProof(request)
-  if (reserved._tag !== 'Reserved')
+  const first = store.reserveReviewProof(request)
+  if (first._tag !== 'Reserved')
     throw new Error('Expected reservation.')
   const receipt = {
     taskId: request.taskId,
@@ -110,7 +132,7 @@ it('keeps disconnected or expired reservations spent and rejects fabricated rece
   }
   expect(store.finishReviewProof({
     ...request,
-    reservationId: reserved.reservationId,
+    reservationId: first.reservationId,
     receipt: {
       ...receipt,
       sourceSha256: 'b'.repeat(64),
@@ -119,14 +141,16 @@ it('keeps disconnected or expired reservations spent and rejects fabricated rece
   expect(store.finishReviewProof({
     ...request,
     at: '2026-10-07T00:01:00.000Z',
-    reservationId: reserved.reservationId,
+    reservationId: first.reservationId,
     receipt,
   })).toBe(false)
+  expect(store.reserveReviewProof(request)._tag).toBe('Reserved')
+  expect(store.reserveReviewProof(request)._tag).toBe('Reserved')
   expect(store.reserveReviewProof(request)._tag).toBe('Refused')
   expect(store.getReviewProofReceipt(request.taskId)).toBeNull()
 })
 
-it('binds trusted callbacks to their captured owner and rejects pass claims or oversized output', async () => {
+it('binds trusted callbacks to their captured owner, enforces three attempts, and rejects pass claims or oversized output', async () => {
   const { store, request, ownership } = fixture()
   const authority = createReviewProofAuthority(store, () => new Date(at))(ownership)
   const reservation = {
@@ -136,15 +160,15 @@ it('binds trusted callbacks to their captured owner and rejects pass claims or o
     startedAt: at,
   }
   expect((await authority.reserve({ ...reservation, taskId: 'another-task' }))._tag).toBe('Refused')
-  const result = await authority.reserve(reservation)
-  if (result._tag !== 'Reserved')
+  const first = await authority.reserve(reservation)
+  if (first._tag !== 'Reserved')
     throw new Error('Expected reservation.')
   const receipt = {
     ...reservation,
     outcome: { _tag: 'Exited' as const, exitCode: 1, output: 'real process failure' },
   }
   await expect(authority.finish({
-    reservationId: result.reservationId,
+    reservationId: first.reservationId,
     receipt: {
       ...receipt,
       outcome: {
@@ -154,11 +178,34 @@ it('binds trusted callbacks to their captured owner and rejects pass claims or o
     },
   })).rejects.toThrow('output is invalid')
   await expect(authority.finish({
-    reservationId: result.reservationId,
+    reservationId: first.reservationId,
     receipt: { ...receipt, pass: true } as typeof receipt,
   })).rejects.toThrow('receipt is invalid')
-  await authority.finish({ reservationId: result.reservationId, receipt })
-  expect(await authority.reserve(reservation)).toEqual({ _tag: 'Refused', reason: 'This Review already spent its one proof invocation.', receipt })
+  await authority.finish({ reservationId: first.reservationId, receipt })
+
+  const second = await authority.reserve(reservation)
+  if (second._tag !== 'Reserved')
+    throw new Error('Expected second reservation.')
+  const secondReceipt = {
+    ...reservation,
+    outcome: { _tag: 'Exited' as const, exitCode: 0, output: 'second attempt' },
+  }
+  await authority.finish({ reservationId: second.reservationId, receipt: secondReceipt })
+
+  const third = await authority.reserve(reservation)
+  if (third._tag !== 'Reserved')
+    throw new Error('Expected third reservation.')
+  const thirdReceipt = {
+    ...reservation,
+    outcome: { _tag: 'Exited' as const, exitCode: 1, output: 'third attempt' },
+  }
+  await authority.finish({ reservationId: third.reservationId, receipt: thirdReceipt })
+
+  expect(await authority.reserve(reservation)).toEqual({
+    _tag: 'Refused',
+    reason: 'This Review already spent all 3 proof invocations.',
+    receipt: thirdReceipt,
+  })
 })
 
 it('rejects the old worker fence after takeover and keeps its disconnected attempt spent', () => {
@@ -183,11 +230,59 @@ it('rejects the old worker fence after takeover and keeps its disconnected attem
     reservationId: reserved.reservationId,
     receipt,
   })).toBe(false)
-  expect(store.reserveReviewProof({
+  const replacementRequest = {
     ...request,
     workerId: next.state.workerId,
     fence: next.state.fence,
     at: takeoverAt,
-  })._tag).toBe('Refused')
+  }
+  expect(store.reserveReviewProof(replacementRequest)._tag).toBe('Reserved')
+  expect(store.reserveReviewProof(replacementRequest)._tag).toBe('Reserved')
+  expect(store.reserveReviewProof(replacementRequest)._tag).toBe('Refused')
   expect(store.getReviewProofReceipt(request.taskId)).toBeNull()
+})
+
+it('migrates legacy single-attempt review_proof_reservations tables without losing existing receipts', () => {
+  const { path, request } = fixture()
+  stores.pop()!.close()
+  const legacyReceipt = {
+    taskId: request.taskId,
+    headSha: request.headSha,
+    sourceSha256: request.sourceSha256,
+    startedAt: at,
+    outcome: { _tag: 'Exited' as const, exitCode: 1, output: 'legacy attempt' },
+  }
+  const raw = new DatabaseSync(path)
+  try {
+    raw.exec('DROP TABLE review_proof_reservations')
+    raw.exec(`CREATE TABLE review_proof_reservations (
+      task_id TEXT PRIMARY KEY REFERENCES worker_tasks(id), reservation_id TEXT NOT NULL UNIQUE,
+      head_sha TEXT NOT NULL, worker_id TEXT NOT NULL, fence INTEGER NOT NULL,
+      source_sha256 TEXT NOT NULL, started_at TEXT NOT NULL, receipt TEXT
+    )`)
+    raw.prepare(`INSERT INTO review_proof_reservations
+      (task_id,reservation_id,head_sha,worker_id,fence,source_sha256,started_at,receipt)
+      VALUES (?,?,?,?,?,?,?,?)`).run(
+      request.taskId,
+      'legacy-reservation',
+      request.headSha,
+      request.workerId,
+      request.fence,
+      request.sourceSha256,
+      at,
+      JSON.stringify(legacyReceipt),
+    )
+    const migrated = createReviewProofStore(raw)
+    expect(migrated.getReviewProofReceipt(request.taskId)).toEqual(legacyReceipt)
+    expect(migrated.reserveReviewProof(request)._tag).toBe('Reserved')
+    expect(migrated.reserveReviewProof(request)._tag).toBe('Reserved')
+    expect(migrated.reserveReviewProof(request)).toEqual({
+      _tag: 'Refused',
+      reason: 'This Review already spent all 3 proof invocations.',
+      receipt: legacyReceipt,
+    })
+  }
+  finally {
+    raw.close()
+  }
 })

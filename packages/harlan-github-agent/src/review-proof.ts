@@ -43,7 +43,7 @@ function safeOutcome(outcome: ReviewProofOutcome): ReviewProofOutcome {
 }
 
 export function createReviewProof(options: ReviewProofOptions): { run: (input: unknown) => Promise<ReviewProofResult>, receipt: () => Promise<ReviewProofReceipt | null> } {
-  const reservation = join(resolve(options.ledger), createHash('sha256').update(options.taskId).digest('hex'))
+  const ledgerRoot = resolve(options.ledger)
   let savedReceipt: ReviewProofReceipt | null = null
   return {
     async run(input) {
@@ -66,10 +66,11 @@ export function createReviewProof(options: ReviewProofOptions): { run: (input: u
       if (reserved._tag === 'Refused')
         return reserved
       // The central reservation precedes every effect. A crash spends the attempt across both hosts.
-      const sourcePath = join(reservation, 'proof.ts')
+      const attemptDirectory = join(ledgerRoot, createHash('sha256').update(`${options.taskId}:${reserved.reservationId}`).digest('hex'))
+      const sourcePath = join(attemptDirectory, 'proof.ts')
       const outcome = await (async () => {
-        await mkdir(resolve(options.ledger), { recursive: true, mode: 0o700 })
-        await mkdir(reservation, { mode: 0o700 })
+        await mkdir(ledgerRoot, { recursive: true, mode: 0o700 })
+        await mkdir(attemptDirectory, { mode: 0o700 })
         await writeFile(sourcePath, source, { flag: 'wx', mode: 0o400 })
         return options.launch({
           sourcePath,
