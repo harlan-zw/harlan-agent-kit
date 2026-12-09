@@ -38,15 +38,24 @@ EOF
 
 cat > "$trusted_tools_bin/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$TRUSTED_GH_LOG"
+printf 'token=%s args=%s\n' "${GH_TOKEN:-}" "$*" >> "$TRUSTED_GH_LOG"
 exit 0
 EOF
 
 cat > "$untrusted_bin/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$*" >> "$UNTRUSTED_GH_LOG"
+printf 'gh:%s\n' "$*" >> "$UNTRUSTED_GH_LOG"
 exit 0
 EOF
+
+for helper in readlink dirname grep; do
+  cat > "$untrusted_bin/$helper" <<EOF
+#!/usr/bin/env bash
+printf '$helper:token=%s args=%s\n' "\${GH_TOKEN:-}" "\$*" >> "\$UNTRUSTED_GH_LOG"
+exec /usr/bin/$helper "\$@"
+EOF
+  chmod +x "$untrusted_bin/$helper"
+done
 
 cat > "$real_bin/himalaya" <<'EOF'
 #!/usr/bin/env bash
@@ -308,13 +317,35 @@ gh_uses_real api repos/owner/public/issues -f title=hi
 gh_uses_real api repos/owner/public/issues/1 -X PATCH --input body.json
 gh_uses_real api graphql -X POST -f query=query
 
+# Unsupported public API read options fail closed instead of falling through to ordinary gh.
+reject_public_api() {
+  local label=$1
+  shift
+  reset_logs
+  if run_clean HARLAN_AGENT_SHIM=1 gh "$@" >/dev/null 2>&1; then
+    bad "unsupported public API read should fail closed ($label)"
+  elif [ -s "$real_gh_log" ] || [ -s "$agent_gh_log" ]; then
+    bad "unsupported public API read leaked ($label): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  else
+    pass "unsupported public API read fails closed: $label"
+  fi
+}
+
+reject_public_api 'custom header without private exception' api repos/owner/public/issues -H 'Accept: application/vnd.github+json'
+reject_public_api 'hostname override without private exception' api --hostname evil.example repos/owner/public/issues
+reject_public_api 'full URL endpoint without private exception' api https://api.github.com/repos/owner/public/issues
+reject_public_api 'graphql without explicit -X POST' api graphql -f query=query
+
 # HARLAN_AGENT_GITHUB_PRIVATE validates exact repository match and bounds CI watch polling.
 reset_logs
 run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private
 run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh -R owner/private pr view 2
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view https://github.com/owner/private/pull/3
 run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh repo view owner/private
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh repo view --json name owner/private
 run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/private/issues
-if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 4 ] && [ ! -s "$agent_gh_log" ]; then
+run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/private/issues -H 'Accept: application/vnd.github+json'
+if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 7 ] && [ ! -s "$agent_gh_log" ]; then
   pass 'HARLAN_AGENT_GITHUB_PRIVATE allows matching repositories'
 else
   bad "HARLAN_AGENT_GITHUB_PRIVATE matching failed: real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
@@ -336,8 +367,12 @@ reject_private_mismatch() {
 reject_private_mismatch 'wrong repo flag' owner/private pr view 1 --repo owner/public
 reject_private_mismatch 'missing repo flag' owner/private pr view 1
 reject_private_mismatch 'mixed repo flags' owner/private pr view 1 --repo owner/private --repo owner/public
+reject_private_mismatch 'PR URL repo overrides matching --repo' owner/private pr view https://github.com/owner/public/pull/1 --repo owner/private
+reject_private_mismatch 'non-github host URL' owner/private pr view https://ghe.example/owner/private/pull/1 --repo owner/private
 reject_private_mismatch 'wrong api repo' owner/private api repos/owner/public/issues
+reject_private_mismatch 'api hostname override' owner/private api repos/owner/private/issues --hostname evil.example
 reject_private_mismatch 'wrong repo view target' owner/private repo view owner/public
+reject_private_mismatch 'wrong repo view target after option' owner/private repo view --json name owner/public
 reject_private_mismatch 'invalid exception format' not-a-repo pr view 1 --repo owner/private
 
 check_private_watch() {
@@ -374,8 +409,8 @@ fi
 reset_logs
 TEST_PATH="$shim_bin:$untrusted_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 AGENT_GH_CALL_SHIM=1 gh pr view 1 --repo owner/public
 if grep -qxF 'pr view 1 --repo owner/public' "$agent_gh_log" \
-  && grep -qxF 'pr view 1 --repo owner/public' "$trusted_gh_log" \
-  && [ ! -s "$untrusted_gh_log" ]; then
+  && grep -qxF 'token= args=pr view 1 --repo owner/public' "$trusted_gh_log" \
+  && ! grep -q '^gh:' "$untrusted_gh_log"; then
   pass 'public token bypass uses trusted binary and ignores untrusted PATH gh'
 else
   bad "trusted bypass check failed: agent=$(cat "$agent_gh_log") trusted=$(cat "$trusted_gh_log") untrusted=$(cat "$untrusted_gh_log")"
@@ -391,13 +426,13 @@ else
 fi
 
 reset_logs
-TEST_PATH="$shim_bin:$untrusted_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 GH_CONFIG_DIR="$fake_home/.config/harlan-agent-kit/gh-public" gh pr view 1 --repo owner/public
-if grep -qxF 'pr view 1 --repo owner/public' "$trusted_gh_log" \
+TEST_PATH="$shim_bin:$untrusted_bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 GH_TOKEN=github_pat_secret GH_CONFIG_DIR="$fake_home/.config/harlan-agent-kit/gh-public" gh pr view 1 --repo owner/public
+if grep -qxF 'token=github_pat_secret args=pr view 1 --repo owner/public' "$trusted_gh_log" \
   && [ ! -s "$untrusted_gh_log" ] \
   && [ ! -s "$agent_gh_log" ]; then
-  pass 'GH_CONFIG_DIR gh-public resolves only trusted binary'
+  pass 'GH_CONFIG_DIR gh-public passes GH_TOKEN only to trusted binary without PATH helpers'
 else
-  bad "GH_CONFIG_DIR trusted check failed: trusted=$(cat "$trusted_gh_log") untrusted=$(cat "$untrusted_gh_log") agent=$(cat "$agent_gh_log")"
+  bad "GH_CONFIG_DIR trusted helper check failed: trusted=$(cat "$trusted_gh_log") untrusted=$(cat "$untrusted_gh_log") agent=$(cat "$agent_gh_log")"
 fi
 
 reset_logs

@@ -7,12 +7,15 @@
 # exceptions, and enforce >= 60s polling on private CI watches.
 set -euo pipefail
 
-self_file=$(readlink -f "${BASH_SOURCE[0]}")
-self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
-self_real_dir=$(dirname "$self_file")
-
+# Pure bash shim check: zero external commands, zero PATH lookups.
 is_shim_file() {
-  [ -f "$1" ] && grep -q '^# harlan-agent-kit-shim:' "$1" 2>/dev/null
+  [ -f "$1" ] || return 1
+  local line1='' line2=''
+  {
+    IFS= read -r line1 || true
+    IFS= read -r line2 || true
+  } < "$1" 2>/dev/null || return 1
+  [[ "$line2" == '# harlan-agent-kit-shim:'* ]]
 }
 
 is_public_wrapper_path() {
@@ -24,10 +27,31 @@ is_public_wrapper_path() {
   return 1
 }
 
-# Trusted host binaries only, matching scripts/github-public.sh so a public token
-# exported by agent-gh can never reach an untrusted PATH-selected binary.
-resolve_trusted_gh() {
-  local candidate cand_real
+# When invoked by agent-gh (scripts/github-public.sh), GH_TOKEN is already exported.
+# Strip GH_TOKEN before running any helper, avoid PATH lookups entirely, and pass
+# GH_TOKEN only to the final trusted host binary exec.
+if [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
+  saved_gh_token="${GH_TOKEN-}"
+  has_gh_token=0
+  if [ "${GH_TOKEN+x}" = x ]; then
+    has_gh_token=1
+  fi
+  unset GH_TOKEN
+
+  readlink_bin=''
+  for tool_candidate in /usr/bin/readlink /bin/readlink; do
+    if [ -x "$tool_candidate" ]; then
+      readlink_bin=$tool_candidate
+      break
+    fi
+  done
+
+  self_path="${BASH_SOURCE[0]}"
+  if [ -n "$readlink_bin" ]; then
+    self_path=$("$readlink_bin" -f "$self_path")
+  fi
+
+  trusted_gh=''
   for candidate in \
     /run/agent/host-tools/gh \
     "${HOME:-}/.local/share/harlan-agent-kit/tools/bin/gh" \
@@ -36,15 +60,30 @@ resolve_trusted_gh() {
     /usr/bin/gh \
     /bin/gh; do
     [ -x "$candidate" ] || continue
-    cand_real=$(readlink -f "$candidate")
-    [ "$cand_real" != "$self_file" ] || continue
+    cand_real=$candidate
+    if [ -n "$readlink_bin" ]; then
+      cand_real=$("$readlink_bin" -f "$candidate")
+    fi
+    [ "$cand_real" != "$self_path" ] || continue
     is_public_wrapper_path "$cand_real" && continue
     is_shim_file "$cand_real" && continue
-    printf '%s\n' "$cand_real"
-    return 0
+    trusted_gh=$cand_real
+    break
   done
-  return 1
-}
+
+  if [ -z "$trusted_gh" ]; then
+    printf '%s\n' 'agent-shim: trusted gh binary not found' >&2
+    exit 127
+  fi
+  if [ "$has_gh_token" = 1 ]; then
+    GH_TOKEN="$saved_gh_token" exec "$trusted_gh" "$@"
+  fi
+  exec "$trusted_gh" "$@"
+fi
+
+self_file=$(readlink -f "${BASH_SOURCE[0]}")
+self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+self_real_dir=$(dirname "$self_file")
 
 resolve_real_binary() {
   local name=$1
@@ -115,16 +154,6 @@ is_agent_session() {
     || { [ -n "${HARLAN_AGENT_SHIM:-}" ] && [ "${HARLAN_AGENT_SHIM:-}" != "0" ]; }
 }
 
-# When invoked by agent-gh (scripts/github-public.sh), GH_TOKEN is already exported.
-# Only exec a trusted host binary, never a PATH-selected binary.
-if [ "${GH_CONFIG_DIR:-}" = "${HOME:-}/.config/harlan-agent-kit/gh-public" ]; then
-  trusted_gh=$(resolve_trusted_gh) || {
-    printf '%s\n' 'agent-shim: trusted gh binary not found' >&2
-    exit 127
-  }
-  exec "$trusted_gh" "$@"
-fi
-
 real_gh=$(resolve_real_binary gh) || {
   printf '%s\n' 'agent-shim: real gh binary not found in PATH' >&2
   exit 127
@@ -189,15 +218,16 @@ for arg in "$@"; do
 done
 
 # Classify whether this invocation is a governed GitHub read.
-is_public_read=false
+is_governed_read=false
 api_endpoint=''
 api_other_args=()
+api_public_unsupported=false
+api_has_hostname=false
 
 if [ "$family" = api ]; then
   api_explicit_get=false
   api_mutating=false
   api_has_fields=false
-  api_unsupported=false
   expect_val=''
   for arg in "${rest_args[@]}"; do
     if [ -n "$expect_val" ]; then
@@ -253,13 +283,24 @@ if [ "$family" = api ]; then
         api_has_fields=true
         api_other_args+=("$arg")
         ;;
-      -H|--header|--hostname)
-        api_unsupported=true
+      -H|--header)
+        api_public_unsupported=true
         expect_val=other
         api_other_args+=("$arg")
         ;;
-      -H?*|--header=*|--hostname=*)
-        api_unsupported=true
+      -H?*|--header=*)
+        api_public_unsupported=true
+        api_other_args+=("$arg")
+        ;;
+      --hostname)
+        api_public_unsupported=true
+        api_has_hostname=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      --hostname=*)
+        api_public_unsupported=true
+        api_has_hostname=true
         api_other_args+=("$arg")
         ;;
       -q|--jq|-t|--template|--cache|-p|--preview)
@@ -280,14 +321,22 @@ if [ "$family" = api ]; then
   done
 
   trimmed_endpoint="${api_endpoint#/}"
-  if [ -n "$trimmed_endpoint" ] \
-    && [ "$trimmed_endpoint" != user ] \
-    && [ "$trimmed_endpoint" != graphql ] \
-    && [[ "$api_endpoint" != *:* && "$api_endpoint" != *//* && "$api_endpoint" != *\\* ]] \
-    && [ "$api_mutating" = false ] \
-    && [ "$api_unsupported" = false ] \
-    && { [ "$api_has_fields" = false ] || [ "$api_explicit_get" = true ]; }; then
-    is_public_read=true
+  if [ -z "$trimmed_endpoint" ]; then
+    is_governed_read=false
+  elif [ "$trimmed_endpoint" = user ]; then
+    is_governed_read=false
+  elif [ "$trimmed_endpoint" = graphql ]; then
+    # Raw GraphQL requires explicit -X POST (matching github-read-routing.sh);
+    # otherwise treat it as a governed read that fails closed for public calls.
+    if [ "$api_mutating" = false ]; then
+      is_governed_read=true
+      api_public_unsupported=true
+    fi
+  elif [ "$api_mutating" = false ] && { [ "$api_has_fields" = false ] || [ "$api_explicit_get" = true ]; }; then
+    is_governed_read=true
+    if [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
+      api_public_unsupported=true
+    fi
   fi
 else
   case "$family $action" in
@@ -297,17 +346,17 @@ else
     'run view'|'run list'|'run watch'|'run download'|\
     'release view'|'release list'|'release download'|\
     'search code'|'search commits'|'search issues'|'search prs'|'search repos')
-      is_public_read=true
+      is_governed_read=true
       ;;
   esac
 fi
 
 # Non-read commands (writes, auth status, api user, explicit POST/PATCH/DELETE) pass to real gh.
-if [ "$is_public_read" = false ]; then
+if [ "$is_governed_read" = false ]; then
   exec "$real_gh" "$@"
 fi
 
-# Private repository exception: require an exact repository match and bound CI watches to >= 60s.
+# Private repository exception: require every repository selector to match and bound CI watches to >= 60s.
 if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
   private_repo="${HARLAN_AGENT_GITHUB_PRIVATE}"
   if [[ ! "$private_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
@@ -318,7 +367,9 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
   matched=false
   mismatch=false
   if [ "$family" = api ]; then
-    if [[ "$api_endpoint" == "repos/$private_repo" || "$api_endpoint" == "repos/$private_repo/"* \
+    if [ "$api_has_hostname" = true ]; then
+      mismatch=true
+    elif [[ "$api_endpoint" == "repos/$private_repo" || "$api_endpoint" == "repos/$private_repo/"* \
       || "$api_endpoint" == "/repos/$private_repo" || "$api_endpoint" == "/repos/$private_repo/"* ]]; then
       matched=true
     else
@@ -344,17 +395,60 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
           val=${arg#-R}
           if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
           ;;
+        --hostname|--hostname=*|--host|--host=*)
+          mismatch=true
+          ;;
       esac
+      # GitHub CLI resolves PR/issue/run/release/repo URLs against the URL's repository,
+      # overriding --repo. Require every URL repository selector to match the exception.
+      if [[ "$arg" =~ ^https?://([^/]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/|$) ]]; then
+        url_host="${BASH_REMATCH[1]}"
+        url_owner="${BASH_REMATCH[2]}"
+        url_name="${BASH_REMATCH[3]%.git}"
+        if [ "$url_host" = github.com ] && [ "$url_owner/$url_name" = "$private_repo" ]; then
+          matched=true
+        else
+          mismatch=true
+        fi
+      elif [[ "$arg" == http://* || "$arg" == https://* ]]; then
+        mismatch=true
+      fi
+      # Search qualifiers like repo:owner/other override or widen repository scope.
+      if [ "$family" = search ]; then
+        remaining=$arg
+        while [[ "$remaining" =~ (^|[[:space:]])repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) ]]; do
+          if [ "${BASH_REMATCH[2]}" = "$private_repo" ]; then
+            matched=true
+          else
+            mismatch=true
+          fi
+          remaining=${remaining#*"repo:${BASH_REMATCH[2]}"}
+        done
+      fi
     done
     if [ "$expect_repo" = true ]; then
       mismatch=true
     fi
     if [ "$family" = repo ] && [ "$action" = view ]; then
+      skip_opt_val=false
       for arg in "${rest_args[@]}"; do
+        if [ "$skip_opt_val" = true ]; then
+          skip_opt_val=false
+          continue
+        fi
         case "$arg" in
-          -*) continue ;;
+          --) break ;;
+          -b|--branch|-q|--jq|--json|-t|--template|-R|--repo|--hostname)
+            skip_opt_val=true
+            continue
+            ;;
+          -*)
+            continue
+            ;;
           *)
-            if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            if [[ "$arg" != http://* && "$arg" != https://* ]]; then
+              if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            fi
             break
             ;;
         esac
@@ -458,7 +552,13 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
   exec "$real_gh" "${new_args[@]}"
 fi
 
-# Public read without private exception: fail closed if agent-gh is unavailable.
+# Public read without private exception: reject unsupported API read options instead
+# of falling through to ordinary gh, and fail closed if agent-gh is unavailable.
+if [ "$family" = api ] && [ "$api_public_unsupported" = true ]; then
+  printf '%s\n' 'agent-shim: unsupported API read option or endpoint for public reads; use HARLAN_AGENT_GITHUB_PRIVATE=owner/repo for verified private repositories.' >&2
+  exit 1
+fi
+
 agent_gh=$(resolve_agent_gh) || {
   printf '%s\n' 'agent-shim: agent-gh is unavailable; refusing to run public GitHub read with ordinary gh.' >&2
   exit 1

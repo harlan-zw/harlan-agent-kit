@@ -7,7 +7,13 @@
 set -euo pipefail
 
 is_shim_file() {
-  [ -f "$1" ] && grep -q '^# harlan-agent-kit-shim:' "$1" 2>/dev/null
+  [ -f "$1" ] || return 1
+  local line1='' line2=''
+  {
+    IFS= read -r line1 || true
+    IFS= read -r line2 || true
+  } < "$1" 2>/dev/null || return 1
+  [[ "$line2" == '# harlan-agent-kit-shim:'* ]]
 }
 
 resolve_real_binary() {
