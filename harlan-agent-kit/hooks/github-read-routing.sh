@@ -12,6 +12,53 @@ deny() {
   exit 0
 }
 
+input_key='command'
+if printf '%s' "$input" | jq -e '(.tool_input | has("cmd")) and (.tool_input | has("command") | not)' >/dev/null 2>&1; then
+  input_key='cmd'
+fi
+
+rewrite() {
+  jq -nc --arg key "$input_key" --arg cmd "$1" --arg reason "$2" \
+    '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:$reason,updatedInput:{($key):$cmd}}}'
+  log_hook_hit rewrite "$2" "$input"
+  exit 0
+}
+
+can_rewrite_simple_public_read() {
+  local raw=$1 fam=$2 act=$3
+  [[ "$raw" != *HARLAN_AGENT_GITHUB_PRIVATE* ]] || return 1
+  [[ "$raw" != *$'\n'* ]] || return 1
+  [[ "$raw" != *'$('* && "$raw" != *'`'* ]] || return 1
+  [[ "$raw" =~ ^[[:space:]]*gh[[:space:]]+(api|pr|issue|run|repo|search|release)[[:space:]]+ ]] || return 1
+  local unquoted
+  unquoted=$(printf '%s\n' "$raw" | drop_prose false)
+  [[ "$unquoted" != *$'\n'* ]] || return 1
+  [[ "$unquoted" != *[';|&<>`\\']* ]] || return 1
+  [[ "$unquoted" != *'$('* ]] || return 1
+  case "$fam" in
+    api)
+      local endpoint="${act#/}"
+      [ -n "$endpoint" ] && [[ "$endpoint" != -* ]] && [ "$endpoint" != graphql ] || return 1
+      [[ "$endpoint" != *:* && "$endpoint" != *//* && "$endpoint" != *\\* ]] || return 1
+      [[ ! "$unquoted" =~ [[:space:]](-H|--header|--hostname|--input|--web|-w)([[:space:]=]|$) ]] || return 1
+      if [[ "$unquoted" =~ [[:space:]](-f|-F|--field|--raw-field)([[:space:]=]|$) ]] \
+        && [[ ! "$unquoted" =~ [[:space:]](-X([[:space:]]*|=)GET|--method[=[:space:]]+GET)([[:space:]]|$) ]]; then
+        return 1
+      fi
+      ;;
+    search)
+      case "$act" in
+        code|commits|issues|prs|repos) ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      [[ ! "$unquoted" =~ [[:space:]](--web|-w|--hostname|--host)([[:space:]=]|$) ]] || return 1
+      ;;
+  esac
+  return 0
+}
+
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd // empty')
 [ -n "$command" ] || exit 0
 # Skip drop_prose unless gh appears or backslashes could split a token across lines.
@@ -89,6 +136,10 @@ for call in "${calls[@]}"; do
       if [[ "$call" =~ $view && "${BASH_REMATCH[1]}" = "$repository" ]]; then matched=true; fi
       [ "$matched" = true ] && [ "$mismatch" = false ] && continue
     fi
+  fi
+  if can_rewrite_simple_public_read "$command" "$family" "$action" \
+    && [[ "$command" =~ ^([[:space:]]*)gh([[:space:]].*)$ ]]; then
+    rewrite "${BASH_REMATCH[1]}agent-gh${BASH_REMATCH[2]}" 'Rewritten: gh → agent-gh'
   fi
   deny 'Use agent-gh for public GitHub reads. For verified private repositories, set HARLAN_AGENT_GITHUB_PRIVATE=owner/repo on that command. Specify the same repository. Never switch credentials after agent-gh fails. Use the Service Control API to watch a tracked pull request.'
 done

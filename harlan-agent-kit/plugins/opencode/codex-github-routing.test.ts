@@ -15,7 +15,7 @@ const stateDirectory = mkdtempSync(join(tmpdir(), 'codex-routing-state-'))
 afterAll(() => rmSync(stateDirectory, { recursive: true, force: true }))
 
 // Execute the registered Codex definitions with the documented Bash input.
-function decision(command: string, key = 'command'): string | undefined {
+function evaluate(command: string, key = 'command'): { decision: 'deny', reason: string } | { decision: 'rewrite', command: string } | undefined {
   for (const group of manifest.hooks.PreToolUse) {
     if (!new RegExp(group.matcher).test('Bash'))
       continue
@@ -37,15 +37,28 @@ function decision(command: string, key = 'command'): string | undefined {
         continue
       const output = JSON.parse(result.stdout)
       if (output.hookSpecificOutput?.permissionDecision === 'deny')
-        return output.hookSpecificOutput.permissionDecisionReason
+        return { decision: 'deny', reason: output.hookSpecificOutput.permissionDecisionReason }
+      const updated = output.hookSpecificOutput?.updatedInput?.[key]
+      if (output.hookSpecificOutput?.permissionDecision === 'allow' && typeof updated === 'string')
+        return { decision: 'rewrite', command: updated }
     }
   }
   return undefined
 }
 
+function decision(command: string, key = 'command'): string | undefined {
+  const result = evaluate(command, key)
+  return result?.decision === 'deny'
+    ? result.reason
+    : undefined
+}
+
 describe('registered Codex GitHub routing', () => {
-  it.each(['command', 'cmd'])('blocks ordinary-account public reads through %s input', (key) => {
-    expect(decision('gh api repos/owner/public/issues', key)).toMatch(/agent-gh/)
+  it.each(['command', 'cmd'])('rewrites simple public reads through %s input', (key) => {
+    expect(evaluate('gh api repos/owner/public/issues', key)).toEqual({
+      decision: 'rewrite',
+      command: 'agent-gh api repos/owner/public/issues',
+    })
   })
 
   it('allows public reads through the isolated CLI', () => {
