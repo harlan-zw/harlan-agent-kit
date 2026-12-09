@@ -99,6 +99,10 @@ describe('preToolUse', () => {
 
   it('routes public GitHub reads to agent-gh and blocks mail writes', async () => {
     await expect(runCommandHook('gh pr view 1 --repo owner/public')).resolves.toEqual({
+      decision: 'allow',
+      overwrite: { CommandLine: 'agent-gh pr view 1 --repo owner/public' },
+    })
+    await expect(runCommandHook('/usr/bin/gh pr view 1 --repo owner/public')).resolves.toEqual({
       decision: 'deny',
       reason: expect.stringMatching(/agent-gh/),
     })

@@ -1,0 +1,675 @@
+#!/usr/bin/env bash
+# harlan-agent-kit-shim: gh
+# Agent-scoped PATH shim for gh.
+# Personal shells pass straight through to the real binary.
+# Agent sessions transparently route public reads to agent-gh (never falling back
+# to personal credentials on failure or missing wrapper), validate private repo
+# exceptions, and enforce >= 60s polling on private CI watches.
+set -euo pipefail
+
+# Pure bash shim check: zero external commands.
+is_shim_file() {
+  [ -f "$1" ] || return 1
+  local line1='' line2=''
+  {
+    IFS= read -r line1 || true
+    IFS= read -r line2 || true
+  } < "$1" 2>/dev/null || return 1
+  [[ "$line2" == '# harlan-agent-kit-shim:'* ]]
+}
+
+is_public_wrapper_path() {
+  case "$1" in
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"|\
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/agent-gh"|\
+    "${HOME:-}/.local/bin/agent-gh") return 0 ;;
+  esac
+  return 1
+}
+
+self_file=$(readlink -f "${BASH_SOURCE[0]}")
+self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+self_real_dir=$(dirname "$self_file")
+
+resolve_real_binary() {
+  local name=$1
+  local dir dir_real candidate cand_real preserved
+  preserved="${HOME:-}/.local/share/harlan-agent-kit/shim-real/$name"
+  local IFS=':'
+  local path_entries=()
+  read -r -a path_entries <<< "${PATH:-}"
+  for dir in "${path_entries[@]}"; do
+    [ -n "$dir" ] || dir='.'
+    [ -d "$dir" ] || continue
+    dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+    if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      if [ -x "$preserved" ]; then
+        cand_real=$(readlink -f "$preserved")
+        if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+          printf '%s\n' "$preserved"
+          return 0
+        fi
+      fi
+      continue
+    fi
+    candidate="$dir/$name"
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    cand_real=$(readlink -f "$candidate")
+    [ "$cand_real" != "$self_file" ] || continue
+    is_public_wrapper_path "$cand_real" && continue
+    is_shim_file "$cand_real" && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+
+  if [ -x "$preserved" ]; then
+    cand_real=$(readlink -f "$preserved")
+    if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+      printf '%s\n' "$preserved"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+resolve_agent_gh() {
+  local candidate
+  for candidate in \
+    "$self_dir/agent-gh" \
+    "${HOME:-}/.local/bin/agent-gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/agent-gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/github-bin/gh"; do
+    if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+is_agent_session() {
+  [ -n "${CLAUDECODE:-}" ] \
+    || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ] \
+    || [ -n "${CODEX_CI:-}" ] \
+    || [ -n "${CODEX_SANDBOX:-}" ] \
+    || [ -n "${CODEX_THREAD_ID:-}" ] \
+    || [ -n "${OPENCODE:-}" ] \
+    || [ -n "${ANTIGRAVITY_AGENT:-}" ] \
+    || [ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ] \
+    || [ -n "${HARLAN_GITHUB_AGENT:-}" ] \
+    || { [ -n "${HARLAN_AGENT_SHIM:-}" ] && [ "${HARLAN_AGENT_SHIM:-}" != "0" ]; }
+}
+
+real_gh=$(resolve_real_binary gh) || {
+  printf '%s\n' 'agent-shim: real gh binary not found in PATH' >&2
+  exit 127
+}
+
+# Zero overhead on personal interactive shells.
+if ! is_agent_session; then
+  exec "$real_gh" "$@"
+fi
+
+if [ "${HARLAN_AGENT_GH_SHIM_ROUTED:-}" = "1" ]; then
+  printf '%s\n' 'agent-shim: recursion detected while routing through agent-gh' >&2
+  exit 1
+fi
+
+# Parse leading -R/--repo flags, command family, and action.
+leading_repo_args=()
+rest_args=()
+family=''
+action=''
+expect_repo_val=false
+for arg in "$@"; do
+  if [ "$expect_repo_val" = true ]; then
+    leading_repo_args+=("$arg")
+    expect_repo_val=false
+    continue
+  fi
+  if [ -z "$family" ]; then
+    case "$arg" in
+      -R|--repo)
+        leading_repo_args+=("$arg")
+        expect_repo_val=true
+        ;;
+      --repo=*|-R?*)
+        leading_repo_args+=("$arg")
+        ;;
+      -*)
+        exec "$real_gh" "$@"
+        ;;
+      *)
+        family=$arg
+        ;;
+    esac
+  elif [ "$family" = api ]; then
+    rest_args+=("$arg")
+  elif [ -z "$action" ]; then
+    case "$arg" in
+      -R|--repo)
+        leading_repo_args+=("$arg")
+        expect_repo_val=true
+        ;;
+      --repo=*|-R?*)
+        leading_repo_args+=("$arg")
+        ;;
+      *)
+        action=$arg
+        ;;
+    esac
+  else
+    rest_args+=("$arg")
+  fi
+done
+
+# Classify whether this invocation is a governed GitHub read.
+is_governed_read=false
+api_endpoint=''
+api_path=''
+api_other_args=()
+api_public_unsupported=false
+api_has_hostname=false
+api_has_traversal=false
+
+if [ "$family" = api ]; then
+  api_explicit_method=''
+  api_has_body_flags=false
+  api_method_missing=false
+  expect_val=''
+  after_dd=false
+  for arg in "${rest_args[@]}"; do
+    if [ -n "$expect_val" ]; then
+      if [ "$expect_val" = method ]; then
+        api_explicit_method="${arg^^}"
+      fi
+      api_other_args+=("$arg")
+      expect_val=''
+      continue
+    fi
+    if [ "$after_dd" = true ]; then
+      if [ -z "$api_endpoint" ]; then
+        api_endpoint=$arg
+      else
+        api_other_args+=("$arg")
+      fi
+      continue
+    fi
+    case "$arg" in
+      --)
+        after_dd=true
+        api_other_args+=("$arg")
+        ;;
+      -X|--method)
+        expect_val=method
+        api_other_args+=("$arg")
+        ;;
+      -X=*)
+        val=${arg#-X=}
+        api_explicit_method="${val^^}"
+        # Normalize -X=GET -> --method=GET so github-public.sh accepts it.
+        api_other_args+=("--method=${val^^}")
+        ;;
+      -X?*)
+        val=${arg#-X}
+        api_explicit_method="${val^^}"
+        api_other_args+=("$arg")
+        ;;
+      --method=*)
+        val=${arg#--method=}
+        api_explicit_method="${val^^}"
+        api_other_args+=("$arg")
+        ;;
+      --input)
+        api_has_body_flags=true
+        api_public_unsupported=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      --input=*)
+        api_has_body_flags=true
+        api_public_unsupported=true
+        api_other_args+=("$arg")
+        ;;
+      -f|-F|--field|--raw-field)
+        api_has_body_flags=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -f?*|-F?*|--field=*|--raw-field=*)
+        api_has_body_flags=true
+        api_other_args+=("$arg")
+        ;;
+      -H|--header)
+        api_public_unsupported=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -H?*|--header=*)
+        api_public_unsupported=true
+        api_other_args+=("$arg")
+        ;;
+      --hostname)
+        api_public_unsupported=true
+        api_has_hostname=true
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      --hostname=*)
+        api_public_unsupported=true
+        api_has_hostname=true
+        api_other_args+=("$arg")
+        ;;
+      -q|--jq|-t|--template|--cache|-p|--preview)
+        expect_val=other
+        api_other_args+=("$arg")
+        ;;
+      -*)
+        api_other_args+=("$arg")
+        ;;
+      *)
+        if [ -z "$api_endpoint" ]; then
+          api_endpoint=$arg
+        else
+          api_other_args+=("$arg")
+        fi
+        ;;
+    esac
+  done
+  if [ "$expect_val" = method ]; then
+    api_method_missing=true
+  fi
+
+  # Normalize endpoint path (strip scheme/host, query string, fragment, duplicate slashes)
+  # before applying GraphQL and read/write classification.
+  api_path=$api_endpoint
+  if [[ "$api_path" =~ ^https?://[^/]+(/.*)?$ ]]; then
+    api_path="${BASH_REMATCH[1]:-/}"
+  fi
+  api_path="${api_path%%\?*}"
+  api_path="${api_path%%#*}"
+  while [[ "$api_path" == *//* ]]; do
+    api_path="${api_path//\/\///}"
+  done
+  api_path="${api_path#/}"
+  api_path="${api_path%/}"
+  api_path_lower="${api_path,,}"
+
+  if [[ "/$api_path/" == *'/../'* || "/$api_path/" == *'/./'* ]]; then
+    api_has_traversal=true
+    printf '%s\n' 'agent-shim: path traversal segments in GitHub API endpoints are not allowed in agent sessions.' >&2
+    exit 1
+  fi
+  if [ "$api_path_lower" = graphql ] || [ "$api_path_lower" = api/graphql ]; then
+    printf '%s\n' 'agent-shim: raw GraphQL API calls are restricted in agent sessions; use supported gh/agent-gh commands.' >&2
+    exit 1
+  fi
+
+  if [ "$api_method_missing" = true ]; then
+    printf '%s\n' 'agent-shim: -X/--method requires an HTTP method value.' >&2
+    exit 1
+  fi
+
+  # Determine effective HTTP method: explicit -X/--method wins; else body flags imply POST; else GET.
+  if [ -n "$api_explicit_method" ]; then
+    effective_method=$api_explicit_method
+  elif [ "$api_has_body_flags" = true ]; then
+    effective_method=POST
+  else
+    effective_method=GET
+  fi
+
+  if [ -n "$api_path" ] && ! { [ "$api_path_lower" = user ] && [[ "$api_endpoint" != *:* && "$api_endpoint" != *//* && "$api_endpoint" != *\\* ]]; }; then
+    case "$effective_method" in
+      POST|PUT|PATCH|DELETE)
+        # Explicit REST write (graphql already blocked above) passes to real gh.
+        is_governed_read=false
+        ;;
+      GET|HEAD)
+        is_governed_read=true
+        if [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
+          api_public_unsupported=true
+        fi
+        ;;
+      *)
+        # Unknown or malformed HTTP method fails closed instead of passing to ordinary gh.
+        is_governed_read=true
+        api_public_unsupported=true
+        ;;
+    esac
+  fi
+else
+  case "$family $action" in
+    'pr view'|'pr list'|'pr checks'|'pr diff'|\
+    'issue view'|'issue list'|\
+    'repo view'|'repo list'|\
+    'run view'|'run list'|'run watch'|'run download'|\
+    'release view'|'release list'|'release download'|\
+    'search code'|'search commits'|'search issues'|'search prs'|'search repos')
+      is_governed_read=true
+      ;;
+  esac
+fi
+
+# Non-read commands (writes, auth status, api user, explicit REST POST/PATCH/PUT/DELETE) pass to real gh.
+if [ "$is_governed_read" = false ]; then
+  exec "$real_gh" "$@"
+fi
+
+# Private repository exception: require every repository selector to match and bound CI watches to >= 60s.
+if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
+  private_repo="${HARLAN_AGENT_GITHUB_PRIVATE}"
+  if [[ ! "$private_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    printf '%s\n' 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE must be owner/repo.' >&2
+    exit 1
+  fi
+  if [ -n "${GH_HOST:-}" ] && [ "${GH_HOST}" != github.com ]; then
+    printf '%s\n' 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE only permits requests to github.com.' >&2
+    exit 1
+  fi
+
+  matched=false
+  mismatch=false
+  if [ "$family" = api ]; then
+    if [ "$api_has_hostname" = true ] || [ "$api_has_traversal" = true ] \
+      || [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
+      mismatch=true
+    elif [[ "$api_path" == "repos/$private_repo" || "$api_path" == "repos/$private_repo/"* ]]; then
+      matched=true
+    else
+      mismatch=true
+    fi
+  elif [ "$family" = search ]; then
+    # Only code|commits|issues|prs accept -R/--repo; `search repos` has no single-repo flag.
+    case "$action" in
+      code|commits|issues|prs) ;;
+      *) mismatch=true ;;
+    esac
+    # Leading -R/--repo before `search` is not a valid search repo filter.
+    if [ "${#leading_repo_args[@]}" -gt 0 ]; then
+      mismatch=true
+    fi
+    expect_val=''
+    after_dd=false
+    for arg in "${rest_args[@]}"; do
+      if [ -n "$expect_val" ]; then
+        if [ "$expect_val" = repo ]; then
+          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        fi
+        expect_val=''
+        continue
+      fi
+      if [ "$after_dd" = false ]; then
+        case "$arg" in
+          --)
+            after_dd=true
+            continue
+            ;;
+          --repo|-R)
+            expect_val=repo
+            continue
+            ;;
+          --repo=*)
+            val=${arg#--repo=}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          -R?*)
+            val=${arg#-R}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          --owner|--owner=*|--hostname|--hostname=*|--host|--host=*)
+            mismatch=true
+            continue
+            ;;
+          -q|--jq|-t|--template|--json|-L|--limit|--sort|--order|--language|--license|\
+          --visibility|--author|--assignee|--commenter|--involves|--mentions|--state|\
+          --label|--milestone|--match|--created|--updated|--closed|--merged|--merged-at|\
+          --base|--head|--review|--review-requested|--reviewed-by|--checks|--app|\
+          --filename|--extension|--size|--followers|--forks|--good-first-issues|\
+          --help-wanted-issues|--number-topics|--stars|--topic|--author-date|\
+          --author-email|--author-name|--committer|--committer-date|--committer-email|\
+          --committer-name|--hash|--parent|--tree|--interactions|--comments|--reactions|\
+          --project|--team-mentions)
+            expect_val=other
+            continue
+            ;;
+        esac
+      fi
+      # Reject query qualifiers that widen or redirect search outside the approved repo.
+      remaining=$arg
+      while [[ "$remaining" =~ (^|[[:space:]])(repo|org|user):([^[:space:]]+) ]]; do
+        qual_kind="${BASH_REMATCH[2]}"
+        qual_val="${BASH_REMATCH[3]}"
+        if [ "$qual_kind" != repo ] || [ "$qual_val" != "$private_repo" ]; then
+          mismatch=true
+        fi
+        remaining=${remaining#*"${qual_kind}:${qual_val}"}
+      done
+    done
+    if [ "$expect_val" = repo ]; then
+      mismatch=true
+    fi
+  else
+    # Leading -R/--repo flags before subcommand.
+    expect_repo=false
+    for arg in "${leading_repo_args[@]}"; do
+      if [ "$expect_repo" = true ]; then
+        if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        expect_repo=false
+        continue
+      fi
+      case "$arg" in
+        --repo|-R) expect_repo=true ;;
+        --repo=*)
+          val=${arg#--repo=}
+          if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+          ;;
+        -R?*)
+          val=${arg#-R}
+          if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+          ;;
+      esac
+    done
+    if [ "$expect_repo" = true ]; then
+      mismatch=true
+    fi
+
+    # Only view/checks/diff commands accept a positional GitHub URL as a repository selector.
+    url_selects_repo=false
+    case "$family $action" in
+      'pr view'|'pr checks'|'pr diff'|'issue view'|'repo view') url_selects_repo=true ;;
+    esac
+
+    expect_val=''
+    after_dd=false
+    positional_args=()
+    for arg in "${rest_args[@]}"; do
+      if [ -n "$expect_val" ]; then
+        if [ "$expect_val" = repo ]; then
+          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        fi
+        expect_val=''
+        continue
+      fi
+      if [ "$after_dd" = false ]; then
+        case "$arg" in
+          --)
+            after_dd=true
+            continue
+            ;;
+          --repo|-R)
+            expect_val=repo
+            continue
+            ;;
+          --repo=*)
+            val=${arg#--repo=}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          -R?*)
+            val=${arg#-R}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          --hostname|--hostname=*|--host|--host=*)
+            mismatch=true
+            continue
+            ;;
+          -q|--jq|-t|--template|--json|-L|--limit|-b|--branch|-i|--interval|-n|--name|\
+          -p|--pattern|-D|--dir|-S|--search|-w|--workflow|-u|--user|-e|--event|-s|--status|\
+          -c|--commit|-j|--job|-A|--author|-a|--assignee|-l|--label|-m|--milestone|-B|--base|-H|--head)
+            expect_val=other
+            continue
+            ;;
+          -*)
+            continue
+            ;;
+        esac
+      fi
+      positional_args+=("$arg")
+      # GitHub CLI resolves positional PR/issue/repo URLs against the URL's repository,
+      # overriding --repo. Require every URL repository selector to match the exception.
+      if [[ "$arg" =~ ^https?://([^/]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/|$) ]]; then
+        url_host="${BASH_REMATCH[1]}"
+        url_owner="${BASH_REMATCH[2]}"
+        url_name="${BASH_REMATCH[3]%.git}"
+        if [ "$url_host" = github.com ] && [ "$url_owner/$url_name" = "$private_repo" ]; then
+          if [ "$url_selects_repo" = true ]; then
+            matched=true
+          fi
+        else
+          mismatch=true
+        fi
+      elif [[ "$arg" == http://* || "$arg" == https://* ]]; then
+        mismatch=true
+      fi
+    done
+    if [ "$expect_val" = repo ]; then
+      mismatch=true
+    fi
+
+    if [ "$family" = repo ] && [ "$action" = view ] && [ "${#positional_args[@]}" -gt 0 ]; then
+      target_repo="${positional_args[0]}"
+      if [[ "$target_repo" != http://* && "$target_repo" != https://* ]]; then
+        if [ "$target_repo" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+      fi
+    fi
+  fi
+
+  if [ "$matched" != true ] || [ "$mismatch" != false ]; then
+    printf 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE=%s does not match the requested repository.\n' "$private_repo" >&2
+    exit 1
+  fi
+
+  is_private_watch=false
+  if [ "$family" = run ] && [ "$action" = watch ]; then
+    is_private_watch=true
+  elif [ "$family" = pr ] && [ "$action" = checks ]; then
+    for arg in "$@"; do
+      case "$arg" in
+        --watch|--watch=true) is_private_watch=true; break ;;
+      esac
+    done
+  fi
+
+  if [ "$is_private_watch" = false ]; then
+    GH_HOST=github.com exec "$real_gh" "$@"
+  fi
+
+  new_args=()
+  found_interval=false
+  pending_flag=''
+  after_dd=false
+  for arg in "$@"; do
+    if [ "$after_dd" = true ]; then
+      new_args+=("$arg")
+      continue
+    fi
+    if [ -n "$pending_flag" ]; then
+      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
+        printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+        exit 1
+      fi
+      if (( 10#$arg < 60 )); then
+        new_args+=("$pending_flag" 60)
+      else
+        new_args+=("$pending_flag" "$arg")
+      fi
+      pending_flag=''
+      found_interval=true
+      continue
+    fi
+    case "$arg" in
+      --)
+        if [ "$found_interval" = false ]; then
+          new_args+=(--interval 60)
+          found_interval=true
+        fi
+        after_dd=true
+        new_args+=("$arg")
+        ;;
+      --interval|-i)
+        pending_flag=$arg
+        ;;
+      --interval=*)
+        val=${arg#--interval=}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(--interval=60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      -i?*)
+        val=${arg#-i}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          new_args+=(-i60)
+        else
+          new_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      *)
+        new_args+=("$arg")
+        ;;
+    esac
+  done
+  if [ -n "$pending_flag" ]; then
+    printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
+    exit 1
+  fi
+  if [ "$found_interval" = false ]; then
+    new_args+=(--interval 60)
+  fi
+  GH_HOST=github.com exec "$real_gh" "${new_args[@]}"
+fi
+
+# Public read without private exception: reject unsupported API read options instead
+# of falling through to ordinary gh, and fail closed if agent-gh is unavailable.
+if [ "$family" = api ] && [ "$api_public_unsupported" = true ]; then
+  printf '%s\n' 'agent-shim: unsupported API read option or endpoint for public reads; use HARLAN_AGENT_GITHUB_PRIVATE=owner/repo for verified private repositories.' >&2
+  exit 1
+fi
+
+agent_gh=$(resolve_agent_gh) || {
+  printf '%s\n' 'agent-shim: agent-gh is unavailable; refusing to run public GitHub read with ordinary gh.' >&2
+  exit 1
+}
+
+if [ "$family" = api ]; then
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" api "$api_endpoint" "${api_other_args[@]}"
+elif [ "${#leading_repo_args[@]}" -gt 0 ]; then
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}"
+else
+  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$@"
+fi

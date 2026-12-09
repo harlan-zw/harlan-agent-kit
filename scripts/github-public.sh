@@ -22,13 +22,13 @@ case "${1:-} ${2:-}" in
       fi
       case "$arg" in
         -X|--method) previous=method ;;
-        -XGET|--method=GET) ;;
+        -XGET|-X=GET|--method=GET) ;;
         -X*|--method*) fail 'Agents may only read GitHub.' ;;
         -H*|--header*|--hostname*|--input*) fail 'This API option is not allowed for public reads.' ;;
       esac
     done
     [ -z "$previous" ] || fail 'The API method needs a value.'
-    set -- "$@" --method GET
+    set -- api "$endpoint" --method GET "${@:3}"
     ;;
   'pr view'|'pr list'|'pr checks'|'pr diff'|\
   'issue view'|'issue list'|'repo view'|'repo list'|\
@@ -42,25 +42,64 @@ for arg in "$@"; do
   esac
 done
 
+is_shim_file() {
+  [ -f "$1" ] || return 1
+  local line1='' line2=''
+  {
+    IFS= read -r line1 || true
+    IFS= read -r line2 || true
+  } < "$1" 2>/dev/null || return 1
+  [[ "$line2" == '# harlan-agent-kit-shim:'* ]]
+}
+
+# Resolve the verified host binary before loading GH_TOKEN so no helper or
+# PATH-installed shim can ever inherit the token.
+readlink_bin=''
+for tool_candidate in /usr/bin/readlink /bin/readlink; do
+  if [ -x "$tool_candidate" ]; then
+    readlink_bin=$tool_candidate
+    break
+  fi
+done
+self="${BASH_SOURCE[0]}"
+if [ -n "$readlink_bin" ]; then
+  self=$("$readlink_bin" -f "$self")
+fi
+real_gh=''
+for binary in \
+  /run/agent/host-tools/gh \
+  "$HOME/.local/share/harlan-agent-kit/tools/bin/gh" \
+  "$HOME/.local/share/harlan-agent-kit/shim-real/gh" \
+  "$HOME/.local/bin/gh" \
+  /usr/local/bin/gh \
+  /usr/bin/gh \
+  /bin/gh; do
+  [ -x "$binary" ] || continue
+  candidate=$binary
+  if [ -n "$readlink_bin" ]; then
+    candidate=$("$readlink_bin" -f "$binary")
+  fi
+  [ "$candidate" != "$self" ] || continue
+  # Skip wrapper copies and the agent PATH shim.
+  case "$candidate" in
+    "$HOME/.local/share/harlan-agent-kit/github-bin/gh"|\
+    "$HOME/.local/share/harlan-agent-kit/github-bin/agent-gh"|\
+    "$HOME/.local/bin/agent-gh") continue ;;
+  esac
+  is_shim_file "$candidate" && continue
+  real_gh=$candidate
+  break
+done
+[ -n "$real_gh" ] || fail 'The GitHub CLI is missing.'
+
 token_file="$HOME/.config/harlan-agent-kit/github-public-token"
 [ -f "$token_file" ] && [ ! -L "$token_file" ] || fail "The public GitHub token is missing: $token_file"
 [ "$(stat -c '%a:%u' "$token_file")" = "600:$(id -u)" ] || fail 'The public GitHub token needs owner-only access. Run chmod 600 on its file.'
-GH_TOKEN=$(< "$token_file")
-[[ "$GH_TOKEN" = github_pat_* ]] || fail 'Use a fine-grained token with Public repositories access and no account permissions.'
-export GH_TOKEN GH_HOST=github.com GH_PROMPT_DISABLED=1
-export GH_CONFIG_DIR="$HOME/.config/harlan-agent-kit/gh-public"
+gh_token=$(< "$token_file")
+[[ "$gh_token" = github_pat_* ]] || fail 'Use a fine-grained token with Public repositories access and no account permissions.'
 unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GH_DEBUG
-
-# Use trusted host binaries, never a repository binary that can capture the token.
-self=$(readlink -f "${BASH_SOURCE[0]}")
-for binary in /run/agent/host-tools/gh "$HOME/.local/share/harlan-agent-kit/tools/bin/gh" "$HOME/.local/bin/gh" /usr/local/bin/gh /usr/bin/gh /bin/gh; do
-  [ -x "$binary" ] || continue
-  candidate=$(readlink -f "$binary")
-  [ "$candidate" != "$self" ] || continue
-  # Both installation names carry the same wrapper. Skip its worker directory.
-  case "$candidate" in
-    "$HOME/.local/share/harlan-agent-kit/github-bin/gh"|"$HOME/.local/bin/agent-gh") continue ;;
-  esac
-  exec "$candidate" "$@"
-done
-fail 'The GitHub CLI is missing.'
+GH_TOKEN="$gh_token" \
+  GH_HOST=github.com \
+  GH_PROMPT_DISABLED=1 \
+  GH_CONFIG_DIR="$HOME/.config/harlan-agent-kit/gh-public" \
+  exec "$real_gh" "$@"

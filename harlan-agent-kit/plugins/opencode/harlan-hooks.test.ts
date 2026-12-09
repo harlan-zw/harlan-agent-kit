@@ -123,13 +123,20 @@ describe('tool.execute.before', () => {
   })
 
   it.each([
-    'gh api repos/owner/public/issues',
-    'gh api "repos/owner/public/issues"',
+    ['gh api repos/owner/public/issues', 'agent-gh api repos/owner/public/issues'],
+    ['gh api "repos/owner/public/issues"', 'agent-gh api "repos/owner/public/issues"'],
+    ['gh pr view 1 --repo owner/public', 'agent-gh pr view 1 --repo owner/public'],
+    ['gh pr list --repo owner/public --json number --jq \'.[] | .number\'', 'agent-gh pr list --repo owner/public --json number --jq \'.[] | .number\''],
+    ['gh run watch 123 --repo owner/public --interval 60', 'agent-gh run watch 123 --repo owner/public --interval 60'],
+  ])('rewrites simple public GitHub reads to agent-gh: %s', async (command, expected) => {
+    await expect(runShellHook(command)).resolves.toBe(expected)
+  })
+
+  it.each([
     '"/usr/bin/gh" api repos/owner/public/issues',
     'bash -c \'gh api repos/owner/public/issues\'',
     'for number in 1 2; do gh pr view "$number" --repo owner/public; done',
     '/usr/bin/gh api repos/owner/public/issues',
-    'gh pr view 1 --repo owner/public',
     'env FOO=1 timeout 30 gh run list --repo owner/public',
     'env -u GH_TOKEN /usr/bin/gh api repos/owner/public/issues',
     'gh pr view 1 --repo owner/private HARLAN_AGENT_GITHUB_PRIVATE=owner/private',
@@ -139,7 +146,9 @@ describe('tool.execute.before', () => {
     'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/public -f api repos/owner/private/issues',
     'gh api graphql -f query=query',
     'g\\\nh api repos/owner/public/issues',
-  ])('routes GitHub reads through the public CLI: %s', async (command) => {
+    'gh pr view 1 --repo owner/public | head -5',
+    'gh pr view 1 --repo owner/public > /tmp/pr.txt',
+  ])('routes complex GitHub reads through the public CLI: %s', async (command) => {
     await expect(runShellHook(command)).rejects.toThrow(/agent-gh/)
   })
 

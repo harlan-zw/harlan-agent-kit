@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# harlan-agent-kit-shim: himalaya
+# Agent-scoped PATH shim for himalaya.
+# Personal shells pass straight through to the real binary.
+# Agent sessions enforce a strict read-only subcommand allowlist (requiring
+# --preview on `message read` so messages are not marked seen) unless
+# HARLAN_AGENT_ALLOW_MAIL_WRITE=1 is explicitly set.
+set -euo pipefail
+
+is_shim_file() {
+  [ -f "$1" ] || return 1
+  local line1='' line2=''
+  {
+    IFS= read -r line1 || true
+    IFS= read -r line2 || true
+  } < "$1" 2>/dev/null || return 1
+  [[ "$line2" == '# harlan-agent-kit-shim:'* ]]
+}
+
+resolve_real_binary() {
+  local name=$1
+  local self_file self_dir self_real_dir dir dir_real candidate cand_real preserved
+  self_file=$(readlink -f "${BASH_SOURCE[0]}")
+  self_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+  self_real_dir=$(dirname "$self_file")
+  preserved="${HOME:-}/.local/share/harlan-agent-kit/shim-real/$name"
+
+  local IFS=':'
+  local path_entries=()
+  read -r -a path_entries <<< "${PATH:-}"
+  for dir in "${path_entries[@]}"; do
+    [ -n "$dir" ] || dir='.'
+    [ -d "$dir" ] || continue
+    dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
+    if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      if [ -x "$preserved" ]; then
+        cand_real=$(readlink -f "$preserved")
+        if [ "$cand_real" != "$self_file" ] && ! is_shim_file "$cand_real"; then
+          printf '%s\n' "$preserved"
+          return 0
+        fi
+      fi
+      continue
+    fi
+    candidate="$dir/$name"
+    [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    cand_real=$(readlink -f "$candidate")
+    [ "$cand_real" != "$self_file" ] || continue
+    is_shim_file "$cand_real" && continue
+    printf '%s\n' "$candidate"
+    return 0
+  done
+
+  if [ -x "$preserved" ]; then
+    cand_real=$(readlink -f "$preserved")
+    if [ "$cand_real" != "$self_file" ] && ! is_shim_file "$cand_real"; then
+      printf '%s\n' "$preserved"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+is_agent_session() {
+  [ -n "${CLAUDECODE:-}" ] \
+    || [ -n "${CLAUDE_CODE_ENTRYPOINT:-}" ] \
+    || [ -n "${CODEX_CI:-}" ] \
+    || [ -n "${CODEX_SANDBOX:-}" ] \
+    || [ -n "${CODEX_THREAD_ID:-}" ] \
+    || [ -n "${OPENCODE:-}" ] \
+    || [ -n "${ANTIGRAVITY_AGENT:-}" ] \
+    || [ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ] \
+    || [ -n "${HARLAN_GITHUB_AGENT:-}" ] \
+    || { [ -n "${HARLAN_AGENT_SHIM:-}" ] && [ "${HARLAN_AGENT_SHIM:-}" != "0" ]; }
+}
+
+real_bin=$(resolve_real_binary himalaya) || {
+  printf '%s\n' 'agent-shim: real himalaya binary not found in PATH' >&2
+  exit 127
+}
+
+if ! is_agent_session || [ "${HARLAN_AGENT_ALLOW_MAIL_WRITE:-}" = "1" ]; then
+  exec "$real_bin" "$@"
+fi
+
+first=''
+second=''
+has_help_or_version=false
+skip_next=false
+after_dd=false
+read_args=()
+
+for arg in "$@"; do
+  if [ -n "$second" ]; then
+    read_args+=("$arg")
+    continue
+  fi
+  if [ "$skip_next" = true ]; then
+    skip_next=false
+    continue
+  fi
+  if [ "$after_dd" = true ]; then
+    if [ -z "$first" ]; then
+      first=$arg
+    elif [ -z "$second" ]; then
+      second=$arg
+    fi
+    continue
+  fi
+  case "$arg" in
+    --)
+      after_dd=true
+      continue
+      ;;
+    -h|--help|-V|--version)
+      has_help_or_version=true
+      continue
+      ;;
+    -c|--config|-o|--output|-a|--account|-f|--folder)
+      skip_next=true
+      continue
+      ;;
+    -*)
+      continue
+      ;;
+  esac
+  if [ -z "$first" ]; then
+    first=$arg
+  elif [ -z "$second" ]; then
+    second=$arg
+  fi
+done
+
+# No subcommand (or help/version output) cannot mutate mail.
+if [ -z "$first" ] || [ "$first" = help ] || [ "$second" = help ]; then
+  exec "$real_bin" "$@"
+fi
+if [ -z "$second" ] && [ "$has_help_or_version" = true ]; then
+  exec "$real_bin" "$@"
+fi
+
+normalized_first=$first
+if [ "$normalized_first" = mailbox ]; then
+  normalized_first=folder
+fi
+
+case "$normalized_first $second" in
+  'message read')
+    has_preview=false
+    skip_read_val=false
+    for arg in "${read_args[@]}"; do
+      if [ "$skip_read_val" = true ]; then
+        skip_read_val=false
+        continue
+      fi
+      case "$arg" in
+        --) break ;;
+        -p|--preview|-h|--help|-V|--version)
+          has_preview=true
+          break
+          ;;
+        -f|--folder|-H|--header|-a|--account|-c|--config|-o|--output)
+          skip_read_val=true
+          ;;
+      esac
+    done
+    if [ "$has_preview" = true ]; then
+      exec "$real_bin" "$@"
+    fi
+    printf '%s\n' 'Email access is read only in agent sessions. Blocked `himalaya message read` without `--preview` (which sets the Seen flag). Pass `--preview` (or `-p`), or set HARLAN_AGENT_ALLOW_MAIL_WRITE=1 only with explicit approval.' >&2
+    exit 1
+    ;;
+  'envelope list'|'envelope thread'|'envelope watch'|\
+  'message export'|\
+  'folder list'|\
+  'attachment download'|\
+  'account list')
+    exec "$real_bin" "$@"
+    ;;
+  'manual '*|'manual '|'completion '*|'completion ')
+    exec "$real_bin" "$@"
+    ;;
+esac
+
+action="$first${second:+ $second}"
+printf 'Email access is read only in agent sessions. Blocked `himalaya %s`. Set HARLAN_AGENT_ALLOW_MAIL_WRITE=1 only with explicit approval.\n' "$action" >&2
+exit 1

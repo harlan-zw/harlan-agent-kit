@@ -92,7 +92,8 @@ expect_hit 'pnpm-only rewrite' pnpm-only.sh "$(command_input 'npm install s3cr3t
 expect_hit 'npx rewrite' pnpm-only.sh "$(command_input 'npx eslint .')" rewrite claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'himalaya deny' himalaya-read-only.sh "$(command_input 'himalaya message delete 1')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'pr-skill-only deny' pr-skill-only.sh "$(command_input 'gh pr create --title x --body s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'github read deny' github-read-routing.sh "$(command_input 'gh pr view 1 --repo owner/public')" deny claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'github read rewrite' github-read-routing.sh "$(command_input 'gh pr view 1 --repo owner/public')" rewrite claude CLAUDE_PROJECT_DIR=/project
+expect_hit 'github read deny' github-read-routing.sh "$(command_input '/usr/bin/gh pr view 1 --repo owner/public')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'github watch deny' github-read-routing.sh "$(command_input 'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh run watch 1 --repo owner/private')" deny codex PLUGIN_ROOT=/plugin
 
 # merged-branch-guard.sh denies from its session cache, so no GitHub call runs.
