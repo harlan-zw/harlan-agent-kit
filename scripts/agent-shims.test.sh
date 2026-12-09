@@ -192,14 +192,20 @@ himalaya_allow envelope list
 himalaya_allow envelope list --folder INBOX
 himalaya_allow envelope thread 42
 himalaya_allow envelope watch
-himalaya_allow message read 42
+himalaya_allow message read --preview 42
+himalaya_allow message read -p 42
+himalaya_allow message read --help
 himalaya_allow message export 42
 himalaya_allow attachment download 42
 himalaya_allow -c /tmp/cfg.toml -o json envelope list
-himalaya_allow -a harlanzw message read 42
+himalaya_allow -a harlanzw message read --preview 42
 himalaya_allow manual /tmp/man
 himalaya_allow completion bash
 
+himalaya_block message read 42
+himalaya_block -a harlanzw message read 42
+himalaya_block message read -- -p 42
+himalaya_block message read -f --preview 42
 himalaya_block message send
 himalaya_block message reply 42
 himalaya_block message forward 42
@@ -273,6 +279,16 @@ gh_routes_public search issues foo
 gh_routes_public search prs foo
 gh_routes_public api repos/owner/public/issues
 gh_routes_public api repos/owner/public/issues -X GET -f state=open
+gh_routes_public api repos/owner/public/issues -X=GET -f state=open
+
+# -X=GET normalizes to --method=GET for github-public.sh compatibility.
+reset_logs
+run_clean HARLAN_AGENT_SHIM=1 gh api repos/owner/public/issues -X=GET -f state=open
+if grep -qxF 'api repos/owner/public/issues --method=GET -f state=open' "$agent_gh_log" && [ ! -s "$real_gh_log" ]; then
+  pass 'gh normalizes -X=GET to --method=GET for agent-gh'
+else
+  bad "gh -X=GET normalization failed: agent=$(cat "$agent_gh_log") real=$(cat "$real_gh_log")"
+fi
 
 # Leading -R/--repo is normalized after subcommand for agent-gh compatibility.
 reset_logs
@@ -334,8 +350,13 @@ reject_public_api 'custom header without private exception' api repos/owner/publ
 reject_public_api 'hostname override without private exception' api --hostname evil.example repos/owner/public/issues
 reject_public_api 'full URL endpoint without private exception' api https://api.github.com/repos/owner/public/issues
 reject_public_api 'explicit GET with --input' api repos/owner/public/issues -X GET --input /dev/null
+reject_public_api 'unknown HTTP method fails closed' api repos/owner/public/issues -X=OPTIONS
 reject_public_api 'graphql without explicit -X POST' api graphql -f query=query
 reject_public_api 'graphql with explicit -X POST' api graphql -X POST -f query=query
+reject_public_api 'graphql with query string' api 'graphql?foo=bar' -X POST -f query=query
+reject_public_api 'graphql full URL with query string' api 'https://api.github.com/graphql?foo=bar' -X POST -f query=query
+reject_public_api 'graphql uppercase' api GRAPHQL -X POST -f query=query
+reject_public_api 'api path traversal' api 'repos/owner/repo/../../graphql' -X POST -f query=query
 
 # HARLAN_AGENT_GITHUB_PRIVATE validates exact repository match and bounds CI watch polling.
 reset_logs
@@ -373,8 +394,13 @@ reject_private_mismatch 'mixed repo flags' owner/private pr view 1 --repo owner/
 reject_private_mismatch 'PR URL repo overrides matching --repo' owner/private pr view https://github.com/owner/public/pull/1 --repo owner/private
 reject_private_mismatch 'non-github host URL' owner/private pr view https://ghe.example/owner/private/pull/1 --repo owner/private
 reject_private_mismatch 'search --jq repo qualifier cannot satisfy exception' owner/private search issues foo --jq '"repo:owner/private"'
+reject_private_mismatch 'search URL text cannot satisfy exception' owner/private search issues https://github.com/owner/private/pull/1
+reject_private_mismatch 'search --repo after -- cannot satisfy exception' owner/private search issues foo -- --repo owner/private
+reject_private_mismatch 'search --jq consuming --repo cannot satisfy exception' owner/private search issues --jq --repo=owner/private foo
+reject_private_mismatch 'search repos has no single-repo flag' owner/private search repos --repo owner/private
 reject_private_mismatch 'search widening --owner flag rejected' owner/private search issues foo --owner owner --repo owner/private
 reject_private_mismatch 'search mismatched repo: qualifier rejected' owner/private search issues 'repo:owner/public foo' --repo owner/private
+reject_private_mismatch 'search org: qualifier rejected' owner/private search issues 'org:owner foo' --repo owner/private
 reject_private_mismatch 'wrong api repo' owner/private api repos/owner/public/issues
 reject_private_mismatch 'api hostname override' owner/private api repos/owner/private/issues --hostname evil.example
 reject_private_mismatch 'wrong repo view target' owner/private repo view owner/public

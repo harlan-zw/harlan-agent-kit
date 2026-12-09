@@ -166,14 +166,18 @@ done
 # Classify whether this invocation is a governed GitHub read.
 is_governed_read=false
 api_endpoint=''
+api_path=''
 api_other_args=()
 api_public_unsupported=false
 api_has_hostname=false
+api_has_traversal=false
 
 if [ "$family" = api ]; then
   api_explicit_method=''
   api_has_body_flags=false
+  api_method_missing=false
   expect_val=''
+  after_dd=false
   for arg in "${rest_args[@]}"; do
     if [ -n "$expect_val" ]; then
       if [ "$expect_val" = method ]; then
@@ -183,10 +187,28 @@ if [ "$family" = api ]; then
       expect_val=''
       continue
     fi
+    if [ "$after_dd" = true ]; then
+      if [ -z "$api_endpoint" ]; then
+        api_endpoint=$arg
+      else
+        api_other_args+=("$arg")
+      fi
+      continue
+    fi
     case "$arg" in
+      --)
+        after_dd=true
+        api_other_args+=("$arg")
+        ;;
       -X|--method)
         expect_val=method
         api_other_args+=("$arg")
+        ;;
+      -X=*)
+        val=${arg#-X=}
+        api_explicit_method="${val^^}"
+        # Normalize -X=GET -> --method=GET so github-public.sh accepts it.
+        api_other_args+=("--method=${val^^}")
         ;;
       -X?*)
         val=${arg#-X}
@@ -254,10 +276,37 @@ if [ "$family" = api ]; then
         ;;
     esac
   done
+  if [ "$expect_val" = method ]; then
+    api_method_missing=true
+  fi
 
-  trimmed_endpoint="${api_endpoint#/}"
-  if [ "$trimmed_endpoint" = graphql ]; then
+  # Normalize endpoint path (strip scheme/host, query string, fragment, duplicate slashes)
+  # before applying GraphQL and read/write classification.
+  api_path=$api_endpoint
+  if [[ "$api_path" =~ ^https?://[^/]+(/.*)?$ ]]; then
+    api_path="${BASH_REMATCH[1]:-/}"
+  fi
+  api_path="${api_path%%\?*}"
+  api_path="${api_path%%#*}"
+  while [[ "$api_path" == *//* ]]; do
+    api_path="${api_path//\/\///}"
+  done
+  api_path="${api_path#/}"
+  api_path="${api_path%/}"
+  api_path_lower="${api_path,,}"
+
+  if [[ "/$api_path/" == *'/../'* || "/$api_path/" == *'/./'* ]]; then
+    api_has_traversal=true
+    printf '%s\n' 'agent-shim: path traversal segments in GitHub API endpoints are not allowed in agent sessions.' >&2
+    exit 1
+  fi
+  if [ "$api_path_lower" = graphql ] || [[ "$api_path_lower" == */graphql ]]; then
     printf '%s\n' 'agent-shim: raw GraphQL API calls are restricted in agent sessions; use supported gh/agent-gh commands.' >&2
+    exit 1
+  fi
+
+  if [ "$api_method_missing" = true ]; then
+    printf '%s\n' 'agent-shim: -X/--method requires an HTTP method value.' >&2
     exit 1
   fi
 
@@ -270,13 +319,22 @@ if [ "$family" = api ]; then
     effective_method=GET
   fi
 
-  if [ -n "$trimmed_endpoint" ] && [ "$trimmed_endpoint" != user ]; then
+  if [ -n "$api_path" ] && ! { [ "$api_path_lower" = user ] && [[ "$api_endpoint" != *:* && "$api_endpoint" != *//* && "$api_endpoint" != *\\* ]]; }; then
     case "$effective_method" in
+      POST|PUT|PATCH|DELETE)
+        # Explicit REST write (graphql already blocked above) passes to real gh.
+        is_governed_read=false
+        ;;
       GET|HEAD)
         is_governed_read=true
         if [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
           api_public_unsupported=true
         fi
+        ;;
+      *)
+        # Unknown or malformed HTTP method fails closed instead of passing to ordinary gh.
+        is_governed_read=true
+        api_public_unsupported=true
         ;;
     esac
   fi
@@ -293,7 +351,7 @@ else
   esac
 fi
 
-# Non-read commands (writes, auth status, api user, REST POST/PATCH/PUT/DELETE) pass to real gh.
+# Non-read commands (writes, auth status, api user, explicit REST POST/PATCH/PUT/DELETE) pass to real gh.
 if [ "$is_governed_read" = false ]; then
   exec "$real_gh" "$@"
 fi
@@ -309,26 +367,97 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
   matched=false
   mismatch=false
   if [ "$family" = api ]; then
-    if [ "$api_has_hostname" = true ]; then
+    if [ "$api_has_hostname" = true ] || [ "$api_has_traversal" = true ] \
+      || [[ "$api_endpoint" == *:* || "$api_endpoint" == *//* || "$api_endpoint" == *\\* ]]; then
       mismatch=true
-    elif [[ "$api_endpoint" == "repos/$private_repo" || "$api_endpoint" == "repos/$private_repo/"* \
-      || "$api_endpoint" == "/repos/$private_repo" || "$api_endpoint" == "/repos/$private_repo/"* ]]; then
+    elif [[ "$api_path" == "repos/$private_repo" || "$api_path" == "repos/$private_repo/"* ]]; then
       matched=true
     else
       mismatch=true
     fi
+  elif [ "$family" = search ]; then
+    # Only code|commits|issues|prs accept -R/--repo; `search repos` has no single-repo flag.
+    case "$action" in
+      code|commits|issues|prs) ;;
+      *) mismatch=true ;;
+    esac
+    # Leading -R/--repo before `search` is not a valid search repo filter.
+    if [ "${#leading_repo_args[@]}" -gt 0 ]; then
+      mismatch=true
+    fi
+    expect_val=''
+    after_dd=false
+    for arg in "${rest_args[@]}"; do
+      if [ -n "$expect_val" ]; then
+        if [ "$expect_val" = repo ]; then
+          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        fi
+        expect_val=''
+        continue
+      fi
+      if [ "$after_dd" = false ]; then
+        case "$arg" in
+          --)
+            after_dd=true
+            continue
+            ;;
+          --repo|-R)
+            expect_val=repo
+            continue
+            ;;
+          --repo=*)
+            val=${arg#--repo=}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          -R?*)
+            val=${arg#-R}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          --owner|--owner=*|--hostname|--hostname=*|--host|--host=*)
+            mismatch=true
+            continue
+            ;;
+          -q|--jq|-t|--template|--json|-L|--limit|--sort|--order|--language|--license|\
+          --visibility|--author|--assignee|--commenter|--involves|--mentions|--state|\
+          --label|--milestone|--match|--created|--updated|--closed|--merged|--merged-at|\
+          --base|--head|--review|--review-requested|--reviewed-by|--checks|--app|\
+          --filename|--extension|--size|--followers|--forks|--good-first-issues|\
+          --help-wanted-issues|--number-topics|--stars|--topic|--author-date|\
+          --author-email|--author-name|--committer|--committer-date|--committer-email|\
+          --committer-name|--hash|--parent|--tree|--interactions|--comments|--reactions|\
+          --project|--team-mentions)
+            expect_val=other
+            continue
+            ;;
+        esac
+      fi
+      # Reject query qualifiers that widen or redirect search outside the approved repo.
+      remaining=$arg
+      while [[ "$remaining" =~ (^|[[:space:]])(repo|org|user):([^[:space:]]+) ]]; do
+        qual_kind="${BASH_REMATCH[2]}"
+        qual_val="${BASH_REMATCH[3]}"
+        if [ "$qual_kind" != repo ] || [ "$qual_val" != "$private_repo" ]; then
+          mismatch=true
+        fi
+        remaining=${remaining#*"${qual_kind}:${qual_val}"}
+      done
+    done
+    if [ "$expect_val" = repo ]; then
+      mismatch=true
+    fi
   else
+    # Leading -R/--repo flags before subcommand.
     expect_repo=false
-    for arg in "$@"; do
+    for arg in "${leading_repo_args[@]}"; do
       if [ "$expect_repo" = true ]; then
         if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
         expect_repo=false
         continue
       fi
       case "$arg" in
-        --repo|-R)
-          expect_repo=true
-          ;;
+        --repo|-R) expect_repo=true ;;
         --repo=*)
           val=${arg#--repo=}
           if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
@@ -337,72 +466,91 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
           val=${arg#-R}
           if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
           ;;
-        --hostname|--hostname=*|--host|--host=*)
-          mismatch=true
-          ;;
       esac
-      # GitHub CLI resolves PR/issue/run/release/repo URLs against the URL's repository,
+    done
+    if [ "$expect_repo" = true ]; then
+      mismatch=true
+    fi
+
+    # Only view/checks/diff commands accept a positional GitHub URL as a repository selector.
+    url_selects_repo=false
+    case "$family $action" in
+      'pr view'|'pr checks'|'pr diff'|'issue view'|'repo view') url_selects_repo=true ;;
+    esac
+
+    expect_val=''
+    after_dd=false
+    positional_args=()
+    for arg in "${rest_args[@]}"; do
+      if [ -n "$expect_val" ]; then
+        if [ "$expect_val" = repo ]; then
+          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+        fi
+        expect_val=''
+        continue
+      fi
+      if [ "$after_dd" = false ]; then
+        case "$arg" in
+          --)
+            after_dd=true
+            continue
+            ;;
+          --repo|-R)
+            expect_val=repo
+            continue
+            ;;
+          --repo=*)
+            val=${arg#--repo=}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          -R?*)
+            val=${arg#-R}
+            if [ "$val" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+            continue
+            ;;
+          --hostname|--hostname=*|--host|--host=*)
+            mismatch=true
+            continue
+            ;;
+          -q|--jq|-t|--template|--json|-L|--limit|-b|--branch|-i|--interval|-n|--name|\
+          -p|--pattern|-D|--dir|-S|--search|-w|--workflow|-u|--user|-e|--event|-s|--status|\
+          -c|--commit|-j|--job|-A|--author|-a|--assignee|-l|--label|-m|--milestone|-B|--base|-H|--head)
+            expect_val=other
+            continue
+            ;;
+          -*)
+            continue
+            ;;
+        esac
+      fi
+      positional_args+=("$arg")
+      # GitHub CLI resolves positional PR/issue/repo URLs against the URL's repository,
       # overriding --repo. Require every URL repository selector to match the exception.
       if [[ "$arg" =~ ^https?://([^/]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(/|$) ]]; then
         url_host="${BASH_REMATCH[1]}"
         url_owner="${BASH_REMATCH[2]}"
         url_name="${BASH_REMATCH[3]%.git}"
         if [ "$url_host" = github.com ] && [ "$url_owner/$url_name" = "$private_repo" ]; then
-          matched=true
+          if [ "$url_selects_repo" = true ]; then
+            matched=true
+          fi
         else
           mismatch=true
         fi
       elif [[ "$arg" == http://* || "$arg" == https://* ]]; then
         mismatch=true
       fi
-      # For search, never let inline repo: qualifiers satisfy matched=true (an output
-      # flag like --jq could carry them); reject widening flags or mismatched qualifiers.
-      if [ "$family" = search ]; then
-        case "$arg" in
-          --owner|--owner=*)
-            mismatch=true
-            ;;
-        esac
-        remaining=$arg
-        while [[ "$remaining" =~ (^|[[:space:]])repo:([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+) ]]; do
-          if [ "${BASH_REMATCH[2]}" != "$private_repo" ]; then
-            mismatch=true
-          fi
-          remaining=${remaining#*"repo:${BASH_REMATCH[2]}"}
-        done
-      fi
     done
-    if [ "$expect_repo" = true ]; then
+    if [ "$expect_val" = repo ]; then
       mismatch=true
     fi
-    if [ "$family" = repo ] && [ "$action" = view ]; then
-      skip_opt_val=false
-      after_dd=false
-      for arg in "${rest_args[@]}"; do
-        if [ "$skip_opt_val" = true ]; then
-          skip_opt_val=false
-          continue
-        fi
-        if [ "$after_dd" = false ]; then
-          case "$arg" in
-            --)
-              after_dd=true
-              continue
-              ;;
-            -b|--branch|-q|--jq|--json|-t|--template|-R|--repo|--hostname)
-              skip_opt_val=true
-              continue
-              ;;
-            -*)
-              continue
-              ;;
-          esac
-        fi
-        if [[ "$arg" != http://* && "$arg" != https://* ]]; then
-          if [ "$arg" = "$private_repo" ]; then matched=true; else mismatch=true; fi
-        fi
-        break
-      done
+
+    if [ "$family" = repo ] && [ "$action" = view ] && [ "${#positional_args[@]}" -gt 0 ]; then
+      target_repo="${positional_args[0]}"
+      if [[ "$target_repo" != http://* && "$target_repo" != https://* ]]; then
+        if [ "$target_repo" = "$private_repo" ]; then matched=true; else mismatch=true; fi
+      fi
     fi
   fi
 

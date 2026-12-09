@@ -133,6 +133,8 @@ HARLAN_AGENT_CONTEXT_HOME="$preserve_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 ba
 HARLAN_AGENT_CONTEXT_HOME="$preserve_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
 [ -x "$preserve_home/.local/share/harlan-agent-kit/shim-real/himalaya" ]
 [ -x "$preserve_home/.local/share/harlan-agent-kit/shim-real/gh" ]
+[ -x "$preserve_home/.local/share/harlan-agent-kit/tools/bin/gh" ]
+test "$(readlink -f "$preserve_home/.local/share/harlan-agent-kit/tools/bin/gh")" = "$(readlink -f "$test_root/real-mail/gh-bin")"
 test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" himalaya --version)" = 'preserved-himalaya:--version'
 test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" gh --version)" = 'preserved-gh:--version'
 # dev-browser 0.2 ships idle cleanup disabled, so every task browser stays alive

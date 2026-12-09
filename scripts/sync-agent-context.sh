@@ -254,6 +254,11 @@ sync_local() {
   install -m 755 "$github_wrapper" "$target_home/$github_worker_cli_suffix"
   install -m 755 "$github_wrapper" "$target_home/$github_cli_suffix"
   preserve_real_shim_target "$target_home/$gh_shim_suffix" "$target_home/$shim_real_dir_suffix/gh"
+  # Ensure sandboxed workers (which bind tools/bin/gh before .local/bin/gh) still resolve the preserved real gh binary.
+  if [ -x "$target_home/$shim_real_dir_suffix/gh" ] && [ ! -x "$target_home/.local/share/harlan-agent-kit/tools/bin/gh" ]; then
+    mkdir -p "$target_home/.local/share/harlan-agent-kit/tools/bin"
+    ln -sfn "$target_home/$shim_real_dir_suffix/gh" "$target_home/.local/share/harlan-agent-kit/tools/bin/gh"
+  fi
   preserve_real_shim_target "$target_home/$himalaya_shim_suffix" "$target_home/$shim_real_dir_suffix/himalaya"
   install -m 755 "$gh_shim" "$target_home/$gh_shim_suffix"
   install -m 755 "$himalaya_shim" "$target_home/$himalaya_shim_suffix"
@@ -357,7 +362,7 @@ sync_hogwild() {
   codex_hooks_hash=$(sha256sum "$local_staging/hooks.json" | cut -d' ' -f1)
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/$shim_real_dir_suffix' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts' '$hogwild_home/$(dirname "$dev_browser_config_suffix")'"
+    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/$shim_real_dir_suffix' '$hogwild_home/.local/share/harlan-agent-kit/tools/bin' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts' '$hogwild_home/$(dirname "$dev_browser_config_suffix")'"
   record_staged "$hogwild_home/.claude/CLAUDE.md.$stage_token"
   if ! scp "$local_staging/CLAUDE.md" "$hogwild_host:$hogwild_home/.claude/CLAUDE.md.$stage_token"; then
     fail 'Hogwild did not receive Claude instructions.'
@@ -391,8 +396,13 @@ sync_hogwild() {
     esac
     staged_list="$staged_list '$target.$stage_token'"
     case "$target" in
-      "$hogwild_home/$gh_shim_suffix" | "$hogwild_home/$himalaya_shim_suffix")
-        local shim_backup="$hogwild_home/$shim_real_dir_suffix/$(basename "$target")"
+      "$hogwild_home/$gh_shim_suffix")
+        local shim_backup="$hogwild_home/$shim_real_dir_suffix/gh"
+        local tools_gh="$hogwild_home/.local/share/harlan-agent-kit/tools/bin/gh"
+        activation="$activation && if [ -L '$target' ] || [ -e '$target' ]; then if ! grep -q '^# harlan-agent-kit-shim:' '$target' 2>/dev/null; then if [ -L '$target' ]; then real=\$(readlink -f '$target') && [ -x \"\$real\" ] && ln -sfn \"\$real\" '$shim_backup'; else [ -f '$target' ] && [ -x '$target' ] && cp -p '$target' '$shim_backup.$stage_token' && mv '$shim_backup.$stage_token' '$shim_backup'; fi && [ -x '$shim_backup' ]; fi; fi && if [ -x '$shim_backup' ] && [ ! -x '$tools_gh' ]; then ln -sfn '$shim_backup' '$tools_gh' && [ -x '$tools_gh' ]; fi"
+        ;;
+      "$hogwild_home/$himalaya_shim_suffix")
+        local shim_backup="$hogwild_home/$shim_real_dir_suffix/himalaya"
         activation="$activation && if [ -L '$target' ] || [ -e '$target' ]; then if ! grep -q '^# harlan-agent-kit-shim:' '$target' 2>/dev/null; then if [ -L '$target' ]; then real=\$(readlink -f '$target') && [ -x \"\$real\" ] && ln -sfn \"\$real\" '$shim_backup'; else [ -f '$target' ] && [ -x '$target' ] && cp -p '$target' '$shim_backup.$stage_token' && mv '$shim_backup.$stage_token' '$shim_backup'; fi && [ -x '$shim_backup' ]; fi; fi"
         ;;
     esac
