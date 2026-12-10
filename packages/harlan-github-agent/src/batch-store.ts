@@ -172,6 +172,7 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
         batch_tasks.task_id,
         subjects.github_number AS issue_number,
         json_extract(revisions.payload, '$.title') AS title,
+        json_extract(revisions.payload, '$.contentDigest') AS content_digest,
         tasks.revision_id,
         (
           SELECT worker_tasks.evidence FROM worker_tasks
@@ -192,7 +193,7 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       JOIN revisions ON revisions.id = tasks.revision_id
       WHERE batch_tasks.batch_id = ?
       ORDER BY subjects.github_number
-    `).all(repository, batchId) as unknown as Array<{ task_id: string, issue_number: number, title: string, triage_evidence: string | null, target: string | null }>
+    `).all(repository, batchId) as unknown as Array<{ task_id: string, issue_number: number, title: string, content_digest: string | null, revision_id: string, triage_evidence: string | null, target: string | null }>
     return rows.map((row) => {
       const triage = parseStoredIssueTriage(row.triage_evidence)
       return {
@@ -200,6 +201,7 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
         issueNumber: row.issue_number,
         title: row.title,
         body: '',
+        contentDigest: row.content_digest ?? row.revision_id,
         triageSummary: triage === null
           ? null
           : `${triage.summary} Difficulty ${triage.difficulty} of 5. Next action: ${triage.nextAction}`,

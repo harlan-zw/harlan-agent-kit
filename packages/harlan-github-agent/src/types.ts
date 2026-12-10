@@ -884,6 +884,7 @@ export interface BatchIssue {
   issueNumber: number
   title: string
   body: string
+  contentDigest: string
   triageSummary: string | null
   /** Open issues the Issue triage named as fix-together partners. */
   relatedIssues: readonly number[]

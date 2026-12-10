@@ -70,6 +70,7 @@ export interface CombinedIssue {
   number: number
   title: string
   body: string
+  contentDigest: string
 }
 
 /**
@@ -478,9 +479,10 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const prefix = validated.value.writablePullRequestHeadPrefixes[0]
       if (!canWorkIssues(validated.value) || prefix === undefined)
         return err('Repository policy no longer authorizes issue work.')
-      const [snapshot, template] = await Promise.all([
+      const [snapshot, template, ...companionSnapshots] = await Promise.all([
         options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal),
         options.github.getPullRequestTemplate(validated.value, signal),
+        ...combinedIssues.map(issue => options.github.getIssueTriageSnapshot(validated.value, issue.number, signal)),
       ])
       if (snapshot._tag === 'Err')
         return snapshot
@@ -492,6 +494,29 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
         || snapshot.value.contentDigest !== task.issue.contentDigest
       ) {
         return err('The issue changed before work started.')
+      }
+      const companionScopes: Array<{ issue: CombinedIssue, scopeDigest: string }> = []
+      for (const [index, companion] of combinedIssues.entries()) {
+        const companionSnapshot = companionSnapshots[index]
+        if (companionSnapshot === undefined)
+          return err('The issue changed before work started.')
+        if (companionSnapshot._tag === 'Err')
+          return companionSnapshot
+        if (
+          companionSnapshot.value.state !== 'open'
+          || companionSnapshot.value.title !== companion.title
+          || companionSnapshot.value.contentDigest !== companion.contentDigest
+        ) {
+          return err('The issue changed before work started.')
+        }
+        companionScopes.push({
+          issue: {
+            ...companion,
+            title: companionSnapshot.value.title,
+            body: companionSnapshot.value.body,
+          },
+          scopeDigest: issueSnapshotDigest(companionSnapshot.value),
+        })
       }
 
       const candidates = options.store.listOpenAgentPullRequests(task.repository)
@@ -588,7 +613,7 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
           routineSource,
           triage,
           instructionFiles,
-          combinedIssues,
+          combinedIssues: companionScopes.map(entry => entry.issue),
           memory,
           diagramReference: options.diagramReference ?? null,
         })}\n\n${issueGitHubOwnershipLines(githubEvidence)}`,
@@ -690,7 +715,10 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const checked = reportProgress(agentPhase('Checked', 'Issue work checked'))
       if (checked._tag === 'Err')
         return checked
-      const frozen = await options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal)
+      const [frozen, ...frozenCompanions] = await Promise.all([
+        options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal),
+        ...companionScopes.map(({ issue }) => options.github.getIssueTriageSnapshot(validated.value, issue.number, signal)),
+      ])
       if (frozen._tag === 'Err')
         return frozen
       if (
@@ -700,6 +728,21 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
         || issueSnapshotDigest(frozen.value) !== scopeDigest
       ) {
         return err('The issue changed before the controller committed the fix.')
+      }
+      for (const [index, { issue: companion, scopeDigest: companionScopeDigest }] of companionScopes.entries()) {
+        const frozenCompanion = frozenCompanions[index]
+        if (frozenCompanion === undefined)
+          return err('The issue changed before the controller committed the fix.')
+        if (frozenCompanion._tag === 'Err')
+          return frozenCompanion
+        if (
+          frozenCompanion.value.state !== 'open'
+          || frozenCompanion.value.title !== companion.title
+          || frozenCompanion.value.contentDigest !== companion.contentDigest
+          || issueSnapshotDigest(frozenCompanion.value) !== companionScopeDigest
+        ) {
+          return err('The issue changed before the controller committed the fix.')
+        }
       }
 
       const committed = await options.worktrees.commit(task, prepared.value, verified.value, response.commitMessage, signal)

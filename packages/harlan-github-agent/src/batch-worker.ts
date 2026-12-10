@@ -207,12 +207,15 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
   const readIssueBodies = async (mapping: RepositoryMapping, issues: readonly BatchIssue[], signal: AbortSignal): Promise<BatchIssue[]> => Promise.all(
     issues.map(async (issue) => {
       const snapshot = await options.github.getIssueTriageSnapshot(mapping, issue.issueNumber, signal)
-      // A body GitHub will not return leaves the title and triage summary to
-      // plan from. The planning turn is told nothing is missing, because the
-      // fields it reads are the same either way.
-      return snapshot._tag === 'Err'
-        ? issue
-        : { ...issue, title: snapshot.value.title, body: snapshot.value.body }
+      // A body GitHub will not return, or one whose live digest moved past the
+      // approved Revision, leaves only the approved title and triage summary to
+      // plan from so unapproved content never reaches the planning Agent.
+      return snapshot._tag === 'Ok'
+        && snapshot.value.state === 'open'
+        && snapshot.value.title === issue.title
+        && snapshot.value.contentDigest === issue.contentDigest
+        ? { ...issue, title: snapshot.value.title, body: snapshot.value.body }
+        : issue
     }),
   )
 
@@ -388,12 +391,28 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
     }
     const combined: CombinedIssue[] = []
     for (const number of unit.issueNumbers.slice(1)) {
+      const batchIssue = batch.issues.find(candidate => candidate.issueNumber === number)
+      if (batchIssue === undefined)
+        continue
       const snapshot = await options.github.getIssueTriageSnapshot(mapping, number, signal)
       if (snapshot._tag === 'Err') {
         options.logger.error(`${batch.repository}#${number}: could not read the combined issue, so its own Task keeps it: ${snapshot.error}`)
         continue
       }
-      combined.push({ number, title: snapshot.value.title, body: snapshot.value.body })
+      if (
+        snapshot.value.state !== 'open'
+        || snapshot.value.title !== batchIssue.title
+        || snapshot.value.contentDigest !== batchIssue.contentDigest
+      ) {
+        options.logger.error(`${batch.repository}#${number}: combined issue changed after approval, so its own Task keeps it.`)
+        continue
+      }
+      combined.push({
+        number,
+        title: snapshot.value.title,
+        body: snapshot.value.body,
+        contentDigest: batchIssue.contentDigest,
+      })
     }
     const work: IssueWorkUnit = { combinedIssues: combined, base }
     options.onTaskStarted?.(task)

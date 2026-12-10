@@ -134,6 +134,7 @@ const prompts = {
           issueNumber: 101,
           title: 'A',
           body: 'Body A',
+          contentDigest: '0'.repeat(64),
           triageSummary: 'Summary A',
           relatedIssues: [],
           target: 'src/a.ts',

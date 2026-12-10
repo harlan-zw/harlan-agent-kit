@@ -13,7 +13,7 @@ import { createAuthenticatedClient } from './github-auth.ts'
 import { currentBaseChecks, currentBaseSha } from './github-base.ts'
 import { AGENT_ACTOR_LOGIN } from './github-comment-format.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
-import { issueContentDigestFromGitHub } from './github.ts'
+import { issueContentDigestFromGitHub, issueHumanComments } from './github.ts'
 import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage.ts'
 import { collectJobWorkflowContext } from './job-workflow-context.ts'
 import { publicBody } from './public-text.ts'
@@ -835,13 +835,9 @@ export function createGitHubAgentSource(options: GitHubAgentSourceOptions): GitH
         }),
       ]).then(([issue, comments]) => {
         const actorLogin = options.actorLogin(repository)
-        const controllerLogin = actorLogin.toLowerCase()
         return ok({
           body: issue.data.body ?? '',
-          comments: comments.flatMap(comment => comment.body === undefined || comment.body === null
-            || (comment.user?.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
-            ? []
-            : [comment.body]),
+          comments: issueHumanComments(comments, actorLogin).map(comment => comment.body),
           contentDigest: issueContentDigestFromGitHub(issue.data, comments, actorLogin),
           state: issue.data.state === 'closed'
             ? 'closed' as const

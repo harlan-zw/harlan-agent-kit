@@ -56,14 +56,23 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.\nCloses #13.',
       }), capture)),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({
-          body: 'Body',
-          comments: [],
-          contentDigest: issue.contentDigest,
-          state: 'open',
-          title: issue.title,
-          updatedAt: '2026-08-13T01:00:00.000Z',
-        })),
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Also broken.',
+              comments: [],
+              contentDigest: 'c'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            }
+          : {
+              body: 'Body',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -118,7 +127,12 @@ describe('issue work worker', () => {
       issue,
     }, new AbortController().signal, {
       combinedIssues: [
-        { number: 13, title: 'Same helper', body: 'Also broken.' },
+        {
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
       ],
       base: {
         _tag: 'Stacked',
@@ -159,14 +173,23 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.',
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({
-          body: 'Body',
-          comments: [],
-          contentDigest: issue.contentDigest,
-          state: 'open',
-          title: issue.title,
-          updatedAt: '2026-08-13T01:00:00.000Z',
-        })),
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Also broken.',
+              comments: [],
+              contentDigest: 'c'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            }
+          : {
+              body: 'Body',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -231,7 +254,12 @@ describe('issue work worker', () => {
       issue,
     }, new AbortController().signal, {
       combinedIssues: [
-        { number: 13, title: 'Same helper', body: 'Also broken.' },
+        {
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
       ],
       base: {
         _tag: 'Stacked',
@@ -996,6 +1024,88 @@ Closes #12.`,
       repositoryMapping: repository,
       issue,
     }, new AbortController().signal)
+
+    expect(workspaceCreated).toBe(false)
+    expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
+  })
+
+  it('rejects combined issue work before starting when a companion issue contentDigest changes', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem({
+      contentDigest: 'a'.repeat(64),
+    })
+    let workspaceCreated = false
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([])),
+      github: {
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Edited companion body.',
+              comments: [],
+              contentDigest: 'd'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:05:00.000Z',
+            }
+          : {
+              body: 'Approved body.',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:06:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => {
+          workspaceCreated = true
+          return Promise.reject(new Error('Worktree must not be prepared when a companion changed.'))
+        },
+        restack: () => Promise.reject(new Error('Issue work must not restack.')),
+        verify: () => Promise.reject(new Error('Issue work must not be verified.')),
+        commit: () => Promise.reject(new Error('Issue work must not be committed.')),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-companion-mismatch',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal, {
+      combinedIssues: [
+        {
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
+      ],
+      base: null,
+    })
 
     expect(workspaceCreated).toBe(false)
     expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })

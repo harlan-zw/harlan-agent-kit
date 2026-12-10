@@ -221,28 +221,35 @@ function issueContentDigest(input: {
   })).digest('hex')
 }
 
+export function issueHumanComments(
+  comments: readonly Pick<GitHubIssueComment, 'id' | 'user' | 'body' | 'updated_at'>[],
+  actorLogin: string,
+): Array<{ id: number, author: string, body: string, updatedAt: string }> {
+  const controllerLogin = actorLogin.toLowerCase()
+  return comments.flatMap(comment =>
+    comment.body === undefined || comment.body === null
+    || (comment.user?.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
+      ? []
+      : [
+          {
+            id: comment.id,
+            author: comment.user?.login ?? 'ghost',
+            body: comment.body,
+            updatedAt: comment.updated_at,
+          },
+        ])
+}
+
 export function issueContentDigestFromGitHub(
   issue: Pick<GitHubIssue, 'title' | 'body' | 'labels'>,
   comments: readonly Pick<GitHubIssueComment, 'id' | 'user' | 'body' | 'updated_at'>[],
   actorLogin: string,
   labels: readonly string[] = labelNames(issue.labels),
 ): string {
-  const controllerLogin = actorLogin.toLowerCase()
   return issueContentDigest({
     title: issue.title,
     body: issue.body ?? '',
-    comments: comments.flatMap(comment =>
-      comment.user?.login === undefined || comment.body === undefined || comment.body === null
-      || (comment.user.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
-        ? []
-        : [
-            {
-              id: comment.id,
-              author: comment.user.login,
-              body: comment.body,
-              updatedAt: comment.updated_at,
-            },
-          ]),
+    comments: issueHumanComments(comments, actorLogin),
     labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
   })
 }

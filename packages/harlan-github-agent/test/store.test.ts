@@ -3685,8 +3685,40 @@ describe('agent selection', () => {
       source: 'poll',
       subject: issueItem({ number: 13, author: 'harlan-zw' }),
     })
-    expect(store.claimNextIssueWorkTask('worker-2', '2026-08-13T01:04:01.000Z', 60_000))
+    const restored = store.claimNextIssueWorkTask('worker-2', '2026-08-13T01:04:01.000Z', 60_000)
+    expect(restored)
       .toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 13, revisionId: trusted.revisionId }))
+    if (restored === null)
+      throw new Error('Expected restored issue work task.')
+
+    // A second dismissal cancels the restored task and blocks publication.
+    expect(store.dismissItem({
+      repository: 'harlan-zw/example',
+      itemNumber: 13,
+      at: '2026-08-13T01:04:10.000Z',
+    })).toEqual({ _tag: 'Dismissed' })
+    expect(store.stagePublication({
+      taskId: restored.id,
+      workerId: restored.state.workerId,
+      fence: restored.state.fence,
+      at: '2026-08-13T01:04:11.000Z',
+      publication: {
+        _tag: 'OpenPullRequest',
+        taskKind: 'issue_work',
+        issueNumber: 13,
+        pullRequestTitle: 'fix: dismissed issue',
+        pullRequestBody: 'Closes #13.',
+        diagram: null,
+        commitSha: 'commit-13',
+        baseSha: 'base-13',
+        baseRef: 'main',
+        expectedHeadSha: 'base-13',
+        headRef: 'fix/issue-13',
+        artifactRef: 'refs/harlan-github-agent/publications/issue-13',
+        patchDigest: 'patch-13',
+        changedFiles: 1,
+      },
+    })._tag).toBe('Rejected')
   })
 })
 

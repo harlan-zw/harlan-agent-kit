@@ -4484,37 +4484,40 @@ const mutationRevisionAuthoritySql = `((tasks.kind = 'baseline_repair' OR tasks.
 
 const PUBLICATION_AUTHORITY_SQL = `
   (
-    (tasks.kind = 'resolve_conflict' AND json_extract(repositories.policy_json, '$.conflictResolution') = 1
-      AND (
-        EXISTS (
-          SELECT 1 FROM revisions
-          WHERE revisions.id = tasks.revision_id
-            AND lower(json_extract(revisions.payload, '$.headRepository')) = lower(repositories.github)
+    NOT EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id)
+    AND (
+      (tasks.kind = 'resolve_conflict' AND json_extract(repositories.policy_json, '$.conflictResolution') = 1
+        AND (
+          EXISTS (
+            SELECT 1 FROM revisions
+            WHERE revisions.id = tasks.revision_id
+              AND lower(json_extract(revisions.payload, '$.headRepository')) = lower(repositories.github)
+          )
+          OR EXISTS (
+            SELECT 1 FROM pull_request_approvals
+            WHERE pull_request_approvals.subject_id = subjects.id
+              AND pull_request_approvals.revision_id = tasks.revision_id
+              AND pull_request_approvals.kind = 'review'
+          )
         )
-        OR EXISTS (
+      )
+      OR (
+        tasks.kind = 'review_fix'
+        AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
+        AND EXISTS (
           SELECT 1 FROM pull_request_approvals
           WHERE pull_request_approvals.subject_id = subjects.id
             AND pull_request_approvals.revision_id = tasks.revision_id
-            AND pull_request_approvals.kind = 'review'
+            AND pull_request_approvals.kind = 'fixes'
         )
       )
-    )
-    OR (
-      tasks.kind = 'review_fix'
-      AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
-      AND EXISTS (
-        SELECT 1 FROM pull_request_approvals
-        WHERE pull_request_approvals.subject_id = subjects.id
-          AND pull_request_approvals.revision_id = tasks.revision_id
-          AND pull_request_approvals.kind = 'fixes'
+      OR (
+        tasks.kind = 'baseline_repair'
+        AND repositories.ownership != 'external'
+        AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
       )
+      OR (tasks.kind = 'issue_work' AND json_extract(repositories.policy_json, '$.issueWork') = 1)
     )
-    OR (
-      tasks.kind = 'baseline_repair'
-      AND repositories.ownership != 'external'
-      AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
-    )
-    OR (tasks.kind = 'issue_work' AND json_extract(repositories.policy_json, '$.issueWork') = 1)
   )
 `
 
@@ -5559,6 +5562,7 @@ function queueIssueWork(
       `).run(at, taskId, existing.reason).changes === 1
       if (inserted) {
         resumed = true
+        database.prepare('DELETE FROM task_cancellations WHERE task_id = ?').run(taskId)
         recordTransition(database, {
           taskId,
           from: 'Superseded',
