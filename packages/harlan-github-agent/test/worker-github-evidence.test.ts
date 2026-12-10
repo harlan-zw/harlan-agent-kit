@@ -559,10 +559,10 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
   ], new AbortController().signal)
 
   expect(accesses).toEqual(['read', 'read'])
-  expect(telemetry.status).toBe('incomplete')
+  expect(telemetry.status).toBe('complete')
   expect(telemetry.signalCoverage).toEqual({
-    humanCommits: 'incomplete',
-    reviewHistory: 'incomplete',
+    humanCommits: 'complete',
+    reviewHistory: 'complete',
   })
   expect(telemetry.last7Days.mergedCount).toBe(1)
   expect(telemetry.last30Days.mergedCount).toBe(1)

@@ -8,9 +8,10 @@ const MONTH_MILLISECONDS = 30 * DAY_MILLISECONDS
 const DEFAULT_MAX_PAGES_PER_REPO = 3
 const DEFAULT_MAX_REPOSITORIES = 50
 const DEFAULT_PAGE_SIZE = 100
+const DEFAULT_MAX_DETAILED_PULL_REQUESTS = 60
 const DEFAULT_MAX_REVERT_LOOKUPS = 20
 const DEFAULT_MAX_REVERT_COMMENT_CHECKS = 20
-const COMMENTS_PAGE_SIZE = 100
+const DETAIL_PAGE_SIZE = 100
 const MAX_REASON_LENGTH = 400
 const REPOSITORY_CONCURRENCY = 4
 
@@ -39,8 +40,19 @@ const TRUSTED_PULLD_OVERVIEW_AUTHORS = new Set([
   'im-brundlefly',
 ])
 
+const AUTOMATED_COMMIT_LOGINS = new Set([
+  'github-actions[bot]',
+  'harlan-github-agent[bot]',
+  'dependabot[bot]',
+  'renovate[bot]',
+  'im-brundlefly',
+])
+
 const PULLD_OVERVIEW_MARKER = '<!-- pulld:overview:'
 const PULLD_AUTO_MERGE_PATTERN = /\b(?:auto-merge|pulld:auto-merge)\b/i
+const PULLD_REVIEWED_SHA_PATTERN = /<!--\s*pulld:reviewed-sha:([0-9a-f]{7,40})\s*-->/i
+const PULLD_READY_VERDICT_PATTERN = /\*\*Ready\*\*/
+const PULLD_BLOCKED_VERDICT_PATTERN = /\*\*Blocked\*\*/
 
 export type PulldTelemetryStatus = 'complete' | 'incomplete' | 'unavailable'
 
@@ -83,6 +95,8 @@ export interface PulldPullRequestSnapshot {
   reviewRounds?: number
   /** Optional ISO timestamp when the first review started. */
   firstReviewStartedAt?: string | null
+  /** Optional flag indicating a non-bot commit landed after a Ready review before merge. */
+  humanCommitAfterReady?: boolean
 }
 
 export interface PullRequestRevertTarget {
@@ -94,6 +108,25 @@ export interface PullRequestRevertTarget {
 export interface PullRequestFixForwardTarget {
   targetPrNumber?: number
   targetSha?: string
+}
+
+interface PulldOverviewComment {
+  body: string
+  createdAt: string | null
+  updatedAt: string | null
+  reviewedSha: string | null
+  isReady: boolean
+}
+
+interface SubmittedPullRequestReview {
+  submittedAt: string
+  authorLogin: string | null
+}
+
+interface PullRequestCommitEntry {
+  sha: string | null
+  committedAt: string | null
+  automated: boolean
 }
 
 function emptyCounts(): OutcomeWindowCounts {
@@ -313,11 +346,14 @@ export function aggregatePulldOutcomeTelemetry(input: {
 
   const recordCounts = (
     counts: OutcomeWindowCounts,
+    pr: PulldPullRequestSnapshot,
     revert: PullRequestRevertTarget | null,
     target: PulldPullRequestSnapshot | undefined,
     isFixForward: boolean,
   ): void => {
     counts.mergedCount += 1
+    if (pr.humanCommitAfterReady === true)
+      counts.humanCommitCount += 1
     if (revert !== null) {
       counts.revertCount += 1
       if (target !== undefined && isPullRequestAutoMerged(target))
@@ -343,9 +379,9 @@ export function aggregatePulldOutcomeTelemetry(input: {
         unresolvedRevertPrs.push(`${pr.repository}#${pr.number}`)
       const isFixForward = revert === null && detectPullRequestFixForward(pr.title, pr.body) !== null
 
-      recordCounts(last30Days, revert, target, isFixForward)
+      recordCounts(last30Days, pr, revert, target, isFixForward)
       if (in7d)
-        recordCounts(last7Days, revert, target, isFixForward)
+        recordCounts(last7Days, pr, revert, target, isFixForward)
 
       funnelRecords.push({
         openedAt: pr.createdAt,
@@ -367,7 +403,10 @@ export function aggregatePulldOutcomeTelemetry(input: {
     mergedIn30d.length > 0
     && mergedIn30d.every(pr => pr.reviewRounds !== undefined && (pr.reviewRounds === 0 || pr.firstReviewStartedAt !== undefined))
   )
-  const humanCommitsMeasured = input.humanCommitsMeasured === true
+  const humanCommitsMeasured = input.humanCommitsMeasured ?? (
+    mergedIn30d.length > 0
+    && mergedIn30d.every(pr => pr.humanCommitAfterReady !== undefined)
+  )
 
   const reasons: string[] = []
   if (input.reason !== undefined && input.reason.trim() !== '')
@@ -453,7 +492,7 @@ function parseGitHubPullRequestSnapshot(repository: string, raw: unknown): Pulld
   }
 }
 
-function extractPulldOverviewBody(rawComments: unknown, prNumber: number): string | null {
+function extractPulldOverviewComment(rawComments: unknown, prNumber: number): PulldOverviewComment | null {
   if (!Array.isArray(rawComments))
     return null
   const marker = `<!-- pulld:overview:pr-${prNumber} -->`
@@ -471,18 +510,164 @@ function extractPulldOverviewBody(rawComments: unknown, prNumber: number): strin
       : null
     if (login !== null && !TRUSTED_PULLD_OVERVIEW_AUTHORS.has(login))
       continue
-    return comment.body
+    const createdAt = typeof comment.created_at === 'string'
+      ? comment.created_at
+      : null
+    const updatedAt = typeof comment.updated_at === 'string'
+      ? comment.updated_at
+      : createdAt
+    const shaMatch = PULLD_REVIEWED_SHA_PATTERN.exec(comment.body)
+    return {
+      body: comment.body,
+      createdAt,
+      updatedAt,
+      reviewedSha: shaMatch?.[1]?.toLowerCase() ?? null,
+      isReady: PULLD_READY_VERDICT_PATTERN.test(comment.body) && !PULLD_BLOCKED_VERDICT_PATTERN.test(comment.body),
+    }
   }
   return null
+}
+
+function parseSubmittedReviews(rawReviews: readonly unknown[]): SubmittedPullRequestReview[] {
+  const out: SubmittedPullRequestReview[] = []
+  for (const entry of rawReviews) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      continue
+    const review = entry as Record<string, unknown>
+    if (typeof review.state === 'string' && review.state.toUpperCase() === 'PENDING')
+      continue
+    const submittedAt = typeof review.submitted_at === 'string'
+      ? review.submitted_at
+      : null
+    if (submittedAt === null || !Number.isFinite(Date.parse(submittedAt)))
+      continue
+    const user = typeof review.user === 'object' && review.user !== null && !Array.isArray(review.user)
+      ? review.user as Record<string, unknown>
+      : null
+    const authorLogin = typeof user?.login === 'string'
+      ? user.login.toLowerCase()
+      : null
+    out.push({ submittedAt, authorLogin })
+  }
+  return out
+}
+
+function isAutomatedActor(rawActor: unknown): boolean | null {
+  if (typeof rawActor !== 'object' || rawActor === null || Array.isArray(rawActor))
+    return null
+  const actor = rawActor as Record<string, unknown>
+  if (typeof actor.type === 'string' && actor.type.toLowerCase() === 'bot')
+    return true
+  if (typeof actor.login === 'string') {
+    const login = actor.login.toLowerCase()
+    if (login.endsWith('[bot]') || AUTOMATED_COMMIT_LOGINS.has(login))
+      return true
+    return false
+  }
+  return null
+}
+
+function parsePullRequestCommits(rawCommits: readonly unknown[]): PullRequestCommitEntry[] {
+  const out: PullRequestCommitEntry[] = []
+  for (const entry of rawCommits) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      continue
+    const record = entry as Record<string, unknown>
+    const sha = typeof record.sha === 'string' && record.sha.trim().length >= 7
+      ? record.sha.trim().toLowerCase()
+      : null
+    const commit = typeof record.commit === 'object' && record.commit !== null && !Array.isArray(record.commit)
+      ? record.commit as Record<string, unknown>
+      : null
+    const commitCommitter = typeof commit?.committer === 'object' && commit.committer !== null && !Array.isArray(commit.committer)
+      ? commit.committer as Record<string, unknown>
+      : null
+    const commitAuthor = typeof commit?.author === 'object' && commit.author !== null && !Array.isArray(commit.author)
+      ? commit.author as Record<string, unknown>
+      : null
+    const committedAt = typeof commitCommitter?.date === 'string'
+      ? commitCommitter.date
+      : typeof commitAuthor?.date === 'string'
+        ? commitAuthor.date
+        : null
+
+    const authorAutomated = isAutomatedActor(record.author)
+    const committerAutomated = isAutomatedActor(record.committer)
+    const gitIdentity = `${typeof commitAuthor?.name === 'string'
+      ? commitAuthor.name
+      : ''} ${typeof commitAuthor?.email === 'string'
+      ? commitAuthor.email
+      : ''}`.toLowerCase()
+    const automated = authorAutomated !== null
+      ? authorAutomated
+      : committerAutomated !== null
+        ? committerAutomated
+        : gitIdentity.includes('[bot]')
+
+    out.push({ sha, committedAt, automated })
+  }
+  return out
+}
+
+function earliestTimestamp(timestamps: readonly (string | null | undefined)[]): string | null {
+  let best: string | null = null
+  let bestMs = Number.POSITIVE_INFINITY
+  for (const candidate of timestamps) {
+    if (candidate === null || candidate === undefined)
+      continue
+    const parsed = Date.parse(candidate)
+    if (Number.isFinite(parsed) && parsed < bestMs) {
+      bestMs = parsed
+      best = candidate
+    }
+  }
+  return best
+}
+
+function detectHumanCommitAfterReady(
+  commits: readonly PullRequestCommitEntry[],
+  overview: PulldOverviewComment | null,
+  mergedAt: string | null,
+): boolean {
+  if (overview === null || !overview.isReady)
+    return false
+
+  // When the Ready Pulld overview names a reviewed SHA present in the ordered commits list,
+  // any subsequent non-bot commit on the PR counts as a post-READY human follow-up.
+  if (overview.reviewedSha !== null) {
+    const reviewedIndex = commits.findIndex(commit => commit.sha !== null
+      && (commit.sha.startsWith(overview.reviewedSha!) || overview.reviewedSha!.startsWith(commit.sha)))
+    if (reviewedIndex >= 0)
+      return commits.slice(reviewedIndex + 1).some(commit => !commit.automated)
+  }
+
+  const readyTimestamp = overview.updatedAt ?? overview.createdAt
+  if (readyTimestamp === null)
+    return false
+  const readyMs = Date.parse(readyTimestamp)
+  if (!Number.isFinite(readyMs))
+    return false
+  const mergedMs = mergedAt === null
+    ? Number.POSITIVE_INFINITY
+    : Date.parse(mergedAt)
+  const upperBoundMs = Number.isFinite(mergedMs)
+    ? mergedMs
+    : Number.POSITIVE_INFINITY
+
+  return commits.some((commit) => {
+    if (commit.automated || commit.committedAt === null)
+      return false
+    const commitMs = Date.parse(commit.committedAt)
+    return Number.isFinite(commitMs) && commitMs > readyMs && commitMs <= upperBoundMs
+  })
 }
 
 /**
  * Collects bounded 30-day closed/merged pull request outcome telemetry across tracked repositories.
  *
- * Resolves revert targets independently of the 30-day list window and keeps coverage truthful:
- * because the pull request list scan does not measure review rounds, first-review timestamps,
- * or post-READY human follow-up commits, it returns `incomplete` (or `unavailable` on total failure)
- * so outcome health stays fail-closed unless an escape threshold trips.
+ * Inspects per-PR reviews, Pulld overview comments, and commits for merged PRs in the 30-day window,
+ * resolves revert targets independently of the 30-day list window, and reports `complete` only after
+ * every required read succeeds without errors, truncation, or cap overflow.
  */
 export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   repositories: readonly string[]
@@ -491,15 +676,18 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   signal?: AbortSignal
   maxPagesPerRepo?: number
   maxRepositories?: number
+  maxDetailedPullRequests?: number
   maxRevertLookups?: number
   maxRevertCommentChecks?: number
 }): Promise<PulldOutcomeTelemetry> {
   const maxPagesPerRepo = Math.max(1, input.maxPagesPerRepo ?? DEFAULT_MAX_PAGES_PER_REPO)
   const maxRepositories = Math.max(1, input.maxRepositories ?? DEFAULT_MAX_REPOSITORIES)
+  const maxDetailedPullRequests = Math.max(0, input.maxDetailedPullRequests ?? DEFAULT_MAX_DETAILED_PULL_REQUESTS)
   const maxRevertLookups = Math.max(0, input.maxRevertLookups ?? DEFAULT_MAX_REVERT_LOOKUPS)
   const maxRevertCommentChecks = Math.max(0, input.maxRevertCommentChecks ?? DEFAULT_MAX_REVERT_COMMENT_CHECKS)
   const now = input.now()
-  const since30dMs = now.getTime() - MONTH_MILLISECONDS
+  const nowMs = now.getTime()
+  const since30dMs = nowMs - MONTH_MILLISECONDS
 
   const uniqueRepos: string[] = []
   const seenRepos = new Set<string>()
@@ -524,29 +712,37 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
 
   const collected: PulldPullRequestSnapshot[] = []
   let succeededRepos = 0
+  let failedRepos = 0
+  let truncatedRepos = 0
 
   const fetchRepository = async (repository: string): Promise<void> => {
     if (input.signal?.aborted) {
+      failedRepos += 1
       reasons.push(`${repository}: aborted.`)
       return
     }
     const repoSnapshots: PulldPullRequestSnapshot[] = []
+    let repoTruncated = false
     for (let page = 1; page <= maxPagesPerRepo; page += 1) {
       const path = `/repos/${repository}/pulls?state=closed&sort=updated&direction=desc&per_page=${DEFAULT_PAGE_SIZE}&page=${page}`
       const response = await input.read(path, repository)
       if (response._tag === 'Err') {
         if (page === 1) {
+          failedRepos += 1
           reasons.push(`${repository}: ${safeReason(response.error)}`)
           return
         }
+        repoTruncated = true
         reasons.push(`${repository} page ${page}: ${safeReason(response.error)}`)
         break
       }
       if (!Array.isArray(response.value)) {
         if (page === 1) {
+          failedRepos += 1
           reasons.push(`${repository}: GitHub returned an invalid pull request list.`)
           return
         }
+        repoTruncated = true
         reasons.push(`${repository} page ${page}: GitHub returned an invalid pull request list.`)
         break
       }
@@ -565,11 +761,15 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
       }
       if (rows.length < DEFAULT_PAGE_SIZE || oldestUpdatedMs < since30dMs)
         break
-      if (page === maxPagesPerRepo)
+      if (page === maxPagesPerRepo) {
+        repoTruncated = true
         reasons.push(`${repository}: reached ${maxPagesPerRepo}-page pull request scan cap.`)
+      }
     }
 
     succeededRepos += 1
+    if (repoTruncated)
+      truncatedRepos += 1
     collected.push(...repoSnapshots)
   }
 
@@ -581,9 +781,127 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   if (succeededRepos === 0)
     return unavailablePulldOutcomeTelemetry(reasons.join(' ') || 'Failed to read pull requests from GitHub.')
 
+  // Deduplicate before detailed per-PR inspection so each merged PR is read at most once.
+  const dedupedByKey = new Map<string, PulldPullRequestSnapshot>()
+  for (const pr of collected) {
+    const key = `${pr.repository.toLowerCase()}#${pr.number}`
+    if (!dedupedByKey.has(key))
+      dedupedByKey.set(key, pr)
+  }
+  const uniqueCollected = [
+    ...dedupedByKey.values(),
+  ]
+  const mergedIn30d = uniqueCollected
+    .filter(pr => pr.mergedAt !== null && inWindow(pr.mergedAt, since30dMs, nowMs))
+    .sort((left, right) => (right.mergedAt ?? '').localeCompare(left.mergedAt ?? ''))
+
+  let reviewHistoryComplete = true
+  let humanCommitsComplete = true
+  if (mergedIn30d.length > maxDetailedPullRequests) {
+    reviewHistoryComplete = false
+    humanCommitsComplete = false
+    reasons.push(`Merged pull requests (${mergedIn30d.length}) exceeded ${maxDetailedPullRequests}-item live inspection cap.`)
+  }
+
+  const detailedTargets = mergedIn30d.slice(0, maxDetailedPullRequests)
+  const inspectMergedPullRequest = async (pr: PulldPullRequestSnapshot): Promise<void> => {
+    if (input.signal?.aborted) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      reasons.push(`${pr.repository}#${pr.number}: aborted during pull request detail inspection.`)
+      return
+    }
+    const [reviewsRes, commentsRes, commitsRes] = await Promise.all([
+      input.read(`/repos/${pr.repository}/pulls/${pr.number}/reviews?per_page=${DETAIL_PAGE_SIZE}`, pr.repository),
+      input.read(`/repos/${pr.repository}/issues/${pr.number}/comments?per_page=${DETAIL_PAGE_SIZE}`, pr.repository),
+      input.read(`/repos/${pr.repository}/pulls/${pr.number}/commits?per_page=${DETAIL_PAGE_SIZE}`, pr.repository),
+    ])
+
+    let reviewsOk = false
+    let submittedReviews: SubmittedPullRequestReview[] = []
+    if (reviewsRes._tag === 'Err' || !Array.isArray(reviewsRes.value)) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      const detail = reviewsRes._tag === 'Err'
+        ? safeReason(reviewsRes.error)
+        : 'invalid review list'
+      reasons.push(`${pr.repository}#${pr.number}: failed to read pull request reviews: ${detail}`)
+    }
+    else if (reviewsRes.value.length >= DETAIL_PAGE_SIZE) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      reasons.push(`${pr.repository}#${pr.number}: pull request reviews truncated at ${DETAIL_PAGE_SIZE} items.`)
+    }
+    else {
+      reviewsOk = true
+      submittedReviews = parseSubmittedReviews(reviewsRes.value)
+    }
+
+    let commentsOk = false
+    let overview: PulldOverviewComment | null = null
+    if (commentsRes._tag === 'Err' || !Array.isArray(commentsRes.value)) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      const detail = commentsRes._tag === 'Err'
+        ? safeReason(commentsRes.error)
+        : 'invalid comment list'
+      reasons.push(`${pr.repository}#${pr.number}: failed to read pull request comments: ${detail}`)
+    }
+    else if (commentsRes.value.length >= DETAIL_PAGE_SIZE) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      reasons.push(`${pr.repository}#${pr.number}: pull request comments truncated at ${DETAIL_PAGE_SIZE} items.`)
+    }
+    else {
+      commentsOk = true
+      overview = extractPulldOverviewComment(commentsRes.value, pr.number)
+      pr.pulldOverviewBody = overview?.body ?? null
+    }
+
+    let commitsOk = false
+    let commits: PullRequestCommitEntry[] = []
+    if (commitsRes._tag === 'Err' || !Array.isArray(commitsRes.value)) {
+      humanCommitsComplete = false
+      const detail = commitsRes._tag === 'Err'
+        ? safeReason(commitsRes.error)
+        : 'invalid commit list'
+      reasons.push(`${pr.repository}#${pr.number}: failed to read pull request commits: ${detail}`)
+    }
+    else if (commitsRes.value.length >= DETAIL_PAGE_SIZE) {
+      humanCommitsComplete = false
+      reasons.push(`${pr.repository}#${pr.number}: pull request commits truncated at ${DETAIL_PAGE_SIZE} items.`)
+    }
+    else {
+      commitsOk = true
+      commits = parsePullRequestCommits(commitsRes.value)
+    }
+
+    if (reviewsOk && commentsOk) {
+      const hasTrustedPulldReview = submittedReviews.some(review => review.authorLogin !== null && TRUSTED_PULLD_OVERVIEW_AUTHORS.has(review.authorLogin))
+      const pulldOverviewRound = overview !== null && !hasTrustedPulldReview
+        ? 1
+        : 0
+      pr.reviewRounds = submittedReviews.length + pulldOverviewRound
+      pr.firstReviewStartedAt = pr.reviewRounds === 0
+        ? null
+        : earliestTimestamp([
+            ...submittedReviews.map(review => review.submittedAt),
+            overview?.createdAt,
+          ])
+    }
+
+    if (commentsOk && commitsOk)
+      pr.humanCommitAfterReady = detectHumanCommitAfterReady(commits, overview, pr.mergedAt)
+  }
+
+  for (let index = 0; index < detailedTargets.length; index += REPOSITORY_CONCURRENCY) {
+    const batch = detailedTargets.slice(index, index + REPOSITORY_CONCURRENCY)
+    await Promise.all(batch.map(pr => inspectMergedPullRequest(pr)))
+  }
+
   // Resolve revert targets independently of the 30-day list window (supporting out-of-window PR numbers,
   // qualified repository references, and commit-SHA-only reverts) and verify Pulld overview markers.
-  const targetIndex = indexPullRequests(collected)
+  const targetIndex = indexPullRequests(uniqueCollected)
   const externalRevertTargets: PulldPullRequestSnapshot[] = []
   const registerExternalTarget = (target: PulldPullRequestSnapshot): void => {
     externalRevertTargets.push(target)
@@ -595,9 +913,8 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
 
   let revertLookups = 0
   let commentChecks = 0
-  for (const pr of collected) {
-    if (pr.mergedAt === null || !inWindow(pr.mergedAt, since30dMs, now.getTime()))
-      continue
+  let unresolvedReverts = 0
+  for (const pr of mergedIn30d) {
     const revert = detectPullRequestRevert(pr.title, pr.body)
     if (revert === null)
       continue
@@ -608,17 +925,20 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     if (target === undefined) {
       if (revert.targetPrNumber !== undefined) {
         if (input.signal?.aborted || revertLookups >= maxRevertLookups) {
+          unresolvedReverts += 1
           reasons.push(`${pr.repository}#${pr.number}: skipped lookup for revert target ${targetRepo}#${revert.targetPrNumber} (aborted or lookup cap reached).`)
           continue
         }
         revertLookups += 1
         const response = await input.read(`/repos/${targetRepo}/pulls/${revert.targetPrNumber}`, targetRepo)
         if (response._tag === 'Err') {
+          unresolvedReverts += 1
           reasons.push(`${pr.repository}#${pr.number}: failed to resolve revert target ${targetRepo}#${revert.targetPrNumber}: ${safeReason(response.error)}`)
           continue
         }
         const parsed = parseGitHubPullRequestSnapshot(targetRepo, response.value)
         if (parsed === null) {
+          unresolvedReverts += 1
           reasons.push(`${pr.repository}#${pr.number}: invalid pull request payload for revert target ${targetRepo}#${revert.targetPrNumber}.`)
           continue
         }
@@ -627,12 +947,14 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
       }
       else if (revert.targetSha !== undefined) {
         if (input.signal?.aborted || revertLookups >= maxRevertLookups) {
+          unresolvedReverts += 1
           reasons.push(`${pr.repository}#${pr.number}: skipped commit lookup for revert ${revert.targetSha} (aborted or lookup cap reached).`)
           continue
         }
         revertLookups += 1
         const response = await input.read(`/repos/${targetRepo}/commits/${revert.targetSha}/pulls?per_page=10`, targetRepo)
         if (response._tag === 'Err' || !Array.isArray(response.value)) {
+          unresolvedReverts += 1
           const detail = response._tag === 'Err'
             ? safeReason(response.error)
             : 'invalid pull request list'
@@ -649,6 +971,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
             ? candidates[0]
             : undefined
         if (matched === undefined) {
+          unresolvedReverts += 1
           reasons.push(`${pr.repository}#${pr.number}: could not uniquely resolve revert commit ${revert.targetSha} in ${targetRepo}.`)
           continue
         }
@@ -658,6 +981,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         registerExternalTarget(target)
       }
       else {
+        unresolvedReverts += 1
         reasons.push(`${pr.repository}#${pr.number}: revert carries no target pull request or commit reference.`)
         continue
       }
@@ -666,35 +990,48 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     if (isPullRequestAutoMerged(target) || target.pulldOverviewBody !== undefined)
       continue
     if (input.signal?.aborted || commentChecks >= maxRevertCommentChecks) {
+      unresolvedReverts += 1
       reasons.push(`${pr.repository}#${pr.number}: skipped comment check for revert target ${target.repository}#${target.number} (aborted or comment cap reached).`)
       continue
     }
     commentChecks += 1
-    const comments = await input.read(`/repos/${target.repository}/issues/${target.number}/comments?per_page=${COMMENTS_PAGE_SIZE}`, target.repository)
+    const comments = await input.read(`/repos/${target.repository}/issues/${target.number}/comments?per_page=${DETAIL_PAGE_SIZE}`, target.repository)
     if (comments._tag === 'Err' || !Array.isArray(comments.value)) {
+      unresolvedReverts += 1
       const detail = comments._tag === 'Err'
         ? safeReason(comments.error)
         : 'invalid comment list'
       reasons.push(`${pr.repository}#${pr.number}: failed to inspect comments on revert target ${target.repository}#${target.number}: ${detail}`)
       continue
     }
-    const overview = extractPulldOverviewBody(comments.value, target.number)
-    if (overview === null && comments.value.length >= COMMENTS_PAGE_SIZE) {
+    const overview = extractPulldOverviewComment(comments.value, target.number)
+    if (overview === null && comments.value.length >= DETAIL_PAGE_SIZE) {
+      unresolvedReverts += 1
       reasons.push(`${pr.repository}#${pr.number}: comments truncated on revert target ${target.repository}#${target.number} before Pulld overview marker.`)
       continue
     }
-    target.pulldOverviewBody = overview
+    target.pulldOverviewBody = overview?.body ?? null
   }
 
-  reasons.push('GitHub pull request list scan does not measure review rounds, first-review timestamps, or post-READY human follow-up commits.')
+  const listComplete = failedRepos === 0 && truncatedRepos === 0 && uniqueRepos.length <= maxRepositories
+  const revertAttributionComplete = unresolvedReverts === 0
+  const finalReviewHistoryComplete = listComplete && reviewHistoryComplete
+  const finalHumanCommitsComplete = listComplete && revertAttributionComplete && humanCommitsComplete
+  const status: PulldTelemetryStatus = finalReviewHistoryComplete && finalHumanCommitsComplete
+    ? 'complete'
+    : 'incomplete'
 
   return aggregatePulldOutcomeTelemetry({
     now,
-    pullRequests: collected,
+    pullRequests: uniqueCollected,
     externalRevertTargets,
-    status: 'incomplete',
-    humanCommitsMeasured: false,
-    reviewHistoryMeasured: false,
-    reason: reasons.join(' '),
+    status,
+    humanCommitsMeasured: finalHumanCommitsComplete,
+    reviewHistoryMeasured: finalReviewHistoryComplete,
+    ...(reasons.length === 0
+      ? {}
+      : {
+          reason: reasons.join(' '),
+        }),
   })
 }

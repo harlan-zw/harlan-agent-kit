@@ -509,6 +509,50 @@ function mergeOutcomeWindowCounts(local: OutcomeWindowCounts, live: OutcomeWindo
   }
 }
 
+function combineWindowCircuitBreakers(breakers: readonly OutcomeCircuitBreaker[]): OutcomeCircuitBreaker {
+  const tripped = [
+    ...new Set(breakers.filter(breaker => breaker._tag === 'Tripped').flatMap(breaker => breaker.reasons)),
+  ]
+  if (tripped.length > 0)
+    return { _tag: 'Tripped', reasons: tripped }
+  const elevated = [
+    ...new Set(breakers.filter(breaker => breaker._tag === 'Elevated').flatMap(breaker => breaker.reasons)),
+  ]
+  if (elevated.length > 0)
+    return { _tag: 'Elevated', reasons: elevated }
+  if (breakers.some(breaker => breaker._tag === 'Ok'))
+    return { _tag: 'Ok', reasons: [] }
+  const unavailable = [
+    ...new Set(breakers.filter(breaker => breaker._tag === 'Unavailable').flatMap(breaker => breaker.reasons)),
+  ]
+  return { _tag: 'Unavailable', reasons: unavailable }
+}
+
+function summarizeCombinedOutcomeWindow(input: {
+  since: string
+  until: string
+  local: OutcomeWindowCounts
+  live?: OutcomeWindowCounts
+}): OutcomeWindowHealth {
+  if (input.live === undefined)
+    return summarizeOutcomeWindow({ since: input.since, until: input.until, counts: input.local })
+  const merged = summarizeOutcomeWindow({
+    since: input.since,
+    until: input.until,
+    counts: mergeOutcomeWindowCounts(input.local, input.live),
+  })
+  return {
+    ...merged,
+    // Evaluate local and live populations independently too so higher live merge volume
+    // can never dilute a known Elevated or Tripped warning from local Journal records.
+    circuitBreaker: combineWindowCircuitBreakers([
+      merged.circuitBreaker,
+      evaluateOutcomeCircuitBreaker(input.local),
+      evaluateOutcomeCircuitBreaker(input.live),
+    ]),
+  }
+}
+
 /** Durable controller evidence. Never export credentials, prompts, or raw transcripts. */
 export function collectAgentRetroEvidence(
   store: AgentRetroEvidenceSource,
@@ -540,19 +584,21 @@ export function collectAgentRetroEvidence(
 
   const store7d = store.readOutcomeWindowCounts({ since, until })
   const store30d = store.readOutcomeWindowCounts({ since: since30Days, until })
-  const outcome7d = summarizeOutcomeWindow({
+  const outcome7d = summarizeCombinedOutcomeWindow({
     since,
     until,
-    counts: hasLiveTelemetry
-      ? mergeOutcomeWindowCounts(store7d, pulldTelemetry.last7Days)
-      : store7d,
+    local: store7d,
+    ...(hasLiveTelemetry
+      ? { live: pulldTelemetry.last7Days }
+      : {}),
   })
-  const outcome30d = summarizeOutcomeWindow({
+  const outcome30d = summarizeCombinedOutcomeWindow({
     since: since30Days,
     until,
-    counts: hasLiveTelemetry
-      ? mergeOutcomeWindowCounts(store30d, pulldTelemetry.last30Days)
-      : store30d,
+    local: store30d,
+    ...(hasLiveTelemetry
+      ? { live: pulldTelemetry.last30Days }
+      : {}),
   })
   const outcomeHealth = summarizeOutcomeHealth(
     {
