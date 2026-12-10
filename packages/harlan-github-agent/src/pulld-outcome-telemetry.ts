@@ -285,41 +285,98 @@ function inWindow(isoTimestamp: string | null | undefined, sinceMs: number, unti
   return Number.isFinite(parsed) && parsed >= sinceMs && parsed <= untilMs
 }
 
-function indexPullRequestShas(
-  byRepoSha: Map<string, PulldPullRequestSnapshot>,
+interface PullRequestTargetIndex {
+  byRepoNumber: Map<string, PulldPullRequestSnapshot>
+  byRepoMergeSha: Map<string, PulldPullRequestSnapshot[]>
+  byRepoHeadSha: Map<string, PulldPullRequestSnapshot[]>
+}
+
+function addIndexedSha(
+  index: Map<string, PulldPullRequestSnapshot[]>,
+  repoKey: string,
+  rawSha: string | null | undefined,
   pr: PulldPullRequestSnapshot,
 ): void {
-  const repoKey = pr.repository.toLowerCase()
-  for (const candidateSha of [pr.mergeCommitSha, pr.headSha]) {
-    if (typeof candidateSha === 'string' && candidateSha.trim().length >= 7) {
-      const shaKey = `${repoKey}@${candidateSha.trim().toLowerCase()}`
-      if (!byRepoSha.has(shaKey))
-        byRepoSha.set(shaKey, pr)
-    }
+  if (typeof rawSha !== 'string')
+    return
+  const normalized = rawSha.trim().toLowerCase()
+  if (normalized.length < 7)
+    return
+  const shaKey = `${repoKey}@${normalized}`
+  const existing = index.get(shaKey)
+  if (existing === undefined) {
+    index.set(shaKey, [pr])
+  }
+  else if (!existing.includes(pr)) {
+    existing.push(pr)
   }
 }
 
-function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): {
-  byRepoNumber: Map<string, PulldPullRequestSnapshot>
-  byRepoSha: Map<string, PulldPullRequestSnapshot>
-} {
+function indexPullRequestShas(
+  index: Pick<PullRequestTargetIndex, 'byRepoMergeSha' | 'byRepoHeadSha'>,
+  pr: PulldPullRequestSnapshot,
+): void {
+  const repoKey = pr.repository.toLowerCase()
+  addIndexedSha(index.byRepoMergeSha, repoKey, pr.mergeCommitSha, pr)
+  addIndexedSha(index.byRepoHeadSha, repoKey, pr.headSha, pr)
+}
+
+function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): PullRequestTargetIndex {
   const byRepoNumber = new Map<string, PulldPullRequestSnapshot>()
-  const byRepoSha = new Map<string, PulldPullRequestSnapshot>()
+  const byRepoMergeSha = new Map<string, PulldPullRequestSnapshot[]>()
+  const byRepoHeadSha = new Map<string, PulldPullRequestSnapshot[]>()
   for (const pr of pullRequests) {
     const repoKey = pr.repository.toLowerCase()
     const numberKey = `${repoKey}#${pr.number}`
     if (!byRepoNumber.has(numberKey))
       byRepoNumber.set(numberKey, pr)
-    indexPullRequestShas(byRepoSha, pr)
+    indexPullRequestShas({ byRepoMergeSha, byRepoHeadSha }, pr)
   }
-  return { byRepoNumber, byRepoSha }
+  return { byRepoNumber, byRepoMergeSha, byRepoHeadSha }
+}
+
+function shaMatchesPrefix(candidateSha: string | null | undefined, targetSha: string): boolean {
+  if (typeof candidateSha !== 'string')
+    return false
+  const normalized = candidateSha.trim().toLowerCase()
+  return normalized.length >= 7 && (normalized.startsWith(targetSha) || targetSha.startsWith(normalized))
+}
+
+function findUniqueShaMatch(
+  shaMap: Map<string, PulldPullRequestSnapshot[]>,
+  repoKey: string,
+  targetSha: string,
+): { status: 'unique', pr: PulldPullRequestSnapshot } | { status: 'ambiguous' } | { status: 'none' } {
+  const normalized = targetSha.trim().toLowerCase()
+  if (normalized.length < 7)
+    return { status: 'none' }
+  const exactCandidates = shaMap.get(`${repoKey}@${normalized}`)
+  if (exactCandidates !== undefined) {
+    return exactCandidates.length === 1
+      ? { status: 'unique', pr: exactCandidates[0]! }
+      : { status: 'ambiguous' }
+  }
+  const repoPrefix = `${repoKey}@`
+  let matched: PulldPullRequestSnapshot | undefined
+  for (const [key, candidates] of shaMap) {
+    if (!key.startsWith(repoPrefix))
+      continue
+    const indexedSha = key.slice(repoPrefix.length)
+    if (!indexedSha.startsWith(normalized) && !normalized.startsWith(indexedSha))
+      continue
+    for (const candidate of candidates) {
+      if (matched !== undefined && matched !== candidate)
+        return { status: 'ambiguous' }
+      matched = candidate
+    }
+  }
+  return matched === undefined
+    ? { status: 'none' }
+    : { status: 'unique', pr: matched }
 }
 
 function findIndexedTarget(
-  index: {
-    byRepoNumber: Map<string, PulldPullRequestSnapshot>
-    byRepoSha: Map<string, PulldPullRequestSnapshot>
-  },
+  index: PullRequestTargetIndex,
   defaultRepository: string,
   target: PullRequestRevertTarget | PullRequestFixForwardTarget,
 ): PulldPullRequestSnapshot | undefined {
@@ -330,23 +387,14 @@ function findIndexedTarget(
       return byNumber
   }
   if (target.targetSha !== undefined) {
-    const exact = index.byRepoSha.get(`${repoKey}@${target.targetSha}`)
-    if (exact !== undefined)
-      return exact
-    const repoPrefix = `${repoKey}@`
-    let matched: PulldPullRequestSnapshot | undefined
-    for (const [key, candidate] of index.byRepoSha) {
-      if (!key.startsWith(repoPrefix))
-        continue
-      const indexedSha = key.slice(repoPrefix.length)
-      if (indexedSha.startsWith(target.targetSha) || target.targetSha.startsWith(indexedSha)) {
-        if (matched !== undefined && matched !== candidate)
-          return undefined
-        matched = candidate
-      }
-    }
-    if (matched !== undefined)
-      return matched
+    const mergeMatch = findUniqueShaMatch(index.byRepoMergeSha, repoKey, target.targetSha)
+    if (mergeMatch.status === 'unique')
+      return mergeMatch.pr
+    if (mergeMatch.status === 'ambiguous')
+      return undefined
+    const headMatch = findUniqueShaMatch(index.byRepoHeadSha, repoKey, target.targetSha)
+    if (headMatch.status === 'unique')
+      return headMatch.pr
   }
   return undefined
 }
@@ -1159,11 +1207,12 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   // and verify Pulld overview markers on revert targets.
   const targetIndex = indexPullRequests(uniqueCollected)
   const externalRevertTargets: PulldPullRequestSnapshot[] = []
+  const hydratedDetailKeys = new Set<string>()
   const registerExternalTarget = (target: PulldPullRequestSnapshot): void => {
     externalRevertTargets.push(target)
     const repoKey = target.repository.toLowerCase()
     targetIndex.byRepoNumber.set(`${repoKey}#${target.number}`, target)
-    indexPullRequestShas(targetIndex.byRepoSha, target)
+    indexPullRequestShas(targetIndex, target)
   }
 
   let targetLookups = 0
@@ -1199,6 +1248,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         reasons.push(`${pr.repository}#${pr.number}: invalid pull request payload for ${kind} target ${targetRepo}#${ref.targetPrNumber}.`)
         return undefined
       }
+      hydratedDetailKeys.add(`${targetRepo.toLowerCase()}#${parsed.number}`)
       registerExternalTarget(parsed)
       return parsed
     }
@@ -1219,25 +1269,30 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         reasons.push(`${pr.repository}#${pr.number}: failed to resolve ${kind} commit ${ref.targetSha} in ${targetRepo}: ${detail}`)
         return undefined
       }
+      const normalizedTargetSha = ref.targetSha.toLowerCase()
       const candidates = response.value
         .map(row => parseGitHubPullRequestSnapshot(targetRepo, row))
         .filter((entry): entry is PulldPullRequestSnapshot => entry !== null && isEarlierMergedTarget(pr, entry))
-      const exactShaMatch = candidates.filter(candidate =>
-        candidate.mergeCommitSha?.toLowerCase().startsWith(ref.targetSha!)
-        || candidate.headSha?.toLowerCase().startsWith(ref.targetSha!),
-      )
-      const matched = exactShaMatch.length === 1
-        ? exactShaMatch[0]
-        : candidates.length === 1
-          ? candidates[0]
-          : undefined
+      const mergeShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.mergeCommitSha, normalizedTargetSha))
+      const headShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.headSha, normalizedTargetSha))
+      const matched = mergeShaMatches.length === 1
+        ? mergeShaMatches[0]
+        : mergeShaMatches.length > 1
+          ? undefined
+          : headShaMatches.length === 1
+            ? headShaMatches[0]
+            : headShaMatches.length > 1
+              ? undefined
+              : candidates.length === 1
+                ? candidates[0]
+                : undefined
       if (matched === undefined) {
         unresolvedTargets += 1
         reasons.push(`${pr.repository}#${pr.number}: could not uniquely resolve ${kind} commit ${ref.targetSha} in ${targetRepo}.`)
         return undefined
       }
-      const target = matched.mergeCommitSha?.toLowerCase().startsWith(ref.targetSha)
-        || matched.headSha?.toLowerCase().startsWith(ref.targetSha)
+      const target = shaMatchesPrefix(matched.mergeCommitSha, normalizedTargetSha)
+        || shaMatchesPrefix(matched.headSha, normalizedTargetSha)
         ? matched
         : { ...matched, mergeCommitSha: ref.targetSha }
       registerExternalTarget(target)
@@ -1259,6 +1314,36 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         unresolvedTargets += 1
         reasons.push(`${pr.repository}#${pr.number}: revert target ${target.repository}#${target.number} did not merge earlier.`)
         continue
+      }
+      const targetKey = `${target.repository.toLowerCase()}#${target.number}`
+      if (target.githubAutoMerge !== true && target.mergedBy === undefined && !hydratedDetailKeys.has(targetKey)) {
+        if (input.signal?.aborted || targetLookups >= maxRevertLookups) {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: skipped merger detail lookup for revert target ${target.repository}#${target.number} (aborted or lookup cap reached).`)
+          continue
+        }
+        targetLookups += 1
+        const detailResponse = await input.read(`/repos/${target.repository}/pulls/${target.number}`, target.repository)
+        if (detailResponse._tag === 'Err') {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: failed to read merger details for revert target ${target.repository}#${target.number}: ${safeReason(detailResponse.error)}`)
+          continue
+        }
+        const detail = parseGitHubPullRequestSnapshot(target.repository, detailResponse.value)
+        if (detail === null || detail.number !== target.number) {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: invalid pull request detail payload for revert target ${target.repository}#${target.number}.`)
+          continue
+        }
+        hydratedDetailKeys.add(targetKey)
+        if (detail.githubAutoMerge === true)
+          target.githubAutoMerge = true
+        if (detail.mergedBy !== undefined)
+          target.mergedBy = detail.mergedBy
+        if ((target.mergeCommitSha === null || target.mergeCommitSha === undefined) && typeof detail.mergeCommitSha === 'string')
+          target.mergeCommitSha = detail.mergeCommitSha
+        if ((target.headSha === null || target.headSha === undefined) && typeof detail.headSha === 'string')
+          target.headSha = detail.headSha
       }
       if (
         isPullRequestAutoMerged(target)
