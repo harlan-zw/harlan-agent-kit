@@ -1794,4 +1794,92 @@ describe('issue work pull request diagram', () => {
       }),
     })))
   })
+
+  it.each(['primary', 'combined'] as const)('routes a %s retired lab vitals issue to ActionRequired without running an Agent turn', async (position) => {
+    const repository = repositoryMapping()
+    const issue = issueItem({ number: 81 })
+    const companion = issueItem({ number: 82, title: 'Fix home LCP' })
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, {
+        name: 'codex',
+        runTurn: () => { throw new Error('Retired lab vitals issue must not start an Agent turn.') },
+      }),
+      github: {
+        getIssueTriageSnapshot: (_mapping, issueNumber) => Promise.resolve(ok({
+          body: 'Lab vitals defect.',
+          comments: [],
+          contentDigest: issueNumber === companion.number
+            ? companion.contentDigest
+            : issue.contentDigest,
+          state: 'open',
+          title: issueNumber === companion.number
+            ? companion.title
+            : issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:00:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getRoutineIssueSource: () => null,
+        hasRetiredVitalsProofRequirement: (_repo, number) => position === 'primary'
+          ? number === issue.number
+          : number === companion.number,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => Promise.reject(new Error('Retired lab vitals issue must not prepare a worktree.')),
+        verify: () => Promise.reject(new Error('Unexpected verify.')),
+        restack: () => Promise.reject(new Error('Unexpected restack.')),
+        commit: () => Promise.reject(new Error('Unexpected commit.')),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-retired-vitals',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal, position === 'combined'
+      ? {
+          base: { _tag: 'DefaultBranch', ref: 'main' },
+          combinedIssues: [
+            {
+              number: companion.number,
+              taskId: 'companion-task',
+              revisionId: 'companion-rev',
+              title: companion.title,
+              body: 'Lab vitals defect.',
+              contentDigest: companion.contentDigest,
+            },
+          ],
+        }
+      : undefined)
+
+    const expectedIssue = position === 'primary'
+      ? issue.number
+      : companion.number
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining(`#${expectedIssue}`),
+    })))
+  })
 })

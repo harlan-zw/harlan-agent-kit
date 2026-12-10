@@ -104,7 +104,7 @@ export interface IssueWorkWorkerOptions {
   runtime: AgentRuntimeSource
   activityLog?: Pick<AgentActivityLog, 'record'>
   store: Pick<JournalStore, 'getIssueTriageEvidence' | 'getWorkerSession' | 'listOpenAgentPullRequests' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal' | 'updateAgentProgress'>
-    & Partial<Pick<JournalStore, 'getRoutineIssueSource'>>
+    & Partial<Pick<JournalStore, 'getRoutineIssueSource' | 'hasRetiredVitalsProofRequirement'>>
   validateMapping: (mapping: RepositoryMapping) => Promise<Result<RepositoryMapping, string>>
   worktrees: IssueWorktreeManager
 }
@@ -518,6 +518,15 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
 
       const candidates = options.store.listOpenAgentPullRequests(task.repository)
       const routineSource = options.store.getRoutineIssueSource?.(task.repository, task.issueNumber) ?? null
+      const retiredVitalsIssue = issueNumbers.find(number => options.store.hasRetiredVitalsProofRequirement?.(task.repository, number) === true)
+      if (retiredVitalsIssue !== undefined) {
+        return ok({
+          _tag: 'ActionRequired',
+          reason: `Issue #${retiredVitalsIssue} requires local vitals comparison proof, which was retired with vitals-review. Verify and fix it manually or close it.`,
+          evidence: JSON.stringify({ issueNumber: retiredVitalsIssue, routineName: 'vitals-review' }),
+          usage: { _tag: 'Unavailable' },
+        })
+      }
       // A Batch plan names the exact head this unit stacks on. Without one, an
       // open Baseline repair decides, as for plain Issue work.
       const preparedBase = unit?.base ?? chooseStackBase({ defaultBranch: validated.value.defaultBranch, candidates })
