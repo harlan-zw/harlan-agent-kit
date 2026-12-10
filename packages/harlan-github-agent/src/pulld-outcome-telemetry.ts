@@ -9,6 +9,7 @@ const DEFAULT_MAX_PAGES_PER_REPO = 3
 const DEFAULT_MAX_REPOSITORIES = 50
 const DEFAULT_PAGE_SIZE = 100
 const DEFAULT_MAX_DETAILED_PULL_REQUESTS = 60
+const DEFAULT_MAX_CHECK_RUN_COMMITS = 120
 const DEFAULT_MAX_REVERT_LOOKUPS = 20
 const DEFAULT_MAX_REVERT_COMMENT_CHECKS = 20
 const DETAIL_PAGE_SIZE = 100
@@ -22,9 +23,8 @@ const REVERTS_PR_URL_PATTERN = /\bReverts\s+https?:\/\/github\.com\/([\w.-]+\/[\
 const TITLE_PR_NUMBER_PATTERN = /\(#(\d+)\)|#(\d+)\b/
 const REVERTS_COMMIT_SHA_PATTERN = /\bThis reverts commit\s+([0-9a-f]{7,40})\b/i
 
-const FIX_TITLE_PATTERN = /^fix(?:\([^)\r\n]+\))?!?:\s*/i
-const FIX_FORWARD_REF_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage)\s+(?:from|in|introduced\s+(?:by|in))|fix[- ]forward(?:\s+(?:for|of|from))?|follow[- ]up(?:\s+fix)?\s+(?:for|to|from)|regression\s+(?:from|in|after))\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)\b/i
-const FIX_FORWARD_URL_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage)\s+(?:from|in|introduced\s+(?:by|in))|fix[- ]forward(?:\s+(?:for|of|from))?|follow[- ]up(?:\s+fix)?\s+(?:for|to|from)|regression\s+(?:from|in|after))\s+https?:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/(\d+)\b/i
+const FIX_FORWARD_REF_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage)\s+(?:from|in|introduced\s+(?:by|in))|fix[- ]forward(?:\s+(?:for|of|from))?|follow[- ]up(?:\s+fix)?\s+(?:for|to|from)|regression\s+(?:from|in|after))\s+([\w.-]+\/[\w.-]+)?#(\d+)\b/i
+const FIX_FORWARD_URL_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage)\s+(?:from|in|introduced\s+(?:by|in))|fix[- ]forward(?:\s+(?:for|of|from))?|follow[- ]up(?:\s+fix)?\s+(?:for|to|from)|regression\s+(?:from|in|after))\s+https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/i
 const FIX_FORWARD_SHA_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug)\s+(?:from|in)|regression\s+(?:from|in|after)|fix[- ]forward\s+(?:for|of))\s+(?:commit\s+)?([0-9a-f]{7,40})\b/i
 
 const AUTO_MERGE_LABELS = new Set([
@@ -53,10 +53,15 @@ const PULLD_AUTO_MERGE_PATTERN = /\b(?:auto-merge|pulld:auto-merge)\b/i
 const PULLD_REVIEWED_SHA_PATTERN = /<!--\s*pulld:reviewed-sha:([0-9a-f]{7,40})\s*-->/i
 const PULLD_READY_VERDICT_PATTERN = /\*\*Ready\*\*/
 const PULLD_BLOCKED_VERDICT_PATTERN = /\*\*Blocked\*\*/
+const PULLD_REVIEW_CHECK_NAME = 'pulld / review'
+const PULLD_CHECK_READY_TITLE_PATTERN = /^(?:Ready|Delicate|Review)\b/i
+const PULLD_CHECK_BLOCKED_TITLE_PATTERN = /^(?:Changes needed|Blocked)\b/i
 
 export type PulldTelemetryStatus = 'complete' | 'incomplete' | 'unavailable'
 
 export interface PulldTelemetrySignalCoverage {
+  /** Whether fleet-wide merged pull request lists were collected without missing repositories or page truncation. */
+  mergeCoverage?: 'complete' | 'incomplete'
   /** Whether post-READY human follow-up commits (`humanCommitCount`) were measured. */
   humanCommits: 'complete' | 'incomplete'
   /** Whether per-pull-request review rounds and `firstReviewStartedAt` were measured. */
@@ -106,6 +111,7 @@ export interface PullRequestRevertTarget {
 }
 
 export interface PullRequestFixForwardTarget {
+  targetRepository?: string
   targetPrNumber?: number
   targetSha?: string
 }
@@ -127,6 +133,13 @@ interface PullRequestCommitEntry {
   sha: string | null
   committedAt: string | null
   automated: boolean
+}
+
+interface PulldCheckRunVerdict {
+  startedAt: string | null
+  completedAt: string | null
+  isReady: boolean
+  isBlocked: boolean
 }
 
 function emptyCounts(): OutcomeWindowCounts {
@@ -161,6 +174,7 @@ export function unavailablePulldOutcomeTelemetry(reason?: string): PulldOutcomeT
     last30Days: emptyCounts(),
     funnelRecords: [],
     signalCoverage: {
+      mergeCoverage: 'incomplete',
       humanCommits: 'incomplete',
       reviewHistory: 'incomplete',
     },
@@ -210,7 +224,7 @@ export function detectPullRequestRevert(title: string, body?: string | null): Pu
   }
 }
 
-/** Detects whether a pull request is a fix-forward addressing a regression or follow-up from an earlier pull request. */
+/** Detects whether a pull request explicitly references an earlier change as a fix-forward or regression fix. */
 export function detectPullRequestFixForward(title: string, body?: string | null): PullRequestFixForwardTarget | null {
   if (detectPullRequestRevert(title, body) !== null)
     return null
@@ -219,14 +233,21 @@ export function detectPullRequestFixForward(title: string, body?: string | null)
   const textBody = body ?? ''
   const combined = `${trimmedTitle}\n${textBody}`
 
-  const prMatch = FIX_FORWARD_REF_PATTERN.exec(combined) ?? FIX_FORWARD_URL_PATTERN.exec(combined)
-  const targetPrNumber = parsePositiveInt(prMatch?.[1])
+  const refMatch = FIX_FORWARD_REF_PATTERN.exec(combined)
+  const urlMatch = refMatch === null
+    ? FIX_FORWARD_URL_PATTERN.exec(combined)
+    : null
+  const targetRepository = refMatch?.[1] ?? urlMatch?.[1]
+  const targetPrNumber = parsePositiveInt(refMatch?.[2] ?? urlMatch?.[2])
 
   const shaMatch = FIX_FORWARD_SHA_PATTERN.exec(combined)
   const targetSha = shaMatch?.[1]?.toLowerCase()
 
   if (targetPrNumber !== undefined || targetSha !== undefined) {
     return {
+      ...(targetRepository === undefined
+        ? {}
+        : { targetRepository }),
       ...(targetPrNumber === undefined
         ? {}
         : { targetPrNumber }),
@@ -235,9 +256,6 @@ export function detectPullRequestFixForward(title: string, body?: string | null)
         : { targetSha }),
     }
   }
-
-  if (FIX_TITLE_PATTERN.test(trimmedTitle) && /\b(?:regression|fix[- ]forward)\b/i.test(combined))
-    return {}
 
   return null
 }
@@ -281,13 +299,13 @@ function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): {
   return { byRepoNumber, byRepoSha }
 }
 
-function findIndexedRevertTarget(
+function findIndexedTarget(
   index: {
     byRepoNumber: Map<string, PulldPullRequestSnapshot>
     byRepoSha: Map<string, PulldPullRequestSnapshot>
   },
   defaultRepository: string,
-  target: PullRequestRevertTarget,
+  target: PullRequestRevertTarget | PullRequestFixForwardTarget,
 ): PulldPullRequestSnapshot | undefined {
   const repoKey = (target.targetRepository ?? defaultRepository).toLowerCase()
   if (target.targetPrNumber !== undefined) {
@@ -308,12 +326,23 @@ function findIndexedRevertTarget(
   return undefined
 }
 
+function isEarlierMergedTarget(pr: PulldPullRequestSnapshot, target: PulldPullRequestSnapshot | undefined): boolean {
+  if (target === undefined || target.mergedAt === null || pr.mergedAt === null)
+    return false
+  if (target.repository.toLowerCase() === pr.repository.toLowerCase() && target.number === pr.number)
+    return false
+  const targetMergedMs = Date.parse(target.mergedAt)
+  const prMergedMs = Date.parse(pr.mergedAt)
+  return Number.isFinite(targetMergedMs) && Number.isFinite(prMergedMs) && targetMergedMs < prMergedMs
+}
+
 /** Aggregates bounded pull request snapshots into 7-day and 30-day Pulld outcome telemetry and DX funnel records. */
 export function aggregatePulldOutcomeTelemetry(input: {
   now: Date
   pullRequests: readonly PulldPullRequestSnapshot[]
   externalRevertTargets?: readonly PulldPullRequestSnapshot[]
   status: PulldTelemetryStatus
+  mergeCoverageComplete?: boolean
   humanCommitsMeasured?: boolean
   reviewHistoryMeasured?: boolean
   holdGroups?: AutoMergeHoldGroupRow[]
@@ -374,10 +403,16 @@ export function aggregatePulldOutcomeTelemetry(input: {
       const revert = detectPullRequestRevert(pr.title, pr.body)
       const target = revert === null
         ? undefined
-        : findIndexedRevertTarget(targetIndex, pr.repository, revert)
+        : findIndexedTarget(targetIndex, pr.repository, revert)
       if (revert !== null && target === undefined)
         unresolvedRevertPrs.push(`${pr.repository}#${pr.number}`)
-      const isFixForward = revert === null && detectPullRequestFixForward(pr.title, pr.body) !== null
+      const fixForward = revert === null
+        ? detectPullRequestFixForward(pr.title, pr.body)
+        : null
+      const fixForwardTarget = fixForward === null
+        ? undefined
+        : findIndexedTarget(targetIndex, pr.repository, fixForward)
+      const isFixForward = isEarlierMergedTarget(pr, fixForwardTarget)
 
       recordCounts(last30Days, pr, revert, target, isFixForward)
       if (in7d)
@@ -386,7 +421,7 @@ export function aggregatePulldOutcomeTelemetry(input: {
       funnelRecords.push({
         openedAt: pr.createdAt,
         mergedAt: pr.mergedAt,
-        reviewRounds: pr.reviewRounds ?? 0,
+        reviewRounds: pr.reviewRounds ?? null,
         firstReviewStartedAt: pr.firstReviewStartedAt ?? null,
       })
     }
@@ -407,6 +442,7 @@ export function aggregatePulldOutcomeTelemetry(input: {
     mergedIn30d.length > 0
     && mergedIn30d.every(pr => pr.humanCommitAfterReady !== undefined)
   )
+  const mergeCoverageComplete = input.mergeCoverageComplete ?? (input.status === 'complete')
 
   const reasons: string[] = []
   if (input.reason !== undefined && input.reason.trim() !== '')
@@ -417,7 +453,7 @@ export function aggregatePulldOutcomeTelemetry(input: {
     reasons.push('Pull request snapshot omits live review history or post-READY human follow-up commits.')
 
   const effectiveStatus: PulldTelemetryStatus = input.status === 'complete'
-    && (unresolvedRevertPrs.length > 0 || !humanCommitsMeasured || !reviewHistoryMeasured)
+    && (unresolvedRevertPrs.length > 0 || !humanCommitsMeasured || !reviewHistoryMeasured || !mergeCoverageComplete)
     ? 'incomplete'
     : input.status
 
@@ -427,6 +463,9 @@ export function aggregatePulldOutcomeTelemetry(input: {
     last30Days,
     funnelRecords,
     signalCoverage: {
+      mergeCoverage: mergeCoverageComplete
+        ? 'complete'
+        : 'incomplete',
       humanCommits: effectiveStatus === 'complete' && humanCommitsMeasured
         ? 'complete'
         : 'incomplete',
@@ -508,7 +547,8 @@ function extractPulldOverviewComment(rawComments: unknown, prNumber: number): Pu
     const login = typeof user?.login === 'string'
       ? user.login.toLowerCase()
       : null
-    if (login !== null && !TRUSTED_PULLD_OVERVIEW_AUTHORS.has(login))
+    // Require a present, allowlisted author login so forged or authorless comments are never trusted.
+    if (login === null || !TRUSTED_PULLD_OVERVIEW_AUTHORS.has(login))
       continue
     const createdAt = typeof comment.created_at === 'string'
       ? comment.created_at
@@ -550,6 +590,54 @@ function parseSubmittedReviews(rawReviews: readonly unknown[]): SubmittedPullReq
     out.push({ submittedAt, authorLogin })
   }
   return out
+}
+
+function parsePulldCheckRunsResponse(raw: unknown): { ok: true, truncated: boolean, verdicts: PulldCheckRunVerdict[] } | { ok: false, reason: string } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
+    return { ok: false, reason: 'invalid check-run payload' }
+  const payload = raw as Record<string, unknown>
+  if (!Array.isArray(payload.check_runs))
+    return { ok: false, reason: 'missing check_runs array' }
+  const totalCount = typeof payload.total_count === 'number' && Number.isFinite(payload.total_count)
+    ? payload.total_count
+    : payload.check_runs.length
+  const truncated = payload.check_runs.length >= DETAIL_PAGE_SIZE || totalCount > payload.check_runs.length
+  const verdicts: PulldCheckRunVerdict[] = []
+  for (const entry of payload.check_runs) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
+      continue
+    const run = entry as Record<string, unknown>
+    if (typeof run.name === 'string' && run.name !== PULLD_REVIEW_CHECK_NAME)
+      continue
+    if (run.status !== 'completed')
+      continue
+    const conclusion = typeof run.conclusion === 'string'
+      ? run.conclusion.toLowerCase()
+      : null
+    const output = typeof run.output === 'object' && run.output !== null && !Array.isArray(run.output)
+      ? run.output as Record<string, unknown>
+      : null
+    const title = typeof output?.title === 'string'
+      ? output.title.trim()
+      : ''
+    const isReady = conclusion === 'success' && (title === '' || PULLD_CHECK_READY_TITLE_PATTERN.test(title))
+    const isBlocked = conclusion === 'neutral' && PULLD_CHECK_BLOCKED_TITLE_PATTERN.test(title)
+    if (!isReady && !isBlocked)
+      continue
+    const startedAt = typeof run.started_at === 'string' && Number.isFinite(Date.parse(run.started_at))
+      ? run.started_at
+      : null
+    const completedAt = typeof run.completed_at === 'string' && Number.isFinite(Date.parse(run.completed_at))
+      ? run.completed_at
+      : startedAt
+    verdicts.push({
+      startedAt: startedAt ?? completedAt,
+      completedAt,
+      isReady,
+      isBlocked,
+    })
+  }
+  return { ok: true, truncated, verdicts }
 }
 
 function isAutomatedActor(rawActor: unknown): boolean | null {
@@ -626,14 +714,54 @@ function earliestTimestamp(timestamps: readonly (string | null | undefined)[]): 
 
 function detectHumanCommitAfterReady(
   commits: readonly PullRequestCommitEntry[],
+  checkRunsByCommitIndex: readonly (readonly PulldCheckRunVerdict[])[],
   overview: PulldOverviewComment | null,
   mergedAt: string | null,
 ): boolean {
+  const mergedMs = mergedAt === null
+    ? Number.POSITIVE_INFINITY
+    : Date.parse(mergedAt)
+  const upperBoundMs = Number.isFinite(mergedMs)
+    ? mergedMs
+    : Number.POSITIVE_INFINITY
+
+  // Prefer historical per-commit `pulld / review` Ready check runs so in-place overview edits
+  // on later commits never erase an earlier Ready verdict followed by a human commit.
+  let earliestReadyIndex = -1
+  let earliestReadyCompletedAt: string | null = null
+  for (let index = 0; index < commits.length; index += 1) {
+    const verdicts = checkRunsByCommitIndex[index] ?? []
+    const readyVerdicts = verdicts.filter(verdict => verdict.isReady)
+    if (readyVerdicts.length > 0) {
+      if (earliestReadyIndex === -1)
+        earliestReadyIndex = index
+      earliestReadyCompletedAt = earliestTimestamp([
+        earliestReadyCompletedAt,
+        ...readyVerdicts.map(verdict => verdict.completedAt ?? verdict.startedAt),
+      ])
+    }
+  }
+
+  if (earliestReadyIndex >= 0) {
+    if (commits.slice(earliestReadyIndex + 1).some(commit => !commit.automated))
+      return true
+    if (earliestReadyCompletedAt !== null) {
+      const readyMs = Date.parse(earliestReadyCompletedAt)
+      if (Number.isFinite(readyMs)) {
+        return commits.some((commit) => {
+          if (commit.automated || commit.committedAt === null)
+            return false
+          const commitMs = Date.parse(commit.committedAt)
+          return Number.isFinite(commitMs) && commitMs > readyMs && commitMs <= upperBoundMs
+        })
+      }
+    }
+    return false
+  }
+
   if (overview === null || !overview.isReady)
     return false
 
-  // When the Ready Pulld overview names a reviewed SHA present in the ordered commits list,
-  // any subsequent non-bot commit on the PR counts as a post-READY human follow-up.
   if (overview.reviewedSha !== null) {
     const reviewedIndex = commits.findIndex(commit => commit.sha !== null
       && (commit.sha.startsWith(overview.reviewedSha!) || overview.reviewedSha!.startsWith(commit.sha)))
@@ -647,12 +775,6 @@ function detectHumanCommitAfterReady(
   const readyMs = Date.parse(readyTimestamp)
   if (!Number.isFinite(readyMs))
     return false
-  const mergedMs = mergedAt === null
-    ? Number.POSITIVE_INFINITY
-    : Date.parse(mergedAt)
-  const upperBoundMs = Number.isFinite(mergedMs)
-    ? mergedMs
-    : Number.POSITIVE_INFINITY
 
   return commits.some((commit) => {
     if (commit.automated || commit.committedAt === null)
@@ -665,9 +787,10 @@ function detectHumanCommitAfterReady(
 /**
  * Collects bounded 30-day closed/merged pull request outcome telemetry across tracked repositories.
  *
- * Inspects per-PR reviews, Pulld overview comments, and commits for merged PRs in the 30-day window,
- * resolves revert targets independently of the 30-day list window, and reports `complete` only after
- * every required read succeeds without errors, truncation, or cap overflow.
+ * Inspects per-PR reviews, Pulld overview comments, commits, and per-commit `pulld / review`
+ * check runs for merged PRs in the 30-day window, resolves revert targets independently of the
+ * 30-day list window, and reports `complete` only after every required read succeeds without
+ * errors, truncation, missing historical check runs, or cap overflow.
  */
 export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   repositories: readonly string[]
@@ -677,12 +800,14 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
   maxPagesPerRepo?: number
   maxRepositories?: number
   maxDetailedPullRequests?: number
+  maxCheckRunCommits?: number
   maxRevertLookups?: number
   maxRevertCommentChecks?: number
 }): Promise<PulldOutcomeTelemetry> {
   const maxPagesPerRepo = Math.max(1, input.maxPagesPerRepo ?? DEFAULT_MAX_PAGES_PER_REPO)
   const maxRepositories = Math.max(1, input.maxRepositories ?? DEFAULT_MAX_REPOSITORIES)
   const maxDetailedPullRequests = Math.max(0, input.maxDetailedPullRequests ?? DEFAULT_MAX_DETAILED_PULL_REQUESTS)
+  const maxCheckRunCommits = Math.max(0, input.maxCheckRunCommits ?? DEFAULT_MAX_CHECK_RUN_COMMITS)
   const maxRevertLookups = Math.max(0, input.maxRevertLookups ?? DEFAULT_MAX_REVERT_LOOKUPS)
   const maxRevertCommentChecks = Math.max(0, input.maxRevertCommentChecks ?? DEFAULT_MAX_REVERT_COMMENT_CHECKS)
   const now = input.now()
@@ -797,12 +922,14 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
 
   let reviewHistoryComplete = true
   let humanCommitsComplete = true
+  let checkRunCommitsUsed = 0
   if (mergedIn30d.length > maxDetailedPullRequests) {
     reviewHistoryComplete = false
     humanCommitsComplete = false
     reasons.push(`Merged pull requests (${mergedIn30d.length}) exceeded ${maxDetailedPullRequests}-item live inspection cap.`)
   }
 
+  const encodedCheckName = encodeURIComponent(PULLD_REVIEW_CHECK_NAME)
   const detailedTargets = mergedIn30d.slice(0, maxDetailedPullRequests)
   const inspectMergedPullRequest = async (pr: PulldPullRequestSnapshot): Promise<void> => {
     if (input.signal?.aborted) {
@@ -861,6 +988,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     let commitsOk = false
     let commits: PullRequestCommitEntry[] = []
     if (commitsRes._tag === 'Err' || !Array.isArray(commitsRes.value)) {
+      reviewHistoryComplete = false
       humanCommitsComplete = false
       const detail = commitsRes._tag === 'Err'
         ? safeReason(commitsRes.error)
@@ -868,6 +996,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
       reasons.push(`${pr.repository}#${pr.number}: failed to read pull request commits: ${detail}`)
     }
     else if (commitsRes.value.length >= DETAIL_PAGE_SIZE) {
+      reviewHistoryComplete = false
       humanCommitsComplete = false
       reasons.push(`${pr.repository}#${pr.number}: pull request commits truncated at ${DETAIL_PAGE_SIZE} items.`)
     }
@@ -876,22 +1005,99 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
       commits = parsePullRequestCommits(commitsRes.value)
     }
 
-    if (reviewsOk && commentsOk) {
-      const hasTrustedPulldReview = submittedReviews.some(review => review.authorLogin !== null && TRUSTED_PULLD_OVERVIEW_AUTHORS.has(review.authorLogin))
-      const pulldOverviewRound = overview !== null && !hasTrustedPulldReview
-        ? 1
-        : 0
-      pr.reviewRounds = submittedReviews.length + pulldOverviewRound
+    // Read historical per-commit `pulld / review` check runs so edited overview comments
+    // never hide earlier Ready verdicts or earlier Pulld review rounds.
+    let checkRunsOk = commitsOk
+    const checkRunsByCommitIndex: PulldCheckRunVerdict[][] = commits.map(() => [])
+    if (commitsOk && commits.length > 0) {
+      if (commits.some(commit => commit.sha === null)) {
+        checkRunsOk = false
+        reviewHistoryComplete = false
+        humanCommitsComplete = false
+        reasons.push(`${pr.repository}#${pr.number}: commit list contains entries without a valid SHA.`)
+      }
+      else if (checkRunCommitsUsed + commits.length > maxCheckRunCommits) {
+        checkRunsOk = false
+        reviewHistoryComplete = false
+        humanCommitsComplete = false
+        reasons.push(`${pr.repository}#${pr.number}: commit check-run budget (${maxCheckRunCommits}) exceeded.`)
+      }
+      else {
+        checkRunCommitsUsed += commits.length
+        for (let commitIndex = 0; commitIndex < commits.length; commitIndex += REPOSITORY_CONCURRENCY) {
+          const slice = commits.slice(commitIndex, commitIndex + REPOSITORY_CONCURRENCY)
+          await Promise.all(slice.map(async (commit, offset) => {
+            if (input.signal?.aborted) {
+              checkRunsOk = false
+              reviewHistoryComplete = false
+              humanCommitsComplete = false
+              reasons.push(`${pr.repository}#${pr.number}: aborted while reading commit check runs.`)
+              return
+            }
+            const res = await input.read(
+              `/repos/${pr.repository}/commits/${commit.sha!}/check-runs?check_name=${encodedCheckName}&per_page=${DETAIL_PAGE_SIZE}`,
+              pr.repository,
+            )
+            if (res._tag === 'Err') {
+              checkRunsOk = false
+              reviewHistoryComplete = false
+              humanCommitsComplete = false
+              reasons.push(`${pr.repository}#${pr.number}: failed to read check runs for ${commit.sha!.slice(0, 7)}: ${safeReason(res.error)}`)
+              return
+            }
+            const parsed = parsePulldCheckRunsResponse(res.value)
+            if (!parsed.ok) {
+              checkRunsOk = false
+              reviewHistoryComplete = false
+              humanCommitsComplete = false
+              reasons.push(`${pr.repository}#${pr.number}: invalid check-run response for ${commit.sha!.slice(0, 7)}: ${parsed.reason}`)
+              return
+            }
+            if (parsed.truncated) {
+              checkRunsOk = false
+              reviewHistoryComplete = false
+              humanCommitsComplete = false
+              reasons.push(`${pr.repository}#${pr.number}: check runs truncated for ${commit.sha!.slice(0, 7)}.`)
+              return
+            }
+            checkRunsByCommitIndex[commitIndex + offset] = parsed.verdicts
+          }))
+        }
+      }
+    }
+
+    const allPulldVerdicts = checkRunsByCommitIndex.flat()
+    const missingMultiCommitPulldHistory = commentsOk && commitsOk && checkRunsOk
+      && overview !== null
+      && allPulldVerdicts.length === 0
+      && (commits.length !== 1 || overview.reviewedSha === null || commits[0]?.sha === null || !commits[0]!.sha.startsWith(overview.reviewedSha))
+    if (missingMultiCommitPulldHistory) {
+      reviewHistoryComplete = false
+      humanCommitsComplete = false
+      reasons.push(`${pr.repository}#${pr.number}: Pulld overview comment lacks historical per-commit pulld / review check runs.`)
+    }
+
+    if (reviewsOk && commentsOk && checkRunsOk && !missingMultiCommitPulldHistory) {
+      const nonPulldReviews = submittedReviews.filter(review => review.authorLogin === null || !TRUSTED_PULLD_OVERVIEW_AUTHORS.has(review.authorLogin))
+      const pulldRounds = allPulldVerdicts.length > 0
+        ? allPulldVerdicts.length
+        : overview !== null && nonPulldReviews.length === submittedReviews.length
+          ? 1
+          : 0
+      pr.reviewRounds = (allPulldVerdicts.length > 0
+        ? nonPulldReviews.length
+        : submittedReviews.length) + pulldRounds
       pr.firstReviewStartedAt = pr.reviewRounds === 0
         ? null
         : earliestTimestamp([
             ...submittedReviews.map(review => review.submittedAt),
+            ...allPulldVerdicts.map(verdict => verdict.startedAt ?? verdict.completedAt),
             overview?.createdAt,
           ])
     }
 
-    if (commentsOk && commitsOk)
-      pr.humanCommitAfterReady = detectHumanCommitAfterReady(commits, overview, pr.mergedAt)
+    if (commentsOk && commitsOk && checkRunsOk && !missingMultiCommitPulldHistory)
+      pr.humanCommitAfterReady = detectHumanCommitAfterReady(commits, checkRunsByCommitIndex, overview, pr.mergedAt)
   }
 
   for (let index = 0; index < detailedTargets.length; index += REPOSITORY_CONCURRENCY) {
@@ -920,7 +1126,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
       continue
 
     const targetRepo = revert.targetRepository ?? pr.repository
-    let target = findIndexedRevertTarget(targetIndex, pr.repository, revert)
+    let target = findIndexedTarget(targetIndex, pr.repository, revert)
 
     if (target === undefined) {
       if (revert.targetPrNumber !== undefined) {
@@ -1026,6 +1232,7 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     pullRequests: uniqueCollected,
     externalRevertTargets,
     status,
+    mergeCoverageComplete: listComplete,
     humanCommitsMeasured: finalHumanCommitsComplete,
     reviewHistoryMeasured: finalReviewHistoryComplete,
     ...(reasons.length === 0

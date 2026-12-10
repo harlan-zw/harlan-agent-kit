@@ -155,7 +155,11 @@ export function revertRatePerThousand(revertCount: number, mergedCount: number):
 }
 
 /** Deterministic outer-loop circuit breaker from merged pull requests and escape signals. */
-export function evaluateOutcomeCircuitBreaker(counts: OutcomeWindowCounts): OutcomeCircuitBreaker {
+export function evaluateOutcomeCircuitBreaker(
+  counts: OutcomeWindowCounts,
+  options?: { mergeCoverageComplete?: boolean },
+): OutcomeCircuitBreaker {
+  const mergeCoverageComplete = options?.mergeCoverageComplete ?? true
   const rate = revertRatePerThousand(counts.revertCount, counts.mergedCount)
   const humanCommitEscapeRate = counts.mergedCount > 0
     ? counts.humanCommitCount / counts.mergedCount
@@ -167,13 +171,20 @@ export function evaluateOutcomeCircuitBreaker(counts: OutcomeWindowCounts): Outc
       ? 'pull request was'
       : 'pull requests were'} reverted.`)
   }
-  if (counts.revertCount >= REVERT_COUNT_TRIP_MINIMUM && (rate === null || rate > REVERT_RATE_TRIP_PER_THOUSAND)) {
+  if (mergeCoverageComplete && counts.revertCount >= REVERT_COUNT_TRIP_MINIMUM && (rate === null || rate > REVERT_RATE_TRIP_PER_THOUSAND)) {
     trippedReasons.push(`Revert rate reached ${rate === null
       ? 'unbounded (0 merges in window)'
       : `${rate} per 1,000 merges`} across ${counts.revertCount} reverts.`)
   }
   if (trippedReasons.length > 0)
     return { _tag: 'Tripped', reasons: trippedReasons }
+
+  if (!mergeCoverageComplete) {
+    return {
+      _tag: 'Unavailable',
+      reasons: ['Merge coverage is incomplete; fleet rate thresholds cannot be evaluated.'],
+    }
+  }
 
   const elevatedReasons: string[] = []
   if (counts.revertCount === 1 && (rate === null || rate > REVERT_RATE_TRIP_PER_THOUSAND)) {
@@ -411,7 +422,9 @@ function elapsedHours(from: string | null, to: string): number | null {
 
 /** Computes review-round and cycle-time funnel percentiles for merged pull requests. */
 export function computeDxFunnel(records: readonly MergedPullRequestFunnelRecord[]): DxFunnelMetrics {
-  const reviewRounds = records.map(record => record.reviewRounds)
+  const reviewRounds = records.flatMap(record => record.reviewRounds === null
+    ? []
+    : [record.reviewRounds])
   const openToMergeHours = records.flatMap((record) => {
     const hours = elapsedHours(record.openedAt, record.mergedAt)
     return hours === null
@@ -426,7 +439,7 @@ export function computeDxFunnel(records: readonly MergedPullRequestFunnelRecord[
   })
   return {
     mergedPullRequests: records.length,
-    reviewedPullRequests: records.filter(record => record.reviewRounds > 0).length,
+    reviewedPullRequests: records.filter(record => record.reviewRounds !== null && record.reviewRounds > 0).length,
     reviewRoundsP50: percentile(reviewRounds, 50),
     reviewRoundsP95: percentile(reviewRounds, 95),
     medianHoursOpenToMerge: percentile(openToMergeHours, 50),
@@ -533,22 +546,28 @@ function summarizeCombinedOutcomeWindow(input: {
   until: string
   local: OutcomeWindowCounts
   live?: OutcomeWindowCounts
+  liveMergeCoverageComplete?: boolean
 }): OutcomeWindowHealth {
   if (input.live === undefined)
     return summarizeOutcomeWindow({ since: input.since, until: input.until, counts: input.local })
+  const mergedCounts = mergeOutcomeWindowCounts(input.local, input.live)
   const merged = summarizeOutcomeWindow({
     since: input.since,
     until: input.until,
-    counts: mergeOutcomeWindowCounts(input.local, input.live),
+    counts: mergedCounts,
   })
+  const liveMergeCoverageComplete = input.liveMergeCoverageComplete ?? true
+  const localBreaker = evaluateOutcomeCircuitBreaker(input.local)
+  const liveBreaker = evaluateOutcomeCircuitBreaker(input.live, { mergeCoverageComplete: liveMergeCoverageComplete })
+  const mergedBreaker = evaluateOutcomeCircuitBreaker(mergedCounts, { mergeCoverageComplete: liveMergeCoverageComplete })
   return {
     ...merged,
-    // Evaluate local and live populations independently too so higher live merge volume
-    // can never dilute a known Elevated or Tripped warning from local Journal records.
+    // Evaluate local and live populations independently so higher live merge volume never
+    // dilutes a known local warning, and gate fleet rate thresholds on complete merge coverage.
     circuitBreaker: combineWindowCircuitBreakers([
-      merged.circuitBreaker,
-      evaluateOutcomeCircuitBreaker(input.local),
-      evaluateOutcomeCircuitBreaker(input.live),
+      mergedBreaker,
+      localBreaker,
+      liveBreaker,
     ]),
   }
 }
@@ -571,6 +590,8 @@ export function collectAgentRetroEvidence(
 
   const rawPulldStatus: PulldTelemetryStatus = pulldTelemetry?.status ?? 'unavailable'
   const hasLiveTelemetry = pulldTelemetry !== undefined && rawPulldStatus !== 'unavailable'
+  const liveMergeCoverageComplete = rawPulldStatus === 'complete'
+    || pulldTelemetry?.signalCoverage?.mergeCoverage === 'complete'
   const humanCommitsComplete = rawPulldStatus === 'complete'
     && (pulldTelemetry?.signalCoverage?.humanCommits ?? 'complete') === 'complete'
   const reviewHistoryComplete = rawPulldStatus === 'complete'
@@ -589,7 +610,7 @@ export function collectAgentRetroEvidence(
     until,
     local: store7d,
     ...(hasLiveTelemetry
-      ? { live: pulldTelemetry.last7Days }
+      ? { live: pulldTelemetry.last7Days, liveMergeCoverageComplete }
       : {}),
   })
   const outcome30d = summarizeCombinedOutcomeWindow({
@@ -597,7 +618,7 @@ export function collectAgentRetroEvidence(
     until,
     local: store30d,
     ...(hasLiveTelemetry
-      ? { live: pulldTelemetry.last30Days }
+      ? { live: pulldTelemetry.last30Days, liveMergeCoverageComplete }
       : {}),
   })
   const outcomeHealth = summarizeOutcomeHealth(

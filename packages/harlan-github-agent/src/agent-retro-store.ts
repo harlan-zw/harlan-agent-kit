@@ -24,7 +24,8 @@ export interface AutoMergeHoldGroupRow {
 export interface MergedPullRequestFunnelRecord {
   openedAt: string | null
   mergedAt: string
-  reviewRounds: number
+  /** Number of review rounds when measured, or null when review history was not collected. */
+  reviewRounds: number | null
   firstReviewStartedAt: string | null
 }
 

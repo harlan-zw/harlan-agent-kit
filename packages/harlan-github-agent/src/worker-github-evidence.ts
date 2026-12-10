@@ -350,7 +350,7 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
     const repository = mapping.github
     const clients = new Map<GitHubRepositoryAccess, Promise<Result<Octokit, string>>>()
     return async (path) => {
-      const access = path.includes('/actions/')
+      const access = path.includes('/actions/') || path.includes('/check-runs')
         ? 'checks_read'
         : path.includes('/deployments')
           ? 'deployments_read'

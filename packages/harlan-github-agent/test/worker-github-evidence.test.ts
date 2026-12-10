@@ -532,7 +532,7 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
       request: {
         fetch: async (url: string) => {
           const parsed = new URL(url)
-          if (parsed.pathname.includes('/harlan-agent-kit/pulls')) {
+          if (parsed.pathname.endsWith('/harlan-agent-kit/pulls')) {
             return Response.json([
               {
                 number: 101,
@@ -547,6 +547,32 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
               },
             ])
           }
+          if (parsed.pathname.endsWith('/pulls/101/commits')) {
+            return Response.json([
+              {
+                sha: 'aaaa101',
+                author: { login: 'harlan-zw', type: 'User' },
+                commit: {
+                  committer: { date: '2026-10-31T05:30:00Z' },
+                },
+              },
+            ])
+          }
+          if (parsed.pathname.endsWith('/commits/aaaa101/check-runs')) {
+            return Response.json({
+              total_count: 1,
+              check_runs: [
+                {
+                  name: 'pulld / review',
+                  status: 'completed',
+                  conclusion: 'success',
+                  started_at: '2026-10-31T06:00:00Z',
+                  completed_at: '2026-10-31T06:10:00Z',
+                  output: { title: 'Ready · V80' },
+                },
+              ],
+            })
+          }
           return Response.json([])
         },
       },
@@ -558,9 +584,10 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
     repositoryMapping({ github: 'harlan-zw/nuxtseo.com' }),
   ], new AbortController().signal)
 
-  expect(accesses).toEqual(['read', 'read'])
+  expect(accesses.sort()).toEqual(['checks_read', 'read', 'read'])
   expect(telemetry.status).toBe('complete')
   expect(telemetry.signalCoverage).toEqual({
+    mergeCoverage: 'complete',
     humanCommits: 'complete',
     reviewHistory: 'complete',
   })

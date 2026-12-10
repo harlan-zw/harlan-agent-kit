@@ -543,6 +543,16 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
           closedAt: hoursAgo(24),
           mergedAt: hoursAgo(24),
         },
+        // PR #9: merged 15 days ago (linked target for #13 fix-forward).
+        {
+          repository: 'harlan-zw/nuxtseo.com',
+          number: 9,
+          title: 'feat: canonical header',
+          body: '',
+          createdAt: hoursAgo(15 * 24 + 4),
+          closedAt: daysAgo(15),
+          mergedAt: daysAgo(15),
+        },
         // PR #13: follow-up fix-forward merged 12 days ago (30d only, 6h open-to-merge).
         {
           repository: 'harlan-zw/nuxtseo.com',
@@ -579,6 +589,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
 
     expect(telemetry.status).toBe('incomplete')
     expect(telemetry.signalCoverage).toEqual({
+      mergeCoverage: 'complete',
       humanCommits: 'incomplete',
       reviewHistory: 'incomplete',
     })
@@ -591,22 +602,23 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       fixForwardCount: 1,
     })
     expect(telemetry.last30Days).toEqual({
-      mergedCount: 4,
+      mergedCount: 5,
       revertCount: 1,
       revertedAutoMergedCount: 1,
       humanCommitCount: 0,
       closedUnmergedCount: 1,
       fixForwardCount: 2,
     })
-    expect(telemetry.funnelRecords).toHaveLength(4)
-    expect(telemetry.funnelRecords.every(record => record.reviewRounds === 0)).toBe(true)
+    expect(telemetry.funnelRecords).toHaveLength(5)
+    expect(telemetry.funnelRecords.every(record => record.reviewRounds === null)).toBe(true)
 
     const store = seedDatabase(() => {})
     const evidence = collectAgentRetroEvidence(store, now, telemetry)
     store.close()
     expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Tripped')
     expect(evidence.dxFunnel.last7Days.medianHoursOpenToMerge).toBe(2)
-    expect(evidence.dxFunnel.last30Days.medianHoursOpenToMerge).toBe(3)
+    expect(evidence.dxFunnel.last30Days.medianHoursOpenToMerge).toBe(4)
+    expect(evidence.dxFunnel.last30Days.reviewRoundsP50).toBeNull()
     expect(evidence.coverage.pulldTelemetry).toBe('incomplete')
     expect(evidence.coverage.dxFunnel).toBe('incomplete')
   })
@@ -662,9 +674,38 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
           return ok([
             {
               user: { login: 'github-actions[bot]' },
-              body: '<!-- pulld:overview:pr-18 -->\n🟢 **Ready** · auto-merge',
+              created_at: hoursAgo(38),
+              body: '<!-- pulld:overview:pr-18 -->\n<!-- pulld:reviewed-sha:3333333 -->\n🟢 **Ready** · auto-merge',
             },
           ])
+        }
+        if (path.includes('/pulls/18/commits')) {
+          return ok([
+            {
+              sha: '3333333',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(39),
+                },
+              },
+            },
+          ])
+        }
+        if (path.includes('/commits/3333333/check-runs?')) {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(38),
+                completed_at: hoursAgo(37.5),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
         }
         return ok([])
       },
@@ -673,6 +714,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     expect(requestedPaths[0]).toContain('/repos/harlan-zw/harlan-agent-kit/pulls?state=closed')
     expect(completeTelemetry.status).toBe('complete')
     expect(completeTelemetry.signalCoverage).toEqual({
+      mergeCoverage: 'complete',
       humanCommits: 'complete',
       reviewHistory: 'complete',
     })
@@ -756,14 +798,14 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               user: { login: 'harlan-github-agent[bot]' },
               created_at: hoursAgo(9),
               updated_at: hoursAgo(8.5),
-              body: '<!-- pulld:overview:pr-50 -->\n<!-- pulld:reviewed-sha:head50 -->\n🟢 **Ready** · V80',
+              body: '<!-- pulld:overview:pr-50 -->\n<!-- pulld:reviewed-sha:aaaa050 -->\n🟢 **Ready** · V80',
             },
           ])
         }
         if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/50/commits?per_page=100') {
           return ok([
             {
-              sha: 'head50',
+              sha: 'aaaa050',
               author: { login: 'harlan-zw', type: 'User' },
               commit: {
                 author: {
@@ -776,12 +818,28 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
             },
           ])
         }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/aaaa050/check-runs?check_name=pulld%20%2F%20review&per_page=100') {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(9),
+                completed_at: hoursAgo(8.5),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
+        }
         return err(`Unexpected path: ${path}`)
       },
     })
 
     expect(cleanTelemetry.status).toBe('complete')
     expect(cleanTelemetry.signalCoverage).toEqual({
+      mergeCoverage: 'complete',
       humanCommits: 'complete',
       reviewHistory: 'complete',
     })
@@ -844,14 +902,14 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               user: { login: 'harlan-github-agent[bot]' },
               created_at: hoursAgo(9),
               updated_at: hoursAgo(8),
-              body: '<!-- pulld:overview:pr-51 -->\n<!-- pulld:reviewed-sha:sha51a -->\n🟢 **Ready**',
+              body: '<!-- pulld:overview:pr-51 -->\n<!-- pulld:reviewed-sha:aaaa51a -->\n🟢 **Ready**',
             },
           ])
         }
         if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/51/commits?per_page=100') {
           return ok([
             {
-              sha: 'sha51a',
+              sha: 'aaaa51a',
               author: { login: 'harlan-zw', type: 'User' },
               commit: {
                 committer: {
@@ -860,7 +918,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               },
             },
             {
-              sha: 'sha51b',
+              sha: 'aaaa51b',
               author: { login: 'harlan-zw', type: 'User' },
               commit: {
                 committer: {
@@ -876,14 +934,14 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               user: { login: 'harlan-github-agent[bot]' },
               created_at: hoursAgo(9),
               updated_at: hoursAgo(8),
-              body: '<!-- pulld:overview:pr-52 -->\n<!-- pulld:reviewed-sha:sha52a -->\n🟢 **Ready**',
+              body: '<!-- pulld:overview:pr-52 -->\n<!-- pulld:reviewed-sha:aaaa52a -->\n🟢 **Ready**',
             },
           ])
         }
         if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/52/commits?per_page=100') {
           return ok([
             {
-              sha: 'sha52a',
+              sha: 'aaaa52a',
               author: { login: 'harlan-github-agent[bot]', type: 'Bot' },
               commit: {
                 committer: {
@@ -892,7 +950,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               },
             },
             {
-              sha: 'sha52b',
+              sha: 'aaaa52b',
               author: { login: 'harlan-github-agent[bot]', type: 'Bot' },
               commit: {
                 committer: {
@@ -902,6 +960,23 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
             },
           ])
         }
+        if (path.includes('/commits/aaaa51a/check-runs?') || path.includes('/commits/aaaa52a/check-runs?')) {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(9),
+                completed_at: hoursAgo(8),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
+        }
+        if (path.includes('/commits/aaaa51b/check-runs?') || path.includes('/commits/aaaa52b/check-runs?'))
+          return ok({ total_count: 0, check_runs: [] })
         return err(`Unexpected path: ${path}`)
       },
     })
@@ -945,6 +1020,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     })
     expect(cappedTelemetry.status).toBe('incomplete')
     expect(cappedTelemetry.signalCoverage).toEqual({
+      mergeCoverage: 'complete',
       humanCommits: 'incomplete',
       reviewHistory: 'incomplete',
     })
@@ -1032,6 +1108,297 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     store.close()
     expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Elevated')
     expect(evidence.outcomeHealth.last7Days.circuitBreaker._tag).toBe('Elevated')
+  })
+
+  it('reads historical per-commit pulld / review check runs so overview edits never erase earlier Ready commits, and marks missing history incomplete', async () => {
+    // Commit A got Ready; human pushed Commit B; Pulld re-reviewed Commit B and edited the overview
+    // comment in-place to Commit B. Historical check runs must still count 2 Pulld rounds and 1 post-Ready human commit.
+    const historicalTelemetry = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 80,
+              title: 'feat(github-agent): updated after Ready',
+              body: '',
+              created_at: hoursAgo(12),
+              updated_at: hoursAgo(6),
+              closed_at: hoursAgo(6),
+              merged_at: hoursAgo(6),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/80/reviews?per_page=100')
+          return ok([])
+        if (path === '/repos/harlan-zw/harlan-agent-kit/issues/80/comments?per_page=100') {
+          return ok([
+            {
+              user: { login: 'harlan-github-agent[bot]' },
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(6.5),
+              body: '<!-- pulld:overview:pr-80 -->\n<!-- pulld:reviewed-sha:aaaa80b1 -->\n🟢 **Ready** · V80',
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/80/commits?per_page=100') {
+          return ok([
+            {
+              sha: 'aaaa80a1',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(11),
+                },
+              },
+            },
+            {
+              sha: 'aaaa80b1',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(8),
+                },
+              },
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/aaaa80a1/check-runs?check_name=pulld%20%2F%20review&per_page=100') {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(10.5),
+                completed_at: hoursAgo(10),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/aaaa80b1/check-runs?check_name=pulld%20%2F%20review&per_page=100') {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(7.5),
+                completed_at: hoursAgo(7),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
+        }
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+
+    expect(historicalTelemetry.status).toBe('complete')
+    expect(historicalTelemetry.last7Days.humanCommitCount).toBe(1)
+    expect(historicalTelemetry.funnelRecords).toEqual([
+      {
+        openedAt: hoursAgo(12),
+        mergedAt: hoursAgo(6),
+        reviewRounds: 2,
+        firstReviewStartedAt: hoursAgo(10.5),
+      },
+    ])
+
+    // Multi-commit PR with an overview comment but missing historical check runs must mark coverage incomplete.
+    const missingHistory = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 81,
+              title: 'feat(github-agent): missing check runs',
+              body: '',
+              created_at: hoursAgo(12),
+              updated_at: hoursAgo(6),
+              closed_at: hoursAgo(6),
+              merged_at: hoursAgo(6),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.endsWith('/reviews?per_page=100'))
+          return ok([])
+        if (path.endsWith('/comments?per_page=100')) {
+          return ok([
+            {
+              user: { login: 'harlan-github-agent[bot]' },
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(6.5),
+              body: '<!-- pulld:overview:pr-81 -->\n<!-- pulld:reviewed-sha:aaaa81b1 -->\n🟢 **Ready**',
+            },
+          ])
+        }
+        if (path.endsWith('/commits?per_page=100')) {
+          return ok([
+            {
+              sha: 'aaaa81a1',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(11),
+                },
+              },
+            },
+            {
+              sha: 'aaaa81b1',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(8),
+                },
+              },
+            },
+          ])
+        }
+        if (path.includes('/check-runs?'))
+          return ok({ total_count: 0, check_runs: [] })
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(missingHistory.status).toBe('incomplete')
+    expect(missingHistory.signalCoverage).toMatchObject({
+      humanCommits: 'incomplete',
+      reviewHistory: 'incomplete',
+    })
+  })
+
+  it('rejects authorless Pulld overview comments, excludes unmeasured review rounds from percentiles, gates fleet rate thresholds on complete merge coverage, and requires linked merges for fix-forwards', async () => {
+    // 1. Authorless overview comment must NOT be trusted for auto-merge or review rounds.
+    const authorlessOverview = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 90,
+              title: 'Revert "feat: target (#89)"',
+              body: 'Reverts #89',
+              created_at: hoursAgo(5),
+              updated_at: hoursAgo(4),
+              closed_at: hoursAgo(4),
+              merged_at: hoursAgo(4),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 89,
+              title: 'feat: target',
+              body: '',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/issues/89/comments?per_page=100') {
+          return ok([
+            {
+              user: null,
+              body: '<!-- pulld:overview:pr-89 -->\n🟢 **Ready** · auto-merge',
+            },
+          ])
+        }
+        if (path.includes('/check-runs?'))
+          return ok({ total_count: 0, check_runs: [] })
+        return ok([])
+      },
+    })
+    expect(authorlessOverview.last7Days.revertedAutoMergedCount).toBe(0)
+
+    // 2. Unmeasured reviewRounds (null) are excluded from review-round percentiles while retaining open-to-merge timing,
+    // and fix-forwards only count when linked to an earlier tracked merge.
+    const partial = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'incomplete',
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 91,
+          title: 'feat: base feature',
+          body: '',
+          createdAt: hoursAgo(20),
+          mergedAt: hoursAgo(16), // 4h
+          reviewRounds: 2,
+          firstReviewStartedAt: hoursAgo(18),
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 92,
+          title: 'fix: regression from #91',
+          body: 'Fixes regression from #91',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8), // 2h, reviewRounds unmeasured!
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 93,
+          title: 'fix: regression test cleanup',
+          body: 'Fixes regression from #999', // #999 not in tracked merges -> must NOT count as fix-forward
+          createdAt: hoursAgo(8),
+          mergedAt: hoursAgo(6), // 2h
+        },
+      ],
+    })
+    expect(partial.last7Days.fixForwardCount).toBe(1)
+    expect(partial.funnelRecords.find(record => record.mergedAt === hoursAgo(8))?.reviewRounds).toBeNull()
+
+    const funnelStore = seedDatabase(() => {})
+    const funnelEvidence = collectAgentRetroEvidence(funnelStore, now, partial)
+    funnelStore.close()
+    expect(funnelEvidence.dxFunnel.last7Days.mergedPullRequests).toBe(3)
+    expect(funnelEvidence.dxFunnel.last7Days.medianHoursOpenToMerge).toBe(2)
+    expect(funnelEvidence.dxFunnel.last7Days.reviewRoundsP50).toBe(2)
+    expect(funnelEvidence.dxFunnel.last7Days.reviewRoundsP95).toBe(2)
+
+    // 3. Incomplete fleet merge coverage must not trip rate-based circuit breaker thresholds on a shrunk denominator.
+    const partialFleetStore = seedDatabase(() => {})
+    const partialFleetEvidence = collectAgentRetroEvidence(partialFleetStore, now, {
+      status: 'incomplete',
+      signalCoverage: {
+        mergeCoverage: 'incomplete',
+        humanCommits: 'incomplete',
+        reviewHistory: 'incomplete',
+      },
+      last7Days: {
+        mergedCount: 4,
+        revertCount: 2,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 10,
+        revertCount: 2,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [],
+      reason: 'Repository harlan-zw/other failed with 503.',
+    })
+    partialFleetStore.close()
+    expect(partialFleetEvidence.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
   })
 
   it('resolves out-of-window, SHA-only, and qualified revert targets and marks unresolved attribution incomplete', async () => {
