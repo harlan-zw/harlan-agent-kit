@@ -6,6 +6,7 @@ minimumReleaseAgeExclude:
   - '@opencode/protocol@2.0.27'
   - '@opencode/schema@2.0.27'
   - '@opencode/util@2.0.27'
+  - eslint-plugin-harlanzw@0.24.0
 
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 262800
@@ -129,7 +130,7 @@ catalog:
   entities: 9.0.0
   esbuild: 0.28.2
   eslint: ^10.15.0
-  eslint-plugin-harlanzw: ^0.23.0
+  eslint-plugin-harlanzw: ^0.24.0
   ghostty-web: 0.4.0
   h3: ^2.0.8
   image-size: ^2.1.0
