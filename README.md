@@ -6,7 +6,7 @@
 
 <h1>harlan-agent-kit</h1>
 
-> 🤖 My agent kit for Nuxt and TypeScript work. 36 Skills, 12 hooks, and a service that works my [GitHub](https://github.com) repos on its own.
+> 🤖 My agent kit for Nuxt and TypeScript work. 35 Skills, 12 hooks, and a service that works my [GitHub](https://github.com) repos on its own.
 
 It installs as a [Claude Code](https://claude.com/code) plugin. Codex reads the
 same directory and picks up the Skills.
@@ -107,7 +107,6 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 | Skill | Description |
 |-------|-------------|
 | [`adversarial-review`](./harlan-agent-kit/skills/adversarial-review/SKILL.md) | Review a pull request, send findings to Repair, and report the result on GitHub |
-| [`agent-feedback`](./harlan-agent-kit/skills/agent-feedback/SKILL.md) | Improve one Agent Skill from explicit Review feedback |
 | [`lab`](./harlan-agent-kit/skills/lab/SKILL.md) | Build multi-variant mockups of pages, features, components, or brand directions inside the real Nuxt app |
 | [`browser`](./harlan-agent-kit/skills/browser/SKILL.md) | Select Chrome identities, use prompt-free debugging, and clean up task tabs |
 | [`content-refresh`](./harlan-agent-kit/skills/content-refresh/SKILL.md) | Refresh articles through verified sources, reviewed briefs, screenshots, and publication checks |

@@ -251,27 +251,3 @@ If the head changed, restart from Snapshot. If the pull request closed, stop Rev
 If a write fails on the same head, retain the confirmed comment and retry label publication alone.
 Do not rerun Review or create another comment to repair a missing label.
 Return completion only after both the comment and labels pass confirmation.
-
-## Local journal
-
-When `harlan-github-agent` dispatches Review, record one immutable Review run against the exact Revision.
-Record it before any later GitHub read or Publication.
-Store the three gates, evidence digests, Review findings, Review outcome, Agent version, skill digest, and timestamps.
-Store duration and Agent provider token usage.
-Use an explicit unavailable state when the Agent provider reports no usage.
-Keep the Agent confidence for every report. Show it only for `READY`.
-
-For an outside contributor, reject the Review run unless the same Revision has Review and repair Approval. Queue verified repairs under that Approval.
-
-Carry Approval only to an exact repair commit published by the controller for the approved Revision.
-
-After each GitHub write, record one Publication with the exact Markdown and the
-GitHub comment ID and URL. If the write fails, record the attempted Markdown and
-failure reason. Retry that controller write from the stored Review run. Never
-repeat the Agent turn for a later GitHub read or write failure. Refresh merge
-and CI gates as often as they move on the same head commit. Never store secrets
-or full tool transcripts.
-
-Reject a Review run when its Revision or head SHA does not match. Reject duplicate
-identifiers with different content. A dispatched review remains incomplete until
-both its Review run and Publication result are durable.

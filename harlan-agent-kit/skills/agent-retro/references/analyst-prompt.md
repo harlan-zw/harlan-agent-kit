@@ -29,10 +29,7 @@ Do not speculate beyond the transcripts. If a transcript is incomplete, say so. 
 
 | Goal | Role | Skill | Controller file | Extra hint |
 | --- | --- | --- | --- | --- |
-| adversarial_review | Review one PR head, read only, return findings JSON | `skills/adversarial-review/SKILL.md` | `src/review-worker.ts` (search `disproof`) | Flag forbidden full-suite commands |
-| review_fix | Repair stored findings in a fresh worktree | `skills/harlan-github-agent/SKILL.md` Repair rules, `skills/unit-tests/SKILL.md` | `src/review-fix-worker.ts`, `src/repair-rounds.ts` | Check failing test first |
 | resolve_conflict | Merge base into head, resolve, one commit | `skills/harlan-github-agent/SKILL.md` Resolve conflicts | `src/conflict-worker.ts` | Query `tasks` for repeated subjects |
 | baseline_repair | Repair failing default branch CI, open a PR | same as above, Baseline repair | `src/baseline-repair-worker.ts` | Query `tasks` for Superseded rows |
 | issue | Issue triage JSON, or Issue work draft PR | `skills/issue-triage/SKILL.md` | `src/issue-triage.ts`, `src/issue-work-worker.ts` | Classify each session by prompt |
-| routine | Scheduled Routine runs | `skills/sentry-checkin/SKILL.md`, `skills/agent-feedback/SKILL.md` | `src/routine-worker.ts` | Compare the seven site runs |
-| pull_request_triage | No-tool call: does this PR need Review | none | `src/pull-request-triage.ts` | Query `pull_request_triage_runs` for repeats |
+| routine | Scheduled Routine runs | `skills/sentry-checkin/SKILL.md` | `src/routine-worker.ts` | Compare the seven site runs |
