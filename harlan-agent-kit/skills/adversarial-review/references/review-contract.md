@@ -69,6 +69,9 @@ agent-gh api repos/OWNER/REPO/rules/branches/BASE \
 agent-gh api repos/OWNER/REPO/branches/BASE --jq '.protection.required_status_checks.contexts // []'
 ```
 
+Classic branch protection can hide its contexts from a token without admin access.
+An empty answer from the second read does not prove that the branch requires no context.
+
 Compare them with the check run names and status contexts on the head:
 
 ```bash
@@ -82,10 +85,13 @@ For a private repository, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api` in
 
 If the head has no GitHub Actions run, start CI again. Do not apply a verdict label.
 
-- **Owned head branch:** push an empty commit with `git commit --allow-empty -m "ci: rerun checks"`. Then review the new head.
-- **Fork head branch:** the Agent cannot push to it. Ask the maintainer to close and reopen the pull request. The `Pending` Status line names this step.
+- **Owned head branch:** if [mutation authority](mutation-authority.md) permits a push, push an empty commit with `git commit --allow-empty -m "ci: rerun checks"`. Then review the new head.
+- **Fork head branch:** do not push to it. Ask the maintainer to close and reopen the pull request. The `Pending` Status line names this step.
 
 Keep the outcome `PENDING` until the new runs report.
+Start CI again only once for each pull request.
+If the new head also has no Actions run, the repository workflows may not run for this change.
+Keep `PENDING`, name that reason in the Status line, and leave the merge decision to a person.
 
 Head stability is an invariant. Store the Agent report against its exact
 Revision before later GitHub reads. If the head moved, keep that history but
