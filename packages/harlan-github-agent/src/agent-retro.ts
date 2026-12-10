@@ -79,6 +79,7 @@ export type OutcomeCircuitBreaker
   = | { _tag: 'Ok', reasons: [] }
     | { _tag: 'Elevated', reasons: string[] }
     | { _tag: 'Tripped', reasons: string[] }
+    | { _tag: 'Unavailable', reasons: string[] }
 
 export interface OutcomeWindowHealth extends OutcomeWindowCounts {
   since: string
@@ -184,6 +185,13 @@ export function evaluateOutcomeCircuitBreaker(counts: OutcomeWindowCounts): Outc
   if (elevatedReasons.length > 0)
     return { _tag: 'Elevated', reasons: elevatedReasons }
 
+  if (counts.mergedCount <= 0) {
+    return {
+      _tag: 'Unavailable',
+      reasons: ['No merged pull requests recorded in this window; local journal does not ingest Pulld review telemetry.'],
+    }
+  }
+
   return { _tag: 'Ok', reasons: [] }
 }
 
@@ -231,6 +239,15 @@ export function summarizeOutcomeHealth(windows: {
   if (elevated.length > 0) {
     return {
       circuitBreaker: { _tag: 'Elevated', reasons: elevated },
+      ...windows,
+    }
+  }
+  const unavailable = labeled
+    .filter(entry => entry.breaker._tag === 'Unavailable')
+    .flatMap(entry => entry.breaker.reasons.map(reason => `${entry.label}: ${reason}`))
+  if (windows.last30Days.circuitBreaker._tag === 'Unavailable' || unavailable.length === labeled.length) {
+    return {
+      circuitBreaker: { _tag: 'Unavailable', reasons: unavailable },
       ...windows,
     }
   }
@@ -493,12 +510,16 @@ export function collectAgentRetroEvidence(
         ? 'incomplete' as const
         : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
-      autoMergeHolds: holdRows.length > autoMergeHoldLimit
+      outcomeHealth: outcome30d.mergedCount === 0 || dxFunnel.last30Days.reviewedPullRequests === 0
         ? 'incomplete' as const
         : 'complete' as const,
-      dxFunnel: funnelRows.length > dxFunnelLimit
+      autoMergeHolds: holdRows.length > autoMergeHoldLimit || holdRows.length === 0
         ? 'incomplete' as const
         : 'complete' as const,
+      dxFunnel: funnelRows.length > dxFunnelLimit || boundedFunnelRows.length === 0 || dxFunnel.last30Days.reviewedPullRequests === 0
+        ? 'incomplete' as const
+        : 'complete' as const,
+      pulldTelemetry: 'unavailable' as const,
       transcripts: 'unavailable' as const,
       resolvedIncidents: 'unavailable' as const,
       systemLogs: 'unavailable' as const,

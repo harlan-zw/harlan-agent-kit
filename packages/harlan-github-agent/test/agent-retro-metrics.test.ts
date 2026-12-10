@@ -309,8 +309,26 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       medianHoursFirstReviewToMerge: 4,
     })
     expect(evidence.coverage).toMatchObject({
+      outcomeHealth: 'complete',
       autoMergeHolds: 'complete',
       dxFunnel: 'complete',
+      pulldTelemetry: 'unavailable',
+    })
+  })
+
+  it('marks circuit breaker Unavailable and retro telemetry incomplete on a fresh journal with no Pulld review records', () => {
+    const store = seedDatabase(() => {})
+    const evidence = collectAgentRetroEvidence(store, now)
+    store.close()
+
+    expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+    expect(evidence.outcomeHealth.last7Days.circuitBreaker._tag).toBe('Unavailable')
+    expect(evidence.outcomeHealth.last30Days.circuitBreaker._tag).toBe('Unavailable')
+    expect(evidence.coverage).toMatchObject({
+      outcomeHealth: 'incomplete',
+      autoMergeHolds: 'incomplete',
+      dxFunnel: 'incomplete',
+      pulldTelemetry: 'unavailable',
     })
   })
 })
