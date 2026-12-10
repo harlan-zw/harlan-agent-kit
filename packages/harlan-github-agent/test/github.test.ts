@@ -125,14 +125,14 @@ describe('gitHub subjects', () => {
             {
               number: 23,
               state: 'open',
-              title: 'seo-review: run log for harlan-zw/example',
-              body: trackingIssueBody('seo-review'),
+              title: 'agent-retro: run log for harlan-zw/example',
+              body: trackingIssueBody('agent-retro'),
               user: { login: 'harlan-github-agent[bot]', type: 'Bot' },
               html_url: 'https://github.com/harlan-zw/example/issues/23',
               created_at: '2026-08-01T00:00:00.000Z',
               updated_at: '2026-08-13T00:00:00.000Z',
               labels: [
-                { name: 'routine:seo-review' },
+                { name: 'routine:agent-retro' },
               ],
             },
           ]

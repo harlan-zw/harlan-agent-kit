@@ -1,4 +1,3 @@
-import type { AgentTurnRequest } from './agent-provider.ts'
 import type { BrowserSetupRuntime } from './worker-browser-runtime.ts'
 import type { HomeLayer, HomeOverlaySupport } from './worker-home-layer.ts'
 import type { WorkerPackage } from './worker-package.ts'
@@ -15,13 +14,11 @@ import { createAgentEgress } from './agent-egress.ts'
 import { AGENT_SKILL_CATALOG_PATH, loadAgentSkillCatalog } from './agent-skill-catalog.ts'
 import { checkinEnvironment } from './checkin-environment.ts'
 import { opencodeTaskKey, prepareOpencodeTaskDirectory } from './opencode-storage.ts'
-import { VITALS_COMPARISON_GUEST_SCRIPT, VITALS_EVIDENCE_GUEST_DIRECTORY, vitalsComparisonScript } from './vitals-comparison-runtime.ts'
 import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
 import { resolveCodexKit } from './worker-codex-kit.ts'
 import { homeOverlaySupport, prepareHomeLayer } from './worker-home-layer.ts'
 import { isPnpmPackagePath, resolvePnpmPackage, resolvePnpmRuntimePackages, resolveWorkerHostTools } from './worker-host-tools.ts'
 import { workerMemoryCommand } from './worker-memory.ts'
-import { resolveWorkerNuxtseo, workerNuxtseoEnvironment, workerNuxtseoRoutine } from './worker-nuxtseo.ts'
 import { resolveWorkerPackage } from './worker-package.ts'
 import { workspaceEnvironment } from './workspace-environment.ts'
 
@@ -373,10 +370,7 @@ export async function prepareAgentSandbox(input: {
   memoryPerAgentGiB?: number
   readOnlyPaths?: readonly string[]
   writablePaths?: readonly string[]
-  /** Controller-owned retained reports for this trusted vitals comparison only. */
-  vitalsEvidenceDirectory?: string
   taskId?: string
-  routineContext?: AgentTurnRequest['routineContext']
   networkMode?: 'command' | 'opencode-server' | 'opencode-client'
   transportDirectory?: string
   readOnly?: boolean
@@ -505,7 +499,7 @@ export async function prepareAgentSandbox(input: {
       args.push('--bind', databaseDirectory, '/run/agent/opencode-database')
     }
     const toolMountsFrom = args.length
-    // The sandbox omits /etc/alternatives, so `awk` resolves nowhere. Lighthouse and the kit guards parse with it.
+    // The sandbox omits /etc/alternatives, so `awk` resolves nowhere. The kit guards parse with it.
     let awkMounted = false
     const mountAwk = async () => {
       if (awkMounted)
@@ -521,24 +515,6 @@ export async function prepareAgentSandbox(input: {
       await mountAwk()
     const skillRoots = []
     const packageTools = []
-    if (input.reviewHome === undefined && input.networkMode !== 'opencode-client'
-      && workerNuxtseoRoutine(input) !== undefined) {
-      const cli = await resolveWorkerNuxtseo(controllerHome)
-      packageTools.push({ ...cli, command: 'nuxtseo' as const })
-      skillRoots.push({ path: cli.skills, agentPath: cli.skills })
-      if (workerNuxtseoRoutine(input)?.routineName === 'vitals-review') {
-        const lighthouse = await resolveWorkerPackage(controllerHome, {
-          name: 'lighthouse',
-          package: 'lighthouse',
-          label: 'Lighthouse',
-          maximumPackages: 256,
-        })
-        if (lighthouse !== undefined) {
-          packageTools.push({ ...lighthouse, command: 'lighthouse' })
-          await mountAwk()
-        }
-      }
-    }
     if (input.reviewHome === undefined && input.networkMode !== 'opencode-client') {
       const browser = await resolveWorkerPackage(controllerHome, { name: 'dev-browser', package: 'dev-browser', label: 'browser' })
       if (browser !== undefined)
@@ -680,12 +656,6 @@ export async function prepareAgentSandbox(input: {
     }
     for (const path of input.writablePaths ?? [])
       args.push('--bind', await permittedPath(path, controllerHome), path)
-    if (input.vitalsEvidenceDirectory !== undefined) {
-      if (input.routineContext?.routineName !== 'vitals-review' || input.reviewHome !== undefined || input.networkMode === 'opencode-client')
-        throw new Error('Only trusted vitals Issue work may write performance evidence.')
-      args.push('--ro-bind', vitalsComparisonScript(), VITALS_COMPARISON_GUEST_SCRIPT)
-      args.push('--bind', await permittedPath(input.vitalsEvidenceDirectory, controllerHome), VITALS_EVIDENCE_GUEST_DIRECTORY)
-    }
     const toolMountsTo = args.length
     const workspace = await realpath(input.workspace)
     const repositoryBind = readOnly ? '--ro-bind' : '--bind'
@@ -786,16 +756,6 @@ export async function prepareAgentSandbox(input: {
     const checkinValues = input.reviewHome === undefined
       ? await checkinEnvironment({ controllerHome, repository: match?.[1], taskId: input.taskId })
       : {}
-    const nuxtseoValues = input.reviewHome === undefined && input.networkMode !== 'opencode-client'
-      ? await workerNuxtseoEnvironment({
-          configurationPath: join(controllerHome, '.config/harlan-github-agent/nuxtseo-worker.json'),
-          repository: match?.[1],
-          taskId: input.taskId,
-          ...(input.routineContext === undefined
-            ? {}
-            : { routineContext: input.routineContext }),
-        })
-      : {}
     await writeFile(gitConfig, `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${match
       ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n`
       : ''}`, { mode: 0o600 })
@@ -847,7 +807,6 @@ export async function prepareAgentSandbox(input: {
         ? workspaceEnvironment(baseEnvironment, workspace, input.taskId)
         : baseEnvironment),
       ...checkinValues,
-      ...nuxtseoValues,
       // Bind mounts prevent hardlinks to HOME. Keep pnpm's copy fallback outside the repository.
       PNPM_CONFIG_STORE_DIR: `${workerHome}/.local/share/pnpm/store`,
       // Nested workspace and test pools share the service's process cap.

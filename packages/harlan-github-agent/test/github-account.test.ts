@@ -96,17 +96,17 @@ it('names the account in a run log entry footer', () => {
 it('recognises both original and branded Routine logs for the configured repository', () => {
   const input = {
     repository,
-    title: 'seo-review: run log for harlan-zw/brundlefly',
-    labels: ['routine:seo-review'],
+    title: 'agent-retro: run log for harlan-zw/brundlefly',
+    labels: ['routine:agent-retro'],
   }
   expect(isRoutineTrackingIssue({
     ...input,
-    body: trackingIssueBody('seo-review'),
+    body: trackingIssueBody('agent-retro'),
     account,
   })).toBe(true)
   expect(isRoutineTrackingIssue({
     ...input,
-    body: githubAccountBody(trackingIssueBody('seo-review'), account),
+    body: githubAccountBody(trackingIssueBody('agent-retro'), account),
     account,
   })).toBe(true)
   expect(isRoutineTrackingIssue({ ...input, body: 'Unrelated content', account })).toBe(false)

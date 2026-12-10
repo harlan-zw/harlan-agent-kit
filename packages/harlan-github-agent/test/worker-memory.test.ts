@@ -88,9 +88,9 @@ describe('project memory in Agent prompts', () => {
   }
 
   it('withholds memory from a Routine scan, which proposes new work', () => {
-    const prompt = getRoutine('seo-review').scanPrompt({
+    const prompt = getRoutine('daily-checkin').scanPrompt({
       mode: 'propose',
-      name: 'seo-review',
+      name: 'daily-checkin',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     })

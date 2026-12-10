@@ -155,7 +155,7 @@ export default defineEventHandler((event): PaybackReport => {
         verdict: { _tag: 'Keep' },
       },
       {
-        work: { _tag: 'Routine', name: 'vitals-review' },
+        work: { _tag: 'Routine', name: 'daily-checkin' },
         agentTurns: 34,
         failedTurns: 0,
         turnsWithoutUsage: 0,

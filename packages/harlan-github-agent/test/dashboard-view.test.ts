@@ -89,9 +89,9 @@ function activeAgent(overrides: Partial<ActiveAgent> = {}): ActiveAgent {
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {
-    id: 'harlan-zw/example:seo-review',
+    id: 'harlan-zw/example:daily-checkin',
     repository: 'harlan-zw/example',
-    name: 'seo-review',
+    name: 'daily-checkin',
     crons: ['0 7 * * *'],
     timeZone: 'Australia/Melbourne',
     mode: 'report',
@@ -107,9 +107,9 @@ function routine(overrides: Partial<Routine> = {}): Routine {
 function routineRun(overrides: Partial<DashboardRoutineRun> = {}): DashboardRoutineRun {
   return {
     id: 'routine-run-1',
-    routineId: 'harlan-zw/example:seo-review',
+    routineId: 'harlan-zw/example:daily-checkin',
     repository: 'harlan-zw/example',
-    name: 'seo-review',
+    name: 'daily-checkin',
     scheduledFor: '2026-08-27T21:00:00.000Z',
     specSha: 'abc123',
     mode: 'report',

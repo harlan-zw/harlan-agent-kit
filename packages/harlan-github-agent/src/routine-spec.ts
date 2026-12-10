@@ -29,10 +29,13 @@ const RETIRED_ROUTINE_NAMES = new Set([
   'ready-digest',
   'agent-feedback',
   'ci-review',
+  'd1-query-review',
   'dependency-updates',
   'perf-review',
   'pr-triage',
   'sentry-checkin',
+  'seo-review',
+  'vitals-review',
 ])
 
 function isRecord(value: unknown): value is Record<string, unknown> {

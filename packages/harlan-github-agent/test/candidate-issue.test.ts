@@ -15,11 +15,11 @@ import { agentRuntime, issueItem, repositoryMapping, stubProvider } from './fixt
 const now = () => new Date('2026-08-27T07:10:00.000Z')
 
 const routine: ClaimedRoutineRun = {
-  id: 'harlan-zw/example:seo-review:2026-08-27T07:00:00.000Z',
-  routineId: 'harlan-zw/example:seo-review',
+  id: 'harlan-zw/example:daily-checkin:2026-08-27T07:00:00.000Z',
+  routineId: 'harlan-zw/example:daily-checkin',
   repository: 'harlan-zw/example',
   repositoryMapping: repositoryMapping(),
-  name: 'seo-review',
+  name: 'daily-checkin',
   mode: 'propose',
   scheduledFor: '2026-08-27T07:00:00.000Z',
   specSha: 'abc123',
@@ -57,7 +57,7 @@ function seed(store: ReturnType<typeof openJournalStore>): void {
     specSha: 'abc123',
     entries: [
       {
-        name: 'seo-review',
+        name: 'daily-checkin',
         crons: ['0 7 * * *'],
         timeZone: 'UTC',
         mode: 'propose',
@@ -161,7 +161,7 @@ describe('writing the issue a Candidate proposes', () => {
   })
 
   it('labels every routine issue by its routine', () => {
-    expect(routineIssueLabel('seo-review')).toBe('routine:seo-review')
+    expect(routineIssueLabel('daily-checkin')).toBe('routine:daily-checkin')
   })
 
   it('caps the title and body so GitHub accepts them', () => {
@@ -179,7 +179,7 @@ describe('writing the issue a Candidate proposes', () => {
       expect.objectContaining({
         candidateId: 'candidate-1',
         repository: 'harlan-zw/example',
-        routineName: 'seo-review',
+        routineName: 'daily-checkin',
       }),
     ])
   })
@@ -210,9 +210,9 @@ describe('filing the issues Candidates propose', () => {
           value: { repository: 'harlan-zw/example', issueNumber: 101 },
         },
       ])
-      expect(calls[0]?.labels).toEqual(['routine:seo-review'])
+      expect(calls[0]?.labels).toEqual(['routine:daily-checkin'])
       expect(store.getRoutineIssueSource('harlan-zw/example', 101)).toEqual({
-        routineName: 'seo-review',
+        routineName: 'daily-checkin',
         target: 'src/store.ts',
         fingerprint: candidate.fingerprint,
         claim: candidate.claim,
@@ -689,14 +689,14 @@ describe('handling stored Candidate work after Routine retirement', () => {
       const reopened = openJournalStore(path)
       try {
         // Active routines list excludes retired definitions, and queued retired runs cannot be claimed.
-        expect(reopened.listRoutines('harlan-zw/example').map(item => item.name)).toEqual(['seo-review'])
+        expect(reopened.listRoutines('harlan-zw/example').map(item => item.name)).toEqual(['daily-checkin'])
         expect(reopened.claimNextRoutineRun('worker-1', now().toISOString(), 60_000)?.name).not.toBe('ci-review')
         expect(reopened.claimNextRoutineReport('worker-1', now().toISOString(), 60_000)).toBeNull()
 
         // Published issues from a retired Routine are handed off as plain Issue work.
         expect(reopened.getRoutineIssueSource('harlan-zw/example', 77)).toBeNull()
 
-        // Publishing pending candidate issues retires the ci-review command and still files seo-review.
+        // Publishing pending candidate issues retires the ci-review command and still files daily-checkin.
         const calls: Array<{ title: string, labels?: readonly string[] }> = []
         const results = await createCandidateIssueController({
           github: publisher(calls),
@@ -712,7 +712,7 @@ describe('handling stored Candidate work after Routine retirement', () => {
           },
         ])
         expect(calls.map(call => call.labels)).toEqual([
-          ['routine:seo-review'],
+          ['routine:daily-checkin'],
         ])
         expect(reopened.listCandidates(retiredRoutineId).find(item => item.id === 'retired-pending-cand')?.result).toEqual({
           _tag: 'Superseded',
@@ -801,6 +801,62 @@ describe('handling stored Candidate work after Routine retirement', () => {
     }
     finally {
       store.close()
+    }
+  })
+
+  it('identifies published retired vitals issues that required local lab comparison proof', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'retired-vitals-proof-'))
+    const path = join(directory, 'state.sqlite')
+    try {
+      const initial = openJournalStore(path)
+      initial.syncRepositories([
+        repositoryMapping(),
+      ], '2026-08-27T00:00:00.000Z')
+      initial.close()
+
+      const raw = new DatabaseSync(path)
+      const vitalsRoutineId = 'harlan-zw/example:vitals-review'
+      const vitalsRunId = `${vitalsRoutineId}:2026-08-26T07:00:00.000Z`
+      raw.prepare(`
+        INSERT INTO routines (id, repository, name, crons, time_zone, mode, enabled, spec_sha, updated_at)
+        VALUES (?, 'harlan-zw/example', 'vitals-review', '["0 7 * * 1"]', 'UTC', 'propose', 1, 'abc123', '2026-08-26T00:00:00.000Z')
+      `).run(vitalsRoutineId)
+      raw.prepare(`
+        INSERT INTO routine_runs (id, routine_id, scheduled_for, spec_sha, mode, state_tag, evidence, fence, attempts, created_at, updated_at)
+        VALUES (?, ?, '2026-08-26T07:00:00.000Z', 'abc123', 'propose', 'Completed', 'Scanned', 1, 1, '2026-08-26T07:00:00.000Z', '2026-08-26T07:05:00.000Z')
+      `).run(vitalsRunId, vitalsRoutineId)
+      raw.prepare(`
+        INSERT INTO candidates (id, routine_id, run_id, fingerprint, title, target, claim, verification, estimated_changed_files, result_tag, created_at, updated_at)
+        VALUES
+          ('vitals-lab-cand', ?, ?, 'vitals-lab#/#mobile#lcp', 'Slow home LCP', 'app/pages/index.vue', 'Lab verification: run Unlighthouse on / with --mobile before and after the fix.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z'),
+          ('vitals-field-lcp-cand', ?, ?, 'vitals-field#/#lcp#img.hero', 'Poor field LCP', 'app/pages/index.vue', 'Lab verification: run Unlighthouse on / before and after the fix. LCP reproduces in the lab.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z'),
+          ('vitals-field-inp-cand', ?, ?, 'vitals-field#/#inp#button', 'Poor field INP', 'app/pages/index.vue', 'Skip lab verification.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z'),
+          ('vitals-field-cls-skip-cand', ?, ?, 'vitals-field#/#cls#header', 'Field-only CLS', 'app/pages/index.vue', 'Layout shifts.\n\nSkip lab verification: lab CLS is 0.01 while field CLS is poor, so the shift happens only during real interaction. Confirm from field data after deploy.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z')
+      `).run(vitalsRoutineId, vitalsRunId, vitalsRoutineId, vitalsRunId, vitalsRoutineId, vitalsRunId, vitalsRoutineId, vitalsRunId)
+      raw.prepare(`
+        INSERT INTO candidate_issue_commands (id, candidate_id, repository, routine_name, title, body, state_tag, github_issue_number, github_url, created_at, updated_at)
+        VALUES
+          ('vitals-lab-cand:issue', 'vitals-lab-cand', 'harlan-zw/example', 'vitals-review', 'Slow home LCP', 'Body', 'Published', 81, 'https://github.com/harlan-zw/example/issues/81', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z'),
+          ('vitals-field-lcp-cand:issue', 'vitals-field-lcp-cand', 'harlan-zw/example', 'vitals-review', 'Poor field LCP', 'Body', 'Published', 82, 'https://github.com/harlan-zw/example/issues/82', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z'),
+          ('vitals-field-inp-cand:issue', 'vitals-field-inp-cand', 'harlan-zw/example', 'vitals-review', 'Poor field INP', 'Body', 'Published', 83, 'https://github.com/harlan-zw/example/issues/83', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z'),
+          ('vitals-field-cls-skip-cand:issue', 'vitals-field-cls-skip-cand', 'harlan-zw/example', 'vitals-review', 'Field-only CLS', 'Body', 'Published', 84, 'https://github.com/harlan-zw/example/issues/84', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z')
+      `).run()
+      raw.close()
+
+      const reopened = openJournalStore(path)
+      try {
+        expect(reopened.hasRetiredVitalsProofRequirement('harlan-zw/example', 81)).toBe(true)
+        expect(reopened.hasRetiredVitalsProofRequirement('harlan-zw/example', 82)).toBe(true)
+        expect(reopened.hasRetiredVitalsProofRequirement('harlan-zw/example', 83)).toBe(false)
+        expect(reopened.hasRetiredVitalsProofRequirement('harlan-zw/example', 84)).toBe(false)
+        expect(reopened.hasRetiredVitalsProofRequirement('harlan-zw/example', 999)).toBe(false)
+      }
+      finally {
+        reopened.close()
+      }
+    }
+    finally {
+      rmSync(directory, { recursive: true, force: true })
     }
   })
 })

@@ -68,9 +68,9 @@ function task(overrides: Partial<DashboardTask> = {}): DashboardTask {
 function routineRun(overrides: Partial<DashboardRoutineRun> = {}): DashboardRoutineRun {
   return {
     id: 'run-1',
-    routineId: 'harlan-zw/nuxt-seo:seo-review',
+    routineId: 'harlan-zw/nuxt-seo:agent-retro',
     repository: 'harlan-zw/nuxt-seo',
-    name: 'seo-review',
+    name: 'agent-retro',
     scheduledFor: '2026-08-19T12:00:00.000Z',
     specSha: 'abc123',
     mode: 'report',
@@ -378,7 +378,7 @@ describe('historyRowUrl', () => {
         {
           id: run.routineId,
           repository: run.repository,
-          name: 'seo-review',
+          name: 'agent-retro',
           crons: ['0 9 * * 1-5'],
           timeZone: 'UTC',
           mode: 'report',

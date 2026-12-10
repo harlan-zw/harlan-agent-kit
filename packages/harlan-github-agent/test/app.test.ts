@@ -368,9 +368,9 @@ describe('dashboard HTTP app', () => {
       routineRuns: [
         {
           id: runId,
-          routineId: 'harlan-zw/example:seo-review',
+          routineId: 'harlan-zw/example:agent-retro',
           repository: 'harlan-zw/example',
-          name: 'seo-review',
+          name: 'agent-retro',
           scheduledFor: '2026-08-13T00:00:00.000Z',
           specSha: 'abc123',
           mode: 'report',

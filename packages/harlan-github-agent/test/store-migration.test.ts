@@ -152,7 +152,7 @@ it('upgrades version 114 tables and keeps historical agy rows readable without c
       specSha: 'abc',
       entries: [
         {
-          name: 'seo-review',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -162,7 +162,7 @@ it('upgrades version 114 tables and keeps historical agy rows readable without c
       at: '2026-11-25T02:00:00.000Z',
     })
     const opened = reopened.openRoutineRun({
-      routineId: 'harlan-zw/example:seo-review',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-11-25T07:00:00.000Z',
       specSha: 'abc',
       at: '2026-11-25T07:00:00.000Z',
@@ -181,7 +181,7 @@ it('upgrades version 114 tables and keeps historical agy rows readable without c
     WHERE singleton = 1;
     UPDATE routine_runs
     SET agent_selection_json = '{"provider":"agy","model":"gemini-3.8-flash-medium","reasoningEffort":null}'
-    WHERE routine_id = 'harlan-zw/example:seo-review';
+    WHERE routine_id = 'harlan-zw/example:agent-retro';
   `)
   rawAutomatic.close()
 
@@ -334,7 +334,7 @@ it('upgrades version 88 Routine runs for manual Agent selection', () => {
     specSha: 'head',
     entries: [
       {
-        name: 'seo-review',
+        name: 'agent-retro',
         crons: ['0 1 * * *'],
         timeZone: 'UTC',
         mode: 'report',

@@ -10,20 +10,24 @@ const candidate = {
   estimatedChangedFiles: 1,
 }
 
+const verdict = { severity: 'GREEN' as const, coverage: 'complete' as const }
+
 describe('built-in Routine contracts', () => {
   it('rejects malformed candidates before the ledger sees them', () => {
-    expect(getRoutine('seo-review').parseResponse({
-      report: 'Checked SEO.',
+    expect(getRoutine('daily-checkin').parseResponse({
+      report: 'Checked production.',
+      verdict,
       candidates: [
         { ...candidate, estimatedChangedFiles: -1 },
       ],
     })._tag).toBe('Err')
-    expect(getRoutine('seo-review').parseResponse(null)._tag).toBe('Err')
+    expect(getRoutine('daily-checkin').parseResponse(null)._tag).toBe('Err')
   })
 
   it('uses the claim when a Candidate title is unusable', () => {
-    expect(getRoutine('seo-review').parseResponse({
-      report: 'Checked SEO.',
+    expect(getRoutine('daily-checkin').parseResponse({
+      report: 'Checked production.',
+      verdict,
       candidates: [
         { ...candidate, title: 42 },
       ],
@@ -39,14 +43,15 @@ describe('built-in Routine contracts', () => {
   })
 
   it('keeps each candidate fingerprint as its issue identity', () => {
-    expect(getRoutine('seo-review').issueFingerprint('src/one.ts')).toBe('src/one.ts')
+    expect(getRoutine('daily-checkin').issueFingerprint('src/one.ts')).toBe('src/one.ts')
   })
 })
 
 describe('candidate fingerprint canonicalisation', () => {
   const parse = (fingerprint: string): string => {
-    const result = getRoutine('seo-review').parseResponse({
-      report: 'Checked SEO.',
+    const result = getRoutine('daily-checkin').parseResponse({
+      report: 'Checked production.',
+      verdict,
       candidates: [
         { ...candidate, fingerprint },
       ],
@@ -97,8 +102,8 @@ describe('candidate fingerprint canonicalisation', () => {
   })
 
   it('refuses a fingerprint that canonicalises to nothing', () => {
-    expect(getRoutine('seo-review').parseResponse({
-      report: 'Checked SEO.',
+    expect(getRoutine('daily-checkin').parseResponse({
+      report: 'Checked production.',
       candidates: [
         { ...candidate, fingerprint: ' ## ' },
       ],

@@ -82,27 +82,6 @@ const routineSpecs: RoutineSpec[] = [
     minute: 30,
   },
   {
-    id: 'nuxtseo-vitals',
-    repository: 'harlan-zw/nuxtseo.com',
-    name: 'vitals-review',
-    hour: 9,
-    minute: 30,
-  },
-  {
-    id: 'gscdump-d1',
-    repository: 'harlan-zw/gscdump.com',
-    name: 'd1-query-review',
-    hour: 14,
-    minute: 5,
-  },
-  {
-    id: 'robots-seo',
-    repository: 'nuxt-modules/robots',
-    name: 'seo-review',
-    hour: 0,
-    minute: 0,
-  },
-  {
     id: 'kit-deps',
     repository: 'harlan-zw/harlan-agent-kit',
     name: 'dependency-updates',
@@ -136,10 +115,9 @@ const routineSpecs: RoutineSpec[] = [
   // A daily Routine for most hours, as 111 Routines across 61 repositories give in practice.
   ...[
     'sentry-checkin',
-    'seo-review',
-    'vitals-review',
     'daily-checkin',
-    'd1-query-review',
+    'agent-retro',
+    'trial-report',
   ].flatMap((name, index) =>
     [0, 1, 2, 3].map(slot => ({
       id: `${name}-${slot}`,

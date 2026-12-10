@@ -15,7 +15,7 @@ describe('routine history retention', () => {
         at: '2026-10-01T00:00:00.000Z',
         entries: [
           {
-            name: 'seo-review',
+            name: 'agent-retro',
             crons: ['0 7 * * 1'],
             timeZone: 'UTC',
             mode: 'propose',
@@ -31,7 +31,7 @@ describe('routine history retention', () => {
         ],
       })
       const weekly = store.openRoutineRun({
-        routineId: 'harlan-zw/example:seo-review',
+        routineId: 'harlan-zw/example:agent-retro',
         scheduledFor: '2026-10-01T00:00:00.000Z',
         specSha: 'a',
         at: '2026-10-01T00:00:00.000Z',

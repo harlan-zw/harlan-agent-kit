@@ -1,12 +1,11 @@
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { AgentRuntimeSource } from './agent-profile.ts'
 import type { AgentPhase, AgentProgressWork } from './agent-progress.ts'
-import type { AgentEvent, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
+import type { AgentEvent, AgentTokenUsage } from './agent-provider.ts'
 import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { AgentRole } from './types.ts'
-import type { VitalsComparisonResult } from './vitals-comparison.ts'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { agentActivityFromEvent } from './agent-activity.ts'
@@ -52,8 +51,6 @@ export interface AgentTurnOptions {
 }
 
 export interface AgentTurnInput {
-  vitalsComparison?: AgentTurnRequest['vitalsComparison']
-  routineContext?: AgentTurnRequest['routineContext']
   media?: AgentMedia[]
   /** Start without prior session context, while still saving the new session for later turns. */
   freshSession?: boolean
@@ -84,9 +81,6 @@ export interface AgentTurnResult {
   sessionId: string
   usage: AgentTokenUsage
   acceptHandoff?: () => void
-  vitalsComparison?: VitalsComparisonResult
-  vitalsEvidenceDirectory?: string | null
-  vitalsComparisonRequestId?: string
 }
 
 /**
@@ -162,12 +156,6 @@ export async function runAgentTurn(
   const profile = roleProfile(runtime.profile, input.role)
   const startedAt = options.now().toISOString()
   const events = runtime.provider.runTurn({
-    ...(input.vitalsComparison === undefined
-      ? {}
-      : { vitalsComparison: input.vitalsComparison }),
-    ...(input.routineContext === undefined
-      ? {}
-      : { routineContext: input.routineContext }),
     ...(input.media === undefined
       ? {}
       : { media: input.media }),
@@ -187,8 +175,6 @@ export async function runAgentTurn(
   })
 
   let response: string | undefined
-  let vitalsComparison: VitalsComparisonResult | undefined
-  let vitalsEvidenceDirectory: string | null | undefined
   let currentSessionId = sessionId
   let acceptHandoff: (() => void) | undefined
   let failure: string | undefined
@@ -208,10 +194,6 @@ export async function runAgentTurn(
   let spent: AgentTokenUsage = { _tag: 'Unavailable' }
   try {
     for await (const event of events) {
-      if (event._tag === 'VitalsComparison') {
-        vitalsComparison = event.result
-        vitalsEvidenceDirectory = event.retainedDirectory
-      }
       if (event._tag === 'SessionStarted') {
         currentSessionId = event.sessionId
         options.store.saveWorkerSession(input.repository, input.number, sessionRole, event.sessionId, options.now().toISOString(), input.scopeDigest)
@@ -295,12 +277,6 @@ export async function runAgentTurn(
     ...(acceptHandoff === undefined
       ? {}
       : { acceptHandoff }),
-    ...(input.vitalsComparison === undefined
-      ? {}
-      : { vitalsComparisonRequestId: input.vitalsComparison.id }),
-    ...(vitalsComparison === undefined
-      ? {}
-      : { vitalsComparison, vitalsEvidenceDirectory: vitalsEvidenceDirectory ?? null }),
   })
 }
 
@@ -321,8 +297,8 @@ function parseTurnResponse<Value>(options: ParsedAgentTurnOptions<Value>, respon
 
 /** A completed turn whose answer either fit the parser or, after one repair, still did not. */
 export type RepairedAgentTurn<Value>
-  = | { _tag: 'Parsed', value: Value, sessionId: string, usage: AgentTokenUsage, vitalsComparison?: VitalsComparisonResult, vitalsEvidenceDirectory?: string | null, vitalsComparisonRequestId?: string }
-    | { _tag: 'Unparsed', reason: string, response: string, sessionId: string, usage: AgentTokenUsage, vitalsComparison?: VitalsComparisonResult, vitalsEvidenceDirectory?: string | null, vitalsComparisonRequestId?: string }
+  = | { _tag: 'Parsed', value: Value, sessionId: string, usage: AgentTokenUsage }
+    | { _tag: 'Unparsed', reason: string, response: string, sessionId: string, usage: AgentTokenUsage }
 
 /**
  * Runs one agent turn, buys one repair for a rejected answer, and names the
@@ -355,9 +331,6 @@ export async function runRepairedAgentTurn<Value>(
       value: parsed.value,
       sessionId: turn.value.sessionId,
       usage: turn.value.usage,
-      ...(turn.value.vitalsComparison === undefined
-        ? {}
-        : { vitalsComparison: turn.value.vitalsComparison, vitalsEvidenceDirectory: turn.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: turn.value.vitalsComparisonRequestId }),
     })
   }
 
@@ -372,15 +345,6 @@ export async function runRepairedAgentTurn<Value>(
   }
   const repaired = await runAgentTurn(correctionOptions, {
     ...withoutProgress,
-    ...(input.vitalsComparison === undefined
-      ? {}
-      : {
-          vitalsComparison: {
-            ...input.vitalsComparison,
-            id: randomUUID(),
-            issuedAt: options.now().toISOString(),
-          },
-        }),
     freshSession: false,
     prompt: repairPrompt(input.schema, turn.value.response, parsed.error, options.repairContext?.(parsed.error) ?? null),
   }, signal)
@@ -402,9 +366,6 @@ export async function runRepairedAgentTurn<Value>(
       value: reparsed.value,
       sessionId: repaired.value.sessionId,
       usage,
-      ...(repaired.value.vitalsComparison === undefined
-        ? {}
-        : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }),
     })
   }
   // The correction named the broken rule and the agent gave the same answer.
@@ -418,9 +379,6 @@ export async function runRepairedAgentTurn<Value>(
     response: repaired.value.response,
     sessionId: repaired.value.sessionId,
     usage,
-    ...(repaired.value.vitalsComparison === undefined
-      ? {}
-      : { vitalsComparison: repaired.value.vitalsComparison, vitalsEvidenceDirectory: repaired.value.vitalsEvidenceDirectory, vitalsComparisonRequestId: repaired.value.vitalsComparisonRequestId }),
   })
 }
 

@@ -653,6 +653,8 @@ export interface JournalStore extends AgentRetroStore, BatchStore, PackageReleas
   reconcileRoutineCandidates: (at: string, repository?: string) => number
   /** Finds controller-owned Routine provenance for one published Candidate issue. */
   getRoutineIssueSource: (repository: string, issueNumber: number) => RoutineIssueSource | null
+  /** Whether a published Candidate issue came from retired `vitals-review` and required local lab comparison proof. */
+  hasRetiredVitalsProofRequirement: (repository: string, issueNumber: number) => boolean
   /** Requests one issue per Candidate. Answers how many are new. */
   stageCandidateIssues: (input: { commands: readonly CandidateIssueCommand[], at: string }) => number
   claimNextCandidateIssue: (workerId: string, now: string, leaseMilliseconds: number) => ClaimedCandidateIssueCommand | null
@@ -10033,6 +10035,25 @@ export function openJournalStore(
     }
   }
 
+  const hasRetiredVitalsProofRequirement: JournalStore['hasRetiredVitalsProofRequirement'] = (repository, issueNumber) => {
+    const row = database.prepare(`
+      SELECT candidates.fingerprint, candidates.claim
+      FROM candidate_issue_commands
+      JOIN candidates ON candidates.id = candidate_issue_commands.candidate_id
+      WHERE candidate_issue_commands.repository = ?
+        AND candidate_issue_commands.github_issue_number = ?
+        AND candidate_issue_commands.state_tag = 'Published'
+        AND candidate_issue_commands.routine_name = 'vitals-review'
+      LIMIT 1
+    `).get(repository, issueNumber) as { fingerprint: string, claim: string } | undefined
+    if (row === undefined)
+      return false
+    const field = /^vitals-field#(\/[^#]*)#(lcp|inp|cls)#.+$/.exec(row.fingerprint)
+    const fieldOnly = /(?:^|\n\n)Skip lab verification: lab CLS is (unmeasured|\d+(?:\.\d+)?) while field CLS is poor, so the shift happens only during real interaction\. Confirm from field data after deploy\.$/.exec(row.claim)
+    const fieldOnlyCls = fieldOnly !== null && (fieldOnly[1] === 'unmeasured' || Number(fieldOnly[1]) < 0.1)
+    return !(field !== null && (field[2] === 'inp' || (field[2] === 'cls' && fieldOnlyCls)))
+  }
+
   /** Rebuild outcomes from controller publication provenance and current GitHub Observations. */
   const reconcileRoutineCandidates: JournalStore['reconcileRoutineCandidates'] = (at, repository) => {
     const rows = database.prepare(`
@@ -10952,6 +10973,7 @@ export function openJournalStore(
     skipRoutineRun,
     getRoutineRun: readRunById,
     getRoutineIssueSource,
+    hasRetiredVitalsProofRequirement,
     listRoutineRuns,
     retireRoutines,
     recordCandidates,

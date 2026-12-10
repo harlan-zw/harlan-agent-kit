@@ -3,7 +3,6 @@ import type { DesktopReport } from './desktop-broker.ts'
 import type { DesktopHistory, DesktopWorktree } from './desktop-worktree.ts'
 import { DESKTOP_WORKTREE_LIMITS, desktopWorktreeRefusal } from './desktop-worktree.ts'
 import { parseRunnerJobs } from './runner-jobs.ts'
-import { parseVitalsComparisonResult } from './vitals-comparison.ts'
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -32,8 +31,9 @@ function record(value: unknown): value is Record<string, unknown> {
  * 15: Usage events say whether they count one turn or the whole session.
  * 16: Desktop report responses can set maintenanceReserve to 0 while Agents are Paused.
  * 17: Retire internal PR review proof callbacks and proof duplex plumbing (Pulld is canonical).
+ * 18: Retire seo-review, vitals-review, and d1-query-review turn provenance and VitalsComparison events.
  */
-export const DESKTOP_PROTOCOL = 17
+export const DESKTOP_PROTOCOL = 18
 
 export const DESKTOP_TURN_LEASE_MILLISECONDS = 15_000
 
@@ -192,15 +192,6 @@ export function parseDesktopEvents(value: unknown): AgentEvent[] {
       return { _tag: 'SessionStarted', sessionId: event.sessionId }
     if (event._tag === 'Message' && typeof event.text === 'string')
       return { _tag: 'Message', text: event.text }
-    if (event._tag === 'VitalsComparison') {
-      const directory = event.retainedDirectory
-      if (directory !== null && (typeof directory !== 'string' || !directory.startsWith('/') || directory.includes('\0') || directory.length > 4096))
-        throw new Error('The performance evidence location is invalid.')
-      const result = parseVitalsComparisonResult(event.result)
-      if (result._tag === 'Accepted' && directory === null)
-        throw new Error('Accepted performance evidence must retain its raw reports.')
-      return { _tag: 'VitalsComparison', result, retainedDirectory: directory }
-    }
     if (event._tag === 'Failed' && typeof event.reason === 'string') {
       if (event.cause !== undefined && event.cause !== 'host-cancelled' && event.cause !== 'sandbox-setup' && event.cause !== 'resource-limit')
         throw new Error('The desktop failure cause is invalid.')
