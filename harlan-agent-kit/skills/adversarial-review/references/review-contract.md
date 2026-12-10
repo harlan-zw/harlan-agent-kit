@@ -4,6 +4,8 @@
 
 Review the entire base-to-head diff and its surrounding code. Disprove correctness where possible.
 
+When a follow-up push only addresses open comments, adds no risk or scope, and touches no Protected path, focus verification on the new diff and its direct callers. Review the full base-to-head diff again when a push adds risk, widens scope, or touches a Protected path.
+
 Check:
 
 - Behavior against the linked issue and PR description.
@@ -20,6 +22,7 @@ Check:
 - Repository architecture and local instructions.
 
 Do not report style preferences. Record credible defects with an impact score from 0 to 100.
+Group repeated instances of one bug class into one pattern-level finding. Cite one representative location and list sibling locations in the proof. Flag the bug class once instead of repeating one finding per line.
 Score harm if merged unfixed. Consider likelihood, affected users, blast radius, and reversibility.
 Scores from 81 to 100 require action. Scores from 0 to 80 stay Logged without Repair.
 Logged findings are follow-ups. Record their proposed next action with the finding.
@@ -173,7 +176,9 @@ permission blockers. Keep the exact outcome reason and next action.
 
 ## Structured Repair handoff
 
-Record every evidence-backed Review finding. Never cap the finding count.
+Record every distinct evidence-backed Review finding. Never cap the count of distinct findings.
+
+Report repeated instances of one bug class as one pattern-level finding. Cite the representative path and line and list sibling locations in the proof.
 
 Each finding records impact, a stable fingerprint, exact path and line, proof, summary, and proposed next action.
 An actionable finding also records its resolution.
@@ -194,6 +199,10 @@ Findings at 80 or below use `Logged`, regardless of premise. They do not fail th
 
 Never mix `Repair` and `Dismissal` findings. For an actionable wrong premise, queue no Repair.
 Publish Blocked with Action required. Harlan decides whether to Dismiss.
+
+Cap Repair chains at 3 Repair rounds per contributor commit. A contributor push resets the count. When 3 Repair rounds finish without `READY`, stop Repair and publish Blocked with Action required so a person can step back and reconsider the approach.
+
+Preserve resolved and dismissed finding fingerprints across Repair rounds. Focus later Review rounds on the new diff and affected callers. Never reopen a closed finding fingerprint unless the new diff reintroduces that defect.
 
 ## Deployment extension
 
