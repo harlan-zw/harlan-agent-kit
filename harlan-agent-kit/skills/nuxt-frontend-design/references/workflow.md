@@ -1,16 +1,14 @@
 # Build Workflow: Scope, Dev Server, Verification
 
-Applies to Phase 2 and Phase 3. Build continuously in one session, then verify the finished result in the browser.
+Applies to Phase 2 and Phase 3. Build continuously in one session, then verify in the browser.
 
 ## Confirm Scope Before Coding
 
-For multi-page or ambiguous requests, list the planned pages, components, key interactions, and out-of-scope items in chat and confirm with the user before writing code.
-
-For unambiguous single-page requests or small polish passes, proceed directly without writing a contract file.
+For multi-page or ambiguous requests, list planned pages, components, key interactions, and out-of-scope items in chat and confirm before coding. For unambiguous single-page builds or small polish passes, proceed directly.
 
 ## Dev Server Setup
 
-Start the dev server once when you are ready to smoke-test and verify. Skip this step if `$DEV_PID` is already running in this shell.
+Start once when ready to verify (skip if `$DEV_PID` is already running):
 
 ```bash
 # 1. Allocate a free random port (retry up to 3 times)
@@ -37,35 +35,29 @@ timeout 90 bash -c "until curl -sf http://localhost:$DEV_PORT/ > /dev/null 2>&1;
   || { echo "Dev server failed to start"; tail -100 "$DEV_LOG"; exit 1; }
 ```
 
-Scan the dev server log for Nuxt and Vite error markers after major edits:
+Scan `$DEV_LOG` after major edits and fix any build, SSR, or hydration error before continuing:
 
 ```bash
 grep -nE '^\s*(\[error\]|\[warn\]|ERROR|WARN|✖|✘|Hydration |Cannot find|Failed to (resolve|compile))' "$DEV_LOG" \
   || echo "dev server log clean"
 ```
 
-Fix any matched build, SSR, or hydration error before continuing.
-
 ## Build Continuously
 
-Build all requested pages and components in the current session. Keep token usage, state handling (loading, empty, error), and interaction quality consistent across pages.
-
-Do not write job-state files, per-page checkpoint files, or handoff JSON. Do not stop after page 1 to ask for a fresh conversation or an intermediate review.
+Build every requested page and component in the current session with consistent tokens and loading, empty, and error states. Never write job-state, checkpoint, or handoff JSON files, and never pause mid-build to ask for a fresh conversation.
 
 ## Verify the Finished Result in the Browser
 
-Before browser work, read [browser](../../browser/SKILL.md).
+Before browser work, read [browser](../../browser/SKILL.md). Verify against `http://localhost:$DEV_PORT/`:
 
-Verify the finished pages against the running dev server (`http://localhost:$DEV_PORT/`):
+1. Confirm HTTP 200, expected SSR HTML, and a clean `$DEV_LOG`.
+2. Open affected routes in the browser (`dev-browser` or Chrome); verify zero console errors, broken images, or hydration warnings.
+3. Exercise key interactions (navigation, forms, toggles, modals, async loading, empty, and error states).
+4. Capture and visually inspect desktop (`1280px`) and mobile (`375px`) screenshots in every supported theme (light/dark). Check above-the-fold framing, horizontal overflow, readability, tap targets, and clean asset seams.
+5. Run the subtraction pass: remove any element without a clear job, then re-verify.
 
-1. Confirm each affected route returns HTTP 200 with expected SSR HTML and a clean dev server log.
-2. Open the affected routes in the browser (`dev-browser` or Chrome) and check for console errors, broken images, or hydration warnings.
-3. Exercise key interactions (navigation, form submits, toggles, modals, async loading, empty, and error states).
-4. Capture and visually inspect screenshots at desktop (`1280px`) and mobile (`375px`) viewports in both light and dark modes (when supported). Open each screenshot to verify above-the-fold framing, horizontal overflow, readable text, tap targets, and clean asset seams.
-5. Run the subtraction pass: remove any element that has no clear job, then re-check the rendered page.
-
-If browser automation is unavailable, verify SSR HTML with `curl`, run project lint and typecheck, and state clearly what was not browser-verified.
+If browser automation is unavailable, verify SSR HTML with `curl`, run lint and typecheck, and report what was not browser-verified.
 
 ## Optional Independent Review
 
-Invoke `nuxt-frontend-review` only when the user asks for an independent adversarial review. Do not require a review pass after every build.
+Invoke `nuxt-frontend-review` only when the user requests an independent adversarial review.

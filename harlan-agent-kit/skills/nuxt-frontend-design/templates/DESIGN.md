@@ -128,12 +128,9 @@ project's components; it never restates them.
 
 ## Voice & Tone
 
-`COPY.md` owns every user-facing string: the canonical assets, the register per surface, and the
-banned language. Read it before writing a label, heading, empty state or error.
+`COPY.md` owns every user-facing string: canonical assets, register per surface, and banned language. Read it before writing any label, heading, empty state, or error.
 
-{{If this project has no COPY.md, delete the line above and tell the user. The copywriting
-skill's init workflow owns bootstrap: say so and offer it rather than running it here. Do not
-start a second voice guide, because two of them is the failure that file exists to prevent.}}
+{{If this project has no COPY.md, delete the line above and offer the copywriting skill's init workflow instead of creating a second voice guide here.}}
 
 ## Avoid
 

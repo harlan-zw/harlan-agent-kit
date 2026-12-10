@@ -72,29 +72,21 @@ Build variants `A` to `C` (or the requested count) so each variant tests a disti
 
 ## 6. Fan out extra variants (optional)
 
-When the user asks for more variants or multi-model comparisons, read [references/variant-contract.md](references/variant-contract.md) and paste its brief into each parallel subagent prompt.
+When asked for more variants or multi-model comparisons, prepare any shared `_Helper.vue` or `data.ts` fixtures first, then read [references/variant-contract.md](references/variant-contract.md) and paste its brief into each parallel subagent prompt.
 
-- Assign each subagent one distinct direction and one unique file path (`variants/<id>-<name>.vue`).
-- List every existing variant in the brief so new ones differ.
-- `@harlan-zw/nuxt-lab` auto-discovers new `.vue` files on save. No manual splicing is needed.
+- Assign each subagent one distinct direction and one unique file (`variants/<id>-<name>.vue`); subagents edit no other file.
+- List existing variants so new ones differ; `@harlan-zw/nuxt-lab` auto-discovers saved `.vue` files.
 
 ## 7. Verify once, then reply
 
-Read the `browser` Skill. Start the app's dev server if it is not already running.
+Read the `browser` Skill and ensure the dev server is running:
 
-1. Check `/_lab/__meta` and verify `checks.passed` is `true` (zero warnings for `EmptyExperiment`, `MissingBaseline`, `DuplicateVariantId`, `UnscopedStyle`, `MissingVariantMeta`, or `MissingChangedMarker`). Fix any warning before replying.
-2. Open `/_lab/<slug>` in the browser.
-3. Confirm `[data-nuxt-lab-toolbar]` renders inside the viewport, switch across variants (`Today`, `A`, `B`, ...), and open **Controls** when the experiment defines `states` or `controls`.
-4. Check dark and light themes, console errors, and card or viewport overflow.
-5. In `page` mode, open **Changes** (or press `d`) to confirm modified sections highlight cleanly.
-6. Capture and inspect desktop (`1280px`) and mobile (`390px`) screenshots in light and dark modes before replying. Confirm clean framing, crisp seams, and zero overflow.
+1. Check `/_lab/__meta` and verify `checks.passed === true` (`0` warnings for `EmptyExperiment`, `MissingBaseline`, `DuplicateVariantId`, `UnscopedStyle`, `MissingVariantMeta`, or `MissingChangedMarker`). Fix any warning first.
+2. Open `/_lab/<slug>`; confirm `[data-nuxt-lab-toolbar]` fits in the viewport, switch across every variant, and test **Controls** when defined.
+3. In `page` mode, toggle **Changes** (`d`) to verify changed sections highlight cleanly.
+4. Capture and inspect desktop (`1280px`) and mobile (`390px`) screenshots in light and dark modes; confirm zero console errors, crisp seams, and zero overflow.
 
-Reply with:
-
-- The `/_lab/<slug>` URL
-- Your pick and one line on why
-- One line on the thesis
-- Short reply handles (for example `A`, `B`, `C`) and next steps
+Reply with `/_lab/<slug>`, your pick and one-line reason, the thesis, and short reply handles (`A`, `B`, `C`) plus next steps.
 
 ## Gotchas
 
