@@ -42,7 +42,7 @@ Use `<UEmpty>` to acknowledge the state, explain its value, and give one clear n
 
 - **Loading**: Specific (`"Uploading 3 files..."`, never `"Loading..."`).
 - **Confirmations**: Brief (`"Saved"`, never `"Your changes have been successfully saved"`).
-- **Tooltips**: One line max; longer text belongs inline.
+- **Tooltips & Popovers**: Tooltips stay one line; longer definitions, data caveats, and formulas belong in a `?` popover, disclosure, or modal, never dumped inline on the page.
 - **Links**: Standalone meaning (`"Read the migration guide"`, never `"Click here"`).
 - **Pluralization & i18n**: Use proper plurals (`"3 items"`), ICU/i18n templates instead of string concatenation, locale-aware formats, zero text baked into images, and room for ~30% expansion (German).
 - **Terminology**: One word per concept across every screen (`GLOSSARY.md`). Never ship walls of text in modals, bare error codes, or vague `"Are you sure?"` dialogs.

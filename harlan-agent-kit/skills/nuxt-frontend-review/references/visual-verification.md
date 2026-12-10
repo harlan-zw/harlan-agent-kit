@@ -71,6 +71,7 @@ Open every captured desktop (`1280px`) and mobile (`375px`) screenshot across ea
 4. **Zero legacy theme bleed**: Embedded demos and third-party widgets share page surface tokens with no foreign backgrounds or leftover colors.
 5. **Asset continuity**: Illustrations, poses, and brand marks belong to one consistent visual world and stroke style.
 6. **Fresh demo data**: When demo data is present, timestamps, names, and metrics look current and realistic with no stale dates or lorem text.
+7. **Text attention budget**: Scan desktop and mobile captures for walls of muted helper prose, card descriptions on obvious controls, prose narrating adjacent charts or diagrams, and unconditional "How this works" or comparison cards on work screens. Confirm caveats, cutoffs, and secondary definitions sit behind `?` triggers, popovers, or conditional zero-states rather than permanent inline paragraphs.
 
 ## Accessibility
 

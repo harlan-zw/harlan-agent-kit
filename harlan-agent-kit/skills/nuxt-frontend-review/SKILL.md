@@ -42,6 +42,7 @@ Guard against these biases in yourself, always:
 - "This TODO is for a future iteration": if the contract says it works now, it is incomplete.
 - "Interaction works, it just doesn't look right": looking right IS the requirement.
 - "I didn't see any errors": absence of evidence is not evidence. Find positive evidence.
+- "This paragraph is true and helpful, so it passes": accuracy does not earn inline screen space. If a caveat, definition, cutoff note, or explainer belongs in a `?` popover, modal, or conditional zero-state, it is a defect.
 
 ## Step 1: Understand What Changed
 
@@ -110,6 +111,7 @@ Then evaluate qualitatively, each still pass/fail:
 | **Interaction states** | Visible hover on every clickable element, focus ring on every input, loading state on async, empty state on empty collections. |
 | **Accessibility** | Every input labelled, every image has `alt`, interactive elements tab-reachable, color not the sole state indicator. |
 | **Purpose** | List each visible element with its job: inform, teach, orient, or brand. An element with no job is a defect. Rules: "Every Element Earns Its Place" in [nuxt-frontend-design](../nuxt-frontend-design/SKILL.md). |
+| **Attention budget** | Audit every inline paragraph, card `description`, caption, and explainer card against the Progressive Disclosure Ladder in [nuxt-frontend-design](../nuxt-frontend-design/SKILL.md). Flag: card descriptions on self-evident controls; prose narrating adjacent charts, diagrams, meters, or buttons; inline data caveats, formula notes, or cutoff narration that belong in `?` popovers or tooltips; unconditional `"How this works"` or `"X vs Y"` reference cards on work screens; per-row boilerplate inside loops; horizontal heading tags; and same-page or FAQ copy echoes. Keep conditional zero-state onboarding (concise, visual, hidden once configured) distinct from permanent explainer chrome: conditional onboarding is allowed; permanent explainers on work screens fail. |
 
 Rubric violations are defects, not suggestions.
 

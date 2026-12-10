@@ -18,13 +18,13 @@ Acceptance criteria, dev server setup, browser verification, and optional review
 
 ## Project State
 
-!`bash "${CLAUDE_SKILL_DIR}/scripts/project-state.sh"`
+When working in a repository checkout, run `bash "${CLAUDE_SKILL_DIR}/scripts/project-state.sh"` first and branch on its output. When reviewing or polishing a pasted snippet with no repository, skip setup detection and apply Content & Asset Rules and Phase 3 polish directly.
 
 ## Phase Detection
 
 `$ARGUMENTS` is the text after the invocation, e.g. `/nuxt-frontend-design frost landing page` → "frost landing page". Parse it for both a theme name and an action; that example means ensure the frost theme, then build the landing page.
 
-IS_NUXT=false: this skill needs a Nuxt project (`nuxt.config.ts`). Say so and stop.
+When running in a checkout and `IS_NUXT=false`: this skill needs a Nuxt project (`nuxt.config.ts`). Say so and stop.
 
 | State | Phase |
 |---|---|
@@ -57,14 +57,27 @@ Each visible element does one job:
 
 If an element has no job, delete it. Noise is any element that fails this test.
 
-**Show, don't tell.** If a sentence describes what the UI does, show the UI doing it with a real component, real data, or a working demo. This applies to dashboards and empty states too.
+**Text costs attention.** Every inline sentence competes with data and primary actions. Accuracy alone does not earn permanent inline space. Default to zero prose; show with visuals, layout, or direct data first.
+
+**Progressive disclosure ladder.** Before putting text inline, push it as far down this ladder as it can go:
+
+1. **Delete**: restates a heading, control, or adjacent visual; narrates standard UI mechanics (`"Open a group to review"`, `"The lists below show selected examples"`); fills a card `description` on a self-evident control (`Profile`, `Appearance`, `Group`, `Site information`); repeats a fact stated elsewhere on the page (including an FAQ duplicating the section directly above).
+2. **Show visually**: chart deltas, proportions, thresholds, and status belong directly on the visual (direct-labeled bars, funnels, or cells), not in prose below it.
+3. **Tooltip, `?` popover, or modal**: non-obvious metric definitions, formula notes (`clicks per impression`, `impressions-weighted`), data-scope or epistemic caveats (`"Missing query rows do not reveal their text"`, `"Counts do not establish when or why indexing changed"`), internal filter cutoffs (`<30 impr hidden`, `20+ queries`, `up to 8 shown`), and optional `"How this works"` reference.
+4. **Conditional onboarding**: concise, visual first-run guidance (such as `"Why use an agent"`) earns its place only in zero or unconfigured state and hides once configured. Never leave static `"How this works"` cards or `"X vs Y"` comparison tables permanently bolted onto work or form screens.
+5. **Inline (last resort)**: blocking errors, irreversible action warnings, or the single fact required to act now. State it once at the point of action; never echo it across parent, child, or sibling cards.
+
+**Show, don't tell.** If a sentence describes what the UI does or what a visual already shows, replace the prose with direct labels, real components, real data, or a working demo. This applies to dashboards, settings, and empty states too.
 
 **No text decoration.** These fail the test unless `DESIGN.md` registers them as brand:
 
-- Eyebrows: a small label above a heading.
-- Subtitles or taglines that restate the heading.
+- Eyebrows: a small label above a heading, or a right-aligned tag beside a heading (`.status-note` labels like `shortlist`, `5 steps`, `directory setup`).
+- Subtitles, taglines, or `UiCard` `description` props that restate a heading or explain self-evident controls.
 - Labels that restate the value ("Status: Active" becomes "Active").
-- Counts or facts that do not vary ("Watching 3 of 3 sites"). For table columns, see Hierarchy in [craft-rules.md](references/craft-rules.md).
+- Counts or facts that do not vary ("Watching 3 of 3 sites"), or per-row boilerplate suffixes repeated inside `v-for` loops instead of stated once in a header or tooltip. For table columns, see Hierarchy in [craft-rules.md](references/craft-rules.md).
+- Prose narrating what an adjacent chart, diagram, meter, or control already shows (above or below as a caption).
+- Inline query-cutoff, pagination, or UI-mechanics narration, and defensive accuracy or epistemic disclaimers that belong behind a `?` popover.
+- Unconditional `"How this works"` or `"X vs Y"` reference cards bolted onto operational or form pages, and same-page multi-band copy echoes.
 - Decorative icons beside headings, cards, or list items. A per-metric icon that encodes its data, a trend direction or a status, informs. The same constant icon on every card carries no data and fails.
 - Section numbers where the order means nothing.
 - Metadata lines joined with "·" that nobody acts on.
@@ -73,7 +86,7 @@ If a section reads flat after removal, fix it with separation, scale, or layout.
 
 **Start with less.** Build the first version with the fewest elements. Each addition names its job. Never pad with placeholder sections, dummy stats, filler copy, icon grids, or logo bars. Ask before you add content the contract did not name.
 
-**Subtraction pass.** Before finishing, list each visible element with its job. Delete the ones with none. Show before and after screenshots when polishing an existing view.
+**Subtraction pass.** Before finishing, list each visible element with its job, and audit every remaining sentence against the Progressive Disclosure Ladder. Delete or move every line that does not earn inline space. Show before and after screenshots when polishing an existing view.
 
 ### AI Slop Ban List
 
