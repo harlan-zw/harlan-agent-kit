@@ -59,13 +59,13 @@ The empty set read as passed, the pull request got `READY`, and it merged untest
 - If the head has no GitHub Actions check run, CI is `Pending`.
 - Runs of the review itself, such as `Pulld` and `pulld / review`, are not CI. Leave them out of this count.
 - If any context that the base branch requires has no check run or status on the head, CI is `Pending`. This applies to contexts from every app.
-- If GitHub does not answer the required context read, apply the empty check set rule alone.
+- If the ruleset read fails, CI is `Pending`. The required contexts are unknown, so a green check cannot prove the rest ran.
 
 Read the required contexts for the base branch. Rulesets and classic branch protection can both require them:
 
 ```bash
-agent-gh api repos/OWNER/REPO/rules/branches/BASE \
-  --jq '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]'
+agent-gh api repos/OWNER/REPO/rules/branches/BASE --paginate \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
 agent-gh api repos/OWNER/REPO/branches/BASE --jq '.protection.required_status_checks.contexts // []'
 ```
 
@@ -83,7 +83,7 @@ For a private repository, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api` in
 
 ### Start missing CI again
 
-If the head has no GitHub Actions run, start CI again. Do not apply a verdict label.
+If the head still has no GitHub Actions run 15 minutes after the push, start CI again. Do not apply a verdict label.
 
 - **Owned head branch:** if [mutation authority](mutation-authority.md) permits a push, push an empty commit with `git commit --allow-empty -m "ci: rerun checks"`. Then review the new head.
 - **Fork head branch:** do not push to it. Ask the maintainer to close and reopen the pull request. The `Pending` Status line names this step.
