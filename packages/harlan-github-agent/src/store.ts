@@ -13766,6 +13766,9 @@ export function openJournalStore(
       const combinedNumbers = input.publication._tag === 'OpenPullRequest' && input.publication.taskKind === 'issue_work'
         ? input.publication.combinedIssueNumbers ?? []
         : []
+      const combinedTargets = input.publication._tag === 'OpenPullRequest' && input.publication.taskKind === 'issue_work'
+        ? input.publication.combinedIssues
+        : undefined
       const existing = database.prepare(`
         SELECT id, commit_sha, base_sha, base_ref, expected_head_sha, head_ref, artifact_ref, patch_digest,
           changed_files, pull_request_title, pull_request_body
@@ -13786,13 +13789,27 @@ export function openJournalStore(
       } | undefined
       if (existing !== undefined) {
         const publication = input.publication
-        const linkedNumbers = (database.prepare(`
-          SELECT subjects.github_number FROM combined_issue_publications
+        const linkedRows = database.prepare(`
+          SELECT subjects.github_number, tasks.id AS task_id, tasks.revision_id
+          FROM combined_issue_publications
           JOIN tasks ON tasks.id = combined_issue_publications.task_id
           JOIN subjects ON subjects.id = tasks.subject_id
           WHERE combined_issue_publications.command_id = ? ORDER BY subjects.github_number
-        `).all(existing.id) as Array<{ github_number: number }>).map(row => row.github_number)
-        const duplicate = JSON.stringify(linkedNumbers) === JSON.stringify([...combinedNumbers].sort((a, b) => a - b))
+        `).all(existing.id) as Array<{ github_number: number, task_id: string, revision_id: string }>
+        const linkedNumbers = linkedRows.map(row => row.github_number)
+        const expectedNumbers = combinedTargets !== undefined
+          ? [
+              ...combinedTargets.map(target => target.issueNumber),
+            ].sort((a, b) => a - b)
+          : [...combinedNumbers].sort((a, b) => a - b)
+        const linkedTargetsMatch = combinedTargets === undefined
+          || JSON.stringify(linkedRows.map(row => ({
+            issueNumber: row.github_number,
+            taskId: row.task_id,
+            revisionId: row.revision_id,
+          }))) === JSON.stringify([...combinedTargets].sort((left, right) => left.issueNumber - right.issueNumber))
+        const duplicate = JSON.stringify(linkedNumbers) === JSON.stringify(expectedNumbers)
+          && linkedTargetsMatch
           && existing.commit_sha === publication.commitSha
           && existing.base_sha === publication.baseSha
           && existing.base_ref === publication.baseRef
@@ -13860,26 +13877,61 @@ export function openJournalStore(
       }
 
       const combinedTasks: string[] = []
-      for (const number of combinedNumbers) {
-        const combined = database.prepare(`
-          SELECT tasks.id FROM tasks
-          JOIN subjects ON subjects.id = tasks.subject_id
-          JOIN repositories ON repositories.id = subjects.repository_id
-          WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
-            AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
-            AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
-            AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
-            AND NOT EXISTS (
-              SELECT 1 FROM combined_issue_publications AS combined
-              JOIN publication_commands AS commands ON commands.id = combined.command_id
-              WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
-            )
-        `).get(subject.repository, number, input.taskId) as { id: string } | undefined
-        if (combined === undefined || combinedTasks.includes(combined.id)) {
+      if (combinedTargets !== undefined) {
+        if (
+          combinedNumbers.length > 0
+          && JSON.stringify([...combinedNumbers].sort((a, b) => a - b)) !== JSON.stringify([
+            ...combinedTargets.map(target => target.issueNumber),
+          ].sort((a, b) => a - b))
+        ) {
           database.exec('COMMIT')
           return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
         }
-        combinedTasks.push(combined.id)
+        for (const target of combinedTargets) {
+          const combined = database.prepare(`
+            SELECT tasks.id FROM tasks
+            JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN repositories ON repositories.id = subjects.repository_id
+            WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
+              AND tasks.id = ? AND tasks.revision_id = ?
+              AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
+              AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM combined_issue_publications AS combined
+                JOIN publication_commands AS commands ON commands.id = combined.command_id
+                WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
+              )
+          `).get(subject.repository, target.issueNumber, target.taskId, target.revisionId, input.taskId) as { id: string } | undefined
+          if (combined === undefined || combinedTasks.includes(combined.id)) {
+            database.exec('COMMIT')
+            return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
+          }
+          combinedTasks.push(combined.id)
+        }
+      }
+      else {
+        for (const number of combinedNumbers) {
+          const combined = database.prepare(`
+            SELECT tasks.id FROM tasks
+            JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN repositories ON repositories.id = subjects.repository_id
+            WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
+              AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
+              AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM combined_issue_publications AS combined
+                JOIN publication_commands AS commands ON commands.id = combined.command_id
+                WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
+              )
+          `).get(subject.repository, number, input.taskId) as { id: string } | undefined
+          if (combined === undefined || combinedTasks.includes(combined.id)) {
+            database.exec('COMMIT')
+            return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
+          }
+          combinedTasks.push(combined.id)
+        }
       }
 
       const commandId = digest(JSON.stringify({

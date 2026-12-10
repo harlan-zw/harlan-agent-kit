@@ -67,6 +67,8 @@ interface AgentResponsePayload {
 
 /** One issue a unit closes besides its primary issue, with the text the Agent reads. */
 export interface CombinedIssue {
+  taskId: string
+  revisionId: string
   number: number
   title: string
   body: string
@@ -815,6 +817,15 @@ HTML: ${value.before.document.bytes} bytes before; ${value.after.document.bytes}
           taskKind: 'issue_work',
           issueNumber: task.issueNumber,
           combinedIssueNumbers: combinedIssues.map(issue => issue.number),
+          ...(combinedIssues.length === 0
+            ? {}
+            : {
+                combinedIssues: combinedIssues.map(issue => ({
+                  issueNumber: issue.number,
+                  taskId: issue.taskId,
+                  revisionId: issue.revisionId,
+                })),
+              }),
           pullRequestTitle: response.pullRequestTitle,
           pullRequestBody: response.pullRequestBody,
           diagram: drawn._tag === 'Drawn'

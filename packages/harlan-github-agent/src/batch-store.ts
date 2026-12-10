@@ -198,6 +198,7 @@ export function createBatchStore(database: DatabaseSync, dependencies: BatchStor
       const triage = parseStoredIssueTriage(row.triage_evidence)
       return {
         taskId: row.task_id,
+        revisionId: row.revision_id,
         issueNumber: row.issue_number,
         title: row.title,
         body: '',

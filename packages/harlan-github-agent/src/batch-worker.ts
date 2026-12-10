@@ -408,6 +408,8 @@ export function createBatchWorker(options: BatchWorkerOptions): BatchWorker {
         continue
       }
       combined.push({
+        taskId: batchIssue.taskId,
+        revisionId: batchIssue.revisionId,
         number,
         title: snapshot.value.title,
         body: snapshot.value.body,

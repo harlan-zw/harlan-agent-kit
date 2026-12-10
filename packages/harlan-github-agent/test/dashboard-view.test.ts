@@ -1600,6 +1600,7 @@ describe('batchRow', () => {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: '',
@@ -1610,6 +1611,7 @@ describe('batchRow', () => {
         },
         {
           taskId: 't2',
+          revisionId: 'rev-102',
           issueNumber: 102,
           title: 'B',
           body: '',

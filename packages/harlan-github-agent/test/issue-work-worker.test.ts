@@ -128,6 +128,8 @@ describe('issue work worker', () => {
     }, new AbortController().signal, {
       combinedIssues: [
         {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
           number: 13,
           title: 'Same helper',
           body: 'Also broken.',
@@ -255,6 +257,8 @@ describe('issue work worker', () => {
     }, new AbortController().signal, {
       combinedIssues: [
         {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
           number: 13,
           title: 'Same helper',
           body: 'Also broken.',
@@ -280,6 +284,13 @@ describe('issue work worker', () => {
     if (result._tag !== 'Ok' || result.value._tag !== 'Publish' || result.value.publication._tag !== 'OpenPullRequest' || result.value.publication.taskKind !== 'issue_work')
       throw new Error('Expected a pull request publication.')
     expect(result.value.publication.combinedIssueNumbers).toEqual([13])
+    expect(result.value.publication.combinedIssues).toEqual([
+      {
+        issueNumber: 13,
+        taskId: 'issue-work-13',
+        revisionId: 'revision-13',
+      },
+    ])
     expect(result.value.publication.baseRef).toBe('fix/issue-9')
     expect(result.value.publication.pullRequestBody).toContain('Closes #12.')
     expect(result.value.publication.pullRequestBody).toContain('Closes #13.')
@@ -1098,6 +1109,8 @@ Closes #12.`,
     }, new AbortController().signal, {
       combinedIssues: [
         {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
           number: 13,
           title: 'Same helper',
           body: 'Also broken.',

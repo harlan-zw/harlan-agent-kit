@@ -74,6 +74,7 @@ describe('batchPlanPrompt', () => {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: 'Body A',
@@ -84,6 +85,7 @@ describe('batchPlanPrompt', () => {
         },
         {
           taskId: 't2',
+          revisionId: 'rev-102',
           issueNumber: 102,
           title: 'B',
           body: 'Body B',

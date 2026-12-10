@@ -131,6 +131,7 @@ const prompts = {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: 'Body A',

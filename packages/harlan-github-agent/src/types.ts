@@ -881,6 +881,7 @@ export type BatchState
 /** One issue a Batch reserved, with the text the planning turn reads. */
 export interface BatchIssue {
   taskId: string
+  revisionId: string
   issueNumber: number
   title: string
   body: string
@@ -1370,6 +1371,12 @@ interface PublicationCommandBase {
   outcomeUnknown: boolean
 }
 
+export interface CombinedIssuePublicationTarget {
+  issueNumber: number
+  taskId: string
+  revisionId: string
+}
+
 export type PublicationCommand
   = | PublicationCommandBase & {
     _tag: 'UpdatePullRequest'
@@ -1383,6 +1390,8 @@ export type PublicationCommand
     issueNumber: number
     /** Additional issues covered by this exact publication. Omitted for a single issue. */
     combinedIssueNumbers?: readonly number[]
+    /** Exact validated companion Task and Revision targets when staging combined Issue work. */
+    combinedIssues?: readonly CombinedIssuePublicationTarget[]
     pullRequestTitle: string
     pullRequestBody: string
     /** The drawn PR Lens picture the description opens with, or null when the change earned none. */

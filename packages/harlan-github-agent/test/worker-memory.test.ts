@@ -42,6 +42,7 @@ const conflictWorktree: PreparedConflictWorktree = {
 const batchIssues = [
   {
     taskId: 't1',
+    revisionId: 'rev-101',
     issueNumber: 101,
     title: 'A',
     body: 'Body A',
