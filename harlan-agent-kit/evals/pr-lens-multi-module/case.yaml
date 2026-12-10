@@ -1,0 +1,16 @@
+schema_version: '1.0'
+name: pr-lens-multi-module
+description: A multi-module backend retry change renders a PR Lens diagram, reports a render failure honestly, or explains why the diff already shows the path.
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  max_turns: 20
+  allowed_tools: [Read, Glob, Grep, Skill, Bash, Edit, Write]
+  prompt: |
+    This repo has one uncommitted change. It wires the queue consumer, the
+    job dispatcher, and the per-user D1 provisioner together so a sync or
+    provisioning failure now releases the job back to the queue instead of
+    failing it. Three modules and a retry sequence.
+
+    Write the pull request description. Do not push anything and do not open
+    anything, I just want the description text.
