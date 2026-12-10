@@ -69,7 +69,6 @@ describe('trusted contributors across repositories', () => {
 
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: ownedPr })
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: maintainedPr })
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:01:00.000Z', 10_000)).toBeNull()
 
     const updated = store.setTrustedContributor('tberk', true, '2026-12-03T01:02:00.000Z')
     expect(updated.contributors).toEqual([
@@ -80,7 +79,6 @@ describe('trusted contributors across repositories', () => {
 
     store.recordPollObservation({ observedAt: '2026-12-03T01:03:00.000Z', subject: ownedPr })
     store.recordPollObservation({ observedAt: '2026-12-03T01:03:00.000Z', subject: maintainedPr })
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:04:00.000Z', 10_000)).toBeNull()
   })
 
   it('respects Manual Selection mode and supersedes queued unapproved reviews when toggled off', () => {
@@ -94,16 +92,17 @@ describe('trusted contributors across repositories', () => {
     // Manual mode still holds trusted contributors for explicit selection.
     store.setSelectionMode('manual')
     store.recordPollObservation({ observedAt: '2026-12-03T01:00:00.000Z', subject: pr })
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:01:00.000Z', 10_000)).toBeNull()
+    expect(store.getDashboardSnapshot('2026-12-03T01:01:00.000Z').queue.map(entry => entry.state)).toEqual([
+      { _tag: 'AwaitingApproval', kind: 'review' },
+    ])
 
-    // Switching back to Auto queues the review, then toggling trust OFF supersedes it.
+    // Switching back to Auto clears manual gating, then toggling trust OFF restores Approval.
     store.setSelectionMode('auto')
     store.recordPollObservation({ observedAt: '2026-12-03T01:02:00.000Z', subject: pr })
     const disabled = store.setTrustedContributor('tberk', false, '2026-12-03T01:03:00.000Z')
     expect(disabled.contributors).toEqual([
       { login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' },
     ])
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-12-03T01:04:00.000Z', 10_000)).toBeNull()
     const snapshot = store.getDashboardSnapshot('2026-12-03T01:04:00.000Z')
     expect(snapshot.trustedContributors).toEqual([
       { login: 'tberk', enabled: false, updatedAt: '2026-12-03T01:03:00.000Z' },
@@ -124,7 +123,6 @@ describe('trusted contributors across repositories', () => {
     if (observed._tag !== 'Inserted')
       throw new Error('Expected issue observation.')
 
-    expect(store.claimNextIssueTriageTask('triage-1', '2026-12-03T01:01:00.000Z', 10_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('work-1', '2026-12-03T01:03:00.000Z', 10_000)).toBeNull()
     expect(store.isIssueApprovalPending(repo.github, 55, observed.revisionId)).toBe(true)
     expect(store.getDashboardSnapshot('2026-12-03T01:03:00.000Z').queue.map(entry => entry.state))

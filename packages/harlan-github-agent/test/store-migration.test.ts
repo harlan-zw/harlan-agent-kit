@@ -59,10 +59,36 @@ it('requires a fresh conflict label application after upgrading an unbound label
     migrated.recordPollObservation({ subject, observedAt: at })
     expect(migrated.approvePullRequest(request)).toMatchObject({ _tag: 'Approved' })
     expect(migrated.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
-    expect(migrated.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
+    const verify = new DatabaseSync(path)
+    try {
+      expect(verify.prepare(`SELECT count(*) AS total FROM worker_tasks WHERE kind = 'adversarial_review'`).get())
+        .toEqual({ total: 0 })
+    }
+    finally {
+      verify.close()
+    }
   }
   finally {
     migrated.close()
+  }
+})
+
+it('recreates conflict_retry_requests when upgrading a version 98 journal', () => {
+  const path = join(directory, 'v98.sqlite')
+  const before = openJournalStore(path)
+  before.close()
+  const legacy = new DatabaseSync(path)
+  legacy.exec('DROP TABLE conflict_retry_requests; PRAGMA user_version = 98;')
+  legacy.close()
+  const migrated = openJournalStore(path)
+  migrated.close()
+  const verify = new DatabaseSync(path)
+  try {
+    expect(verify.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'conflict_retry_requests'`).get())
+      .toEqual({ name: 'conflict_retry_requests' })
+  }
+  finally {
+    verify.close()
   }
 })
 

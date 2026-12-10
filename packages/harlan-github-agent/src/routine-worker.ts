@@ -34,7 +34,7 @@ export interface RoutineScanWorkerOptions {
   maximumChangedFiles?: number
   now: () => Date
   runtime: AgentRuntimeSource
-  store: Pick<JournalStore, 'agentSessionTotal' | 'listAgentFeedback' | 'listCandidates' | 'listOpenCandidateIssues' | 'listRoutineRuns' | 'listRoutines' | 'recordAgentTurn' | 'recordCandidates' | 'recordPollObservation' | 'reconcileRoutineCandidates' | 'stageCandidateIssues' | 'stageRoutineReport' | 'updateRoutineRunProgress'>
+  store: Pick<JournalStore, 'agentSessionTotal' | 'listCandidates' | 'listRoutineRuns' | 'listRoutines' | 'recordAgentTurn' | 'recordCandidates' | 'recordPollObservation' | 'reconcileRoutineCandidates' | 'stageCandidateIssues' | 'stageRoutineReport' | 'updateRoutineRunProgress'>
   workspaces: Pick<AgentWorkspaceManager, 'prepareRoutine'>
 }
 
@@ -74,9 +74,7 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
       const maximumChangedFiles = definition.maximumChangedFiles === null
         ? null
         : options.maximumChangedFiles ?? definition.maximumChangedFiles
-      const preparation = definition.prepare(task.repository, {
-        listAgentFeedback: limit => options.store.listAgentFeedback(limit),
-      })
+      const preparation = definition.prepare(task.repository)
       if (preparation._tag === 'Err')
         return preparation
       if (preparation.value._tag === 'Skip') {
