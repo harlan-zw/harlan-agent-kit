@@ -32,7 +32,6 @@ describe('choosing an Agent for one Routine run', () => {
       providers: {
         codex: provider('codex'),
         opencode: provider('opencode'),
-        agy: provider('agy'),
       },
       selection: () => ({
         _tag: 'Pinned',

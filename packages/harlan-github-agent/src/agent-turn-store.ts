@@ -17,7 +17,7 @@ export interface AgentTurnRecord {
   role: AgentRole
   repository: string
   itemNumber: number
-  provider: AgentProviderName
+  provider: AgentProviderName | 'agy'
   model: string
   reasoningEffort: string | null
   sessionId: string | null
@@ -65,7 +65,7 @@ interface AgentTurnRow {
   role: AgentRole
   repository: string
   item_number: number
-  provider: AgentProviderName
+  provider: AgentProviderName | 'agy'
   model: string
   reasoning_effort: string | null
   session_id: string | null

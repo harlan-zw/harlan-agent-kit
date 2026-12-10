@@ -159,7 +159,6 @@ interface WorkerConfiguration {
   readOnlyPaths: string[]
   codex: string
   opencode: string
-  agy?: string
 }
 
 export interface AgentSandbox {
@@ -188,8 +187,6 @@ function configuration(value: unknown): WorkerConfiguration {
     if (typeof record[key] !== 'string' || !isAbsolute(record[key]))
       throw new Error(`The Agent worker ${key} path must be absolute.`)
   }
-  if (record.agy !== undefined && (typeof record.agy !== 'string' || !isAbsolute(record.agy)))
-    throw new Error('The Agent worker agy path must be absolute.')
   for (const key of ['tools', 'readOnlyPaths']) {
     if (!Array.isArray(record[key]) || !record[key].every(item => typeof item === 'string' && isAbsolute(item)))
       throw new Error(`The Agent worker ${key} must contain absolute paths.`)
@@ -201,7 +198,7 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
   const profile = configuration(JSON.parse(await readFile(profilePath, 'utf8')))
   const hostTools = await resolveWorkerHostTools(home, profile.tools)
   const obsoleteProviderDirectories: string[] = []
-  for (const provider of ['codex', 'opencode', 'agy'] as const) {
+  for (const provider of ['codex', 'opencode'] as const) {
     const current = hostTools[provider]
     if (current === undefined)
       continue
@@ -217,7 +214,7 @@ async function currentWorkerConfiguration(home: string, profilePath: string) {
   profile.tools = [
     ...new Set([
       ...profile.tools.filter(path => !obsoleteProviderDirectories.includes(path)),
-      ...(['codex', 'opencode', 'agy'] as const).flatMap(provider => hostTools[provider] === undefined
+      ...(['codex', 'opencode'] as const).flatMap(provider => hostTools[provider] === undefined
         ? []
         : [
             dirname(hostTools[provider]),
@@ -315,9 +312,6 @@ export async function checkAgentWorker(environment: NodeJS.ProcessEnv, profilePa
   const providerBinaries = [
     profile.codex,
     profile.opencode,
-    ...(profile.agy === undefined
-      ? []
-      : [profile.agy]),
   ]
   for (const path of [
     profile.home,
@@ -375,7 +369,7 @@ export async function prepareAgentSandbox(input: {
   workspace: string
   environment: NodeJS.ProcessEnv
   profilePath?: string
-  provider: 'codex' | 'opencode' | 'agy'
+  provider: 'codex' | 'opencode'
   memoryPerAgentGiB?: number
   readOnlyPaths?: readonly string[]
   writablePaths?: readonly string[]
@@ -726,7 +720,6 @@ export async function prepareAgentSandbox(input: {
         '.codex/config.toml',
         '.config/opencode/opencode.json',
         '.gemini/config/mcp_config.json',
-        '.gemini/antigravity-cli/settings.json',
       ]) {
         const path = join(isolatedHome, name)
         if (await stat(path).then(() => true).catch(error => error.code === 'ENOENT'

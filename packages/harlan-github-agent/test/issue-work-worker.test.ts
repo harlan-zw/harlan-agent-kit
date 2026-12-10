@@ -1216,7 +1216,7 @@ Closes #12.`,
 })
 
 describe('issue work pull request metadata', () => {
-  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'perf-review', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
+  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'd1-query-review', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
     const repository = repositoryMapping()
     const issue = issueItem()
     const capture: ProviderCapture = { requests: [] }
@@ -1592,7 +1592,7 @@ describe('issue work pull request metadata', () => {
     })
   })
 
-  it.each([undefined, 'perf-review'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
+  it.each([undefined, 'd1-query-review'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
     const { capture } = await runIssueWork({
       texts: [
         answer({}),

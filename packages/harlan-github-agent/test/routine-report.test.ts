@@ -250,8 +250,8 @@ describe('the tracking issue', () => {
 
 describe('a run log entry', () => {
   const ciReview = {
-    runId: 'harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z',
-    routineName: 'perf-review' as const,
+    runId: 'harlan-zw/harlan-agent-kit:d1-query-review:2026-11-22T23:00:00.000Z',
+    routineName: 'd1-query-review' as const,
     scheduledFor: '2026-11-22T23:00:00.000Z',
   }
 
@@ -276,8 +276,8 @@ describe('a run log entry', () => {
         },
       ],
     })).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
-      '### 🟠 perf-review · Nov 22, 23:00 UTC',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:d1-query-review:2026-11-22T23:00:00.000Z -->',
+      '### 🟠 d1-query-review · Nov 22, 23:00 UTC',
       '',
       '| Found | New | Known | Coverage |',
       '| --: | --: | --: | :-- |',
@@ -311,8 +311,8 @@ describe('a run log entry', () => {
     })
 
     expect(body).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
-      '### ⚪ perf-review · Jan 1, 00:05 UTC',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:d1-query-review:2026-11-22T23:00:00.000Z -->',
+      '### ⚪ d1-query-review · Jan 1, 00:05 UTC',
       '',
       '| Found | New | Known |',
       '| --: | --: | --: |',
@@ -335,7 +335,7 @@ describe('a run log entry', () => {
       reported: [],
     })
 
-    expect(body).toContain('### 🟠 perf-review · Nov 22, 23:00 UTC')
+    expect(body).toContain('### 🟠 d1-query-review · Nov 22, 23:00 UTC')
     expect(body).toContain('| 0 | 0 | 0 | complete |')
   })
 
@@ -350,7 +350,7 @@ describe('a run log entry', () => {
       reported: [],
     })
 
-    expect(body).toContain('### ⚪ perf-review')
+    expect(body).toContain('### ⚪ d1-query-review')
   })
 
   it.each([
@@ -416,8 +416,8 @@ describe('a run log entry', () => {
     })
 
     expect(body).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
-      '### 🟠 perf-review · failed',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:d1-query-review:2026-11-22T23:00:00.000Z -->',
+      '### 🟠 d1-query-review · failed',
       '',
       '| Run | Cause | Next |',
       '| :-- | :-- | :-- |',

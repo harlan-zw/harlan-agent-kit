@@ -11,7 +11,6 @@ export const workerToolNames = [
   'fd',
   'codex',
   'opencode',
-  'agy',
 ] as const
 
 /** Only controller-owned installation directories may supply Agent executables. */

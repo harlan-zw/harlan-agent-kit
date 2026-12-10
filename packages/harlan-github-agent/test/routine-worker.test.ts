@@ -120,12 +120,12 @@ function workerFor(
   })
 }
 
-function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRun['name'] = 'perf-review'): void {
+function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRun['name'] = 'seo-review', repository = 'harlan-zw/example'): void {
   store.syncRepositories([
-    repositoryMapping(),
+    repositoryMapping({ github: repository }),
   ], '2026-08-27T00:00:00.000Z')
   store.syncRoutines({
-    repository: 'harlan-zw/example',
+    repository,
     specSha: 'abc123',
     entries: [
       {
@@ -139,7 +139,7 @@ function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRu
     at: '2026-08-27T00:00:00.000Z',
   })
   store.openRoutineRun({
-    routineId: `harlan-zw/example:${name}`,
+    routineId: `${repository}:${name}`,
     scheduledFor: '2026-08-27T07:00:00.000Z',
     specSha: 'abc123',
     at: '2026-08-27T07:00:05.000Z',
@@ -161,11 +161,14 @@ describe('building the scan prompt', () => {
     'seo-review',
     'vitals-review',
     'daily-checkin',
-    'perf-review',
+    'd1-query-review',
   ] as const)('requests the appropriate private evidence for %s', async (name) => {
     const store = openJournalStore(':memory:')
+    const repository = name === 'd1-query-review'
+      ? 'harlan-zw/harlanzw.com'
+      : 'harlan-zw/example'
     try {
-      seed(store, name)
+      seed(store, name, repository)
       const capture = { prompts: [] as string[] }
       const scopes: Array<string | undefined> = []
       const answers = {
@@ -176,7 +179,11 @@ describe('building the scan prompt', () => {
           candidates: [],
           verdict: { severity: 'GREEN', coverage: 'complete' },
         },
-        'perf-review': { report: 'No findings.', candidates: [] },
+        'd1-query-review': {
+          report: 'No findings.',
+          candidates: [],
+          verdict: { severity: 'GREEN', coverage: 'complete' },
+        },
       }
       const provider = scanning(answers[name], capture)
       const worker = createRoutineScanWorker({
@@ -203,7 +210,7 @@ describe('building the scan prompt', () => {
           collect: async (_mapping, _signal, _jobs, _branch, evidenceScope) => {
             scopes.push(evidenceScope)
             return collectRoutineGitHubEvidence({
-              repository: 'harlan-zw/example',
+              repository,
               now,
               ...(evidenceScope === undefined
                 ? {}
@@ -220,11 +227,11 @@ describe('building the scan prompt', () => {
       const result = await worker.run(claimStoredRun(store), new AbortController().signal)
       expect(result._tag).toBe('Ok')
       expect(scopes).toEqual([
-        name === 'perf-review'
+        name === 'd1-query-review'
           ? 'metadata'
           : 'ownership',
       ])
-      expect(capture.prompts[0]?.includes('The shared stylesheet already has an owner.')).toBe(name !== 'perf-review')
+      expect(capture.prompts[0]?.includes('The shared stylesheet already has an owner.')).toBe(name !== 'd1-query-review')
     }
     finally {
       store.close()
@@ -234,7 +241,7 @@ describe('building the scan prompt', () => {
   it('executes only the selected scan on Codex while the Service stays on OpenCode', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'perf-review')
+      seed(store, 'seo-review')
       const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[] }
       const provider = scanning({ report: 'No findings.', candidates: [] }, capture)
       const runtime = createAgentRuntimeSource({
@@ -246,12 +253,6 @@ describe('building the scan prompt', () => {
             name: 'opencode',
             async* runTurn() {
               yield { _tag: 'Failed', reason: 'OpenCode is exhausted.' }
-            },
-          },
-          agy: {
-            name: 'agy',
-            async* runTurn() {
-              yield { _tag: 'Failed', reason: 'Antigravity is exhausted.' }
             },
           },
         },
@@ -280,10 +281,10 @@ describe('building the scan prompt', () => {
   it('labels a Candidate the ledger already holds as already known', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'perf-review')
+      seed(store, 'seo-review')
       store.setRepositoryWritesEnabled('harlan-zw/example', true)
       const priorRun = store.openRoutineRun({
-        routineId: 'harlan-zw/example:perf-review',
+        routineId: 'harlan-zw/example:seo-review',
         scheduledFor: '2026-08-26T07:00:00.000Z',
         specSha: 'abc123',
         at: '2026-08-26T07:00:05.000Z',
@@ -294,7 +295,7 @@ describe('building the scan prompt', () => {
       if (prior.id !== priorRun.id)
         throw new Error('Expected the prior Routine run to claim first.')
       store.recordCandidates({
-        routineId: 'harlan-zw/example:perf-review',
+        routineId: 'harlan-zw/example:seo-review',
         runId: priorRun.id,
         candidates: [candidate],
         at: '2026-08-26T07:05:00.000Z',
@@ -322,7 +323,7 @@ describe('building the scan prompt', () => {
       expect(capture.prompts[0]).toContain('Controller cannot read Actions')
       expect(result.value.evidence).toContain('1 already known')
       expect(result.value.evidence).toContain('1 new')
-      const known = store.listCandidates('harlan-zw/example:perf-review').find(entry => entry.fingerprint === candidate.fingerprint)
+      const known = store.listCandidates('harlan-zw/example:seo-review').find(entry => entry.fingerprint === candidate.fingerprint)
       expect(known?.runId).toBe(priorRun.id)
     }
     finally {
@@ -333,7 +334,7 @@ describe('building the scan prompt', () => {
   it('counts a retried run\'s own Candidates as new, and each fingerprint once', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'perf-review')
+      seed(store, 'seo-review')
       store.setRepositoryWritesEnabled('harlan-zw/example', true)
       const task = claimStoredRun(store)
       // The first attempt recorded this Candidate, then the process stopped.
@@ -391,7 +392,7 @@ describe('building the scan prompt', () => {
   it('says the turn is read only', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'perf-review',
+      name: 'seo-review',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     })
@@ -402,7 +403,7 @@ describe('building the scan prompt', () => {
   it('carries every prior rejection and its reason', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'perf-review',
+      name: 'seo-review',
       priorCandidates: [
         {
           id: 'c1',
@@ -428,7 +429,7 @@ describe('building the scan prompt', () => {
   it('carries an open proposal into the next scan', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'perf-review',
+      name: 'seo-review',
       priorCandidates: [
         {
           id: 'c1',
@@ -459,7 +460,7 @@ describe('building the scan prompt', () => {
   ])('preserves a $_tag Candidate for deployment and regression checks', (result) => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'perf-review',
+      name: 'seo-review',
       priorCandidates: [
         {
           id: 'c1',
@@ -487,7 +488,7 @@ describe('building the scan prompt', () => {
   it('tells a report routine that nothing it proposes gets built', () => {
     const prompt = routineScanPrompt({
       mode: 'report',
-      name: 'perf-review',
+      name: 'seo-review',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     })
@@ -498,7 +499,6 @@ describe('building the scan prompt', () => {
 
 describe('running one scan', () => {
   it.each([
-    'perf-review',
     'seo-review',
   ] as const)(
     'completes %s without a check-in verdict',
@@ -648,7 +648,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:perf-review')).toMatchObject([
+      expect(store.listCandidates('harlan-zw/example:seo-review')).toMatchObject([
         { fingerprint: candidate.fingerprint },
       ])
       expect(store.getDashboardSnapshot(now().toISOString()).routineRuns[0]).toMatchObject({
@@ -784,7 +784,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:perf-review')).toMatchObject([
+      expect(store.listCandidates('harlan-zw/example:seo-review')).toMatchObject([
         { fingerprint: untitled.fingerprint, title: untitled.claim },
         { fingerprint: numbered.fingerprint, title: numbered.claim },
       ])
@@ -806,7 +806,7 @@ describe('running one scan', () => {
         ],
       })).run(claimStoredRun(store), new AbortController().signal)
 
-      expect(store.listCandidates('harlan-zw/example:perf-review').map(entry => entry.fingerprint))
+      expect(store.listCandidates('harlan-zw/example:seo-review').map(entry => entry.fingerprint))
         .toEqual([candidate.fingerprint])
     }
     finally {
@@ -833,7 +833,7 @@ describe('running one scan', () => {
       })
 
       store.openRoutineRun({
-        routineId: 'harlan-zw/example:perf-review',
+        routineId: 'harlan-zw/example:seo-review',
         scheduledFor: '2026-08-28T07:00:00.000Z',
         specSha: 'abc123',
         at: '2026-08-28T07:00:05.000Z',
@@ -845,7 +845,7 @@ describe('running one scan', () => {
       )
 
       expect(second).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:perf-review')).toHaveLength(1)
+      expect(store.listCandidates('harlan-zw/example:seo-review')).toHaveLength(1)
     }
     finally {
       store.close()
@@ -926,7 +926,7 @@ describe('running one scan', () => {
           evidence: `Day ${day} scan recorded.`,
         })
         store.openRoutineRun({
-          routineId: 'harlan-zw/example:perf-review',
+          routineId: 'harlan-zw/example:seo-review',
           scheduledFor: `2026-08-27T${hour}:30:00.000Z`,
           specSha: 'abc123',
           at: `2026-08-27T${hour}:30:05.000Z`,
@@ -938,7 +938,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store, '2026-08-27T18:35:00.000Z'), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:perf-review')).toHaveLength(100)
+      expect(store.listCandidates('harlan-zw/example:seo-review')).toHaveLength(100)
       // Ten runs of ten multi-Kilobyte Candidates build a history far larger
       // than one turn may read. The prompt stays a fixed size whatever the
       // ledger holds, and the window keeps the newest Candidates.
@@ -1087,7 +1087,7 @@ describe('claiming a Routine run', () => {
       const second = store.claimNextRoutineRun('worker-2', '2026-08-27T07:05:01.000Z', 60_000)
 
       expect(first).toMatchObject({
-        name: 'perf-review',
+        name: 'seo-review',
         state: { _tag: 'Running', workerId: 'worker-1' },
       })
       expect(second).toBeNull()
@@ -1205,7 +1205,7 @@ describe('claiming a Routine run', () => {
         specSha: 'abc123',
         entries: [
           {
-            name: 'perf-review',
+            name: 'seo-review',
             crons: ['0 7 * * *'],
             timeZone: 'UTC',
             mode: 'propose',

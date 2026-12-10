@@ -106,7 +106,7 @@ describe('syncing one repository Routine spec', () => {
         github: githubReturning(ok({
           _tag: 'Present',
           specSha: 'abc123',
-          text: 'version: 1\nroutines:\n  - name: perf-review\n    command: rm -rf /\n    on:\n      schedule:\n        - cron: "0 9 * * *"\n',
+          text: 'version: 1\nroutines:\n  - name: seo-review\n    command: rm -rf /\n    on:\n      schedule:\n        - cron: "0 9 * * *"\n',
         })),
         now: at(),
         store,
@@ -127,13 +127,13 @@ describe('syncing one repository Routine spec', () => {
         github: githubReturning(ok({
           _tag: 'Present',
           specSha: 'abc123',
-          text: 'version: 1\nroutines:\n  - name: perf-review\n    on:\n      schedule:\n        - cron: "0 99 * * *"\n',
+          text: 'version: 1\nroutines:\n  - name: seo-review\n    on:\n      schedule:\n        - cron: "0 99 * * *"\n',
         })),
         now: at(),
         store,
       })
 
-      expect(outcome).toMatchObject({ _tag: 'Refused', reason: 'perf-review: Write a hour from 0 to 23.' })
+      expect(outcome).toMatchObject({ _tag: 'Refused', reason: 'seo-review: Write a hour from 0 to 23.' })
       expect(store.listRoutines()).toEqual([])
     }
     finally {
@@ -334,7 +334,7 @@ describe('planning the Routine runs that are due', () => {
       await seed(store, `
 version: 1
 routines:
-  - name: perf-review
+  - name: seo-review
     timezone: UTC
     on:
       schedule:
@@ -361,7 +361,7 @@ routines:
       await seed(store, `
 version: 1
 routines:
-  - name: perf-review
+  - name: seo-review
     enabled: false
     timezone: UTC
     on:

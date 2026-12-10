@@ -137,7 +137,7 @@ describe('routineRows', () => {
       name: 'daily-checkin',
       crons: ['0 9 * * *'],
     })
-    const disabled = routine({ id: 'c', name: 'perf-review', enabled: false })
+    const disabled = routine({ id: 'c', name: 'd1-query-review', enabled: false })
     const rows = routineRows([
       disabled,
       later,

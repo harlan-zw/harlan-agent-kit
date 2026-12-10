@@ -169,9 +169,7 @@ export function repositoryWritesControl(repository: RepositoryStatus): Repositor
 export function providerCapacityPresentation(entry: ProviderCapacityStatus): ProviderCapacityPresentation {
   const label = entry.provider === 'codex'
     ? 'Weekly Codex limit'
-    : entry.provider === 'agy'
-      ? 'Antigravity'
-      : 'opencode'
+    : 'opencode'
   if (entry.capacity._tag === 'Unavailable') {
     return {
       label,

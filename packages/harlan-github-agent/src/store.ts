@@ -4128,11 +4128,15 @@ export function openJournalStore(
     if (row === undefined || row.tag === 'FollowsConfiguration')
       return { _tag: 'FollowsConfiguration' }
     if (row.tag === 'Automatic') {
+      let rawOrder: unknown = row.provider_order === null
+        ? undefined
+        : JSON.parse(row.provider_order)
+      // Drop retired providers from persisted preference order so upgrades stay Automatic when active providers remain.
+      if (Array.isArray(rawOrder))
+        rawOrder = rawOrder.filter(entry => entry !== 'agy')
       const parsedOrder = parseAgentSelection({
         _tag: 'Automatic',
-        order: row.provider_order === null
-          ? undefined
-          : JSON.parse(row.provider_order),
+        order: rawOrder,
       })
       return parsedOrder._tag === 'Ok'
         ? parsedOrder.value
@@ -8381,6 +8385,7 @@ export function openJournalStore(
   const listProviderCircuits: JournalStore['listProviderCircuits'] = () =>
     (database.prepare(`
       SELECT * FROM provider_circuits
+      WHERE provider IN ('codex', 'opencode')
       ORDER BY updated_at DESC, id
     `).all() as unknown as ProviderCircuitRow[]).map(providerCircuitFromRow)
 
@@ -9725,27 +9730,50 @@ export function openJournalStore(
     }
   }
 
-  const readRoutineRun = (row: RoutineRunRow): RoutineRun => ({
-    id: row.id,
-    routineId: row.routine_id,
-    repository: row.repository,
-    name: row.name as Routine['name'],
-    scheduledFor: row.scheduled_for,
-    specSha: row.spec_sha,
-    mode: row.mode as RoutineRun['mode'],
-    ...(row.agent_selection_json === null
-      ? {}
-      : {
-          agentSelection: JSON.parse(row.agent_selection_json) as PinnedAgentSelection,
-        }),
-    state: readRoutineRunState(row),
-    fence: row.fence,
-    attempts: row.attempts,
-    progress: { percent: row.progress_percent, label: row.progress_label },
-    usage: JSON.parse(row.usage) as AgentTokenUsage,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  })
+  const parseStoredPinnedSelection = (raw: string | null): PinnedAgentSelection | undefined => {
+    if (raw === null)
+      return undefined
+    let value: unknown
+    try {
+      value = JSON.parse(raw)
+    }
+    catch {
+      return undefined
+    }
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
+      return undefined
+    const parsed = parseAgentSelection({ ...value as Record<string, unknown>, _tag: 'Pinned' })
+    if (parsed._tag === 'Err' || parsed.value._tag !== 'Pinned')
+      return undefined
+    return {
+      provider: parsed.value.provider,
+      model: parsed.value.model,
+      reasoningEffort: parsed.value.reasoningEffort,
+    }
+  }
+
+  const readRoutineRun = (row: RoutineRunRow): RoutineRun => {
+    const agentSelection = parseStoredPinnedSelection(row.agent_selection_json)
+    return {
+      id: row.id,
+      routineId: row.routine_id,
+      repository: row.repository,
+      name: row.name as Routine['name'],
+      scheduledFor: row.scheduled_for,
+      specSha: row.spec_sha,
+      mode: row.mode as RoutineRun['mode'],
+      ...(agentSelection === undefined
+        ? {}
+        : { agentSelection }),
+      state: readRoutineRunState(row),
+      fence: row.fence,
+      attempts: row.attempts,
+      progress: { percent: row.progress_percent, label: row.progress_label },
+      usage: JSON.parse(row.usage) as AgentTokenUsage,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
 
   const readRunById = (id: string): RoutineRun | null => {
     const row = database.prepare(`
@@ -10137,9 +10165,7 @@ export function openJournalStore(
         agent_selection_json: string | null
         policy_json: string
       }>
-      const row = rows.find(candidate => canStart?.(candidate.agent_selection_json === null
-        ? undefined
-        : JSON.parse(candidate.agent_selection_json) as PinnedAgentSelection, candidate.name as ClaimedRoutineRun['name']) !== false)
+      const row = rows.find(candidate => canStart?.(parseStoredPinnedSelection(candidate.agent_selection_json), candidate.name as ClaimedRoutineRun['name']) !== false)
       if (row === undefined) {
         database.exec('COMMIT')
         return null
@@ -10166,6 +10192,7 @@ export function openJournalStore(
         at: now,
       })
       database.exec('COMMIT')
+      const agentSelection = parseStoredPinnedSelection(row.agent_selection_json)
       return {
         id: row.id,
         routineId: row.routine_id,
@@ -10173,11 +10200,9 @@ export function openJournalStore(
         repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
         name: row.name as ClaimedRoutineRun['name'],
         mode: row.mode as ClaimedRoutineRun['mode'],
-        ...(row.agent_selection_json === null
+        ...(agentSelection === undefined
           ? {}
-          : {
-              agentSelection: JSON.parse(row.agent_selection_json) as PinnedAgentSelection,
-            }),
+          : { agentSelection }),
         scheduledFor: row.scheduled_for,
         specSha: row.spec_sha,
         attempts: row.attempts + 1,
