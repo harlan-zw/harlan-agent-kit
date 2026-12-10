@@ -107,6 +107,8 @@ export interface GitHubPullRequestPublisher {
     labels?: Array<{ name: string, color: string, description: string }>
     /** A drawn picture to upload and place in the body before the AI disclosure. */
     diagram?: PullRequestDiagram
+    /** Rechecks local and remote authority immediately before creating a new pull request. */
+    beforeCreate?: () => Promise<Result<void, string>>
   }, signal?: AbortSignal) => Promise<Result<PublishedPullRequest, GitHubReadError>>
 }
 
@@ -1193,6 +1195,13 @@ export function createGitHubPullRequestPublisher(options: GitHubBodyPublisherOpt
           })
         }
         const attached = await attachDiagram()
+        const authorized = await input.beforeCreate?.()
+        if (authorized?._tag === 'Err') {
+          return err({
+            repository: input.repository.github,
+            message: authorized.error,
+          })
+        }
         return publicTitledBody(options.publicText, { repository: input.repository.github, itemNumber: null, writer: 'pull request description' }, { title: input.title, body: attached.body }, fields => octokit.rest.pulls.create({
           owner,
           repo,

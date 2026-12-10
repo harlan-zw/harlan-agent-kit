@@ -1102,6 +1102,21 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         onError: error => options.logger.error(error),
         store,
         publisher: publicationRemote,
+        beforeAuthorize: async (command, signal) => {
+          if (command._tag !== 'OpenPullRequest' || command.taskKind !== 'issue_work' || command.combinedIssueNumbers === undefined || command.combinedIssueNumbers.length === 0)
+            return ok(undefined)
+          const issueNumbers = [command.issueNumber, ...command.combinedIssueNumbers]
+          const observed = await Promise.all(issueNumbers.map(number => github.getIssue(command.repositoryMapping, number, signal)))
+          for (const result of observed) {
+            if (result._tag === 'Err')
+              return err(result.error.message)
+            store.recordPollObservation({
+              observedAt: now().toISOString(),
+              subject: result.value,
+            })
+          }
+          return ok(undefined)
+        },
         workerId: randomUUID(),
       }),
       issueWork: Array.from({ length: profile.maximumActiveAgents }, () => createTaskScheduler({

@@ -10,7 +10,7 @@ export interface FinalizedPublication {
 
 export interface PublicationRemote {
   /** Opens or confirms the pull request. The number lets a stacked unit find its base without a GitHub poll. */
-  finalize: (command: ClaimedPublicationCommand, signal: AbortSignal) => Promise<Result<FinalizedPublication, string>>
+  finalize: (command: ClaimedPublicationCommand, signal: AbortSignal, beforeCreate?: () => Promise<Result<void, string>>) => Promise<Result<FinalizedPublication, string>>
   getHeadSha: (command: ClaimedPublicationCommand, signal: AbortSignal) => Promise<Result<string | null, string>>
   push: (command: ClaimedPublicationCommand, signal: AbortSignal, beforeSend?: () => Promise<Result<void, string>>) => Promise<Result<void, string>>
   validateAuthority: (command: ClaimedPublicationCommand, signal: AbortSignal) => Promise<Result<void, string>>
@@ -69,6 +69,59 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
     })
   }
 
+  const authorizeCreate = async (command: ClaimedPublicationCommand, signal: AbortSignal): Promise<Result<void, string>> => {
+    const refreshed = await options.beforeAuthorize?.(command, signal)
+    if (refreshed?._tag === 'Err') {
+      options.store.deferPublication({
+        commandId: command.id,
+        workerId: command.workerId,
+        fence: command.fence,
+        at: options.now().toISOString(),
+        reason: refreshed.error,
+        outcomeUnknown: command.outcomeUnknown,
+      })
+      return refreshed
+    }
+    if (signal.aborted || !options.store.authorizePublication({
+      commandId: command.id,
+      workerId: command.workerId,
+      fence: command.fence,
+      at: options.now().toISOString(),
+    })) {
+      return err('The pull request no longer authorizes publication.')
+    }
+    return ok(undefined)
+  }
+
+  const finalizeCommand = async (command: ClaimedPublicationCommand, signal: AbortSignal): Promise<void> => {
+    if (command._tag === 'OpenPullRequest') {
+      const authorized = await authorizeCreate(command, signal)
+      if (authorized._tag === 'Err')
+        return
+    }
+    let prevented = false
+    const finalized = await options.publisher.finalize(
+      command,
+      signal,
+      command._tag === 'OpenPullRequest'
+        ? async () => {
+          const authorized = await authorizeCreate(command, signal)
+          if (authorized._tag === 'Err') {
+            prevented = true
+            return authorized
+          }
+          return ok(undefined)
+        }
+        : undefined,
+    )
+    if (prevented)
+      return
+    if (finalized._tag === 'Ok')
+      complete(command, finalized.value)
+    else
+      fail(command, finalized.error)
+  }
+
   async function execute(): Promise<void> {
     const command = options.store.claimNextPublication(options.workerId, options.now().toISOString(), options.leaseMilliseconds)
     if (command === null)
@@ -107,11 +160,7 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
         return
       }
       if (head.value === command.commitSha) {
-        const finalized = await options.publisher.finalize(command, controller.signal)
-        if (finalized._tag === 'Ok')
-          complete(command, finalized.value)
-        else
-          fail(command, finalized.error)
+        await finalizeCommand(command, controller.signal)
         return
       }
       // The branch as it stood before this attempt pushed. A later reconcile
@@ -214,11 +263,7 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
           })
         }
         else if (reconciledHead.value === command.commitSha) {
-          const finalized = await options.publisher.finalize(command, controller.signal)
-          if (finalized._tag === 'Ok')
-            complete(command, finalized.value)
-          else
-            fail(command, finalized.error)
+          await finalizeCommand(command, controller.signal)
         }
         else if (reconciledHead.value === observedHead) {
           fail(command, pushed.error)
@@ -255,11 +300,7 @@ export function createPublicationScheduler(options: PublicationSchedulerOptions)
         })
         return
       }
-      const finalized = await options.publisher.finalize(command, controller.signal)
-      if (finalized._tag === 'Ok')
-        complete(command, finalized.value)
-      else
-        fail(command, finalized.error)
+      await finalizeCommand(command, controller.signal)
     }
     finally {
       clearInterval(heartbeat)

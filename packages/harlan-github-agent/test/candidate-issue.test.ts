@@ -1,10 +1,16 @@
 import type { GitHubIssuePublisher } from '../src/github.ts'
-import type { Candidate, ClaimedRoutineRun } from '../src/types.ts'
+import type { Candidate, ClaimedRoutineRun, RoutineName } from '../src/types.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { candidateIssueBody, candidateIssueCommands, candidateIssueTitle, createCandidateIssueController, routineIssueLabel } from '../src/candidate-issue-controller.ts'
 import { err, ok } from '../src/result.ts'
+import { createRoutineScanWorker } from '../src/routine-worker.ts'
 import { openJournalStore } from '../src/store.ts'
-import { issueItem, repositoryMapping } from './fixtures.ts'
+import { agentRuntime, issueItem, repositoryMapping, stubProvider } from './fixtures.ts'
 
 const now = () => new Date('2026-08-27T07:10:00.000Z')
 
@@ -631,5 +637,170 @@ describe('the title one Candidate gets', () => {
     ], routine)
 
     expect(command?.body).toContain('Every TTL expiry re-runs six D1 queries at once.')
+  })
+})
+
+describe('handling stored Candidate work after Routine retirement', () => {
+  it('retires pending commands and hands off published issues for retired Routines without crashing', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'harlan-retired-routine-'))
+    const path = join(directory, 'state.sqlite')
+    try {
+      const initial = openJournalStore(path)
+      seed(initial)
+      initial.stageCandidateIssues({
+        commands: candidateIssueCommands(initial.listCandidates(routine.routineId), routine),
+        at: now().toISOString(),
+      })
+      initial.close()
+
+      // Inject stored rows for a retired Routine ("ci-review") as they exist on disk before upgrade.
+      const raw = new DatabaseSync(path)
+      raw.exec('PRAGMA foreign_keys = ON')
+      const retiredRoutineId = 'harlan-zw/example:ci-review'
+      const retiredRunId = `${retiredRoutineId}:2026-08-26T07:00:00.000Z`
+      raw.prepare(`
+        INSERT INTO routines (id, repository, name, crons, time_zone, mode, enabled, spec_sha, updated_at)
+        VALUES (?, 'harlan-zw/example', 'ci-review', '["0 7 * * *"]', 'UTC', 'propose', 1, 'abc123', '2026-08-26T00:00:00.000Z')
+      `).run(retiredRoutineId)
+      raw.prepare(`
+        INSERT INTO routine_runs (id, routine_id, scheduled_for, spec_sha, mode, state_tag, created_at, updated_at)
+        VALUES (?, ?, '2026-08-26T07:00:00.000Z', 'abc123', 'propose', 'Queued', '2026-08-26T07:00:00.000Z', '2026-08-26T07:00:00.000Z')
+      `).run(retiredRunId, retiredRoutineId)
+      raw.prepare(`
+        INSERT INTO candidates (id, routine_id, run_id, fingerprint, title, target, claim, verification, estimated_changed_files, result_tag, created_at, updated_at)
+        VALUES
+          ('retired-pending-cand', ?, ?, 'ci-pending-fp', 'Pending CI issue', '.github/workflows/ci.yml', 'Fix CI warning.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z'),
+          ('retired-published-cand', ?, ?, 'ci-published-fp', 'Published CI issue', '.github/workflows/ci.yml', 'Fix CI failure.', 'pnpm test', 1, 'Proposed', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z')
+      `).run(retiredRoutineId, retiredRunId, retiredRoutineId, retiredRunId)
+      raw.prepare(`
+        INSERT INTO candidate_issue_commands (id, candidate_id, repository, routine_name, title, body, state_tag, created_at, updated_at)
+        VALUES ('retired-pending-cand:issue', 'retired-pending-cand', 'harlan-zw/example', 'ci-review', 'Pending CI issue', 'Body', 'Pending', '2026-08-26T07:05:00.000Z', '2026-08-26T07:05:00.000Z')
+      `).run()
+      raw.prepare(`
+        INSERT INTO candidate_issue_commands (id, candidate_id, repository, routine_name, title, body, state_tag, github_issue_number, github_url, created_at, updated_at)
+        VALUES ('retired-published-cand:issue', 'retired-published-cand', 'harlan-zw/example', 'ci-review', 'Published CI issue', 'Body', 'Published', 77, 'https://github.com/harlan-zw/example/issues/77', '2026-08-26T07:06:00.000Z', '2026-08-26T07:06:00.000Z')
+      `).run()
+      raw.prepare(`
+        INSERT INTO routine_report_commands (id, routine_id, run_id, repository, routine_name, body, state_tag, created_at, updated_at)
+        VALUES ('retired-report-cmd', ?, ?, 'harlan-zw/example', 'ci-review', 'CI report body', 'Pending', '2026-08-26T07:07:00.000Z', '2026-08-26T07:07:00.000Z')
+      `).run(retiredRoutineId, retiredRunId)
+      raw.close()
+
+      const reopened = openJournalStore(path)
+      try {
+        // Active routines list excludes retired definitions, and queued retired runs cannot be claimed.
+        expect(reopened.listRoutines('harlan-zw/example').map(item => item.name)).toEqual(['seo-review'])
+        expect(reopened.claimNextRoutineRun('worker-1', now().toISOString(), 60_000)?.name).not.toBe('ci-review')
+        expect(reopened.claimNextRoutineReport('worker-1', now().toISOString(), 60_000)).toBeNull()
+
+        // Published issues from a retired Routine are handed off as plain Issue work.
+        expect(reopened.getRoutineIssueSource('harlan-zw/example', 77)).toBeNull()
+
+        // Publishing pending candidate issues retires the ci-review command and still files seo-review.
+        const calls: Array<{ title: string, labels?: readonly string[] }> = []
+        const results = await createCandidateIssueController({
+          github: publisher(calls),
+          now,
+          store: reopened,
+          workerId: 'controller-1',
+        }).publishPending(new AbortController().signal, 5)
+
+        expect(results).toEqual([
+          {
+            _tag: 'Ok',
+            value: { repository: 'harlan-zw/example', issueNumber: 101 },
+          },
+        ])
+        expect(calls.map(call => call.labels)).toEqual([
+          ['routine:seo-review'],
+        ])
+        expect(reopened.listCandidates(retiredRoutineId).find(item => item.id === 'retired-pending-cand')?.result).toEqual({
+          _tag: 'Superseded',
+          reason: 'The Routine definition is retired.',
+        })
+      }
+      finally {
+        reopened.close()
+      }
+    }
+    finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('handles retired routine names safely in candidateIssueBody, controller fallback, and routine worker', async () => {
+    const retiredName = 'ci-review' as RoutineName
+    const body = candidateIssueBody(candidate, {
+      repository: 'harlan-zw/example',
+      name: retiredName,
+      scheduledFor: routine.scheduledFor,
+    })
+    expect(body).toContain(candidate.claim)
+
+    const failed: Array<{ commandId: string, reason: string, status: number | undefined }> = []
+    let claimed = false
+    const controller = createCandidateIssueController({
+      github: publisher([]),
+      now,
+      store: {
+        claimNextCandidateIssue: () => {
+          if (claimed)
+            return null
+          claimed = true
+          return {
+            id: 'retired-cmd',
+            candidateId: 'retired-cand',
+            repository: 'harlan-zw/example',
+            routineName: retiredName,
+            repositoryMapping: repositoryMapping(),
+            title: 'Retired proposal',
+            body: 'Body',
+            fingerprint: 'fp',
+            reason: null,
+            fence: 1,
+            workerId: 'controller-1',
+          }
+        },
+        completeCandidateIssue: () => true,
+        failCandidateIssue: (input) => {
+          failed.push({ commandId: input.commandId, reason: input.reason, status: input.status })
+          return 'Failed'
+        },
+      },
+      workerId: 'controller-1',
+    })
+    expect(await controller.publishPending(new AbortController().signal)).toEqual([])
+    expect(failed).toEqual([
+      {
+        commandId: 'retired-cmd',
+        reason: 'Routine "ci-review" is retired.',
+        status: 410,
+      },
+    ])
+
+    const store = openJournalStore(':memory:')
+    try {
+      const worker = createRoutineScanWorker({
+        github: {
+          getIssue: () => Promise.reject(new Error('Retired routine must not call GitHub.')),
+        },
+        logger: {
+          error: () => undefined,
+          info: () => undefined,
+        },
+        now,
+        runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([])),
+        store,
+        workspaces: {
+          prepareRoutine: () => Promise.reject(new Error('Retired routine must not prepare a worktree.')),
+        },
+      })
+      expect(await worker.run({ ...routine, name: retiredName }, new AbortController().signal)).toEqual(
+        err('Routine "ci-review" is retired.'),
+      )
+    }
+    finally {
+      store.close()
+    }
   })
 })

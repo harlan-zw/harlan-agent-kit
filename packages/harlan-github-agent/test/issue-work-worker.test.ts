@@ -1996,4 +1996,94 @@ describe('issue work pull request diagram', () => {
     })))
     expect(JSON.stringify(recorded)).toContain('The pull request diagram was not drawn: the document could not be drawn:')
   })
+
+  it('hands off a published issue from a retired Routine as plain Issue work without crashing', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem()
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        outcome: 'implemented',
+        summary: 'Fixed the CI workflow.',
+        checks: ['pnpm test'],
+        commitMessage: 'fix(ci): repair workflow',
+        pullRequestTitle: 'fix(ci): repair workflow',
+        pullRequestBody: '### Description\n\nRepaired workflow.\n\n### Linked Issues\n\nCloses #12.',
+      }))),
+      github: {
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Workflow fails.',
+          comments: [],
+          contentDigest: issue.contentDigest,
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:00:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getRoutineIssueSource: () => ({
+          routineName: 'ci-review' as never,
+          target: '.github/workflows/ci.yml',
+          fingerprint: 'ci-fp',
+          claim: 'Workflow fails.',
+        }),
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work-retired',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['.github/workflows/ci.yml'],
+        })),
+        restack: () => Promise.reject(new Error('Issue work must not restack without a stack base.')),
+        commit: () => Promise.resolve(ok({
+          commitSha: 'c'.repeat(40),
+          baseSha: 'b'.repeat(40),
+          artifactRef: 'artifact-ref',
+          digest: 'patch-digest',
+          changedFiles: 1,
+        })),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-retired',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal)
+
+    expect(result).toEqual(ok(expect.objectContaining({
+      _tag: 'Publish',
+      publication: expect.objectContaining({
+        _tag: 'OpenPullRequest',
+        issueNumber: issue.number,
+      }),
+    })))
+  })
 })
