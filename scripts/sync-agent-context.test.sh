@@ -38,11 +38,30 @@ printf '%s\n' 'NEVER commit to git unless explicitly asked.' > "$test_home/.gemi
 printf '%s\n' '# Legacy duplicate plugin rules' > "$test_home/.gemini/config/plugins/harlan-agent-kit/rules/AGENTS.md"
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
 
+expected_context="$test_root/expected-context.md"
+expected_worker="$test_root/expected-worker.md"
+awk -v shared="$repo_root/agent-context/shared.md" '
+  $0 == "{{> shared.md}}" {
+    while ((getline line < shared) > 0) print line
+    close(shared)
+    next
+  }
+  { print }
+' "$repo_root/agent-context/context.md" > "$expected_context"
+awk -v shared="$repo_root/agent-context/shared.md" '
+  $0 == "{{> shared.md}}" {
+    while ((getline line < shared) > 0) print line
+    close(shared)
+    next
+  }
+  { print }
+' "$repo_root/agent-context/worker.md" > "$expected_worker"
+
 agy_dir="$test_home/.gemini/config/plugins/harlan-agent-kit"
 for agy_file in plugin.json package.json hooks.json scripts/antigravity-hook.ts; do
   cmp "$repo_root/harlan-agent-kit/plugins/antigravity/$agy_file" "$agy_dir/$agy_file"
 done
-cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
+cmp "$expected_context" "$test_home/.gemini/GEMINI.md"
 if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
@@ -83,7 +102,7 @@ agy_dir="$test_home/.gemini/config/plugins/harlan-agent-kit"
 for agy_file in plugin.json package.json hooks.json scripts/antigravity-hook.ts; do
   cmp "$repo_root/harlan-agent-kit/plugins/antigravity/$agy_file" "$agy_dir/$agy_file"
 done
-cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
+cmp "$expected_context" "$test_home/.gemini/GEMINI.md"
 if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
@@ -103,10 +122,10 @@ if [ -e "$test_home/.claude/projects/$primary_slug/memory/stale.md" ]; then
   exit 1
 fi
 
-cmp "$repo_root/agent-context/context.md" "$test_home/.claude/CLAUDE.md"
-cmp "$repo_root/agent-context/context.md" "$test_home/.codex/AGENTS.md"
-cmp "$repo_root/agent-context/context.md" "$test_home/.gemini/GEMINI.md"
-cmp "$repo_root/agent-context/worker.md" "$test_home/.local/share/harlan-agent-kit/worker.md"
+cmp "$expected_context" "$test_home/.claude/CLAUDE.md"
+cmp "$expected_context" "$test_home/.codex/AGENTS.md"
+cmp "$expected_context" "$test_home/.gemini/GEMINI.md"
+cmp "$expected_worker" "$test_home/.local/share/harlan-agent-kit/worker.md"
 cmp "$repo_root/scripts/github-public.sh" "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh"
 [ -x "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh" ]
 cmp "$repo_root/scripts/agent-shims/gh" "$test_home/.local/bin/gh"
@@ -141,7 +160,7 @@ test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_ho
 # until the daemon dies. The managed config turns cleanup on for each host.
 cmp "$repo_root/scripts/dev-browser-config.json" "$test_home/.dev-browser/config.json"
 jq -e '.idleTimeout | type == "string" and . != "0"' "$test_home/.dev-browser/config.json" >/dev/null
-if rg -F '{{> context.md}}' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" >/dev/null; then
+if rg -F '{{>' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" "$test_home/.local/share/harlan-agent-kit/worker.md" >/dev/null; then
   printf '%s\n' 'Installed Agent instructions contain a template tag.' >&2
   exit 1
 fi
@@ -207,7 +226,7 @@ printf '%s %s\n' harlan-hooks.ts \
 printf '%s %s\n' plugin.json \
   "$(/usr/bin/sha256sum "$repo_root/harlan-agent-kit/.claude-plugin/plugin.json" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' worker.md \
-  "$(/usr/bin/sha256sum "$repo_root/agent-context/worker.md" | cut -d' ' -f1)" >> "$opencode_hashes"
+  "$(/usr/bin/sha256sum "$test_home/.local/share/harlan-agent-kit/worker.md" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' /home/harlan/.local/share/harlan-agent-kit/github-bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-public.sh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' /home/harlan/.local/bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/gh" | cut -d' ' -f1)" >> "$opencode_hashes"
@@ -412,7 +431,7 @@ done
 printf '%s %s\n' plugin.json \
   "$(/usr/bin/sha256sum "$fixture/harlan-agent-kit/.claude-plugin/plugin.json" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' worker.md \
-  "$(/usr/bin/sha256sum "$fixture/agent-context/worker.md" | cut -d' ' -f1)" >> "$fixture_hashes"
+  "$(/usr/bin/sha256sum "$fixture_home/.local/share/harlan-agent-kit/worker.md" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' harlan-hooks.ts \
   "$(/usr/bin/sha256sum "$fixture/harlan-agent-kit/plugins/opencode/harlan-hooks.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 
@@ -616,5 +635,28 @@ while IFS= read -r staged_call; do
     exit 1
   fi
 done < <(grep '^scp ' "$calls")
+
+# A broken or cyclic partial reference must fail rendering loudly instead of installing raw tags.
+broken_fixture="$test_root/broken-partial"
+cp -r "$fixture" "$broken_fixture"
+printf '\n{{> missing.md}}\n' >> "$broken_fixture/agent-context/shared.md"
+broken_home="$test_root/broken-home"
+mkdir -p "$broken_home"
+if HARLAN_AGENT_CONTEXT_HOME="$broken_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
+  bash "$broken_fixture/scripts/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted a missing template partial.' >&2
+  exit 1
+fi
+
+cycle_fixture="$test_root/cycle-partial"
+cp -r "$fixture" "$cycle_fixture"
+printf '\n{{> shared.md}}\n' >> "$cycle_fixture/agent-context/shared.md"
+cycle_home="$test_root/cycle-home"
+mkdir -p "$cycle_home"
+if HARLAN_AGENT_CONTEXT_HOME="$cycle_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
+  bash "$cycle_fixture/scripts/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted a cyclic template partial.' >&2
+  exit 1
+fi
 
 printf '%s\n' 'Agent context sync tests passed'
