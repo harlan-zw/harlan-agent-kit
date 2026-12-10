@@ -680,12 +680,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         }), desktop.provider('opencode'))),
         store,
       }),
-      agy: createCircuitProtectedProvider({
-        credential: agentProfile('agy').authentication,
-        now,
-        provider: handoffProvider(hosts.provider(createMaintenanceScopeProvider({ ...maintenanceAdmission, name: 'agy' }), desktop.provider('agy'))),
-        store,
-      }),
     },
     selection: store.getAgentSelection,
   })

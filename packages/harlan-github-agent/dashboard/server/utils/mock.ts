@@ -132,11 +132,6 @@ function fixture(): DashboardSnapshot {
         reservePercent: 0,
         capacity: { _tag: 'Unpublished' },
       },
-      {
-        provider: 'agy',
-        reservePercent: 0,
-        capacity: { _tag: 'Unpublished' },
-      },
     ],
     repositories: [
       {

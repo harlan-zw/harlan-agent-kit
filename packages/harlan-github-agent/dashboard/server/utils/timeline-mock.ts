@@ -139,7 +139,6 @@ const routineSpecs: RoutineSpec[] = [
     'seo-review',
     'vitals-review',
     'daily-checkin',
-    'perf-review',
     'd1-query-review',
   ].flatMap((name, index) =>
     [0, 1, 2, 3].map(slot => ({

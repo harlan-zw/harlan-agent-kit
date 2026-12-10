@@ -4,9 +4,8 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_AGY_CACHED_CONTEXT_BUDGET, DEFAULT_CACHED_CONTEXT_BUDGET } from './agent-provider.ts'
+import { DEFAULT_CACHED_CONTEXT_BUDGET } from './agent-provider.ts'
 import { runAgentSandboxCommand } from './agent-sandbox.ts'
-import { createAgyProvider } from './agy-provider.ts'
 import { createCodexProvider } from './codex-provider.ts'
 import { createOpencodeProvider } from './opencode-provider.ts'
 
@@ -36,14 +35,12 @@ async function main(): Promise<void> {
     })
     return
   }
-  if (input._tag !== 'Turn' || (input.name !== 'codex' && input.name !== 'opencode' && input.name !== 'agy'))
+  if (input._tag !== 'Turn' || (input.name !== 'codex' && input.name !== 'opencode'))
     throw new Error('The maintenance request is invalid.')
   // No nested systemd slices: every sandbox inherits the already charged scope.
   const provider = input.name === 'codex'
     ? createCodexProvider()
-    : input.name === 'agy'
-      ? createAgyProvider({ cachedContextBudget: DEFAULT_AGY_CACHED_CONTEXT_BUDGET, environment: process.env })
-      : createOpencodeProvider({ cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: process.env })
+    : createOpencodeProvider({ cachedContextBudget: DEFAULT_CACHED_CONTEXT_BUDGET, environment: process.env })
   for await (const event of provider.runTurn({ ...input.request, signal: controller.signal }))
     emit(event)
 }

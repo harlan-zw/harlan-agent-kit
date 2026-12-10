@@ -30,6 +30,7 @@ const RETIRED_ROUTINE_NAMES = new Set([
   'agent-feedback',
   'ci-review',
   'dependency-updates',
+  'perf-review',
   'pr-triage',
   'sentry-checkin',
 ])

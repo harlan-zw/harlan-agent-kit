@@ -92,7 +92,7 @@ it('recreates conflict_retry_requests when upgrading a version 98 journal', () =
   }
 })
 
-it('upgrades version 114 tables so agy selections, turns, circuits, and sessions persist', () => {
+it('upgrades version 114 tables and keeps historical agy rows readable without crashing', () => {
   const path = join(directory, 'state.sqlite')
   const before = openJournalStore(path)
   before.close()
@@ -115,36 +115,105 @@ it('upgrades version 114 tables so agy selections, turns, circuits, and sessions
     PRAGMA user_version = 114;`)
   legacy.close()
   const migrated = openJournalStore(path)
+  migrated.close()
+
+  // Seed legacy SQLite rows from when agy was an active provider.
+  const raw = new DatabaseSync(path)
+  raw.exec(`
+    INSERT INTO agent_selection (singleton, tag, provider, model, reasoning_effort, provider_order, updated_at)
+    VALUES (1, 'Pinned', 'agy', 'gemini-3.8-flash-medium', NULL, NULL, '2026-11-25T01:00:00.000Z');
+    INSERT INTO provider_circuits (id, provider, credential, model, failure_class, state_tag, failures, retry_at, last_detail, updated_at)
+    VALUES ('legacy-agy-circuit', 'agy', 'google-account', 'gemini-3.8-flash-medium', 'usage_limit', 'Open', 1, '2026-11-25T01:05:00.000Z', '429 RESOURCE_EXHAUSTED', '2026-11-25T01:00:00.000Z');
+    INSERT INTO agent_turns (id, task_id, role, repository, item_number, provider, model, reasoning_effort, session_id, started_at, completed_at, outcome_tag, usage, session_total)
+    VALUES ('legacy-agy-turn', 'task-agy', 'issue_work', 'harlan-zw/example', 1, 'agy', 'gemini-3.8-flash-medium', NULL, NULL, '2026-11-25T01:00:00.000Z', '2026-11-25T01:01:00.000Z', 'Answered', '{"_tag":"Unavailable"}', NULL);
+  `)
+  raw.close()
+
+  const reopened = openJournalStore(path)
   try {
-    migrated.selectAgent({
-      _tag: 'Pinned',
-      provider: 'agy',
-      model: 'gemini-3.8-flash-medium',
-      reasoningEffort: null,
-    }, '2026-11-25T01:00:00.000Z')
-    expect(migrated.getAgentSelection()).toEqual({
-      _tag: 'Pinned',
-      provider: 'agy',
-      model: 'gemini-3.8-flash-medium',
-      reasoningEffort: null,
+    // A pinned retired agy selection falls back cleanly to configuration.
+    expect(reopened.getAgentSelection()).toEqual({ _tag: 'FollowsConfiguration' })
+    // Retired provider circuits are excluded from active circuit snapshots.
+    expect(reopened.listProviderCircuits()).toEqual([])
+    // Historical agent_turns rows remain readable without throwing.
+    expect(reopened.listAgentTurns({
+      from: '2026-11-25T00:00:00.000Z',
+      to: '2026-11-26T00:00:00.000Z',
+    })).toMatchObject([
+      { id: 'legacy-agy-turn', provider: 'agy' },
+    ])
+
+    // A queued routine run with a persisted agy selection drops the retired override instead of crashing.
+    reopened.syncRepositories([
+      repositoryMapping(),
+    ], '2026-11-25T02:00:00.000Z')
+    reopened.syncRoutines({
+      repository: 'harlan-zw/example',
+      specSha: 'abc',
+      entries: [
+        {
+          name: 'seo-review',
+          crons: ['0 7 * * *'],
+          timeZone: 'UTC',
+          mode: 'report',
+          enabled: true,
+        },
+      ],
+      at: '2026-11-25T02:00:00.000Z',
     })
-    migrated.recordProviderFailure({
-      provider: 'agy',
-      credential: 'google-account',
-      model: 'gemini-3.8-flash-medium',
-      failureClass: 'usage_limit',
-      detail: '429 RESOURCE_EXHAUSTED',
-      at: '2026-11-25T01:00:00.000Z',
+    const opened = reopened.openRoutineRun({
+      routineId: 'harlan-zw/example:seo-review',
+      scheduledFor: '2026-11-25T07:00:00.000Z',
+      specSha: 'abc',
+      at: '2026-11-25T07:00:00.000Z',
     })
-    expect(migrated.providerCanStart({
-      provider: 'agy',
-      credential: 'google-account',
-      model: 'gemini-3.8-flash-medium',
-      at: '2026-11-25T01:00:00.000Z',
-    })).toBe(false)
+    expect(opened).not.toBeNull()
   }
   finally {
-    migrated.close()
+    reopened.close()
+  }
+
+  // Test persisted Automatic order with agy and routine_runs.agent_selection_json with agy.
+  const rawAutomatic = new DatabaseSync(path)
+  rawAutomatic.exec(`
+    UPDATE agent_selection
+    SET tag = 'Automatic', provider = NULL, model = NULL, provider_order = '["opencode","codex","agy"]'
+    WHERE singleton = 1;
+    UPDATE routine_runs
+    SET agent_selection_json = '{"provider":"agy","model":"gemini-3.8-flash-medium","reasoningEffort":null}'
+    WHERE routine_id = 'harlan-zw/example:seo-review';
+  `)
+  rawAutomatic.close()
+
+  const afterAutomatic = openJournalStore(path)
+  try {
+    expect(afterAutomatic.getAgentSelection()).toEqual({
+      _tag: 'Automatic',
+      order: ['opencode', 'codex'],
+    })
+    const claimed = afterAutomatic.claimNextRoutineRun('worker-1', '2026-11-25T07:05:00.000Z', 60_000)
+    expect(claimed).not.toBeNull()
+    expect(claimed?.agentSelection).toBeUndefined()
+  }
+  finally {
+    afterAutomatic.close()
+  }
+
+  // Automatic order containing only retired agy falls back to FollowsConfiguration.
+  const rawOnlyAgy = new DatabaseSync(path)
+  rawOnlyAgy.exec(`
+    UPDATE agent_selection
+    SET tag = 'Automatic', provider = NULL, model = NULL, provider_order = '["agy"]'
+    WHERE singleton = 1;
+  `)
+  rawOnlyAgy.close()
+
+  const afterOnlyAgy = openJournalStore(path)
+  try {
+    expect(afterOnlyAgy.getAgentSelection()).toEqual({ _tag: 'FollowsConfiguration' })
+  }
+  finally {
+    afterOnlyAgy.close()
   }
 })
 

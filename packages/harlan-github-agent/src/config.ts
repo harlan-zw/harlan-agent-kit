@@ -867,11 +867,10 @@ function takeOwnership(source: UnknownRecord, path: string, repositoryOwnership:
 const DEFAULT_RESERVE_PERCENT: Record<AgentProviderName, number> = {
   codex: 20,
   opencode: 50,
-  agy: 0,
 }
 
 /** opencode answers on the GLM Coding Plan, so the fleet prefers it. */
-const DEFAULT_PROVIDER_ORDER: readonly AgentProviderName[] = ['opencode', 'codex', 'agy']
+const DEFAULT_PROVIDER_ORDER: readonly AgentProviderName[] = ['opencode', 'codex']
 
 function reservePercent(value: unknown, issues: ConfigIssue[]): Record<AgentProviderName, number> | undefined {
   if (value === undefined)
@@ -882,7 +881,7 @@ function reservePercent(value: unknown, issues: ConfigIssue[]): Record<AgentProv
   }
   const unknownKey = Object.keys(value).find(key => providerName(key) === undefined)
   if (unknownKey !== undefined) {
-    issues.push({ path: `$.agent.reserve_percent.${unknownKey}`, message: 'Expected codex, opencode, or agy.' })
+    issues.push({ path: `$.agent.reserve_percent.${unknownKey}`, message: 'Expected codex or opencode.' })
     return undefined
   }
   const reserve = { ...DEFAULT_RESERVE_PERCENT }
@@ -908,7 +907,7 @@ function roleReasoningEfforts(value: unknown, path: string, issues: ConfigIssue[
   for (const [providerKey, roles] of Object.entries(value)) {
     const provider = providerName(providerKey)
     if (provider === undefined) {
-      issues.push({ path: `${path}.${providerKey}`, message: 'Expected codex, opencode, or agy.' })
+      issues.push({ path: `${path}.${providerKey}`, message: 'Expected codex or opencode.' })
       return undefined
     }
     if (!isRecord(roles)) {
@@ -935,7 +934,7 @@ function roleReasoningEfforts(value: unknown, path: string, issues: ConfigIssue[
 }
 
 function providerName(value: unknown): AgentProviderName | undefined {
-  return value === 'codex' || value === 'opencode' || value === 'agy'
+  return value === 'codex' || value === 'opencode'
     ? value
     : undefined
 }
@@ -1015,7 +1014,7 @@ function agentSettings(source: UnknownRecord, issues: ConfigIssue[]): AgentConfi
     ? 'codex'
     : providerName(agent.provider)
   if (provider === undefined)
-    issues.push({ path: '$.agent.provider', message: 'Expected codex, opencode, or agy.' })
+    issues.push({ path: '$.agent.provider', message: 'Expected codex or opencode.' })
 
   const reserve = reservePercent(agent.reserve_percent, issues)
 
