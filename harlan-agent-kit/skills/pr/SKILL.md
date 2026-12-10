@@ -191,6 +191,7 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
    - Verified private repositories: `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
    - Never use GitHub's default 3-second polling interval. Keep one observer per run ID and record repository, head SHA, and run IDs in the session scratchpad.
    - For Markdown-only pull requests where code jobs skip beside `changes`, count skipped checks as passed.
+   - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
 3. Read the Pulld review outcome on `HEAD_SHA`:
    - Confirm the `pulld / review` check run completed on `HEAD_SHA`.
    - Read the canonical Pulld overview comment (`<!-- pulld:overview:pr-<N> -->` with `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`) via `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
@@ -212,7 +213,7 @@ If a repository does not run Pulld (no `.github/workflows/pulld*.yml` and no `pu
 
 ### Hand back the ready pull request
 
-Report readiness only when current-head CI passes (or is properly skipped for Markdown), `pulld / review` passes on `HEAD_SHA`, and no review thread is silent or blocking.
+Report readiness only when current-head CI ran and passed (or is properly skipped for Markdown), `pulld / review` passes on `HEAD_SHA`, and no review thread is silent or blocking.
 
 Check [auto-merge.md](../../references/auto-merge.md). If the current head qualifies for automatic merge, keep a foreground wait until merge (via GitHub checks or [pull request watching](references/pull-request-watch.md) when `harlan-github-agent` tracks the repo), then apply [take-ownership](../take-ownership/SKILL.md) in Completion mode for the merge commit.
 

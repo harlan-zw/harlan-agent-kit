@@ -108,6 +108,7 @@ Do not complete Review while an image remains uninspected. Record an image that 
 Treat GitHub Actions CI as the only source for repository-wide test, lint, typecheck, and build results. Ignore other apps' check runs and commit statuses, including PR comments about their check state.
 
 Never run a repository-wide test suite, typecheck, build, dev server, site crawl, or Lighthouse audit. Continue the review when CI is missing or unavailable. The controller owns that gate. Never recreate CI locally.
+A head with no GitHub Actions run, or a required context that never reported, keeps CI `Pending`. Follow [missing CI runs](references/review-contract.md#missing-ci-runs).
 
 Limit local commands to changed files, their direct dependants, and focused behavior. Run one focused test or command only to prove a material finding or verify touched behavior that CI does not cover.
 
