@@ -1,4 +1,5 @@
 import type { AgentProviderName, AgentTokenUsage } from './agent-provider.ts'
+import type { AgentRetroStore } from './agent-retro-store.ts'
 import type { AgentTurnStore } from './agent-turn-store.ts'
 import type { BatchStore } from './batch-store.ts'
 import type { TransientKind } from './failure.ts'
@@ -110,6 +111,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { redactSecrets, truncateOutput } from './agent-activity.ts'
 import { AGENT_MODELS, AGENT_PROVIDER_NAMES, CODEX_AGENT_PROFILE, parseAgentSelection, providerAgentSelection, REASONING_EFFORTS, resolveAgentProfile, resolveAgentSelection } from './agent-profile.ts'
 import { RESULT_PHASE_RANK } from './agent-progress.ts'
+import { createAgentRetroStore } from './agent-retro-store.ts'
 import { createAgentTurnStore } from './agent-turn-store.ts'
 import { createBatchStore } from './batch-store.ts'
 import { conflictByHandStep, conflictStopReason } from './conflict-stop.ts'
@@ -560,7 +562,7 @@ type UnpositionedQueueEntry = QueueEntry extends infer Entry
   ? Entry extends QueueEntry ? Omit<Entry, 'position'> : never
   : never
 
-export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwnershipStore, AgentTurnStore, PaybackStore, TrialStore, RoutineYieldStore, TimelineStore {
+export interface JournalStore extends AgentRetroStore, BatchStore, PackageReleaseStore, TakeOwnershipStore, AgentTurnStore, PaybackStore, TrialStore, RoutineYieldStore, TimelineStore {
   getTask: (taskId: string) => DashboardTask | null
   listTasks: () => DashboardTask[]
   getOpenPullRequest: (repository: string, number: number) => GitHubPullRequestItem | null
@@ -4081,6 +4083,7 @@ export function openJournalStore(
   const handoffStore = createRepositoryHandoffStore(database)
   const configuredSelection = providerAgentSelection(profile.provider)
   const repositoryWriteAuthoritySql = mutationsEnabled ? 'AND repositories.writes_enabled = 1' : ''
+  const agentRetroStore = createAgentRetroStore(database)
   const agentTurnStore = createAgentTurnStore(database)
   const paybackStore = createPaybackStore(database)
   const trialStore = createTrialStore(database)
@@ -10935,6 +10938,7 @@ export function openJournalStore(
   }
 
   return {
+    ...agentRetroStore,
     ...takeOwnershipStore,
     ...agentTurnStore,
     ...paybackStore,

@@ -95,6 +95,8 @@ Apply every adversarial check in the review contract to the complete diff and su
 
 Trace changed inputs through public boundaries, failures, cleanup, concurrency, persistence, and tests.
 
+When a follow-up push only addresses open comments, adds no risk or scope, and touches no Protected path, focus verification on the new diff and its direct callers. When a push widens scope, adds risk, or touches a Protected path, review the complete base-to-head diff again.
+
 Visually inspect every PR-description and PR-author-comment image. Use the pixels as evidence. Alt text and surrounding prose do not replace inspection.
 
 Treat visible UI defects as material. Check clipping, overlap, overflow, alignment, contrast, missing content, and broken responsive layouts.
@@ -112,7 +114,9 @@ Limit local commands to changed files, their direct dependants, and focused beha
 Ignore style-only preferences. Score evidence-backed defects by harm if merged unfixed.
 Use the [review contract](references/review-contract.md#adversarial-review) impact rubric.
 
-Record every evidence-backed finding. Never cap the finding count.
+Record every distinct evidence-backed bug class. Never cap the count of distinct findings.
+
+Report repeated instances of one bug class as one pattern-level finding. Cite one representative location and name the sibling locations in the proof. Never open a separate finding for each repeated line.
 
 Give each finding an impact score, stable identity, exact location, and proof.
 Give every finding a proposed next action. Only findings above 80 receive `Repair` or `Dismissal` resolution.
@@ -154,13 +158,15 @@ Never publish `BLOCKED` for a head CI failure while a permitted repair has not b
 
 When GitHub reports merge conflicts and the premise is sound, treat them as one material finding with resolution `Repair`. Queue it in the same handoff. The Repair Agent merges the current base into the head branch, resolves every conflict, runs focused checks, and pushes one merge commit. Never rebase, amend, or force push. Leave the conflicts untouched when the premise is wrong.
 
-After every push, discard prior Review evidence. Start a fresh Review session against the new remote head SHA.
+Cap Repair and re-review chains at 3 Repair rounds per contributor commit. A contributor push starts a fresh count. When 3 Repair rounds finish without `READY`, stop Repair and publish `BLOCKED` with Action required so a person can reconsider the approach.
 
-If the fresh Review records the same finding fingerprint, stop Repair and use `BLOCKED`. Do not rewrite root architecture to rescue a wrong premise.
+Preserve resolved and dismissed finding fingerprints across Repair rounds. After every push, discard prior Review verdicts and start a fresh Review session against the new remote head SHA. Focus the fresh Review on the new diff and its callers. Never reopen a closed finding fingerprint unless the new diff reintroduces that defect.
+
+If the fresh Review records the same open finding fingerprint, stop Repair and use `BLOCKED`. Do not rewrite root architecture to rescue a wrong premise.
 
 Use `BLOCKED` with Action required when scope is unsafe, Repair authority is missing, or Review recommends Dismissal.
 
-If Repair stops or exhausts its retries, replace the canonical progress comment with `BLOCKED`. Include every stored finding and its exact next action.
+If Repair stops or spends its 3 Repair rounds, replace the canonical progress comment with `BLOCKED`. Include every stored finding and its exact next action.
 
 If GitHub Actions CI fails identically on the current base branch, treat it as baseline repair work. For an owned repository, start a separate worktree from the current base. Repair the failure, verify it, and open a focused pull request through `../pr/SKILL.md`. Set the reviewed pull request to `PENDING`, link the repair pull request as its next action, then resume after that repair merges.
 

@@ -18,7 +18,7 @@ Do not run the interactive export, analysts, or publish steps in scheduled mode.
 
 Service worker evidence is on Hogwild. Desktop Codex sessions also exist locally. Read only.
 
-- Journal: `~/.local/share/harlan-github-agent/state.sqlite`. Tables `tasks` (resolve_conflict, review_fix, baseline_repair, issue_work), `worker_tasks` (adversarial_review, issue_triage), `review_runs`, `task_transitions`, `pull_request_triage_runs`, `routine_runs`, `incidents`.
+- Journal: `~/.local/share/harlan-github-agent/state.sqlite`. Tables `tasks` (resolve_conflict, review_fix, baseline_repair, issue_work), `worker_tasks` (adversarial_review, issue_triage), `review_runs`, `task_transitions`, `pull_request_triage_runs`, `routine_runs`, `incidents`, `implicit_signals`, `workflow_events`.
 - Transcripts: `~/.local/share/opencode/opencode.db`. V2 tables: `session_v2` and `session_message`. The exporter also reads retained V1 history. Each session's `directory` is the agent worktree, and its slug names the goal: `harlan-agent-review-`, `-fix-`, `-pull-`, `-baseline-`, `-issue-`, `-routine-`. Pull request triage sessions have no worktree and use the worktrees root as their directory.
 - Codex transcripts: `~/.codex/sessions` on desktop and `~/.local/share/harlan-agent-kit/worker-home/.codex/sessions` on Hogwild. The exporter reads both default roots. Use `--codex-root PATH` to select explicit roots.
 - The Codex reader supports completed command events and older tool calls. It counts malformed records and distinguishes completed from incomplete sessions.
@@ -51,7 +51,12 @@ If you see a live secret anyway, report it as urgent and redact the local copy b
 
 3. Verify before you rank. Every `controller` finding names a file and line. Open it and confirm the claim before it enters the synthesis. Analysts read fast and are sometimes wrong about which code is deployed. Compare against the deployed commit on Hogwild when the claim depends on it.
 
-4. Synthesise with `references/report-contract.md`. Merge the seven reports into one ranked list. A pattern that appears in three or more groups outranks a single-group saving of the same size. Put loops and secret leaks first whatever their saving.
+4. Synthesise with `references/report-contract.md`. Merge the group reports into one ranked list. A pattern that appears in three or more groups outranks a single-group saving of the same size. Put loops, secret leaks, and an `Elevated` or `Tripped` revert-rate circuit breaker first whatever their saving.
+
+   Check three empirical signals in every synthesis:
+   - **Revert-rate circuit breaker:** Read `outcomeHealth` across the 7-day and 30-day windows (reverts per 1,000 merged pull requests, reverted auto-merged pull requests, human-commit follow-ups, and closed-unmerged pull requests). When `circuitBreaker` is `Elevated` or `Tripped`, propose concrete policy or classifier tightening for Harlan to approve.
+   - **Two-way coding-standards loop:** Cluster recurring review findings and failure groups across sessions and repositories. For each repeated bug class, propose a concrete `AGENTS.md` rule, `eslint-plugin-harlanzw` lint rule, or Skill update so the defect stops upstream.
+   - **Blast-radius isolation radar:** Read `autoMergeHoldBlockers` and `dxFunnel` (`reviewRoundsP50`, `reviewRoundsP95`, and median hours to merge). Use top `auto_merge_hold` causes and repositories to propose concrete blast-radius isolation refactors that unblock 0-human auto-merge.
 
 5. Publish. Write the synthesis as an Artifact and save the run directory summary as `~/notes/agent-retro-<date>.md`. Keep run artifacts under `~/scratch/`. Open no pull request from the retro itself. Each fix is its own task with its own failing test.
 
@@ -68,6 +73,7 @@ Cite a session id and a timestamp for every claim. Tag each opportunity with exa
 - `controller`: the service should compute or inject it once, or stop dispatching it.
 - `prompt`: the controller prompt text should say it.
 - `skill`: a `SKILL.md` should say it.
+- `standards`: `AGENTS.md` or `eslint-plugin-harlanzw` should enforce a rule to stop a recurring bug class.
 - `model`: the model or Reasoning effort should change, with a comparison run named.
 
 Do not propose a change without a saving estimate in minutes or tokens. Do not propose a `model` change from one group alone.
