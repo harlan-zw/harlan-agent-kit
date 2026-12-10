@@ -116,9 +116,9 @@ const prompts = {
     writesTests: false,
   },
   routineScan: {
-    build: () => getRoutine('pr-triage').scanPrompt({
+    build: () => getRoutine('seo-review').scanPrompt({
       mode: 'propose',
-      name: 'pr-triage',
+      name: 'seo-review',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     }),

@@ -23,20 +23,12 @@ function readyIssues(numbers = [12], path = ':memory:') {
     repositoryMapping(),
   ], at(0))
   const issues = numbers.map(number => issueItem({ number, author: 'harlan-zw' }))
-  for (const issue of issues) {
+  for (const [index, issue] of issues.entries()) {
     store.recordObservation({
       externalId: `issue-${issue.number}`,
-      observedAt: at(1),
+      observedAt: at(1 + index),
       source: 'poll',
       subject: issue,
-    })
-    const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'triage',
-      fence: triage.state.fence,
-      at: at(3 + numbers.indexOf(issue.number)),
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
     })
   }
   return { store, issues }
@@ -441,30 +433,5 @@ describe('issue work handoffs', () => {
     })
 
     expect(store.claimNextIssueWorkTask('other', at(9), 600_000)?.issueNumber).toBe(13)
-  })
-
-  it('shows the next action for Ready to spec', () => {
-    const store = openJournalStore(':memory:')
-    stores.push(store)
-    store.syncRepositories([
-      repositoryMapping(),
-    ], at(0))
-    store.recordObservation({
-      externalId: 'spec',
-      observedAt: at(1),
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const task = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'triage',
-      fence: task.state.fence,
-      at: at(3),
-      evidence: JSON.stringify({ _tag: 'READY_TO_SPEC', nextAction: 'Decide the discovery spending limit.' }),
-    })
-
-    expect(store.claimNextIssueWorkTask('implementer', at(4), 600_000)).toBeNull()
-    expect(store.getDashboardSnapshot(at(4)).queue[0]?.state).toEqual({ _tag: 'ActionRequired', reason: 'Ready to spec. Decide the discovery spending limit.' })
   })
 })

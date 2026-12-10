@@ -37,10 +37,10 @@ const agent: ActiveAgent = {
   },
 }
 const run: DashboardRoutineRun = {
-  id: 'owner/site:ci-review:2026-10-08',
-  routineId: 'ci-review',
+  id: 'owner/site:seo-review:2026-10-08',
+  routineId: 'seo-review',
   repository: 'owner/site',
-  name: 'ci-review',
+  name: 'seo-review',
   scheduledFor: at,
   specSha: 'abc123',
   mode: 'report',

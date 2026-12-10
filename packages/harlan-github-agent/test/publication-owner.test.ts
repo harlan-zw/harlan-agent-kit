@@ -98,7 +98,7 @@ describe('who owns one Publication command', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -108,7 +108,7 @@ describe('who owns one Publication command', () => {
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({
-      routineId: 'harlan-zw/example:pr-triage',
+      routineId: 'harlan-zw/example:seo-review',
       scheduledFor: '2026-08-27T07:00:00.000Z',
       specSha: 'abc123',
       at: '2026-08-27T07:00:05.000Z',
@@ -142,7 +142,7 @@ describe('who owns one Publication command', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -152,7 +152,7 @@ describe('who owns one Publication command', () => {
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({
-      routineId: 'harlan-zw/example:pr-triage',
+      routineId: 'harlan-zw/example:seo-review',
       scheduledFor: '2026-08-27T07:00:00.000Z',
       specSha: 'abc123',
       at: '2026-08-27T07:00:05.000Z',
@@ -194,7 +194,7 @@ describe('who owns one Publication command', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -204,7 +204,7 @@ describe('who owns one Publication command', () => {
       at: '2026-08-27T00:00:00.000Z',
     })
     const run = store.openRoutineRun({
-      routineId: 'harlan-zw/example:pr-triage',
+      routineId: 'harlan-zw/example:seo-review',
       scheduledFor: '2026-08-27T07:00:00.000Z',
       specSha: 'abc123',
       at: '2026-08-27T07:00:05.000Z',

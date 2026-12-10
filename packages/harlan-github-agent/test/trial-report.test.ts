@@ -1,5 +1,9 @@
 import type { GitHubIssuePublisher } from '../src/github.ts'
 import type { Trial } from '../src/trials.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { candidateIssueCommands, createCandidateIssueController } from '../src/candidate-issue-controller.ts'
 import { ok } from '../src/result.ts'
@@ -11,8 +15,10 @@ import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 type Store = ReturnType<typeof openJournalStore>
 
 const stores: Store[] = []
+const directories: string[] = []
 afterEach(() => {
   stores.splice(0).forEach(store => store.close())
+  directories.splice(0).forEach(directory => rmSync(directory, { recursive: true, force: true }))
 })
 
 function createStore(repositories: string[]): Store {
@@ -310,38 +316,46 @@ describe('daily-checkin when changed trial', () => {
 })
 
 describe('discussion route shadow trial', () => {
-  function observe(store: Store, number: number, at: string, reading: { route: 'DISCUSSION' | 'AGENT_TRIAGE', confidence: number, skipsTriage: boolean }): void {
-    const inserted = store.recordObservation({
-      externalId: `issue-${number}-${at}`,
-      observedAt: at,
-      source: 'poll',
-      subject: issueItem({
-        number,
-        author: 'harlan-zw',
-        updatedAt: at,
-        title: `Issue ${number} at ${at}`,
+  function recordHistoricalReading(database: DatabaseSync, number: number, at: string, reading: { route: 'DISCUSSION' | 'AGENT_TRIAGE', confidence: number, skipsTriage: boolean }): void {
+    database.prepare(`
+      INSERT INTO workflow_events (
+        stream, event, entity_id, repository, item_number, revision_id,
+        from_state, to_state, reason, duration_ms, occurred_at
+      ) VALUES ('issue_triage_status', 'discussion_shadow', ?, 'harlan-zw/example', ?, ?, NULL, ?, ?, NULL, ?)
+    `).run(
+      `issue-route:${number}:${at}`,
+      number,
+      `rev-${number}-${at}`,
+      reading.route,
+      JSON.stringify({
+        confidence: reading.confidence,
+        needsCodebaseReview: 0.1,
+        band: 0.9,
+        skipsTriage: reading.skipsTriage,
       }),
-      issueTriage: {
-        _tag: 'AgentTriage',
-        reason: 'The Issue triage band is not configured.',
-        reading: {
-          mode: 'Shadow',
-          band: 0.9,
-          needsCodebaseReview: 0.1,
-          ...reading,
-        },
-      },
-    })
-    if (inserted._tag !== 'Inserted')
-      throw new Error(`Expected a new Revision for issue ${number}.`)
+      at,
+    )
   }
 
   it('counts each issue once by its latest reading and lists the DISCUSSION issues to label', () => {
-    const store = createStore(['harlan-zw/example'])
-    observe(store, 3, '2026-11-17T12:00:00.000Z', { route: 'DISCUSSION', confidence: 0.97, skipsTriage: true })
-    observe(store, 1, '2026-11-19T00:00:00.000Z', { route: 'DISCUSSION', confidence: 0.85, skipsTriage: false })
-    observe(store, 1, '2026-11-20T00:00:00.000Z', { route: 'DISCUSSION', confidence: 0.93, skipsTriage: true })
-    observe(store, 2, '2026-11-20T00:00:00.000Z', { route: 'AGENT_TRIAGE', confidence: 0.7, skipsTriage: false })
+    const directory = mkdtempSync(join(tmpdir(), 'harlan-trial-report-'))
+    directories.push(directory)
+    const path = join(directory, 'state.sqlite')
+    const store = openJournalStore(path)
+    stores.push(store)
+    store.syncRepositories([
+      repositoryMapping({ github: 'harlan-zw/example' }),
+    ], '2026-11-01T00:00:00.000Z')
+    const database = new DatabaseSync(path)
+    try {
+      recordHistoricalReading(database, 3, '2026-11-17T12:00:00.000Z', { route: 'DISCUSSION', confidence: 0.97, skipsTriage: true })
+      recordHistoricalReading(database, 1, '2026-11-19T00:00:00.000Z', { route: 'DISCUSSION', confidence: 0.85, skipsTriage: false })
+      recordHistoricalReading(database, 1, '2026-11-20T00:00:00.000Z', { route: 'DISCUSSION', confidence: 0.93, skipsTriage: true })
+      recordHistoricalReading(database, 2, '2026-11-20T00:00:00.000Z', { route: 'AGENT_TRIAGE', confidence: 0.7, skipsTriage: false })
+    }
+    finally {
+      database.close()
+    }
 
     const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [discussionTrial]).trials
     if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'DiscussionRouteShadow')
@@ -547,25 +561,6 @@ describe('retro follow-through trial', () => {
       })
       return
     }
-    const triage = store.claimNextIssueTriageTask('triage-worker', later(at, 4), 600_000)
-    if (triage === null)
-      throw new Error(`Expected Issue triage for #${issueNumber}.`)
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'triage-worker',
-      fence: triage.state.fence,
-      at: later(at, 5),
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 1,
-        impact: 3,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: 'Summary',
-        nextAction: 'Fix it',
-        relatedIssues: [],
-      }),
-    })
     const work = store.claimNextIssueWorkTask('issue-worker', later(at, 6), 600_000)
     if (work === null)
       throw new Error(`Expected Issue work for #${issueNumber}.`)

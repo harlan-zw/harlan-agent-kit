@@ -1,12 +1,10 @@
 import type { ApprovalController } from './approval-controller.ts'
 import type { GitHubSource } from './github.ts'
-import type { IssueClassificationController, IssueClassificationDecision, IssueRouteSettlement } from './issue-classification.ts'
 import type { Result } from './result.ts'
 import type { JournalStore, RecordObservationResult } from './store.ts'
 import type { RepositoryMapping } from './types.ts'
 import { isEligibleGitHubSubjectAuthor } from './github.ts'
 import { err, ok } from './result.ts'
-import { revisionIdFor } from './store.ts'
 
 export interface ReconciliationSummary {
   repository: string
@@ -24,8 +22,7 @@ export interface ReconciliationError {
 
 export interface ReconciliationDependencies {
   approvals?: ApprovalController
-  issueClassification?: IssueClassificationController
-  /** False on a read-only deployment: no classification budget, no GitHub writes. Defaults to true. */
+  /** False on a read-only deployment: no GitHub writes. Defaults to true. */
   mutationsEnabled?: boolean
   recoverRunnerIncidents?: (repository: RepositoryMapping, signal: AbortSignal) => Promise<Result<number, string>>
   github: Pick<GitHubSource, 'getIssue' | 'getPullRequest' | 'listOpenItems'>
@@ -136,61 +133,10 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     ...finalIssues,
     ...finalPullRequests,
   ]
-  // Issue triage classification decides at observation time too. A Revision
-  // with a stored route needs no second decision, so only new content pays
-  // for the read and the classification.
-  const issueDecisions = new Map<number, IssueClassificationDecision>()
-  /** Routed and Discussion decisions to settle: fresh ones, plus stored ones a failed settle left behind. */
-  const settleResults = new Map<number, IssueRouteSettlement>()
-  if (writesEnabled && dependencies.issueClassification !== undefined) {
-    await Promise.all(eligibleItems.map(async (subject) => {
-      // An external repository is watched, never acted in: its issues carry
-      // no local decision row, so classifying them would publish comments
-      // there and repeat the ask forever.
-      if (subject.kind !== 'issue' || subject.state !== 'open' || !repository.issueWork || !repository.enabled || repository.ownership === 'external' || subject.routineTracking)
-        return
-      // A Dismissal outranks every planner and every classifier: a dismissed
-      // issue must not be classified, and a stored route must not settle
-      // again, on every poll.
-      if (dependencies.store.isItemDismissed(repository.github, 'issue', subject.number))
-        return
-      // The payload heuristic can miss an issue the routines table already
-      // registered as a Routine's tracking issue. The planner would discard
-      // the verdict, so asking would burn the classification every poll.
-      if (dependencies.store.isRoutineTrackingIssue(repository.github, subject.number))
-        return
-      const revisionId = revisionIdFor(subject)
-      const stored = dependencies.store.getLatestIssueTriageRun(repository.github, subject.number, revisionId)
-      if (stored !== null) {
-        // A stored routed decision settles again until its comment and label
-        // land; an Agent-kept Revision needs nothing here, and an Agent
-        // answer outranks both.
-        if (stored._tag !== 'AgentTriage' && !dependencies.store.hasIssueTriageEvidence(repository.github, subject.number, revisionId)) {
-          settleResults.set(subject.number, stored._tag === 'Routed'
-            ? stored.result
-            : { _tag: 'DISCUSSION' })
-        }
-        return
-      }
-      if (dependencies.store.hasIssueTriageEvidence(repository.github, subject.number, revisionId))
-        return
-      const decision = await dependencies.issueClassification?.verdict(repository, subject, dependencies.signal ?? AbortSignal.timeout(30_000))
-      if (decision !== undefined)
-        issueDecisions.set(subject.number, decision)
-    }))
-  }
-  const eligibleWrites = eligibleItems.map((subject) => {
-    const issueDecision = subject.kind === 'issue'
-      ? issueDecisions.get(subject.number)
-      : undefined
-    return dependencies.store.recordPollObservation({
-      observedAt,
-      subject,
-      ...(issueDecision === undefined
-        ? {}
-        : { issueTriage: issueDecision }),
-    })
-  })
+  const eligibleWrites = eligibleItems.map(subject => dependencies.store.recordPollObservation({
+    observedAt,
+    subject,
+  }))
   const finalIssueWrites = finalIssues.map(subject => dependencies.store.recordPollObservation({
     observedAt,
     subject,
@@ -230,40 +176,6 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     const message = 'The final pull request state could not be saved.'
     dependencies.store.recordPollFailure(repository.github, observedAt, message)
     return err({ repository: repository.github, message })
-  }
-
-  // A routed Issue triage decision publishes its comment and label after the
-  // row landed with the observation. A fresh decision settles only when its
-  // observation landed: a Stale or Conflicting write recorded no row, so
-  // publishing its comment would put a verdict on GitHub the journal never
-  // held. A stored row settles by definition, because the row is what
-  // retries.
-  if (writesEnabled && dependencies.issueClassification !== undefined) {
-    eligibleItems.forEach((subject, index) => {
-      if (subject.kind !== 'issue')
-        return
-      const decision = issueDecisions.get(subject.number)
-      const write = eligibleWrites[index]
-      if (decision !== undefined && decision._tag !== 'AgentTriage' && (write?._tag === 'Inserted' || write?._tag === 'Duplicate')) {
-        settleResults.set(subject.number, decision._tag === 'Routed'
-          ? decision.result
-          : { _tag: 'DISCUSSION' })
-      }
-    })
-    const settledIssues = await Promise.all(eligibleItems.map((subject) => {
-      if (subject.kind !== 'issue')
-        return Promise.resolve(ok(undefined))
-      const result = settleResults.get(subject.number)
-      if (result === undefined)
-        return Promise.resolve(ok(undefined))
-      return dependencies.issueClassification?.settle(repository, subject, result, dependencies.signal ?? AbortSignal.timeout(30_000)) ?? Promise.resolve(ok(undefined))
-    }))
-    const failedIssueSettle = settledIssues.find(result => result._tag === 'Err')
-    // A failed settle records the failure and lets the pass continue: the
-    // stored decision retries on the next poll, and Approvals must not starve
-    // behind one refused comment.
-    if (failedIssueSettle?._tag === 'Err' && dependencies.signal?.aborted !== true)
-      dependencies.store.recordPollFailure(repository.github, observedAt, failedIssueSettle.error)
   }
 
   if (writesEnabled && dependencies.approvals !== undefined) {

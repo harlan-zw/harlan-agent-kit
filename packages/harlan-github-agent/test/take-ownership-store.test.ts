@@ -37,14 +37,6 @@ function published(store: ReturnType<typeof openJournalStore>, options: { reposi
     observedAt: at(1),
     subject: issueItem({ number: issueNumber, author: 'harlan-zw' }),
   })
-  const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
-  store.completeWorkerTask({
-    taskId: triage.id,
-    workerId: 'triage',
-    fence: triage.state.fence,
-    at: at(3),
-    evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-  })
   const task = store.claimNextIssueWorkTask('implementer', at(4), 600_000)!
   const staged = store.stagePublication({
     taskId: task.id,

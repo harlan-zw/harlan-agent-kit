@@ -20,7 +20,7 @@ const ALLOWED_ENTRY_KEYS = new Set([
 ])
 
 /**
- * Routine names retired when internal PR review moved to Pulld.
+ * Routine names retired when PR review and scheduled maintenance moved to Pulld.
  *
  * Repositories still list these entries during migration; skipping them keeps
  * every surviving Routine in `.github/routines.yml` scheduling cleanly.
@@ -28,6 +28,10 @@ const ALLOWED_ENTRY_KEYS = new Set([
 const RETIRED_ROUTINE_NAMES = new Set([
   'ready-digest',
   'agent-feedback',
+  'ci-review',
+  'dependency-updates',
+  'pr-triage',
+  'sentry-checkin',
 ])
 
 function isRecord(value: unknown): value is Record<string, unknown> {

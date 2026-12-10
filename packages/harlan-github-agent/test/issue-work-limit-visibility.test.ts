@@ -38,23 +38,6 @@ it.each([
       source: 'poll',
       subject: issueItem({ number, author: 'harlan-zw', routineFiled: true }),
     })
-    const triage = store.claimNextIssueTriageTask('triage', at, 60_000)!
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at,
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 1,
-        impact: 3,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: 'Fix the issue.',
-        nextAction: 'Apply the fix.',
-        relatedIssues: [],
-      }),
-    })
   }
   if (batch)
     store.planBatches(at)

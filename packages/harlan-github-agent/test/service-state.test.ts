@@ -40,7 +40,7 @@ function seedGitHubState(path: string, paused = true): void {
       specSha: 'old',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -50,7 +50,7 @@ function seedGitHubState(path: string, paused = true): void {
       at: '2026-08-26T00:00:00.000Z',
     })
     store.skipRoutineRun({
-      routineId: 'harlan-zw/example:sentry-checkin',
+      routineId: 'harlan-zw/example:seo-review',
       scheduledFor: '2026-08-26T07:00:00.000Z',
       specSha: 'old',
       reason: 'The old machine skipped this run.',
@@ -75,7 +75,7 @@ function seedRoutineState(path: string): void {
       specSha: 'new',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'perf-review',
           crons: ['0 8 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -85,7 +85,7 @@ function seedRoutineState(path: string): void {
       at: '2026-08-28T00:01:00.000Z',
     })
     const run = store.openRoutineRun({
-      routineId: 'harlan-zw/example:pr-triage',
+      routineId: 'harlan-zw/example:perf-review',
       scheduledFor: '2026-08-28T08:00:00.000Z',
       specSha: 'new',
       at: '2026-08-28T08:00:00.000Z',
@@ -111,7 +111,7 @@ function seedRoutineState(path: string): void {
       command: routineReportCommand({
         repository: 'harlan-zw/example',
         routineId: run.routineId,
-        routineName: 'pr-triage',
+        routineName: 'perf-review',
         run: { id: run.id, scheduledFor: run.scheduledFor },
         report: {
           _tag: 'Scanned',
@@ -161,15 +161,15 @@ describe('combining service state', () => {
         expect.objectContaining({ number: 12, title: 'Broken thing' }),
       ])
       expect(dashboard.routines).toEqual([
-        expect.objectContaining({ name: 'pr-triage', specSha: 'new' }),
+        expect.objectContaining({ name: 'perf-review', specSha: 'new' }),
       ])
       expect(dashboard.routineRuns).toEqual([
         expect.objectContaining({
-          id: 'harlan-zw/example:pr-triage:2026-08-28T08:00:00.000Z',
+          id: 'harlan-zw/example:perf-review:2026-08-28T08:00:00.000Z',
           reportState: 'Pending',
         }),
       ])
-      expect(combined.listCandidates('harlan-zw/example:pr-triage')).toEqual([
+      expect(combined.listCandidates('harlan-zw/example:perf-review')).toEqual([
         expect.objectContaining({ claim: 'One Routine result belongs on Hogwild.' }),
       ])
       expect(combined.getAgentControl()).toEqual({ _tag: 'Paused', pausedAt: '2026-08-28T00:02:00.000Z' })
@@ -207,7 +207,7 @@ describe('combining service state', () => {
     })
     const untouched = openJournalStore(path.output)
     try {
-      expect(untouched.getDashboardSnapshot('2026-08-28T08:07:00.000Z').routines[0]?.name).toBe('sentry-checkin')
+      expect(untouched.getDashboardSnapshot('2026-08-28T08:07:00.000Z').routines[0]?.name).toBe('seo-review')
     }
     finally {
       untouched.close()

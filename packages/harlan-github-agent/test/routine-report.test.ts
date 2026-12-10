@@ -13,7 +13,7 @@ import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
 
 const now = () => new Date('2026-08-27T07:10:00.000Z')
-const routineId = 'harlan-zw/example:pr-triage'
+const routineId = 'harlan-zw/example:seo-review'
 const runId = `${routineId}:2026-08-27T07:00:00.000Z`
 const footer = '<sub>[Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) posted this automated Routine report, not Harlan. [AI policy](https://harlanzw.com/blog/ai-in-open-source).</sub>'
 
@@ -59,7 +59,7 @@ it('publishes the final failure when a retried scan staged an earlier report', (
   store.close()
 })
 
-function seed(store: ReturnType<typeof openJournalStore>, name: RoutineName = 'pr-triage'): void {
+function seed(store: ReturnType<typeof openJournalStore>, name: RoutineName = 'seo-review'): void {
   store.syncRepositories([
     repositoryMapping(),
   ], '2026-08-27T00:00:00.000Z')
@@ -123,7 +123,7 @@ function stage(store: ReturnType<typeof openJournalStore>, report: RoutineRunRep
     command: routineReportCommand({
       repository: 'harlan-zw/example',
       routineId,
-      routineName: 'pr-triage',
+      routineName: 'seo-review',
       run,
       report,
     }),
@@ -180,7 +180,7 @@ describe('the private archive of one run', () => {
   it('says what a completed run found', () => {
     const body = routineReportBody(
       { scheduledFor: '2026-08-27T07:00:00.000Z' },
-      scanned('pr-triage | 0 found | 0 new'),
+      scanned('seo-review | 0 found | 0 new'),
     )
 
     expect(body).toContain('2026-08-27T07:00:00.000Z')
@@ -206,7 +206,7 @@ describe('the private archive of one run', () => {
     ]
     const body = routineReportBody(
       { scheduledFor: '2026-08-27T07:00:00.000Z' },
-      scanned('pr-triage | 1 found | 1 new'),
+      scanned('seo-review | 1 found | 1 new'),
       found,
     )
 
@@ -218,21 +218,21 @@ describe('the private archive of one run', () => {
 
 describe('the tracking issue', () => {
   it('names the tracking issue after the routine and its repository', () => {
-    expect(trackingIssueTitle('sentry-checkin', 'harlan-zw/example'))
-      .toBe('sentry-checkin: run log for harlan-zw/example')
+    expect(trackingIssueTitle('vitals-review', 'harlan-zw/example'))
+      .toBe('vitals-review: run log for harlan-zw/example')
   })
 
   it('recognises only the canonical tracking issue for a Routine label', () => {
-    const labels = ['routine:sentry-checkin']
+    const labels = ['routine:vitals-review']
     expect(isRoutineTrackingIssue({
       repository: 'harlan-zw/example',
-      title: trackingIssueTitle('sentry-checkin', 'harlan-zw/example'),
-      body: trackingIssueBody('sentry-checkin'),
+      title: trackingIssueTitle('vitals-review', 'harlan-zw/example'),
+      body: trackingIssueBody('vitals-review'),
       labels,
     })).toBe(true)
     expect(isRoutineTrackingIssue({
       repository: 'harlan-zw/example',
-      title: trackingIssueTitle('sentry-checkin', 'harlan-zw/example'),
+      title: trackingIssueTitle('vitals-review', 'harlan-zw/example'),
       body: 'Candidate details.',
       labels,
     })).toBe(false)
@@ -241,17 +241,17 @@ describe('the tracking issue', () => {
   it('keeps recognising a run log opened while skipped runs still reported', () => {
     expect(isRoutineTrackingIssue({
       repository: 'harlan-zw/example',
-      title: trackingIssueTitle('sentry-checkin', 'harlan-zw/example'),
-      body: 'Every run of the `sentry-checkin` routine reports here, including the runs that found nothing and the runs that were skipped.\n\nClose a proposal\'s own issue to reject it. Closing this one stops the log, not the routine.\n\n> The Harlan Agent Kit opened this issue automatically. It is not Harlan\'s own report.',
-      labels: ['routine:sentry-checkin'],
+      title: trackingIssueTitle('vitals-review', 'harlan-zw/example'),
+      body: 'Every run of the `vitals-review` routine reports here, including the runs that found nothing and the runs that were skipped.\n\nClose a proposal\'s own issue to reject it. Closing this one stops the log, not the routine.\n\n> The Harlan Agent Kit opened this issue automatically. It is not Harlan\'s own report.',
+      labels: ['routine:vitals-review'],
     })).toBe(true)
   })
 })
 
 describe('a run log entry', () => {
   const ciReview = {
-    runId: 'harlan-zw/harlan-agent-kit:ci-review:2026-11-22T23:00:00.000Z',
-    routineName: 'ci-review' as const,
+    runId: 'harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z',
+    routineName: 'perf-review' as const,
     scheduledFor: '2026-11-22T23:00:00.000Z',
   }
 
@@ -276,8 +276,8 @@ describe('a run log entry', () => {
         },
       ],
     })).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:ci-review:2026-11-22T23:00:00.000Z -->',
-      '### 🟠 ci-review · Nov 22, 23:00 UTC',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
+      '### 🟠 perf-review · Nov 22, 23:00 UTC',
       '',
       '| Found | New | Known | Coverage |',
       '| --: | --: | --: | :-- |',
@@ -311,8 +311,8 @@ describe('a run log entry', () => {
     })
 
     expect(body).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:ci-review:2026-11-22T23:00:00.000Z -->',
-      '### ⚪ ci-review · Jan 1, 00:05 UTC',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
+      '### ⚪ perf-review · Jan 1, 00:05 UTC',
       '',
       '| Found | New | Known |',
       '| --: | --: | --: |',
@@ -335,7 +335,7 @@ describe('a run log entry', () => {
       reported: [],
     })
 
-    expect(body).toContain('### 🟠 ci-review · Nov 22, 23:00 UTC')
+    expect(body).toContain('### 🟠 perf-review · Nov 22, 23:00 UTC')
     expect(body).toContain('| 0 | 0 | 0 | complete |')
   })
 
@@ -350,7 +350,7 @@ describe('a run log entry', () => {
       reported: [],
     })
 
-    expect(body).toContain('### ⚪ ci-review')
+    expect(body).toContain('### ⚪ perf-review')
   })
 
   it.each([
@@ -416,8 +416,8 @@ describe('a run log entry', () => {
     })
 
     expect(body).toBe([
-      '<!-- routine-run: harlan-zw/harlan-agent-kit:ci-review:2026-11-22T23:00:00.000Z -->',
-      '### 🟠 ci-review · failed',
+      '<!-- routine-run: harlan-zw/harlan-agent-kit:perf-review:2026-11-22T23:00:00.000Z -->',
+      '### 🟠 perf-review · failed',
       '',
       '| Run | Cause | Next |',
       '| :-- | :-- | :-- |',
@@ -431,7 +431,7 @@ describe('a run log entry', () => {
 describe('private details in a cell', () => {
   const owned = (title: string) => runLogEntryComment({
     runId,
-    routineName: 'pr-triage',
+    routineName: 'seo-review',
     scheduledFor: '2026-08-27T07:00:00.000Z',
     entry: {
       _tag: 'Scanned',
@@ -521,7 +521,7 @@ describe('stored run log entries', () => {
       const { entry } = routineReportCommand({
         repository: 'harlan-zw/example',
         routineId,
-        routineName: 'pr-triage',
+        routineName: 'seo-review',
         run: { id: runId, scheduledFor: '2026-08-27T07:00:00.000Z' },
         report,
       })
@@ -555,7 +555,7 @@ describe('publishing the run log', () => {
         '## Evidence',
         'PRIVATE_EVIDENCE',
       ].join('\n')
-      stage(store, scanned('pr-triage | 0 found', { detail }))
+      stage(store, scanned('seo-review | 0 found', { detail }))
       settleRun(store, runId)
       const calls: Calls = { issues: [], comments: [] }
 
@@ -570,7 +570,7 @@ describe('publishing the run log', () => {
       expect(calls.comments.map(comment => comment.body)).toEqual([
         [
           `<!-- routine-run: ${runId} -->`,
-          '### ⚪ pr-triage · Aug 27, 07:00 UTC',
+          '### ⚪ seo-review · Aug 27, 07:00 UTC',
           '',
           '| Found | New | Known |',
           '| --: | --: | --: |',
@@ -600,7 +600,7 @@ describe('publishing the run log', () => {
         ],
         at: now().toISOString(),
       })
-      stage(store, scanned('pr-triage | 1 found', {
+      stage(store, scanned('seo-review | 1 found', {
         tally: {
           found: 1,
           fresh: 1,
@@ -628,10 +628,10 @@ describe('publishing the run log', () => {
           value: { repository: 'harlan-zw/example', issueNumber: 42 },
         },
       ])
-      expect(calls.issues).toEqual(['pr-triage: run log for harlan-zw/example'])
+      expect(calls.issues).toEqual(['seo-review: run log for harlan-zw/example'])
       expect(calls.comments[0]?.body).toBe([
         `<!-- routine-run: ${runId} -->`,
-        '### 🟠 pr-triage · Aug 27, 07:00 UTC',
+        '### 🟠 seo-review · Aug 27, 07:00 UTC',
         '',
         '| Found | New | Known |',
         '| --: | --: | --: |',
@@ -655,7 +655,7 @@ describe('publishing the run log', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      const context = { repository: 'harlan-zw/example', name: 'pr-triage' as const, scheduledFor: '2026-08-27T07:00:00.000Z' }
+      const context = { repository: 'harlan-zw/example', name: 'seo-review' as const, scheduledFor: '2026-08-27T07:00:00.000Z' }
       const first = store.recordCandidates({
         routineId,
         runId,
@@ -806,7 +806,7 @@ describe('publishing the run log', () => {
       })
         .publishPending(new AbortController().signal)
 
-      expect(calls.comments[0]?.body).toContain('### 🟠 pr-triage · failed\n\n| Run | Cause | Next |\n| :-- | :-- | :-- |\n| Aug 27, 07:00 UTC | Collection failed on every retry. | next scheduled run |')
+      expect(calls.comments[0]?.body).toContain('### 🟠 seo-review · failed\n\n| Run | Cause | Next |\n| :-- | :-- | :-- |\n| Aug 27, 07:00 UTC | Collection failed on every retry. | next scheduled run |')
     }
     finally {
       store.close()
@@ -1020,7 +1020,7 @@ describe('publishing the run log', () => {
         specSha: 'def456',
         entries: [
           {
-            name: 'pr-triage',
+            name: 'seo-review',
             crons: ['0 8 * * *'],
             timeZone: 'UTC',
             mode: 'propose',
@@ -1029,7 +1029,7 @@ describe('publishing the run log', () => {
         ],
         at: '2026-08-27T07:10:02.000Z',
       })
-      const workingRoutineId = `${working.github}:pr-triage`
+      const workingRoutineId = `${working.github}:seo-review`
       const workingRun = store.openRoutineRun({
         routineId: workingRoutineId,
         scheduledFor: '2026-08-27T08:00:00.000Z',
@@ -1042,7 +1042,7 @@ describe('publishing the run log', () => {
         command: routineReportCommand({
           repository: working.github,
           routineId: workingRoutineId,
-          routineName: 'pr-triage',
+          routineName: 'seo-review',
           run: workingRun,
           report: scanned('second run'),
         }),
@@ -1139,7 +1139,7 @@ describe('publishing the run log', () => {
     try {
       const before = openJournalStore(path)
       seed(before)
-      stage(before, scanned('pr-triage | 0 found', { detail: 'The old report.' }))
+      stage(before, scanned('seo-review | 0 found', { detail: 'The old report.' }))
       settleRun(before, runId)
       before.close()
       const legacy = new DatabaseSync(path)
@@ -1157,7 +1157,7 @@ describe('publishing the run log', () => {
         })
           .publishPending(new AbortController().signal)
 
-        expect(calls.comments[0]?.body).toBe(`<!-- routine-run: ${runId} -->\n**2026-08-27T07:00:00.000Z** — pr-triage | 0 found\n\nThe old report.`)
+        expect(calls.comments[0]?.body).toBe(`<!-- routine-run: ${runId} -->\n**2026-08-27T07:00:00.000Z** — seo-review | 0 found\n\nThe old report.`)
       }
       finally {
         store.close()

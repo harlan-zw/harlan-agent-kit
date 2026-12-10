@@ -17,7 +17,6 @@ import { redactSecrets, truncateOutput } from './agent-activity.ts'
 import { CHECK_SCOPES, checkBudgetLines, findRepositoryMemory, instructionFilesLine, listInstructionFiles, PULL_REQUEST_BODY_LINES, repositoryMemoryLine, TOOLCHAIN_LINES, UNIT_TEST_LINES } from './agent-context.ts'
 import { agentPhase } from './agent-progress.ts'
 import { runRepairedAgentTurn, unwrapJsonResponse } from './agent-turn.ts'
-import { issueSnapshotDigest } from './issue-triage-worker.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { PULL_REQUEST_DIAGRAM_PATH, readPullRequestDiagram } from './pull-request-diagram.ts'
 import { canWorkIssues } from './repository-policy.ts'
@@ -27,6 +26,14 @@ import { chooseStackBase } from './stack.ts'
 import { cleanLine } from './text.ts'
 import { vitalsIssueEvidence } from './vitals-issue-evidence.ts'
 import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
+
+// The digest keys an issue's scope, so it carries the issue and nothing else.
+// A branch tip here would invalidate every stored session each time the
+// default branch moved.
+export function issueSnapshotDigest(snapshot: { body: string, comments: string[], state: string, title: string, updatedAt: string }): string {
+  const { updatedAt: _githubActivityAt, ...issue } = snapshot
+  return createHash('sha256').update(JSON.stringify(issue)).digest('hex')
+}
 
 interface ImplementedAgentResponse {
   outcome: 'implemented'
@@ -517,10 +524,12 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const triage = parseStoredIssueTriage(options.store.getIssueTriageEvidence(task.repository, task.issueNumber, task.revisionId))
 
       // The triage session is keyed on the issue alone, so neither stacking nor
-      // a moved default branch loses the session that triaged it.
+      // a moved default branch loses the session that triaged it. When historical
+      // local triage evidence exists, require the matching triage session so a
+      // changed issue stops before work; without local triage, start a fresh session.
       const scopeDigest = issueSnapshotDigest(snapshot.value)
       const sessionId = options.store.getWorkerSession(task.repository, task.issueNumber, 'issue_triage', scopeDigest)
-      if (sessionId === null)
+      if (triage !== null && sessionId === null)
         return err('The issue changed before work started.')
       const githubEvidence = await options.githubEvidence.collectOwnership(validated.value, signal)
       const templateBody = pullRequestTemplateBody(template.value)

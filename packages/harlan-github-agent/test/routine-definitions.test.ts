@@ -11,22 +11,19 @@ const candidate = {
 }
 
 describe('built-in Routine contracts', () => {
-  it('requires the Sentry report even with no code proposals', () => {
-    expect(getRoutine('sentry-checkin').parseResponse({ candidates: [] }))
-      .toEqual({ _tag: 'Err', error: 'The Sentry Routine answered without its issue report.' })
-  })
-
   it('rejects malformed candidates before the ledger sees them', () => {
-    expect(getRoutine('pr-triage').parseResponse({
+    expect(getRoutine('seo-review').parseResponse({
+      report: 'Checked SEO.',
       candidates: [
         { ...candidate, estimatedChangedFiles: -1 },
       ],
     })._tag).toBe('Err')
-    expect(getRoutine('pr-triage').parseResponse(null)._tag).toBe('Err')
+    expect(getRoutine('seo-review').parseResponse(null)._tag).toBe('Err')
   })
 
   it('uses the claim when a Candidate title is unusable', () => {
-    expect(getRoutine('pr-triage').parseResponse({
+    expect(getRoutine('seo-review').parseResponse({
+      report: 'Checked SEO.',
       candidates: [
         { ...candidate, title: 42 },
       ],
@@ -41,55 +38,15 @@ describe('built-in Routine contracts', () => {
       })
   })
 
-  it('gives dependency version sets one open issue identity', () => {
-    expect(getRoutine('dependency-updates').issueFingerprint('dependency-updates:version-a')).toBe('dependency-updates')
-    expect(getRoutine('dependency-updates').issueFingerprint('dependency-updates:version-b')).toBe('dependency-updates')
-    expect(getRoutine('pr-triage').issueFingerprint('src/one.ts')).toBe('src/one.ts')
-  })
-})
-
-describe('cI review reports', () => {
-  it('groups maintenance before filing and preserves urgent repairs', () => {
-    const result = getRoutine('ci-review').parseResponse({
-      report: 'Three proven findings.',
-      candidates: [
-        { ...candidate, urgency: 'maintenance' },
-        { ...candidate, fingerprint: 'two', urgency: 'maintenance' },
-        { ...candidate, fingerprint: 'outage', urgency: 'urgent' },
-      ],
-    })
-    expect(result).toMatchObject({
-      _tag: 'Ok',
-      value: {
-        candidates: [
-          { fingerprint: 'outage' },
-          {
-            claim: expect.stringContaining('one'),
-            estimatedChangedFiles: 2,
-          },
-        ],
-      },
-    })
-    if (result._tag === 'Ok')
-      expect(result.value.candidates).toHaveLength(2)
-  })
-  it.each([undefined, '', '  '])('requires evidence even with no findings: %s', (report) => {
-    expect(getRoutine('ci-review').parseResponse({ report, candidates: [] }))
-      .toEqual({ _tag: 'Err', error: 'The CI review Routine answered without its report.' })
-  })
-
-  it('keeps unavailable logs visible without inventing a repair', () => {
-    expect(getRoutine('ci-review').parseResponse({ report: 'Incomplete: logs expired for run 42.', candidates: [] }))
-      .toEqual({
-        _tag: 'Ok',
-        value: { report: 'Incomplete: logs expired for run 42.', candidates: [] },
-      })
+  it('keeps each candidate fingerprint as its issue identity', () => {
+    expect(getRoutine('seo-review').issueFingerprint('src/one.ts')).toBe('src/one.ts')
   })
 })
 
 describe('candidate fingerprint canonicalisation', () => {
   const parse = (fingerprint: string): string => {
-    const result = getRoutine('pr-triage').parseResponse({
+    const result = getRoutine('seo-review').parseResponse({
+      report: 'Checked SEO.',
       candidates: [
         { ...candidate, fingerprint },
       ],
@@ -140,7 +97,8 @@ describe('candidate fingerprint canonicalisation', () => {
   })
 
   it('refuses a fingerprint that canonicalises to nothing', () => {
-    expect(getRoutine('pr-triage').parseResponse({
+    expect(getRoutine('seo-review').parseResponse({
+      report: 'Checked SEO.',
       candidates: [
         { ...candidate, fingerprint: ' ## ' },
       ],

@@ -184,17 +184,11 @@ export async function homeOverlaySupport(controllerHome: string): Promise<HomeOv
 /** Routine records that later runs of the same Routine read. */
 function routineStatePaths(taskId: string | undefined): string[] {
   const checkin = dailyCheckinDirectory({ XDG_STATE_HOME: `${workerHome}/.local/state` }, taskId)
-  const sentry = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][\w.-]*:sentry-checkin:/i.test(taskId ?? '')
-  return [
-    ...(checkin === undefined
-      ? []
-      : [
-          checkin.slice(workerHome.length + 1),
-        ]),
-    ...(sentry
-      ? ['.local/state/sentry-checkin']
-      : []),
-  ]
+  return checkin === undefined
+    ? []
+    : [
+        checkin.slice(workerHome.length + 1),
+      ]
 }
 
 async function entry(path: string): Promise<Stats | null> {

@@ -1,10 +1,8 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { AGENT_ACTOR_LOGIN } from '../src/github-comment-format.ts'
-import { routedResult } from '../src/issue-classification.ts'
 import { reconcileRepository } from '../src/reconcile.ts'
 import { err, ok } from '../src/result.ts'
-import { routineReportCommand } from '../src/routine-report-controller.ts'
 import { openJournalStore, revisionIdFor } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -39,45 +37,6 @@ describe('gitHub reconciliation', () => {
       expect((await poll())._tag).toBe('Ok')
       expect(store.listIncidents()).toEqual([])
       expect(store.listOpenPullRequestNumbers(repository.github)).toEqual([subject.number])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('never classifies or settles a dismissed issue', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping({ issueWork: true })
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    const issue = issueItem()
-    store.recordObservation({
-      externalId: 'dismissed-issue',
-      observedAt: '2026-09-18T00:59:00.000Z',
-      source: 'poll',
-      subject: issue,
-    })
-    if (store.dismissItem({ repository: repository.github, itemNumber: issue.number, at: '2026-09-18T00:59:30.000Z' })._tag !== 'Dismissed')
-      throw new Error('Expected the issue to be dismissed.')
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([issue])),
-        },
-        store,
-        now: () => new Date(at),
-        issueClassification: {
-          verdict: async () => {
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
     }
     finally {
       store.close()
@@ -125,244 +84,6 @@ describe('gitHub reconciliation', () => {
     }
   })
 
-  it('labels a live Discussion route once, queues no triage, and retries the label from the stored row', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping({ issueWork: true })
-    store.syncRepositories([repository], '2026-09-18T01:00:00.000Z')
-    store.setRepositoryWritesEnabled(repository.github, true)
-    const issue = issueItem({ author: 'harlan-zw' })
-    let verdicts = 0
-    const settled: string[] = []
-    let minute = 0
-    const poll = () => reconcileRepository(repository, {
-      github: {
-        ...noFinalRead,
-        listOpenItems: () => Promise.resolve(ok([issue])),
-      },
-      store,
-      now: () => new Date(`2026-09-18T01:0${minute++}:00.000Z`),
-      issueClassification: {
-        verdict: async () => {
-          verdicts++
-          return {
-            _tag: 'Discussion' as const,
-            reading: {
-              mode: 'Live' as const,
-              band: 0.9,
-              route: 'DISCUSSION' as const,
-              confidence: 0.95,
-              needsCodebaseReview: 0.1,
-              skipsTriage: true,
-            },
-            title: 'Should sitemaps support i18n?',
-            body: 'Curious what you think.',
-          }
-        },
-        settle: async (_repository, _issue, route) => {
-          settled.push(route._tag)
-          return settled.length === 1
-            ? err('GitHub refused the label.')
-            : ok(undefined)
-        },
-      },
-    })
-    try {
-      expect((await poll())._tag).toBe('Ok')
-      expect((await poll())._tag).toBe('Ok')
-      expect(verdicts).toBe(1)
-      expect(settled).toEqual(['DISCUSSION', 'DISCUSSION'])
-      expect(store.claimNextIssueTriageTask('triager-1', '2026-09-18T01:05:00.000Z', 60_000)).toBeNull()
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('a failed routed settle records the failure without stopping the pass', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping({ issueWork: true })
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    let recoveries = 0
-    let settles = 0
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([
-            issueItem(),
-          ])),
-        },
-        store,
-        now: () => new Date(at),
-        issueClassification: {
-          verdict: async () => ({
-            _tag: 'Routed' as const,
-            confidence: 0.95,
-            title: 'Button does nothing',
-            body: 'Steps: open the app.',
-            result: routedResult({
-              route: 'NEEDS_INFO',
-              difficulty: 2,
-              impact: 3,
-              hasReproduction: true,
-            }),
-          }),
-          settle: async () => {
-            settles++
-            return err('GitHub refused the routed comment.')
-          },
-        },
-        recoverRunnerIncidents: async () => {
-          recoveries++
-          return ok(0)
-        },
-      })
-      expect(result._tag).toBe('Ok')
-      expect(recoveries).toBe(1)
-      // The failure is transient by design: the stored decision retries the
-      // settle on the next poll, which needs the pass to have continued.
-      expect(settles).toBe(1)
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('never classifies a routine tracking issue the table knows', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping({ issueWork: true })
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    const tracking = issueItem({ number: 42 })
-    const [routine] = store.syncRoutines({
-      repository: repository.github,
-      specSha: 'abc123',
-      entries: [
-        {
-          name: 'sentry-checkin',
-          crons: ['0 7 * * *'],
-          timeZone: 'Australia/Melbourne',
-          mode: 'report',
-          enabled: true,
-        },
-      ],
-      at: '2026-09-18T00:00:00.000Z',
-    })
-    if (routine === undefined)
-      throw new Error('Expected a stored Routine.')
-    const run = store.openRoutineRun({
-      routineId: routine.id,
-      scheduledFor: '2026-09-18T07:00:00.000Z',
-      specSha: routine.specSha,
-      at: '2026-09-18T07:00:00.000Z',
-    })
-    if (run === null)
-      throw new Error('Expected a Routine run.')
-    {
-      const task = store.claimNextRoutineRun('scanner', '2026-09-18T07:00:00.500Z', 45 * 60_000)
-      if (task === null)
-        throw new Error('Expected a queued Routine run.')
-      store.completeRoutineRun({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at: '2026-09-18T07:00:01.000Z',
-        evidence: 'No open Sentry issues.',
-      })
-    }
-    store.stageRoutineReport({
-      command: routineReportCommand({
-        repository: routine.repository,
-        routineId: routine.id,
-        routineName: routine.name,
-        run: { id: run.id, scheduledFor: run.scheduledFor },
-        report: {
-          _tag: 'Scanned',
-          evidence: 'No open Sentry issues.',
-          tally: {
-            found: 0,
-            fresh: 0,
-            known: 0,
-            outsideScope: 0,
-            oversized: null,
-            fingerprints: [],
-          },
-        },
-      }),
-      at: '2026-09-18T07:00:02.000Z',
-    })
-    const command = store.claimNextRoutineReport('reporter-1', '2026-09-18T07:00:03.000Z', 60_000)
-    if (command === null)
-      throw new Error('Expected a claimed Routine report.')
-    store.completeRoutineReport({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-09-18T07:00:04.000Z',
-      commentId: 1234,
-      trackingIssueNumber: tracking.number,
-    })
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([tracking])),
-        },
-        store,
-        now: () => new Date(at),
-        issueClassification: {
-          verdict: async () => {
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('settles nothing and asks no classification on a read-only deployment', async () => {
-    const store = openJournalStore(':memory:', true)
-    const repository = repositoryMapping({ issueWork: true })
-    const at = '2026-09-18T01:00:00.000Z'
-    store.syncRepositories([repository], at)
-    store.setRepositoryWritesEnabled(repository.github, true)
-    try {
-      const result = await reconcileRepository(repository, {
-        github: {
-          ...noFinalRead,
-          listOpenItems: () => Promise.resolve(ok([
-            pullRequestItem({ mergeState: 'clean' }),
-            issueItem(),
-          ])),
-        },
-        mutationsEnabled: false,
-        store,
-        now: () => new Date(at),
-        issueClassification: {
-          verdict: async () => {
-            throw new Error('No verdict was asked for.')
-          },
-          settle: async () => {
-            throw new Error('No settle was asked for.')
-          },
-        },
-      })
-      expect(result._tag).toBe('Ok')
-    }
-    finally {
-      store.close()
-    }
-  })
-
   it('ignores issues authored by automated accounts', async () => {
     const store = openJournalStore(':memory:')
     const repository = repositoryMapping()
@@ -394,7 +115,7 @@ describe('gitHub reconciliation', () => {
     store.close()
   })
 
-  it('closes an allowed bot issue and clears its failed triage incident', async () => {
+  it('closes an allowed bot issue and clears its failed work incident', async () => {
     const store = openJournalStore(':memory:')
     const botIssue = issueItem({ author: AGENT_ACTOR_LOGIN })
     const repository = repositoryMapping({
@@ -410,15 +131,15 @@ describe('gitHub reconciliation', () => {
 
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-13T00:01:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected Issue triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected Issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
         at,
-        reason: 'The issue changed before triage started.',
+        reason: 'The issue changed before work started.',
       })
     }
     expect(store.listIncidents()).toHaveLength(1)
@@ -604,8 +325,8 @@ describe('gitHub reconciliation', () => {
       expect(store.listIncidents()).toEqual([
         expect.objectContaining({ operation: 'poll', message }),
       ])
-      expect(store.claimNextIssueTriageTask('triage-1', at, 10_000)?.issueNumber).toBe(routineIssue.number)
-      expect(store.claimNextIssueTriageTask('triage-2', at, 10_000)).toBeNull()
+      expect(store.claimNextIssueWorkTask('work-1', at, 10_000)?.issueNumber).toBe(routineIssue.number)
+      expect(store.claimNextIssueWorkTask('work-2', at, 10_000)).toBeNull()
     }
     finally {
       store.close()
@@ -629,14 +350,6 @@ describe('gitHub reconciliation', () => {
     store.recordPollObservation({ observedAt: at, subject: unavailable })
     try {
       const result = await reconcileRepository(repository, {
-        issueClassification: {
-          verdict: async () => {
-            throw new Error('Writes are disabled.')
-          },
-          settle: async () => {
-            throw new Error('Writes are disabled.')
-          },
-        },
         mutationsEnabled,
         github: {
           ...noFinalRead,
@@ -760,18 +473,18 @@ describe('gitHub reconciliation', () => {
         closed: 0,
       },
     })
-    expect(store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextIssueWorkTask('work', '2026-08-13T01:00:01.000Z', 10_000)).not.toBeNull()
     store.close()
   })
 
-  it('keeps an orphaned Routine tracking issue out of Issue triage', async () => {
+  it('keeps an orphaned Routine tracking issue out of Issue work', async () => {
     const store = openJournalStore(':memory:')
     const repository = repositoryMapping()
     store.syncRepositories([repository], '2026-08-13T00:00:00.000Z')
     const trackingIssue = issueItem({
       number: 42,
       author: AGENT_ACTOR_LOGIN,
-      title: 'sentry-checkin: run log for harlan-zw/example',
+      title: 'seo-review: run log for harlan-zw/example',
       routineFiled: true,
     })
     store.recordObservation({
@@ -782,15 +495,15 @@ describe('gitHub reconciliation', () => {
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-13T00:01:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`triage-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`work-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected Issue triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected Issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
         at,
-        reason: 'The issue changed before triage started.',
+        reason: 'The issue changed before work started.',
       })
     }
     expect(store.listIncidents()).toHaveLength(1)
@@ -817,7 +530,7 @@ describe('gitHub reconciliation', () => {
         closed: 0,
       },
     })
-    expect(store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 10_000)).toBeNull()
+    expect(store.claimNextIssueWorkTask('work', '2026-08-13T01:00:01.000Z', 10_000)).toBeNull()
     expect(store.listIncidents()).toEqual([])
     store.close()
   })
@@ -1088,16 +801,6 @@ describe('gitHub reconciliation', () => {
     store.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
 
     const result = await reconcileRepository(repository, {
-      issueClassification: {
-        verdict: async () => {
-          mutationCalls += 1
-          return { _tag: 'AgentTriage' as const, reason: 'Writes are disabled.' }
-        },
-        settle: async () => {
-          mutationCalls += 1
-          return ok(undefined)
-        },
-      },
       recoverRunnerIncidents: async () => {
         mutationCalls += 1
         return ok(0)

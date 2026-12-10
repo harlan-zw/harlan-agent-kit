@@ -1,36 +1,14 @@
 import type { RepositoryMemory } from '../src/agent-context.ts'
-import type { ClaimedConflictResolutionTask, ClaimedIssueTriageTask } from '../src/types.ts'
+import type { ClaimedConflictResolutionTask } from '../src/types.ts'
 import type { PreparedConflictWorktree } from '../src/worktree.ts'
 import { describe, expect, it } from 'vitest'
 import { batchPlanPrompt } from '../src/batch-worker.ts'
 import { conflictResolutionPrompt } from '../src/conflict-worker.ts'
-import { issuePrompt } from '../src/issue-triage-worker.ts'
 import { getRoutine } from '../src/routines/index.ts'
-import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
+import { pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const memory: RepositoryMemory = {
   indexPath: '/home/harlan/.claude/projects/-home-harlan-pkg-example/memory/MEMORY.md',
-}
-
-function issueTriageTask(): ClaimedIssueTriageTask {
-  const mapping = repositoryMapping()
-  const issue = issueItem()
-  return {
-    id: 'issue-triage-task',
-    kind: 'issue_triage',
-    repository: mapping.github,
-    issueNumber: issue.number,
-    revisionId: 'revision-1',
-    state: {
-      _tag: 'Running',
-      workerId: 'triage-worker',
-      fence: 1,
-      leaseExpiresAt: '2026-08-13T02:00:00.000Z',
-    },
-    updatedAt: '2026-08-13T01:00:00.000Z',
-    repositoryMapping: mapping,
-    issue,
-  }
 }
 
 function conflictTask(): ClaimedConflictResolutionTask {
@@ -81,12 +59,6 @@ const batchIssues = [
  * gets none, so the list below states both answers.
  */
 const withMemory = {
-  issueTriage: (value: RepositoryMemory | null) => issuePrompt(
-    issueTriageTask(),
-    { body: 'Body', comments: [] },
-    '/tmp/issue-worktree',
-    value,
-  ),
   conflictResolution: (value: RepositoryMemory | null) => conflictResolutionPrompt(conflictTask(), conflictWorktree, value),
   batchPlan: (value: RepositoryMemory | null) => batchPlanPrompt({
     repository: 'harlan-zw/example',
@@ -114,9 +86,9 @@ describe('project memory in Agent prompts', () => {
   }
 
   it('withholds memory from a Routine scan, which proposes new work', () => {
-    const prompt = getRoutine('pr-triage').scanPrompt({
+    const prompt = getRoutine('seo-review').scanPrompt({
       mode: 'propose',
-      name: 'pr-triage',
+      name: 'seo-review',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     })

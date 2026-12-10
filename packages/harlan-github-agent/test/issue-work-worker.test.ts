@@ -10,8 +10,7 @@ import { SCHEMA_VERSION } from '@coldtea/pr-lens-schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { withGitHubWritePreflight } from '../src/github-write-gate.ts'
-import { issueSnapshotDigest } from '../src/issue-triage-worker.ts'
-import { createIssueWorkWorker } from '../src/issue-work-worker.ts'
+import { createIssueWorkWorker, issueSnapshotDigest } from '../src/issue-work-worker.ts'
 import { ok } from '../src/result.ts'
 import { agentRuntime, agentTurnLedger, githubOwnershipEvidence, githubOwnershipSource, issueItem, repositoryMapping, stubProvider, turnEvents } from './fixtures.ts'
 
@@ -877,7 +876,15 @@ Closes #12.`,
       },
       now: () => new Date('2026-08-13T01:06:00.000Z'),
       store: {
-        getIssueTriageEvidence: () => null,
+        getIssueTriageEvidence: () => JSON.stringify({
+          _tag: 'READY_TO_IMPLEMENT',
+          difficulty: 1,
+          impact: 3,
+          hasReproduction: true,
+          needsCodebaseReview: false,
+          summary: 'Clear bug.',
+          nextAction: 'Fix it.',
+        }),
         getWorkerSession: () => null,
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
@@ -1013,7 +1020,7 @@ Closes #12.`,
 })
 
 describe('issue work pull request metadata', () => {
-  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'dependency-updates', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
+  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'perf-review', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
     const repository = repositoryMapping()
     const issue = issueItem()
     const capture: ProviderCapture = { requests: [] }
@@ -1388,7 +1395,7 @@ describe('issue work pull request metadata', () => {
     })
   })
 
-  it.each([undefined, 'dependency-updates'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
+  it.each([undefined, 'perf-review'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
     const { capture } = await runIssueWork({
       texts: [
         answer({}),

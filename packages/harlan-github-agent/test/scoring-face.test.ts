@@ -1,4 +1,4 @@
-import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
+import type { IssueScore, RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
@@ -19,7 +19,6 @@ import {
   verdictServiceLabel,
   verdictTone,
 } from '../dashboard/app/utils/scoring-face.ts'
-import { evaluateIssueScore } from '../src/issue-scoring.ts'
 import { BUILTIN_REVIEW_POLICIES } from '../src/scoring-policy.ts'
 import { dashboardSnapshot, issueItem, pullRequestItem } from './fixtures.ts'
 
@@ -241,13 +240,18 @@ describe('structured assessment and issue score conversion', () => {
   })
 
   it('converts IssueScore cleanly into Verdict · V##', () => {
-    const score = evaluateIssueScore({
-      kind: 'bug',
+    const score: IssueScore = {
+      route: 'READY_TO_IMPLEMENT',
+      shortLabel: 'Ready',
+      value: 100,
+      face: 'Ready · V100',
       worth: 5,
-      hasSufficientContext: true,
+      visionFit: 'Aligned',
       confidence: 95,
       ease: 4,
-    })
+      needsYouDecision: false,
+      reason: 'Clear context and bounded implementation scope.',
+    }
     const face = scoringFaceFromIssueScore(score, resolveRepositoryProfile(repo({ preset: 'strict' })))
     expect(face.face).toBe('Ready · V100')
     expect(face.tone).toBe('success')

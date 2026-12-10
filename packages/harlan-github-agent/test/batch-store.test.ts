@@ -7,7 +7,7 @@ import { openJournalStore } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const at = (minute: number): string => `2026-09-04T01:${String(minute).padStart(2, '0')}:00.000Z`
-const routineId = 'harlan-zw/example:sentry-checkin'
+const routineId = 'harlan-zw/example:seo-review'
 const runId = `${routineId}:2026-09-04T01:00:00.000Z`
 
 const publisher: GitHubIssuePublisher = {
@@ -35,7 +35,7 @@ async function seedReadyRoutineIssues(store: ReturnType<typeof openJournalStore>
     specSha: 'abc123',
     entries: [
       {
-        name: 'sentry-checkin',
+        name: 'seo-review',
         crons: ['0 1 * * *'],
         timeZone: 'UTC',
         mode: 'propose',
@@ -92,30 +92,9 @@ async function seedReadyRoutineIssues(store: ReturnType<typeof openJournalStore>
       }),
     })
   }
-  for (const number of numbers) {
-    const triage = store.claimNextIssueTriageTask('triage-worker', at(4), 600_000)
-    if (triage === null)
-      throw new Error(`Expected an Issue triage Task for #${number}.`)
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'triage-worker',
-      fence: triage.state.fence,
-      at: at(5),
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 1,
-        impact: 3,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: `Summary ${triage.issueNumber}`,
-        nextAction: 'Fix it',
-        relatedIssues: numbers.filter(other => other !== triage.issueNumber),
-      }),
-    })
-  }
 }
 
-/** Human-filed issues, no Routine behind them, triaged Ready by a writable author so Issue work waits without Approval. */
+/** Human-filed issues, no Routine behind them, from a writable author so Issue work waits without Approval. */
 function seedReadyHumanIssues(store: ReturnType<typeof openJournalStore>, numbers: readonly number[]): void {
   store.syncRepositories([
     repositoryMapping(),
@@ -131,27 +110,6 @@ function seedReadyHumanIssues(store: ReturnType<typeof openJournalStore>, number
         author: 'harlan-zw',
         title: `Reported bug ${number}`,
         url: `https://github.com/harlan-zw/example/issues/${number}`,
-      }),
-    })
-  }
-  for (const number of numbers) {
-    const triage = store.claimNextIssueTriageTask('triage-worker', at(4), 600_000)
-    if (triage === null)
-      throw new Error(`Expected an Issue triage Task for #${number}.`)
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'triage-worker',
-      fence: triage.state.fence,
-      at: at(5),
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 4,
-        impact: 3,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: `Summary ${triage.issueNumber}`,
-        nextAction: 'Fix it',
-        relatedIssues: numbers.filter(other => other !== triage.issueNumber),
       }),
     })
   }
@@ -338,17 +296,17 @@ describe('batches in the journal', () => {
         [
           101,
           'src/file-101.ts',
-          [102, 103],
+          [],
         ],
         [
           102,
           'src/file-102.ts',
-          [101, 103],
+          [],
         ],
         [
           103,
           'src/file-103.ts',
-          [101, 102],
+          [],
         ],
       ])
       expect(store.claimNextBatch('other-worker', at(8), 600_000)).toBeNull()
@@ -515,15 +473,15 @@ describe('batches in the journal', () => {
         {
           number: 885,
           target: null,
-          fixWith: [889],
+          fixWith: [],
         },
         {
           number: 889,
           target: null,
-          fixWith: [885],
+          fixWith: [],
         },
       ])
-      expect(batch?.issues[0]?.triageSummary).toContain('Difficulty 4 of 5.')
+      expect(batch?.issues[0]?.triageSummary).toBeNull()
       // The plain scheduler cannot take a reserved Task away from the Batch.
       expect(store.claimNextIssueWorkTask('plain-worker', at(7), 600_000)).toBeNull()
     }

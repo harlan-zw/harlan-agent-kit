@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { createGitHubAccountTokenProvider, githubAccountBody } from '../src/github-account.ts'
 import { createGitHubAgentSource } from '../src/github-agent-source.ts'
 import { automatedDisclosure } from '../src/github-comment-format.ts'
-import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage-comment.ts'
+import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage.ts'
 import { err, ok } from '../src/result.ts'
 import { isRoutineTrackingIssue, trackingIssueBody } from '../src/routine-report-controller.ts'
 import { repositoryMapping, testPublicText } from './fixtures.ts'
@@ -96,17 +96,17 @@ it('names the account in a run log entry footer', () => {
 it('recognises both original and branded Routine logs for the configured repository', () => {
   const input = {
     repository,
-    title: 'ci-review: run log for harlan-zw/brundlefly',
-    labels: ['routine:ci-review'],
+    title: 'seo-review: run log for harlan-zw/brundlefly',
+    labels: ['routine:seo-review'],
   }
   expect(isRoutineTrackingIssue({
     ...input,
-    body: trackingIssueBody('ci-review'),
+    body: trackingIssueBody('seo-review'),
     account,
   })).toBe(true)
   expect(isRoutineTrackingIssue({
     ...input,
-    body: githubAccountBody(trackingIssueBody('ci-review'), account),
+    body: githubAccountBody(trackingIssueBody('seo-review'), account),
     account,
   })).toBe(true)
   expect(isRoutineTrackingIssue({ ...input, body: 'Unrelated content', account })).toBe(false)

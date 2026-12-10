@@ -113,7 +113,7 @@ describe('trusted contributors across repositories', () => {
     ])
   })
 
-  it('auto-triages trusted contributor issues while keeping Issue work gated on Approval', () => {
+  it('keeps trusted contributor Issue work gated on Approval without queuing retired local triage', () => {
     const store = createStore()
     const repo = repositoryMapping({ issueWork: true })
     store.syncRepositories([repo], '2026-12-03T00:00:00.000Z')
@@ -124,24 +124,7 @@ describe('trusted contributors across repositories', () => {
     if (observed._tag !== 'Inserted')
       throw new Error('Expected issue observation.')
 
-    // Issue triage starts without Approval.
-    expect(store.isIssueApprovalPending(repo.github, 55, observed.revisionId)).toBe(false)
-    expect(store.getDashboardSnapshot('2026-12-03T01:00:01.000Z').queue.map(entry => entry.state))
-      .toEqual([
-        { _tag: 'Queued', work: 'issue_triage' },
-      ])
-
-    const triage = store.claimNextIssueTriageTask('triage-1', '2026-12-03T01:01:00.000Z', 10_000)
-    expect(triage).not.toBeNull()
-    expect(store.completeWorkerTask({
-      taskId: triage!.id,
-      workerId: triage!.state.workerId,
-      fence: triage!.state.fence,
-      at: '2026-12-03T01:01:05.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT', summary: 'Clear bug.', nextAction: 'Fix it.' }),
-    })).toBe(true)
-
-    // READY_TO_IMPLEMENT still waits for explicit Approval before Issue work runs.
+    expect(store.claimNextIssueTriageTask('triage-1', '2026-12-03T01:01:00.000Z', 10_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('work-1', '2026-12-03T01:03:00.000Z', 10_000)).toBeNull()
     expect(store.isIssueApprovalPending(repo.github, 55, observed.revisionId)).toBe(true)
     expect(store.getDashboardSnapshot('2026-12-03T01:03:00.000Z').queue.map(entry => entry.state))

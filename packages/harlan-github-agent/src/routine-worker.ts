@@ -99,7 +99,7 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
         ? null
         : options.githubEvidence === undefined
           ? { _tag: 'Unavailable' as const, reason: 'The controller has no GitHub metadata source.' }
-          : await options.githubEvidence.collect(task.repositoryMapping, signal, task.name === 'ci-review', task.name === 'daily-checkin'
+          : await options.githubEvidence.collect(task.repositoryMapping, signal, false, task.name === 'daily-checkin'
               ? task.repositoryMapping.defaultBranch
               : undefined, ownershipScope ? 'ownership' : 'metadata')
       const routine = options.store.listRoutines(task.repository).find(candidate => candidate.id === task.routineId)
@@ -166,22 +166,7 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
           : task.name === 'trial-report'
             ? collectTrialReportEvidence(options.serviceEvidence, options.now())
             : collectAgentRetroEvidence(options.serviceEvidence, options.now())
-      // Only dependency-updates reads its open issues, so no other Routine pays for these reads.
-      // Routine-only services have no poller to observe closure, so read each issue exactly.
-      let openIssues: OpenCandidateIssue[] = []
-      if (task.name === 'dependency-updates') {
-        for (const number of new Set(options.store.listOpenCandidateIssues(task.routineId).map(issue => issue.issueNumber))) {
-          const issue = await options.github.getIssue(task.repositoryMapping, number, signal)
-          if (issue._tag === 'Err')
-            return err(issue.error.message)
-          options.store.recordPollObservation({
-            subject: issue.value,
-            observedAt: options.now().toISOString(),
-          })
-        }
-        options.store.reconcileRoutineCandidates(options.now().toISOString(), task.repository)
-        openIssues = options.store.listOpenCandidateIssues(task.routineId)
-      }
+      const openIssues: OpenCandidateIssue[] = []
       const turn = await runAgentTurn(
         {
           ...(options.activityLog === undefined

@@ -383,9 +383,9 @@ function fixture(): DashboardSnapshot {
     ],
     routines: [
       {
-        id: `${nuxtSeo}:pr-triage`,
+        id: `${nuxtSeo}:seo-review`,
         repository: nuxtSeo,
-        name: 'pr-triage',
+        name: 'seo-review',
         crons: ['0 9 * * 1-5'],
         timeZone: 'Australia/Sydney',
         mode: 'report',
@@ -399,9 +399,9 @@ function fixture(): DashboardSnapshot {
     routineRuns: [
       {
         id: 'run-1',
-        routineId: `${nuxtSeo}:pr-triage`,
+        routineId: `${nuxtSeo}:seo-review`,
         repository: nuxtSeo,
-        name: 'pr-triage',
+        name: 'seo-review',
         scheduledFor: minutesAgo(600),
         specSha: hex('7'),
         mode: 'report',

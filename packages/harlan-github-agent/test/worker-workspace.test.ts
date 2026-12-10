@@ -50,10 +50,10 @@ describe('worker workspace', () => {
     })
     const prepared = await manager.prepareRoutine({
       id: 'routine-run',
-      routineId: 'harlan-zw/example:pr-triage',
+      routineId: 'harlan-zw/example:seo-review',
       repository: 'harlan-zw/example',
       repositoryMapping: repositoryMapping({ checkout }),
-      name: 'pr-triage',
+      name: 'seo-review',
       mode: 'report',
       scheduledFor: '2026-08-13T09:00:00.000Z',
       specSha: sourceSha,

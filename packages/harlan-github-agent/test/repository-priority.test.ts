@@ -41,25 +41,6 @@ function readyIssues(store: ReturnType<typeof openJournalStore>, repository: str
       source: 'poll',
       subject: issueItem({ repository, number, author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('triage', observedAt, 60_000)
-    if (task === null)
-      throw new Error('Expected issue triage.')
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'triage',
-      fence: task.state.fence,
-      at: observedAt,
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 1,
-        impact: 3,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: 'Fix the issue.',
-        nextAction: 'Apply the fix.',
-        relatedIssues: [],
-      }),
-    })
   }
 }
 
@@ -78,8 +59,8 @@ it('claims newer priority issues before older background issues', () => {
     subject: issueItem({ repository: priority, author: 'harlan-zw' }),
   })
 
-  expect(store.claimNextIssueTriageTask('first', later, 60_000)?.repository).toBe(priority)
-  expect(store.claimNextIssueTriageTask('second', later, 60_000)?.repository).toBe('harlan-zw/example')
+  expect(store.claimNextIssueWorkTask('first', later, 60_000)?.repository).toBe(priority)
+  expect(store.claimNextIssueWorkTask('second', later, 60_000)?.repository).toBe('harlan-zw/example')
 })
 
 it('gives Conflict resolution the next claim before older Issue work', () => {
@@ -96,7 +77,7 @@ it('gives Conflict resolution the next claim before older Issue work', () => {
   expect(store.claimNextConflictTask('conflict', later, 60_000)?.pullRequestNumber).toBe(24)
 })
 
-it('lets issue triage and implementation proceed after thirty minutes despite new conflicts', () => {
+it('lets issue work proceed after thirty minutes despite new conflicts', () => {
   const store = setup(true)
   readyIssues(store, priority, earlier, [101])
   store.recordObservation({
@@ -114,9 +95,10 @@ it('lets issue triage and implementation proceed after thirty minutes despite ne
   })
 
   expect(store.claimNextConflictTask('conflict', afterWait, 60_000)).toBeNull()
-  expect(store.claimNextIssueTriageTask('triage', afterWait, 60_000)?.issueNumber).toBe(102)
+  const first = store.claimNextIssueWorkTask('implementation-1', afterWait, 60_000)?.issueNumber
   expect(store.claimNextConflictTask('conflict', afterWait, 60_000)).toBeNull()
-  expect(store.claimNextIssueWorkTask('implementation', afterWait, 60_000)?.issueNumber).toBe(101)
+  const second = store.claimNextIssueWorkTask('implementation-2', afterWait, 60_000)?.issueNumber
+  expect([first, second].sort((a, b) => (a ?? 0) - (b ?? 0))).toEqual([101, 102])
   expect(store.claimNextConflictTask('conflict', afterWait, 60_000)?.pullRequestNumber).toBe(24)
 })
 
@@ -212,7 +194,7 @@ it('gives priority issues the next permit before background conflict work', () =
   })
 
   expect(store.claimNextConflictTask('background', later, 60_000)).toBeNull()
-  expect(store.claimNextIssueTriageTask('priority', later, 60_000)?.repository).toBe(priority)
+  expect(store.claimNextIssueWorkTask('priority', later, 60_000)?.repository).toBe(priority)
   expect(store.claimNextConflictTask('background', later, 60_000)?.repository).toBe('harlan-zw/example')
 })
 
@@ -232,7 +214,7 @@ it('lets background work run while a priority repository is paused', () => {
   })
   store.setRepositoryPaused(priority, true)
 
-  expect(store.claimNextIssueTriageTask('background', later, 60_000)?.repository).toBe('harlan-zw/example')
+  expect(store.claimNextIssueWorkTask('background', later, 60_000)?.repository).toBe('harlan-zw/example')
 })
 
 it('claims a newer priority batch before an older background batch', () => {
@@ -266,7 +248,6 @@ it('gives queued priority batches the next permit before background work across 
 
   expect(store.hasPriorityAgentTask(later)).toBe(true)
   expect(store.claimNextConflictTask('conflict', later, 60_000)).toBeNull()
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)).toBeNull()
   expect(store.claimNextIssueWorkTask('issue', later, 60_000)).toBeNull()
   expect(store.claimNextBatch('batch', later, 60_000)?.repository).toBe(priority)
   expect(store.claimNextConflictTask('conflict', later, 60_000)?.repository).toBe('harlan-zw/example')
@@ -290,17 +271,17 @@ it.each(['paused', 'capped', 'writes disabled'] as const)('lets background work 
     ], later)
   }
   store.recordObservation({
-    externalId: 'triage',
+    externalId: 'issue-work',
     observedAt: later,
     source: 'poll',
     subject: issueItem({ author: 'harlan-zw' }),
   })
 
   expect(store.hasPriorityAgentTask(later)).toBe(false)
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.repository).toBe('harlan-zw/example')
+  expect(store.claimNextIssueWorkTask('issue', later, 60_000)?.repository).toBe('harlan-zw/example')
 })
 
-it('keeps background batches queued while higher priority issue triage waits', () => {
+it('keeps background batches queued while higher priority issue work waits', () => {
   const store = setup()
   readyIssues(store, 'harlan-zw/example', earlier)
   store.planBatches(earlier)
@@ -312,7 +293,7 @@ it('keeps background batches queued while higher priority issue triage waits', (
   })
 
   expect(store.claimNextBatch('batch', later, 60_000)).toBeNull()
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.repository).toBe(priority)
+  expect(store.claimNextIssueWorkTask('issue', later, 60_000)?.repository).toBe(priority)
   expect(store.claimNextBatch('batch', later, 60_000)?.repository).toBe('harlan-zw/example')
 })
 
@@ -351,7 +332,7 @@ it('lets an active batch start its next unit when higher priority work arrives',
     now: later,
     leaseMilliseconds: 60_000,
   })?.issueNumber).toBe(101)
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.repository).toBe(priority)
+  expect(store.claimNextIssueWorkTask('issue', later, 60_000)?.repository).toBe(priority)
 })
 
 it('uses a free permit for a priority batch while a background batch keeps running', async () => {
@@ -593,7 +574,7 @@ it.each([
     triggers: ['routine'] as const,
     now: later,
     canClaim: true,
-    expected: ['sentry-checkin'],
+    expected: ['seo-review'],
   },
   {
     triggers: ['github', 'routine'] as const,
@@ -611,7 +592,7 @@ it.each([
     triggers: ['github', 'routine'] as const,
     now: '2026-09-08T00:30:00.000Z',
     canClaim: true,
-    expected: ['sentry-checkin'],
+    expected: ['seo-review'],
   },
   {
     triggers: ['github', 'routine'] as const,
@@ -632,7 +613,7 @@ it.each([
     specSha: 'spec',
     entries: [
       {
-        name: 'sentry-checkin',
+        name: 'seo-review',
         crons: ['0 0 * * *'],
         timeZone: 'UTC',
         mode: 'report',
@@ -743,7 +724,7 @@ it.each([
   expect(store.hasOverdueRoutineRun('2026-09-08T00:30:00.000Z')).toBe(expected)
 })
 
-it('hands the next free permit to an overdue Routine before Issue triage, then allows Issue triage alongside it', async () => {
+it('hands the next free permit to an overdue Routine before Issue work, then allows Issue work alongside it', async () => {
   const store = setup(true)
   const now = '2026-09-08T00:30:00.000Z'
   const [routine] = store.syncRoutines({
@@ -769,7 +750,7 @@ it('hands the next free permit to an overdue Routine before Issue triage, then a
     at: earlier,
   })
   store.recordObservation({
-    externalId: 'triage',
+    externalId: 'issue-work',
     observedAt: now,
     source: 'poll',
     subject: issueItem({ repository: priority, author: 'harlan-zw' }),
@@ -799,11 +780,11 @@ it('hands the next free permit to an overdue Routine before Issue triage, then a
     },
     workerId: 'routine',
   })
-  const triageScheduler = createWorkerTaskScheduler({
-    claim: store.claimNextIssueTriageTask,
-    complete: store.completeWorkerTask,
-    fail: store.failWorkerTask,
-    heartbeat: store.heartbeatWorkerTask,
+  const issueScheduler = createWorkerTaskScheduler({
+    claim: store.claimNextIssueWorkTask,
+    complete: store.completeTask,
+    fail: store.failTask,
+    heartbeat: store.heartbeatTask,
     intervalMilliseconds: 5_000,
     leaseMilliseconds: 60_000,
     now: () => new Date(now),
@@ -811,23 +792,23 @@ it('hands the next free permit to an overdue Routine before Issue triage, then a
     permits: pools.items,
     worker: {
       run: async () => {
-        started.push('triage')
+        started.push('issue_work')
         return ok({
-          evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
+          evidence: 'Implemented.',
         })
       },
     },
-    workerId: 'triage',
+    workerId: 'issue',
   })
-  // The competing triage timer gets the first chance, like the real Service.
-  await triageScheduler.runNow()
+  // The competing issue timer gets the first chance, like the real Service.
+  await issueScheduler.runNow()
   expect(started).toEqual([])
   const running = routineScheduler.runNow()
   try {
     await vi.waitFor(() => expect(started).toContain('routine'))
     expect(store.listRoutineRuns(routine.id)[0]?.state._tag).toBe('Running')
-    await triageScheduler.runNow()
-    expect(started).toEqual(['routine', 'triage'])
+    await issueScheduler.runNow()
+    expect(started).toEqual(['routine', 'issue_work'])
     releaseRoutine()
     await running
     expect(store.listRoutineRuns(routine.id)[0]?.state._tag).toBe('Completed')
@@ -836,7 +817,7 @@ it('hands the next free permit to an overdue Routine before Issue triage, then a
     releaseRoutine()
     await Promise.all([
       routineScheduler.stop(),
-      triageScheduler.stop(),
+      issueScheduler.stop(),
       running,
     ])
   }
@@ -954,5 +935,5 @@ it('ignores combined issues from settled units when a suspended batch asks for p
   })
 
   expect(store.hasPriorityAgentTask(later)).toBe(false)
-  expect(store.claimNextIssueTriageTask('triage', later, 60_000)?.repository).toBe('harlan-zw/example')
+  expect(store.claimNextIssueWorkTask('issue', later, 60_000)?.repository).toBe('harlan-zw/example')
 })

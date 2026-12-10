@@ -92,21 +92,21 @@ describe('journal store', () => {
 
     expect(mutationStore.claimNextConflictTask('conflict-worker', '2026-09-02T00:03:00.000Z', 60_000)).not.toBeNull()
 
-    const triageStore = openJournalStore(':memory:', true)
-    stores.push(triageStore)
-    triageStore.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
-    triageStore.recordObservation({
-      externalId: 'quarantined-triage',
+    const issueStore = openJournalStore(':memory:', true)
+    stores.push(issueStore)
+    issueStore.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
+    issueStore.recordObservation({
+      externalId: 'quarantined-issue-work',
       observedAt: '2026-09-02T00:01:01.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
     })
 
-    expect(triageStore.claimNextIssueTriageTask('triage-worker', '2026-09-02T00:02:00.000Z', 60_000)).toBeNull()
+    expect(issueStore.claimNextIssueWorkTask('issue-worker', '2026-09-02T00:02:00.000Z', 60_000)).toBeNull()
 
-    triageStore.setRepositoryWritesEnabled(repository.github, true)
+    issueStore.setRepositoryWritesEnabled(repository.github, true)
 
-    expect(triageStore.claimNextIssueTriageTask('triage-worker', '2026-09-02T00:03:00.000Z', 60_000)).not.toBeNull()
+    expect(issueStore.claimNextIssueWorkTask('issue-worker', '2026-09-02T00:03:00.000Z', 60_000)).not.toBeNull()
   })
 
   it('defers a running Task without an Incident when repository writes are disabled', () => {
@@ -116,18 +116,18 @@ describe('journal store', () => {
     store.syncRepositories([repository], '2026-09-02T00:00:00.000Z')
     store.setRepositoryWritesEnabled(repository.github, true)
     store.recordObservation({
-      externalId: 'disabled-during-triage',
+      externalId: 'disabled-during-issue-work',
       observedAt: '2026-09-02T00:01:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('triage-worker', '2026-09-02T00:02:00.000Z', 60_000)
+    const task = store.claimNextIssueWorkTask('issue-worker', '2026-09-02T00:02:00.000Z', 60_000)
     if (task === null)
-      throw new Error('Expected a triage Task.')
+      throw new Error('Expected an issue work Task.')
 
     store.setRepositoryWritesEnabled(repository.github, false)
 
-    expect(store.failWorkerTask({
+    expect(store.failTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
@@ -211,7 +211,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -234,7 +234,7 @@ describe('journal store', () => {
     const snapshot = store.getDashboardSnapshot('2026-08-28T21:00:01.000Z')
 
     expect(snapshot.routines).toEqual([
-      expect.objectContaining({ id: routine.id, name: 'sentry-checkin' }),
+      expect.objectContaining({ id: routine.id, name: 'seo-review' }),
     ])
     expect(snapshot.routineRuns).toEqual([
       expect.objectContaining({
@@ -254,7 +254,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -294,7 +294,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -368,7 +368,7 @@ describe('journal store', () => {
     expect(store.getDashboardSnapshot('2026-08-28T21:00:07.000Z').routineRuns[0]?.reportState).toBe('Published')
   })
 
-  it('supersedes failed Issue triage when the issue becomes a Routine tracking issue', () => {
+  it('supersedes failed Issue work when the issue becomes a Routine tracking issue', () => {
     const store = createStore()
     const repository = repositoryMapping()
     const trackingIssue = issueItem({
@@ -377,6 +377,7 @@ describe('journal store', () => {
       routineFiled: true,
     })
     store.syncRepositories([repository], '2026-08-28T00:00:00.000Z')
+    store.setRepositoryWritesEnabled(repository.github, true)
     store.recordObservation({
       externalId: 'routine-tracking-issue-before-registration',
       observedAt: '2026-08-28T00:01:00.000Z',
@@ -385,15 +386,15 @@ describe('journal store', () => {
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-28T00:01:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`triage-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`work-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected Issue triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected Issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
         at,
-        reason: 'The issue changed before triage started.',
+        reason: 'The issue changed before work started.',
       })
     }
     expect(store.listIncidents()).toHaveLength(1)
@@ -403,7 +404,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -587,10 +588,11 @@ describe('journal store', () => {
     if (first._tag !== 'Inserted')
       throw new Error('Expected the first issue Revision.')
     expect(labelled).toEqual({ _tag: 'Duplicate', revisionId: first.revisionId })
-    expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').tasks).toEqual([
+    expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue).toEqual([
       expect.objectContaining({
-        kind: 'issue_triage',
-        state: { _tag: 'Queued' },
+        number: 12,
+        revisionId: first.revisionId,
+        state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
       }),
     ])
   })
@@ -1539,7 +1541,7 @@ describe('journal store', () => {
       subject: issueItem({ author: 'harlan-zw' }),
     })
     const conflict = store.claimNextConflictTask('conflict-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    const issue = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:02:00.000Z', 600_000)
+    const issue = store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:00.000Z', 600_000)
     if (conflict === null || issue === null)
       throw new Error('Expected two active agents.')
 
@@ -1562,16 +1564,16 @@ describe('journal store', () => {
       repositoryMapping(),
     ], '2026-08-13T00:00:00.000Z')
     store.recordObservation({
-      externalId: 'triage-heartbeat',
+      externalId: 'issue-work-heartbeat',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('triage-1', '2026-08-13T01:01:00.000Z', 45 * 60_000)
+    const task = store.claimNextIssueWorkTask('issue-1', '2026-08-13T01:01:00.000Z', 45 * 60_000)
     if (task === null)
-      throw new Error('Expected a running triage.')
+      throw new Error('Expected running issue work.')
 
-    expect(store.heartbeatWorkerTask({
+    expect(store.heartbeatTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
@@ -1583,7 +1585,7 @@ describe('journal store', () => {
     expect(active?.updatedAt).toBe('2026-08-13T01:01:00.000Z')
   })
 
-  it('orders active work, approvals, and issue triage in the Queue without queuing retired reviews', () => {
+  it('orders active work, approvals, and issue work in the Queue without queuing retired reviews or triage', () => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping(),
@@ -1615,6 +1617,7 @@ describe('journal store', () => {
     store.claimNextConflictTask('worker-1', '2026-08-13T01:04:00.000Z', 600_000)
 
     expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:04:30.000Z', 600_000)).toBeNull()
+    expect(store.claimNextIssueTriageTask('triage-1', '2026-08-13T01:04:30.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:05:00.000Z').queue.map(entry => ({
       number: entry.number,
       position: entry.position,
@@ -1633,47 +1636,36 @@ describe('journal store', () => {
       {
         number: 12,
         position: 3,
-        state: { _tag: 'Queued', work: 'issue_triage' },
+        state: { _tag: 'Queued', work: 'issue_work' },
       },
     ])
   })
 
-  it('reads the completed issue triage evidence back by Revision', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({
-      externalId: 'issue-triage',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected an issue triage Task.')
-    const evidence = JSON.stringify({ _tag: 'READY_TO_IMPLEMENT', summary: 'The parser drops the last byte.' })
-
-    expect(store.getIssueTriageEvidence('harlan-zw/example', 12, task.revisionId)).toBeNull()
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'issue-worker',
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence,
-    })
-
-    expect(store.getIssueTriageEvidence('harlan-zw/example', 12, task.revisionId)).toBe(evidence)
-    expect(store.getIssueTriageEvidence('harlan-zw/example', 12, 'other-revision')).toBeNull()
-  })
-
-  it('holds outside contributor issue triage until Approval, then continues into work on its own', () => {
+  it('does not queue local issue triage for new observations', () => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping(),
     ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
-      externalId: 'issue-triage',
+      externalId: 'issue-no-local-triage',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: issueItem({ author: 'harlan-zw' }),
+    })
+    if (observed._tag !== 'Inserted')
+      throw new Error('Expected a new issue Revision.')
+
+    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
+    expect(store.getIssueTriageEvidence('harlan-zw/example', 12, observed.revisionId)).toBeNull()
+  })
+
+  it('holds outside contributor issue work until Approval', () => {
+    const store = createStore()
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
+    const observed = store.recordObservation({
+      externalId: 'issue-approval',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem(),
@@ -1682,10 +1674,11 @@ describe('journal store', () => {
       throw new Error('Expected a new issue Revision.')
 
     expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
+    expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue).toEqual([
       expect.objectContaining({
         number: 12,
-        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+        state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
       }),
     ])
     expect(store.isIssueApprovalPending('harlan-zw/example', 12, observed.revisionId)).toBe(true)
@@ -1696,24 +1689,11 @@ describe('journal store', () => {
       at: '2026-08-13T01:01:01.000Z',
     })).toEqual({
       _tag: 'Approved',
-      work: 'issue_triage',
+      work: 'issue_work',
       taskId: expect.any(String),
     })
     expect(store.isIssueApprovalPending('harlan-zw/example', 12, observed.revisionId)).toBe(false)
 
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:02.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected an issue triage Task.')
-    store.saveWorkerSession('harlan-zw/example', 12, 'issue_triage', 'issue-session', '2026-08-13T01:01:05.000Z')
-    expect(store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'issue-worker',
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })).toBe(true)
-
-    // One Approval covers the whole path. Nothing waits on a person again.
     expect(store.getDashboardSnapshot('2026-08-13T01:02:01.000Z').queue).toEqual([
       expect.objectContaining({
         number: 12,
@@ -1721,8 +1701,7 @@ describe('journal store', () => {
       }),
     ])
     const work = store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:02.000Z', 600_000)
-    expect(work).toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 12, revisionId: task.revisionId }))
-    expect(store.getWorkerSession('harlan-zw/example', 12, 'issue_triage')).toBe('issue-session')
+    expect(work).toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 12, revisionId: observed.revisionId }))
     expect(store.approveIssue({
       repository: 'harlan-zw/example',
       issueNumber: 12,
@@ -1750,9 +1729,9 @@ describe('journal store', () => {
     expect(snapshot.items).toContainEqual(expect.objectContaining({ kind: 'issue', number: 1 }))
     expect(snapshot.queue).toContainEqual(expect.objectContaining({
       number: 1,
-      state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+      state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
     }))
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T02:01:00.000Z', 60_000)).toBeNull()
+    expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T02:01:00.000Z', 60_000)).toBeNull()
 
     const oldest = snapshot.items.find(item => item.kind === 'issue' && item.number === 1)
     if (oldest === undefined)
@@ -1764,53 +1743,12 @@ describe('journal store', () => {
       at: '2026-08-13T02:01:01.000Z',
     })).toEqual({
       _tag: 'Approved',
-      work: 'issue_triage',
+      work: 'issue_work',
       taskId: expect.any(String),
     })
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T02:01:02.000Z', 60_000))
-      .toEqual(expect.objectContaining({ kind: 'issue_triage', issueNumber: 1, revisionId: oldest.revisionId }))
-    expect(store.claimNextIssueTriageTask('another-worker', '2026-08-13T02:01:03.000Z', 60_000)).toBeNull()
-  })
-
-  it('records a triage comment GitHub accepted after the lease ran out', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'slow-issue-triage-comment',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new issue Revision.')
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected an issue triage Task.')
-    const staged = store.stageIssueTriageComment({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: observed.revisionId,
-      body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    // Two minutes of lease, and GitHub answers twelve minutes later.
-    const command = store.claimIssueTriageComment(staged.commandId, 'comment-controller', '2026-08-13T01:02:01.000Z', 120_000)
-    if (command === null)
-      throw new Error('Expected an issue triage comment command.')
-
-    expect(store.completeIssueTriageComment({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:16:00.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/issues/12#issuecomment-42',
-    })).toBe(true)
+    expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T02:01:02.000Z', 60_000))
+      .toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 1, revisionId: oldest.revisionId }))
+    expect(store.claimNextIssueWorkTask('another-worker', '2026-08-13T02:01:03.000Z', 60_000)).toBeNull()
   })
 
   it('quarantines a newly discovered repository until a person enables writes', () => {
@@ -1833,151 +1771,21 @@ describe('journal store', () => {
     expect(store.setRepositoryWritesEnabled('nuxt/nuxt', true)).toBe(false)
   })
 
-  it('stores one durable issue triage comment', () => {
+  it('queues trusted author Issue work directly without Approval', () => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping(),
     ], '2026-08-13T00:00:00.000Z')
     const observed = store.recordObservation({
-      externalId: 'issue-triage-comment',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new issue Revision.')
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected an issue triage Task.')
-
-    const staged = store.stageIssueTriageComment({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      revisionId: observed.revisionId,
-      body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
-    })
-    expect(staged).toEqual({
-      _tag: 'Staged',
-      commandId: expect.any(String),
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const command = store.claimIssueTriageComment(staged.commandId, 'comment-controller', '2026-08-13T01:02:01.000Z', 600_000)
-    expect(command).toEqual(expect.objectContaining({
-      repository: 'harlan-zw/example',
-      issueNumber: 12,
-      revisionId: observed.revisionId,
-      commentId: null,
-      body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
-    }))
-    if (command === null)
-      throw new Error('Expected an issue triage comment command.')
-    expect(store.completeIssueTriageComment({
-      commandId: command.id,
-      workerId: command.workerId,
-      fence: command.fence,
-      at: '2026-08-13T01:02:02.000Z',
-      commentId: 42,
-      url: 'https://github.com/harlan-zw/example/issues/12#issuecomment-42',
-    })).toBe(true)
-    expect(store.completeWorkerTask({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:03.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })).toBe(true)
-
-    const changed = store.recordObservation({
-      externalId: 'issue-triage-comment-rerun',
-      observedAt: '2026-08-13T02:00:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw', title: 'Changed issue', updatedAt: '2026-08-13T02:00:00.000Z' }),
-    })
-    if (changed._tag !== 'Inserted')
-      throw new Error('Expected a changed issue Revision.')
-    const rerun = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T02:01:00.000Z', 600_000)
-    if (rerun === null)
-      throw new Error('Expected a rerun issue triage Task.')
-    const restaged = store.stageIssueTriageComment({
-      taskId: rerun.id,
-      workerId: rerun.state.workerId,
-      fence: rerun.state.fence,
-      at: '2026-08-13T02:02:00.000Z',
-      revisionId: changed.revisionId,
-      body: '<!-- harlan-agent-kit:issue-triage -->\nUpdated triage result.',
-    })
-    if (restaged._tag === 'Rejected')
-      throw new Error(restaged.reason)
-    expect(store.claimIssueTriageComment(restaged.commandId, 'comment-controller', '2026-08-13T02:02:01.000Z', 600_000))
-      .toEqual(expect.objectContaining({ commentId: 42 }))
-  })
-
-  it('stages a triage comment after the Running label moved updatedAt', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'label-bumped-issue',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new issue Revision.')
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected an issue triage Task.')
-
-    // The Running label write bumps GitHub's updatedAt without changing any
-    // Revision content, and the next observation carries the new timestamp.
-    store.recordObservation({
-      externalId: 'label-bumped-issue-again',
-      observedAt: '2026-08-13T01:01:30.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw', updatedAt: '2026-08-13T01:01:30.000Z' }),
-    })
-
-    const staged = store.stageIssueTriageComment({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T01:10:00.000Z',
-      revisionId: observed.revisionId,
-      body: '<!-- harlan-agent-kit:issue-triage -->\nTriage result.',
-    })
-    expect(staged).toEqual({
-      _tag: 'Staged',
-      commandId: expect.any(String),
-    })
-  })
-
-  it('queues trusted author Issue work only after Ready to implement triage', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    store.recordObservation({
       externalId: 'trusted-issue',
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
     })
-    const triage = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (triage === null)
-      throw new Error('Expected issue triage.')
+    if (observed._tag !== 'Inserted')
+      throw new Error('Expected a new issue Revision.')
 
-    expect(store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'issue-worker',
-      fence: triage.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })).toBe(true)
-
+    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:02:01.000Z').queue).toEqual([
       expect.objectContaining({
         number: 12,
@@ -1985,12 +1793,12 @@ describe('journal store', () => {
       }),
     ])
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:02.000Z', 600_000)).toEqual(
-      expect.objectContaining({ kind: 'issue_work', issueNumber: 12, revisionId: triage.revisionId }),
+      expect.objectContaining({ kind: 'issue_work', issueNumber: 12, revisionId: observed.revisionId }),
     )
     expect(store.approveIssue({
       repository: 'harlan-zw/example',
       issueNumber: 12,
-      revisionId: triage.revisionId,
+      revisionId: observed.revisionId,
       at: '2026-08-13T01:02:03.000Z',
     })).toEqual({
       _tag: 'Rejected',
@@ -2008,16 +1816,6 @@ describe('journal store', () => {
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const triage = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (triage === null)
-      throw new Error('Expected issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
     })
 
     // Somebody else's open pull request is not work waiting on Harlan, so the
@@ -2077,7 +1875,7 @@ describe('journal store', () => {
     expect(store.getDashboardSnapshot('2026-08-13T01:00:01.000Z').queue).toContainEqual(expect.objectContaining({
       repository: 'nuxt/scripts',
       number: 12,
-      state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+      state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
     }))
     expect(store.approveIssue({
       repository: 'nuxt/scripts',
@@ -2086,18 +1884,8 @@ describe('journal store', () => {
       at: '2026-08-13T01:00:02.000Z',
     })).toEqual({
       _tag: 'Approved',
-      work: 'issue_triage',
+      work: 'issue_work',
       taskId: expect.any(String),
-    })
-    const triage = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (triage === null)
-      throw new Error('Expected issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
     })
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:03.000Z', 600_000)).toEqual(
       expect.objectContaining({ kind: 'issue_work', issueNumber: 12, repositoryMapping: mapping }),
@@ -2121,57 +1909,9 @@ describe('journal store', () => {
       subject: issueItem({ repository: 'nuxt/scripts', author: 'harlan-zw' }),
     })
 
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toEqual(
-      expect.objectContaining({ kind: 'issue_triage', issueNumber: 12 }),
+    expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toEqual(
+      expect.objectContaining({ kind: 'issue_work', issueNumber: 12 }),
     )
-  })
-
-  it.each(['READY_TO_SPEC', 'NEEDS_INFO', 'WAIT_TO_IMPLEMENT'] as const)('does not queue issue work for the %s route', (route) => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: `issue-${route}`,
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem(),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new issue Revision.')
-    expect(store.approveIssue({
-      repository: 'harlan-zw/example',
-      issueNumber: 12,
-      revisionId: observed.revisionId,
-      at: '2026-08-13T01:00:01.000Z',
-    })).toEqual({
-      _tag: 'Approved',
-      work: 'issue_triage',
-      taskId: expect.any(String),
-    })
-    const task = store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)
-    if (task === null)
-      throw new Error('Expected issue triage.')
-
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'issue-worker',
-      fence: task.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({ _tag: route }),
-    })
-
-    expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:02:01.000Z', 600_000)).toBeNull()
-    expect(store.isIssueApprovalPending('harlan-zw/example', 12, observed.revisionId)).toBe(false)
-    expect(store.approveIssue({
-      repository: 'harlan-zw/example',
-      issueNumber: 12,
-      revisionId: observed.revisionId,
-      at: '2026-08-13T01:02:02.000Z',
-    })).toEqual({
-      _tag: 'Rejected',
-      reason: { _tag: 'NothingToStart' },
-    })
   })
 
   it('requires attention when the pull request branch is outside authority', () => {
@@ -2292,24 +2032,6 @@ describe('journal store', () => {
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const triage = store.claimNextIssueTriageTask('triage-agent', '2026-08-13T01:01:00.000Z', 600_000)
-    if (triage === null)
-      throw new Error('Expected the triage Task.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:02:00.000Z',
-      evidence: JSON.stringify({
-        _tag: 'READY_TO_IMPLEMENT',
-        difficulty: 2,
-        impact: 4,
-        hasReproduction: true,
-        needsCodebaseReview: false,
-        summary: 'Ready.',
-        nextAction: 'Implement.',
-      }),
     })
     const work = store.claimNextIssueWorkTask('issue-agent', '2026-08-13T01:03:00.000Z', 600_000)
     if (work === null)
@@ -3014,12 +2736,7 @@ describe('journal store', () => {
     }))
   })
 
-  it.each([
-    { ownership: 'owned', route: 'READY_TO_IMPLEMENT' },
-    { ownership: 'maintained', route: 'READY_TO_IMPLEMENT' },
-    { ownership: 'owned', route: 'WAIT_TO_IMPLEMENT' },
-    { ownership: 'maintained', route: 'WAIT_TO_IMPLEMENT' },
-  ] as const)('keeps Approval after fresh triage on $ownership with route $route', ({ ownership, route }) => {
+  it.each(['owned', 'maintained'] as const)('does not requeue changed-scope issue work against stale Approval on %s', (ownership) => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping({ ownership }),
@@ -3038,90 +2755,6 @@ describe('journal store', () => {
       revisionId: observed.revisionId,
       at: '2026-08-13T01:00:00.500Z',
     })
-    const triage = store.claimNextIssueTriageTask('triage-worker', '2026-08-13T01:00:01.000Z', 10_000)
-    if (triage === null)
-      throw new Error('Expected issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:00:02.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })
-    const reason = 'The issue changed before work started.'
-    for (const attempt of [1, 2, 3]) {
-      const at = `2026-08-13T01:00:0${attempt + 3}.000Z`
-      const task = store.claimNextIssueWorkTask(`issue-worker-${attempt}`, at, 10_000)
-      if (task === null)
-        throw new Error(`Expected issue work attempt ${attempt}.`)
-      store.failTask({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at,
-        reason,
-      })
-    }
-
-    expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:07.000Z')).toBe(1)
-    expect(store.claimNextIssueWorkTask('issue-worker-4', '2026-08-13T01:00:08.000Z', 10_000)).toBeNull()
-    const retriage = store.claimNextIssueTriageTask('triage-worker-2', '2026-08-13T01:00:08.000Z', 10_000)
-    if (retriage === null)
-      throw new Error('Expected fresh issue triage.')
-    expect(retriage.state.fence).toBe(2)
-    store.completeWorkerTask({
-      taskId: retriage.id,
-      workerId: retriage.state.workerId,
-      fence: retriage.state.fence,
-      at: '2026-08-13T01:00:09.000Z',
-      evidence: JSON.stringify({ _tag: route }),
-    })
-    const work = store.claimNextIssueWorkTask('issue-worker-4', '2026-08-13T01:00:12.000Z', 10_000)
-    expect(work?.issueNumber ?? null).toBe(route === 'READY_TO_IMPLEMENT'
-      ? 12
-      : null)
-    if (work !== null) {
-      expect(work.revisionId).toBe(triage.revisionId)
-      store.cancelTask({ taskId: work.id, at: '2026-08-13T01:00:13.000Z' })
-      store.recordObservation({
-        externalId: 'poll-after-cancellation',
-        observedAt: '2026-08-13T01:00:14.000Z',
-        source: 'poll',
-        subject: issueItem(),
-      })
-      expect(store.claimNextIssueWorkTask('issue-worker-5', '2026-08-13T01:00:15.000Z', 10_000)).toBeNull()
-    }
-  })
-
-  it('retries changed-scope issue work on a maintained repository', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping({ ownership: 'maintained' }),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'issue-scope-retry-maintained',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: issueItem(),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new issue Revision.')
-    store.approveIssue({
-      repository: 'harlan-zw/example',
-      issueNumber: 12,
-      revisionId: observed.revisionId,
-      at: '2026-08-13T01:00:00.500Z',
-    })
-    const triage = store.claimNextIssueTriageTask('triage-worker', '2026-08-13T01:00:01.000Z', 10_000)
-    if (triage === null)
-      throw new Error('Expected issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:00:02.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-13T01:00:0${attempt + 3}.000Z`
       const task = store.claimNextIssueWorkTask(`issue-worker-${attempt}`, at, 10_000)
@@ -3136,14 +2769,12 @@ describe('journal store', () => {
       })
     }
 
-    // The same capability that claims the work decides the retry. Maintained
-    // repositories may work issues, so their changed-scope failures retriage.
-    expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:07.000Z')).toBe(1)
-    const retriage = store.claimNextIssueTriageTask('triage-worker-2', '2026-08-13T01:00:08.000Z', 10_000)
-    expect(retriage?.state.fence).toBe(2)
+    expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:07.000Z')).toBe(0)
+    expect(store.claimNextIssueWorkTask('issue-worker-4', '2026-08-13T01:00:08.000Z', 10_000)).toBeNull()
+    expect(store.claimNextIssueTriageTask('triage-worker-2', '2026-08-13T01:00:08.000Z', 10_000)).toBeNull()
   })
 
-  it('invalidates triage and Approval when human Issue content changes', () => {
+  it('invalidates Approval when human Issue content changes', () => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping(),
@@ -3164,16 +2795,6 @@ describe('journal store', () => {
       revisionId: first.revisionId,
       at: '2026-08-13T01:00:00.500Z',
     })._tag).toBe('Approved')
-    const triage = store.claimNextIssueTriageTask('triage-1', '2026-08-13T01:00:01.000Z', 60_000)
-    if (triage === null)
-      throw new Error('Expected Issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:00:02.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-    })
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:00:03.000Z', 60_000)).toEqual(
       expect.objectContaining({ kind: 'issue_work', revisionId: first.revisionId }),
     )
@@ -3191,12 +2812,11 @@ describe('journal store', () => {
 
     // New text is new outside text. The old Approval names a state that no longer exists.
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:00:05.000Z', 60_000)).toBeNull()
-    expect(store.claimNextIssueTriageTask('triage-2', '2026-08-13T01:00:05.000Z', 60_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:00:05.000Z').queue).toContainEqual(
       expect.objectContaining({
         number: 12,
         revisionId: changed.revisionId,
-        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+        state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
       }),
     )
     expect(store.approveIssue({
@@ -3215,10 +2835,10 @@ describe('journal store', () => {
       at: '2026-08-13T01:00:06.000Z',
     })).toEqual({
       _tag: 'Approved',
-      work: 'issue_triage',
+      work: 'issue_work',
       taskId: expect.any(String),
     })
-    const fresh = store.claimNextIssueTriageTask('triage-2', '2026-08-13T01:00:07.000Z', 60_000)
+    const fresh = store.claimNextIssueWorkTask('issue-worker-2', '2026-08-13T01:00:07.000Z', 60_000)
     expect(fresh?.revisionId).toBe(changed.revisionId)
   })
 
@@ -3232,16 +2852,6 @@ describe('journal store', () => {
       observedAt: '2026-08-13T01:00:00.000Z',
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const triage = store.claimNextIssueTriageTask('triage-worker', '2026-08-13T01:00:01.000Z', 10_000)
-    if (triage === null)
-      throw new Error('Expected Issue triage.')
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T01:00:02.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
     })
     const rejected = 'The Agent returned invalid pull request text.'
     let taskId = ''
@@ -3301,10 +2911,10 @@ describe('journal store', () => {
       source: 'poll',
       subject: issueItem({ author: 'harlan-zw' }),
     })
-    expect(store.claimNextIssueTriageTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
+    expect(store.claimNextIssueWorkTask('worker-1', '2026-08-13T01:01:00.000Z', 10_000)).not.toBeNull()
 
     expect(store.recoverInterruptedAgentTasks('2026-08-13T01:02:00.000Z')).toBe(1)
-    expect(store.claimNextIssueTriageTask('worker-2', '2026-08-13T01:03:00.000Z', 10_000)?.state.fence).toBe(2)
+    expect(store.claimNextIssueWorkTask('worker-2', '2026-08-13T01:03:00.000Z', 10_000)?.state.fence).toBe(2)
   })
 
   it('requeues a Routine run interrupted by a service restart', () => {
@@ -3317,7 +2927,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'seo-review',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -3356,7 +2966,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -3406,7 +3016,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'sentry-checkin',
+          name: 'seo-review',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -3703,20 +3313,20 @@ describe('journal store', () => {
 
     expect(store.listRunningTaskItems()).toEqual([])
 
-    const task = store.claimNextIssueTriageTask('triage-1', '2026-08-13T01:01:00.000Z', 60_000)
+    const task = store.claimNextIssueWorkTask('issue-1', '2026-08-13T01:01:00.000Z', 60_000)
     if (task === null)
-      throw new Error('Expected the queued triage Task.')
+      throw new Error('Expected the queued issue work Task.')
 
     expect(store.listRunningTaskItems()).toEqual([
       { repository: 'harlan-zw/example', itemNumber: 24 },
     ])
 
-    store.completeWorkerTask({
+    store.completeTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
       at: '2026-08-13T01:01:30.000Z',
-      evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
+      evidence: 'completed',
     })
 
     expect(store.listRunningTaskItems()).toEqual([])

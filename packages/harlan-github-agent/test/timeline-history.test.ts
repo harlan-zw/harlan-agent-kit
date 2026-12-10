@@ -208,7 +208,7 @@ describe('routines on the Timeline', () => {
           enabled: true,
         },
         {
-          name: 'ci-review',
+          name: 'seo-review',
           crons: ['0 8 * * *'],
           timeZone: 'UTC',
           mode: 'report',
