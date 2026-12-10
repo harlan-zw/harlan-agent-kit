@@ -5,7 +5,7 @@ import type { JournalStore } from './store.ts'
 import { redactSecrets } from './agent-activity.ts'
 
 export { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub, unavailablePulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
-export type { PulldOutcomeTelemetry, PulldPullRequestSnapshot, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
+export type { PulldOutcomeTelemetry, PulldPullRequestSnapshot, PulldTelemetrySignalCoverage, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 
 const failureGroupLimit = 150
 const detailedGroupLimit = 20
@@ -525,8 +525,18 @@ export function collectAgentRetroEvidence(
   const incidents = store.listIncidents()
   const routineYield = routineYieldRows(store.listRoutineYieldRuns({ since }))
 
-  const pulldStatus: PulldTelemetryStatus = pulldTelemetry?.status ?? 'unavailable'
-  const hasLiveTelemetry = pulldTelemetry !== undefined && pulldStatus !== 'unavailable'
+  const rawPulldStatus: PulldTelemetryStatus = pulldTelemetry?.status ?? 'unavailable'
+  const hasLiveTelemetry = pulldTelemetry !== undefined && rawPulldStatus !== 'unavailable'
+  const humanCommitsComplete = rawPulldStatus === 'complete'
+    && (pulldTelemetry?.signalCoverage?.humanCommits ?? 'complete') === 'complete'
+  const reviewHistoryComplete = rawPulldStatus === 'complete'
+    && (pulldTelemetry?.signalCoverage?.reviewHistory ?? 'complete') === 'complete'
+  const effectivePulldStatus: PulldTelemetryStatus = rawPulldStatus === 'complete' && (!humanCommitsComplete || !reviewHistoryComplete)
+    ? 'incomplete'
+    : rawPulldStatus
+  const outcomeHealthStatus: PulldTelemetryStatus = rawPulldStatus === 'complete' && !humanCommitsComplete
+    ? 'incomplete'
+    : rawPulldStatus
 
   const store7d = store.readOutcomeWindowCounts({ since, until })
   const store30d = store.readOutcomeWindowCounts({ since: since30Days, until })
@@ -550,7 +560,7 @@ export function collectAgentRetroEvidence(
       last30Days: outcome30d,
     },
     {
-      pulldTelemetryStatus: pulldStatus,
+      pulldTelemetryStatus: outcomeHealthStatus,
       ...(pulldTelemetry?.reason === undefined
         ? {}
         : { reason: pulldTelemetry.reason }),
@@ -567,7 +577,7 @@ export function collectAgentRetroEvidence(
   const autoMergeHoldBlockers = aggregateAutoMergeHolds(holdRows.slice(0, autoMergeHoldLimit))
 
   const storeFunnelRows = store.listMergedPullRequestFunnel({ since: since30Days, until })
-  const funnelRows = hasLiveTelemetry && (pulldStatus === 'complete' || pulldTelemetry.funnelRecords.length > 0)
+  const funnelRows = hasLiveTelemetry && (effectivePulldStatus === 'complete' || pulldTelemetry.funnelRecords.length > 0)
     ? pulldTelemetry.funnelRecords
     : storeFunnelRows
   const boundedFunnelRows = funnelRows.slice(0, dxFunnelLimit)
@@ -592,16 +602,16 @@ export function collectAgentRetroEvidence(
         ? 'incomplete' as const
         : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
-      outcomeHealth: pulldStatus === 'complete'
+      outcomeHealth: humanCommitsComplete
         ? 'complete' as const
         : 'incomplete' as const,
-      autoMergeHolds: pulldStatus === 'complete' && pulldTelemetry?.holdGroups !== undefined && holdRows.length <= autoMergeHoldLimit
+      autoMergeHolds: effectivePulldStatus === 'complete' && pulldTelemetry?.holdGroups !== undefined && holdRows.length <= autoMergeHoldLimit
         ? 'complete' as const
         : 'incomplete' as const,
-      dxFunnel: pulldStatus === 'complete' && funnelRows.length <= dxFunnelLimit
+      dxFunnel: reviewHistoryComplete && funnelRows.length <= dxFunnelLimit
         ? 'complete' as const
         : 'incomplete' as const,
-      pulldTelemetry: pulldStatus,
+      pulldTelemetry: effectivePulldStatus,
       ...(pulldTelemetry?.reason === undefined || pulldTelemetry.reason.trim() === ''
         ? {}
         : {

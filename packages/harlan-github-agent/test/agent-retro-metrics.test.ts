@@ -577,7 +577,11 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       ],
     })
 
-    expect(telemetry.status).toBe('complete')
+    expect(telemetry.status).toBe('incomplete')
+    expect(telemetry.signalCoverage).toEqual({
+      humanCommits: 'incomplete',
+      reviewHistory: 'incomplete',
+    })
     expect(telemetry.last7Days).toEqual({
       mergedCount: 3,
       revertCount: 1,
@@ -595,6 +599,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       fixForwardCount: 2,
     })
     expect(telemetry.funnelRecords).toHaveLength(4)
+    expect(telemetry.funnelRecords.every(record => record.reviewRounds === 0)).toBe(true)
 
     const store = seedDatabase(() => {})
     const evidence = collectAgentRetroEvidence(store, now, telemetry)
@@ -602,7 +607,8 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Tripped')
     expect(evidence.dxFunnel.last7Days.medianHoursOpenToMerge).toBe(2)
     expect(evidence.dxFunnel.last30Days.medianHoursOpenToMerge).toBe(3)
-    expect(evidence.coverage.pulldTelemetry).toBe('complete')
+    expect(evidence.coverage.pulldTelemetry).toBe('incomplete')
+    expect(evidence.coverage.dxFunnel).toBe('incomplete')
   })
 
   it('collects bounded closed pull requests from GitHub and degrades cleanly on partial or total errors', async () => {
@@ -612,7 +618,7 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       now: () => now,
       read: async (path) => {
         requestedPaths.push(path)
-        if (path.includes('/pulls?')) {
+        if (path.includes('/pulls?state=closed')) {
           return ok([
             {
               number: 20,
@@ -665,7 +671,11 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     })
 
     expect(requestedPaths[0]).toContain('/repos/harlan-zw/harlan-agent-kit/pulls?state=closed')
-    expect(completeTelemetry.status).toBe('complete')
+    expect(completeTelemetry.status).toBe('incomplete')
+    expect(completeTelemetry.signalCoverage).toEqual({
+      humanCommits: 'incomplete',
+      reviewHistory: 'incomplete',
+    })
     expect(completeTelemetry.last7Days).toMatchObject({
       mergedCount: 3,
       revertCount: 1,
@@ -703,5 +713,242 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       read: async () => err('GitHub outage'),
     })
     expect(failedTelemetry.status).toBe('unavailable')
+  })
+
+  it('keeps live GitHub PR-list telemetry incomplete and Unavailable when review history and human follow-ups are unmeasured', async () => {
+    const telemetry = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async () => ok([
+        {
+          number: 50,
+          title: 'feat(github-agent): clean merge',
+          body: 'Clean change.',
+          created_at: hoursAgo(10),
+          updated_at: hoursAgo(8),
+          closed_at: hoursAgo(8),
+          merged_at: hoursAgo(8),
+          merge_commit_sha: 'aaaa1111bbbb2222',
+          auto_merge: null,
+          labels: [],
+        },
+      ]),
+    })
+
+    expect(telemetry.status).toBe('incomplete')
+    expect(telemetry.signalCoverage).toEqual({
+      humanCommits: 'incomplete',
+      reviewHistory: 'incomplete',
+    })
+    expect(telemetry.funnelRecords[0]?.reviewRounds).toBe(0)
+
+    const store = seedDatabase(() => {})
+    const evidence = collectAgentRetroEvidence(store, now, telemetry)
+    store.close()
+    expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+    expect(evidence.coverage).toMatchObject({
+      pulldTelemetry: 'incomplete',
+      outcomeHealth: 'incomplete',
+      dxFunnel: 'incomplete',
+    })
+  })
+
+  it('resolves out-of-window, SHA-only, and qualified revert targets and marks unresolved attribution incomplete', async () => {
+    const requestedPaths: string[] = []
+    const resolvedOutOfWindow = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        requestedPaths.push(path)
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 60,
+              title: 'Revert "feat: old auto-merged change (#5)"',
+              body: 'Reverts #5',
+              created_at: hoursAgo(12),
+              updated_at: hoursAgo(10),
+              closed_at: hoursAgo(10),
+              merged_at: hoursAgo(10),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 61,
+              title: 'Revert "fix: commit-only revert"',
+              body: 'This reverts commit deadbeef1234567.',
+              created_at: hoursAgo(8),
+              updated_at: hoursAgo(6),
+              closed_at: hoursAgo(6),
+              merged_at: hoursAgo(6),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/5') {
+          return ok({
+            number: 5,
+            title: 'feat: old auto-merged change',
+            body: '',
+            created_at: daysAgo(46),
+            updated_at: daysAgo(45),
+            closed_at: daysAgo(45),
+            merged_at: daysAgo(45),
+            auto_merge: {
+              enabled_by: { login: 'harlan-zw' },
+            },
+            labels: [],
+          })
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/deadbeef1234567/pulls?per_page=10') {
+          return ok([
+            {
+              number: 6,
+              title: 'fix: commit-only revert target',
+              body: '',
+              created_at: daysAgo(42),
+              updated_at: daysAgo(41),
+              closed_at: daysAgo(41),
+              merged_at: daysAgo(41),
+              merge_commit_sha: 'deadbeef1234567890abcdef',
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/issues/6/comments?per_page=100') {
+          return ok([
+            {
+              user: { login: 'github-actions[bot]' },
+              body: '<!-- pulld:overview:pr-6 -->\n🟢 **Ready** · auto-merge',
+            },
+          ])
+        }
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+
+    expect(requestedPaths).toContain('/repos/harlan-zw/harlan-agent-kit/pulls/5')
+    expect(requestedPaths).toContain('/repos/harlan-zw/harlan-agent-kit/commits/deadbeef1234567/pulls?per_page=10')
+    expect(resolvedOutOfWindow.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 2,
+      revertedAutoMergedCount: 2,
+    })
+
+    // Unresolved revert target or failed comment lookup must never allow complete / Ok.
+    const unresolvedComment = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?')) {
+          return ok([
+            {
+              number: 70,
+              title: 'Revert "feat: change (#69)"',
+              body: 'Reverts #69',
+              created_at: hoursAgo(6),
+              updated_at: hoursAgo(5),
+              closed_at: hoursAgo(5),
+              merged_at: hoursAgo(5),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 69,
+              title: 'feat: change',
+              body: '',
+              created_at: hoursAgo(20),
+              updated_at: hoursAgo(18),
+              closed_at: hoursAgo(18),
+              merged_at: hoursAgo(18),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.includes('/issues/69/comments'))
+          return err('Forbidden reading comments')
+        return ok([])
+      },
+    })
+    expect(unresolvedComment.status).toBe('incomplete')
+    expect(unresolvedComment.reason).toContain('69')
+
+    // Qualified cross-repo revert must not match a same-numbered PR in the reverting repo,
+    // and unresolved target attribution downgrades even an otherwise complete aggregation to incomplete.
+    const crossRepo = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 10,
+          title: 'feat: unrelated local PR #10',
+          body: '',
+          createdAt: hoursAgo(50),
+          mergedAt: hoursAgo(48),
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(49),
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 11,
+          title: 'Revert "feat: external change"',
+          body: 'Reverts harlan-zw/other-repo#10',
+          createdAt: hoursAgo(12),
+          mergedAt: hoursAgo(10),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(11),
+        },
+      ],
+    })
+    expect(crossRepo.last7Days.revertedAutoMergedCount).toBe(0)
+    expect(crossRepo.status).toBe('incomplete')
+    expect(crossRepo.reason).toContain('harlan-zw/harlan-agent-kit#11')
+
+    const partialSignalStore = seedDatabase(() => {})
+    const partialSignalEvidence = collectAgentRetroEvidence(partialSignalStore, now, {
+      status: 'complete',
+      signalCoverage: {
+        humanCommits: 'incomplete',
+        reviewHistory: 'complete',
+      },
+      last7Days: {
+        mergedCount: 10,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 25,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [
+        {
+          openedAt: hoursAgo(26),
+          mergedAt: hoursAgo(24),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(25),
+        },
+      ],
+    })
+    partialSignalStore.close()
+    expect(partialSignalEvidence.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+    expect(partialSignalEvidence.coverage).toMatchObject({
+      pulldTelemetry: 'incomplete',
+      outcomeHealth: 'incomplete',
+      dxFunnel: 'complete',
+    })
   })
 })
