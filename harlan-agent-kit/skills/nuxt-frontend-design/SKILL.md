@@ -84,21 +84,31 @@ Hard rejections unless the user explicitly asked for them:
 - Illustrations drawn inline with SVG shapes (use a real asset or a labelled placeholder)
 - Emoji in UI copy unless the brand system registers emoji as a token
 - Generic stat blocks ("10M+ users, 99.9% uptime, 24/7 support")
-- Overused sans stacks: Inter, Roboto, Open Sans, Lato, Montserrat, Arial, any bare `system-ui` / `sans-serif` fallback as the only font
-- SaaS-landing cliché serifs (Fraunces, Playfair, DM Serif) used *without commitment*, i.e. paired with a generic sans for body copy as decoration only. A theme that genuinely commits to an editorial, paper-craft, or literary aesthetic (kinetic-paper, flow, monograph) is right to use an editorial serif. The ban targets "add a serif heading for personality" tokenism.
+- Overused sans stacks: Inter, Roboto, Open Sans, Lato, Montserrat, Arial, or bare `system-ui` / `sans-serif`
+- Cliché SaaS serifs (Fraunces, Playfair, DM Serif) tacked onto generic sans body copy as decoration; allowed only in themes genuinely committed to editorial or literary craft (`kinetic-paper`, `flow`, `monograph`)
+- Theme-park cosplay: retro OS windows, anime HUD overlays, or game-console chrome wrapping a standard web app
+- Fake telemetry: decorative `CH-01` tags, blinking `REC` dots, or `setInterval` counters unconnected to live data
+- Stickers or badges pasted over headlines or body copy
+- Artificial load stalls: fake splash screens, timed spinners, or synthetic delays on static views
+- Mixed design systems on one screen: unbridged theme tokens, raw library embeds, or mismatched surfaces side by side
 
 ### Placeholder Over Fake
 
-A labelled placeholder beats a bad attempt at the real thing.
+A labelled placeholder beats a bad attempt at the real thing (for internal tools, dashboards, and prototypes; landing pages require real demos and named logos unless real assets do not exist yet):
 
-- Missing hero image: a neutral block reading `600×400 hero image`, not a hand-drawn SVG mountain
+- Missing hero image: neutral block reading `600×400 hero image`
 - Missing avatars: `https://api.dicebear.com/9.x/initials/svg?seed={name}` or `https://ui-avatars.com/api/?name={name}`
-- Missing product screenshots: solid block at the real aspect ratio with a short label
+- Missing product screenshots: solid block at real aspect ratio with a short label
 - Missing logos: `https://logo.clearbit.com/{domain}` for real brands, otherwise a labelled box
 
-Never leave broken `<img>` tags or unstyled fallback boxes. Placeholders should look intentional.
+Never leave broken `<img>` tags or unstyled fallback boxes.
 
-Scope: placeholders suit internal tools, dashboards, and prototypes. Landing and marketing pages want real product demos, screenshots, and named logos per "Show, don't tell" above; a labelled grey box on a hero kills the sale. Fall back to placeholders only when real assets genuinely don't exist yet.
+### Visual Asset Hygiene
+
+- Open generated rasters at full size; reject baked-in text, watermarks, cut-off edges, or visible seam boxes.
+- Keep one visual world across every illustration, mascot, and pose on the site.
+- Build brand marks and logos as true vector SVG paths, never rasterized bitmaps wrapped in `<svg>`.
+- Test transparent cutouts and alpha seams on both light and dark surfaces before commit.
 
 ### Minimum Scales
 
@@ -128,11 +138,9 @@ Commit to an aesthetic direction that serves the content before coding. Define o
 5. **Component theming**: global overrides via `app.config.ts` slots/variants
 6. **Extended colors**: registering custom theme colors in `nuxt.config.ts`
 
-**Override, don't invent.** Use Nuxt UI's existing tokens (`bg-muted`, `text-default`, `--ui-bg`, `--ui-radius`) and Tailwind's built-in utilities (`shadow-md`, `rounded-xl`). Customize by overriding those in `app.config.ts` and `main.css` rather than creating generic duplicates. Before naming a new token, check whether an existing `--ui-*` variable or Tailwind utility already covers it.
+**Override, don't invent.** Override Nuxt UI tokens (`bg-muted`, `text-default`, `--ui-bg`, `--ui-radius`) and Tailwind utilities in `app.config.ts` and `main.css` instead of defining generic duplicates (`--shadow-soft`, `--radius-card`). Theme signature tokens Tailwind cannot express (`--shadow-brutal`, `--shadow-clay`, `--shadow-paper`, `--shadow-glass`, mesh/glow variables) are the only exception.
 
-Theme signature tokens are the exception: when a theme's voice depends on an effect Tailwind can't express (`--shadow-brutal`, `--shadow-clay`, `--shadow-paper`, `--shadow-glass`, mesh/glow variables), define it. The ban targets generic duplicates (`--shadow-soft`, `--radius-card`), not theme-specific voice.
-
-### References
+### Setup References
 
 - [design-system.md](references/design-system.md): full setup guide (colors, fonts, tokens, component theming)
 - [themes/{name}.md](references/themes/): complete theme implementation files
@@ -160,28 +168,19 @@ Modifying an existing design system: update `DESIGN.md` in place.
 
 ### After Setup: COPY.md is the other half
 
-`DESIGN.md` owns the pixels. It does not own the words, and a page built with no decision about
-its words ships whatever sentence each agent liked that day.
+`DESIGN.md` owns pixels; `COPY.md` owns user-visible strings. After emitting `DESIGN.md`, check for `COPY.md` at the project root:
 
-After emitting `DESIGN.md`, check for `COPY.md` at the project root. If the project has
-user-visible strings and no `COPY.md`, say so and offer to run the
-installed Brundlefly `copywriting` Skill `init` workflow. Do not write one from inside
-this skill: it bootstraps from the strings that already ship, and that is a different harvest
-from the one done here.
-
-When `COPY.md` exists, read it before writing a single label, heading, empty state or error, and
-keep `DESIGN.md` pointing at it rather than restating voice rules. `DESIGN.md`'s Voice section
-is one line: which file owns this.
+- If the project has user-visible strings and no `COPY.md`, say so and offer to run the installed Brundlefly `copywriting` Skill `init` workflow. Never create `COPY.md` from this skill.
+- When `COPY.md` exists, read it before writing any string, and keep `DESIGN.md`'s Voice section as one line pointing at `COPY.md`.
 
 ### Setup Recovery
 
-Phase 1 failing mid-setup (build error, malformed config) means fixing the config before anything else. Verify all three indicators pass (`colors:` in app.config.ts, `@theme` in main.css, `DESIGN.md` with no placeholders) before moving to Phase 2. A `DESIGN.md` with unfilled template sections is worse than none.
+Fix config or build errors before moving to Phase 2. Verify all three indicators pass (`colors:` in `app.config.ts`, `@theme` in `main.css`, `DESIGN.md` with zero placeholders) before continuing.
 
 ### Setup Gotchas
 
-- **Font selection**: avoid the top 5 web fonts (Inter, Roboto, Open Sans, Lato, Montserrat) and system-ui. Pick fonts that reinforce the design principle.
-- **Button visibility**: primary CTAs need visible backgrounds. Set `colors.primary` plus `button.defaultVariants.variant: 'solid'` in `app.config.ts`. Secondary actions (icon triggers, overflow menus, table row actions) can use `ghost` or `outline`; see [components/feedback.md](references/components/feedback.md).
-- **No fake UI**: if it looks interactive, wire it up.
+- **Button visibility**: set `colors.primary` and `button.defaultVariants.variant: 'solid'` in `app.config.ts` for primary CTAs; use `ghost` or `outline` for secondary controls (see [components/feedback.md](references/components/feedback.md)).
+- **No fake UI**: wire up anything that looks interactive.
 
 ---
 
@@ -201,15 +200,11 @@ If not already in context from Phase 1:
 4. Grep `GLOSSARY.md` for each noun you will render. Do not read it whole.
 5. Open `main.css`, `app.config.ts` or `nuxt.config.ts` only to look up a token you need.
 
-Every string the page renders comes from `COPY.md` and `GLOSSARY.md`, in that order: the noun
-from the glossary, the sentence around it from the copy file. Inventing either while building a
-component is how a product ends up describing itself four ways.
+Pull nouns from `GLOSSARY.md` and surrounding copy from `COPY.md`; never invent either inline. Use semantic tokens, fonts, and component overrides; never hardcode colors, shadows, or radii bypassing the design system.
 
-Use the project's semantic tokens, fonts, and component overrides. Never hardcode colors, shadows, or radii that bypass the design system. For a design variation, override an existing Nuxt UI token rather than introducing a new one.
+### Build References
 
-### References
-
-Load the reference matching what you're building. Loading several before writing any code costs context without improving the first page; pull the next one when you reach a new component type.
+Load only the reference matching what you are building; pull the next one when you reach a new component type.
 
 | Building… | Reference |
 |-------------|-----------|
@@ -224,19 +219,7 @@ Load the reference matching what you're building. Loading several before writing
 
 ### When The User Asks For Variations
 
-For 2+ options of the same page or component, vary across concrete dimensions rather than producing near-duplicates. Pick at least three of:
-
-- **Scale**: hero type at 48px vs 96px vs 144px
-- **Fill vs outline**: solid surfaces vs bordered/ghost
-- **Layout structure**: stacked vs split vs asymmetric grid
-- **Visual rhythm**: uniform cards vs feature + supporting mix
-- **Type treatment**: display serif vs utility sans, tight vs wide tracking
-- **Texture and layering**: flat vs shadowed vs offset/overlapping
-- **Density**: airy vs compact
-
-Start the first variation by-the-book, then escalate: each successive variation pushes further on one or two axes. Three variations differing only in accent colour are the same design three times.
-
-Expose variations via route (`/pages/index-a.vue`, `/pages/index-b.vue`) or a `?variant=` query param with `v-if` blocks so the user can A/B them in one tab.
+Vary each option across at least three axes: **scale** (48px vs 96px vs 144px), **fill vs outline**, **layout structure** (stacked, split, asymmetric), **visual rhythm**, **type treatment**, **texture/layering**, or **density**. Start option 1 by the book, then escalate each next option on 1 to 2 axes (never swap only accent color). Expose variations via routes (`/pages/index-a.vue`) or `?variant=` query params for in-tab A/B switching.
 
 ### Build Gotchas
 
@@ -273,7 +256,7 @@ Missing tokens cause inconsistency downstream. Fix gaps before elevating.
 
 ### Observe Before Changing
 
-Polish modifies an existing voice. Read 2-3 key `.vue` files first and state what the interface is currently saying: copy tone, shadow and card treatment, density, hover and focus states, animation style, rhythm between sections. The goal is to match and elevate that vocabulary. Not being able to describe the existing voice in one sentence means you are not ready to polish.
+Read 2 to 3 key `.vue` files and state the current visual voice in one sentence (copy tone, surface/card treatment, density, hover/focus, motion, section rhythm). Do not polish until you can state that voice.
 
 ### Audit Consistency
 
@@ -338,33 +321,21 @@ For "make it better" or "polish everything": start with `interactions.md` + `mot
 
 ### Verify the Finished Result
 
-With `$DEV_PORT` / `$DEV_LOG` allocated (see [references/workflow.md](references/workflow.md)), verify the route returns 200, the dev server log is clean, and the rendered page passes browser checks:
-
-```bash
-curl -sf "http://localhost:$DEV_PORT/{route}" > /dev/null && echo OK || echo FAIL
-grep -nE '^\s*(\[error\]|\[warn\]|ERROR|WARN|✖|✘|Hydration |Cannot find|Failed to (resolve|compile))' "$DEV_LOG" \
-  || echo "dev server log clean"
-```
-
-Inspect the finished result in the browser for layout, states, console errors, and visual polish. Invoke `nuxt-frontend-review` only when the user asks for an independent adversarial review.
+Follow the dev server log check, browser verification, and optional review rules in [references/workflow.md](references/workflow.md).
 
 ### Polish Rules
 
-- Keep what already works and is distinctive.
-- "Same product, elevated execution", not "this is different".
-- Refine rather than replace wholesale.
-- Polish what's there; adding features is scope creep.
-- Over-polishing kills distinctiveness. Pick 1-2 areas to elevate, leave the rest.
+- Preserve distinctive working patterns ("same product, elevated execution"); refine instead of replacing wholesale.
+- Polish only what exists; adding features is scope creep.
+- Pick 1 to 2 areas to elevate and leave the rest alone; over-polishing kills distinctiveness.
 
 ### Polish Gotchas
 
-- **Motion-v SSR hydration**: `ClientOnly` wrapper or `onMounted` for entrance animations
-- **OKLCH browser support**: `@supports` fallback for older Safari
+- **Motion-v SSR hydration**: wrap entrance animations in `ClientOnly` or trigger in `onMounted`
+- **OKLCH browser support**: add `@supports` fallbacks for older Safari
 - **Font loading flash**: register fonts via Nuxt Fonts, not CSS `@import`
-- **Container queries**: need `container-type: inline-size` on the parent
-- **Don't refactor while polishing**: polish is visual refinement, not code cleanup
-
-Polish work follows the same verification flow as a build; see [references/workflow.md](references/workflow.md).
+- **Container queries**: set `container-type: inline-size` on the parent
+- **No refactoring while polishing**: keep polish focused on visual refinement
 
 ---
 

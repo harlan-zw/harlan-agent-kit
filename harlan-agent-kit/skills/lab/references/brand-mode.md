@@ -1,52 +1,46 @@
 # Brand mode
 
-Use this reference when running `lab` for a product brand, logo, lockup, favicon cuts, or brand UI motifs.
+Use for product brands, logos, lockups, favicon cuts, or brand UI motifs.
 
 ## 1. Study reference brands
 
-Read the `DESIGN.md` and brand mark code of each brand the user names. Write down why each one works.
-
-Example:
-
-- The gscdump mark pictures its rising data record. Halftone dither draws it, and the oldest slice takes the accent.
-- The Nuxt SEO mark is the Nuxt peak drawn in `░▒▓█` glyphs.
-
-Lesson: the mark pictures the product. One texture draws it, and every other motif reuses that texture. The accent colour means one specific thing.
-
-If the user names no reference, choose two strong brands from the same category and name them in the reply.
+Read `DESIGN.md` and brand mark code for each brand the user names (or pick two category leaders and name them). Note why each works: the mark pictures the product, one texture draws it and repeats across motifs, and the accent colour means one specific thing (for example gscdump's halftone rising record or Nuxt SEO's `░▒▓█` peak).
 
 ## 2. Write the thesis
 
 Put the thesis in `app/lab/brand/lab.ts` (`mode: 'brand'`):
 
-- State the texture atom, what the accent means, and the motion that belongs to the texture.
-- Include a comparison note across the reference brands and the proposed direction.
+- State the texture atom, accent meaning, and matching motion.
+- Define the two-layer split: Layer 1 (Timeless Instrument, ~80% marketing / ~95% app UI) vs Layer 2 (Expressive World, ~20% / ~5%).
+- Compare the proposed direction against the reference brands.
 
 ## 3. Load logo-design guidance
 
-Before drawing logo variants, read the installed `skilld` Skill and load
-[kaankiziltug's logo-design Skill](https://skilld.dev/gh/kaankiziltug/logo-design-skill/logo-design):
+Before drawing logo variants, read the installed `skilld` Skill and load [kaankiziltug's logo-design Skill](https://skilld.dev/gh/kaankiziltug/logo-design-skill/logo-design):
 
 ```bash
 skilld run kaankiziltug/logo-design-skill/logo-design --json
 ```
 
-Check the exit code and `_tag` before reading the returned instructions.
-Use `run` for this task; do not install it unless the user asks to keep it.
-If loading fails, report the error instead of claiming the Skill was used.
+Check exit code and `_tag` first; use `run` (do not install unless asked); report errors instead of claiming use. Apply its concept, geometry, type, and optical refinement rules:
 
-Apply its concept exploration, geometric construction, typography, and optical refinement guidance:
+- Explore custom wordmarks or ligatures alongside standalone marks.
+- Verify every logo in one colour, reversed, and at actual `32 px` and `16 px` sizes.
+- Draw dot fields on `<canvas>`, never braille or rare glyphs (uneven system fallbacks). Watch theme changes via `useLabColorMode()` or a `MutationObserver` on `<html>`.
 
-- Consider a custom wordmark or ligature alongside standalone marks.
-- Check each logo in one colour, reversed, and at actual 32 px and 16 px sizes.
-- Draw dot fields on a `<canvas>`, not with braille or rare glyphs (rare glyphs fall back to system fonts with uneven widths).
-- When drawing on a `<canvas>`, watch theme changes (via `useLabColorMode()` or a `MutationObserver` on `<html>`) so dark and light ink stay accurate.
+## 4. Lock upstream gates before fan-out
 
-## 4. Structure the pieces
+Lock each stage in order before fanning out full pages:
 
-Use piece-letter filenames in `app/lab/brand/variants/`:
+1. **Territory**: Visual world, Layer 1/Layer 2 split, reference comparisons.
+2. **1-colour mark**: Monochrome silhouette at `32 px` and `16 px`.
+3. **Wordmark**: Type, spacing, and mark-plus-wordmark lockup.
+4. **Restraint proof**: Calm Layer 1 utility screen before adding flair.
+5. **Character and asset sheet**: One consistent illustration style, stroke weight, and clean transparent cutouts across poses.
+6. **Micro to page**: Validate small UI motifs before full-page variants.
 
-- `today.vue`: current logo and motifs.
-- `1a-<name>.vue`, `1b-<name>.vue`, `1c-<name>.vue`: Piece 1 (logo, lockup, 32 px and 16 px favicon cuts).
-- `2a-<name>.vue` through `5c-<name>.vue`: Pieces 2 to 5 (small UI motifs tied to the product pitch).
-- Optionally add `6a-together.vue` composing your picks into one realistic product screen.
+Keep each variant file at or under 350 lines; extract shared helpers or fixtures into `_Helper.vue` or `data.ts`.
+
+## 5. Structure the pieces
+
+Use piece-letter filenames in `app/lab/brand/variants/`: `today.vue`, `1a` to `1c` (logo, lockup, `32 px`/`16 px` favicon cuts), `2a` to `5c` (product-tied UI motifs), and optional `6a-together.vue` (picks composed on one real screen).

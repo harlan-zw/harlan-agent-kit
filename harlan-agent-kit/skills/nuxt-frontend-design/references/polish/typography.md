@@ -1,17 +1,15 @@
 # Typography
 
-Font choices, scale, and rhythm that create character and hierarchy.
-
----
+Font selection, scale, and rhythm.
 
 ## Font Selection
 
-See gotchas in `nuxt-frontend-design` for banned font list and rationale.
+See `AI Slop Ban List` in `nuxt-frontend-design` for banned defaults.
 
-### Better Alternatives to Overused Defaults
+### Alternatives to Overused Defaults
 
-| Instead of... | Try |
-|---------------|-----|
+| Instead of | Try |
+|------------|-----|
 | Inter | Instrument Sans, Plus Jakarta Sans, Outfit |
 | Roboto | Onest, Figtree, Urbanist |
 | Open Sans | Source Sans 3, Nunito Sans, DM Sans |
@@ -21,25 +19,27 @@ See gotchas in `nuxt-frontend-design` for banned font list and rationale.
 
 | Style | Display | Body |
 |-------|---------|------|
-| Editorial | Playfair Display | IBM Plex Sans |
+| Editorial | Instrument Serif | IBM Plex Sans |
 | Technical | JetBrains Mono | Atkinson Hyperlegible |
 | Playful | Bricolage Grotesque | Nunito |
-| Luxury | Instrument Serif | Satoshi |
 | Geometric | Syne | Manrope |
 | Industrial | Archivo Black | Outfit |
 | Minimal | Crimson Pro | Source Sans 3 |
-| Premium | Fraunces | Newsreader |
+| Literary (committed serif themes only) | Fraunces | Newsreader |
+
+### Two-Font Ceiling
+
+Cap each project at two prose or heading families: one primary sans or editorial face, plus one optional display face. Reserve monospace for code, terminal output, tabular telemetry, or a declared technical display/control role in `DESIGN.md`. Never mix three prose or heading families on one page.
 
 ### Pairing Rules
-- One well-chosen font family in multiple weights creates cleaner hierarchy than two competing typefaces
-- High contrast = interesting: serif + monospace, display + geometric sans
-- Use weight extremes: 100/200 vs 800/900 (not 400 vs 600)
-- Size jumps of 3x+ (not 1.5x) — timid contrast looks unintentional
-- Never pair similar-but-not-identical typefaces — creates tension without hierarchy
 
----
+- One strong family across weights beats two competing typefaces.
+- Pair high contrast (serif + mono, display + geometric sans); never pair near-identical faces.
+- Use clear weight contrast (`100`/`200` vs `800`/`900`, not `400` vs `600`) and 3x+ display-to-body size jumps.
 
 ## Setup in Nuxt
+
+Register fonts via `@nuxt/fonts` (handles `font-display: swap` and fallback metric matching automatically) and map `--font-*` inside `@theme`:
 
 ```ts
 // nuxt.config.ts
@@ -62,125 +62,26 @@ export default defineNuxtConfig({
 }
 ```
 
-Use in templates:
-```html
-<h1 class="font-display text-5xl font-bold">Headline</h1>
-<p class="font-sans text-base text-muted">Body text</p>
-<code class="font-mono text-sm">code</code>
-```
+## Type Scale & Rhythm
 
-### Font Loading
+Use Tailwind's built-in scale with deliberate jumps (`text-base` → `text-2xl` → `text-5xl`), never a 14/15/16/18px crawl and never custom `--font-size-*` tokens duplicating Tailwind utilities.
 
-Use `font-display: swap` for visibility during loading. Match fallback font metrics to minimize layout shift — Nuxt Fonts handles this automatically with `@nuxt/fonts`.
-
----
-
-## Type Scale
-
-Use fewer sizes with greater distinction — not 14/15/16/18px crawl, but deliberate jumps:
-
-```css
-@theme {
-  /* Display — hero headlines */
-  --font-size-display: 4rem;      /* 64px */
-  --font-size-display-sm: 3rem;   /* 48px */
-
-  /* Headings */
-  --font-size-h1: 2.5rem;         /* 40px */
-  --font-size-h2: 2rem;           /* 32px */
-  --font-size-h3: 1.5rem;         /* 24px */
-  --font-size-h4: 1.25rem;        /* 20px */
-
-  /* Body */
-  --font-size-body-lg: 1.125rem;  /* 18px */
-  --font-size-body: 1rem;         /* 16px */
-  --font-size-body-sm: 0.875rem;  /* 14px */
-  --font-size-caption: 0.75rem;   /* 12px */
-}
-```
-
-### Fixed vs Fluid Type
-
-- **App UIs, dashboards, data-dense**: Use fixed `rem` scales with optional breakpoints. No major design system (Material, Polaris, Primer) uses fluid type in product UI.
-- **Marketing/content pages**: Fluid `clamp()` scales smoothly across viewports:
-
-```css
-/* Fluid display: 2.5rem at 320px → 4rem at 1280px */
-.display { font-size: clamp(2.5rem, 1.5rem + 2.5vw, 4rem); }
-```
-
----
-
-## Vertical Rhythm
-
-Use `line-height` as the base unit for vertical spacing. With body at `line-height: 1.5` on 16px (= 24px), spacing values should be multiples of 24px. Text and space share a mathematical foundation.
-
-```css
-/* Tight for headings */
-h1, h2 { line-height: 1.1; }
-
-/* Comfortable for body */
-p, li { line-height: 1.6; }
-
-/* Generous for small text */
-.caption { line-height: 1.5; }
-
-/* Dark mode: increase line-height by 0.05-0.1 — light text on dark has reduced perceived weight */
-```
-
----
-
-## Letter Spacing
-
-```css
-/* Tight for large display text */
-.display { letter-spacing: -0.02em; }
-
-/* Wide for uppercase labels */
-.label { letter-spacing: 0.05em; text-transform: uppercase; }
-
-/* Default for body */
-p { letter-spacing: 0; }
-```
-
----
+- **App UIs and dashboards**: Fixed `rem` scales with breakpoints.
+- **Marketing pages**: Fluid `clamp()` for hero display (`font-size: clamp(2.5rem, 1.5rem + 2.5vw, 4rem)`).
+- **Vertical rhythm**: Base spacing on body line-height (`16px × 1.5 = 24px` unit). Use tight leading for headings (`1.1`), comfortable for body (`1.6`), and add `0.05` to `0.1` in dark mode.
+- **Tracking**: Tight on display (`-0.02em`), wide on uppercase labels (`0.05em`), `0` on body.
 
 ## OpenType Features
 
-Advanced typography polish — check font support with [Wakamai Fondue](https://wakamaifondue.com/):
+Check font support on [Wakamai Fondue](https://wakamaifondue.com/):
 
-```css
-/* Tabular numbers for data tables — digits align in columns */
-.tabular-nums { font-variant-numeric: tabular-nums; }
-
-/* Proper fractions */
-.fractions { font-variant-numeric: diagonal-fractions; }
-
-/* Small caps for abbreviations */
-.small-caps { font-variant-caps: all-small-caps; }
-
-/* Disable ligatures in code */
-code { font-variant-ligatures: none; }
-```
-
----
+- `.tabular-nums { font-variant-numeric: tabular-nums; }` for data tables and counters
+- `.fractions { font-variant-numeric: diagonal-fractions; }` for fractions
+- `.small-caps { font-variant-caps: all-small-caps; }` for abbreviations
+- `code { font-variant-ligatures: none; }` to disable code ligatures
 
 ## Accessibility
 
-- Always use `rem`/`em` for font sizes — respects user preferences
-- Never disable zoom (`user-scalable=no`) — fix layouts instead
-- Minimum 16px body text
-- Ensure 44px+ tap targets for text links via padding or line-height
-- Use `ch` units for measure (line length) — `max-width: 65ch` for readable body text
-
----
-
-## Text Gradients
-
-For hero headlines:
-
-```css
-.text-gradient {
-  @apply bg-gradient-to-r from-primary-500 via-accent-500 to-secondary-500 bg-clip-text text-transparent;
-}
-```
+- Use `rem`/`em` for font sizes; never disable zoom (`user-scalable=no`).
+- Keep readable body measure at `max-width: 65ch`.
+- Follow `Minimum Scales` in `SKILL.md` (body ≥ 16px, tap targets ≥ 44px).

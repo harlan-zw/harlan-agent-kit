@@ -50,6 +50,8 @@ Rules:
 - Use the real data from data.ts or the local dev API. Label any invented number as example data.
 - Render the full design at rest (no scroll-gated opacity reveals).
 - Work cleanly in both light and dark themes.
+- Keep the variant file at or under 350 lines. Reuse existing _Helper.vue and data.ts fixtures; if shared extraction is needed, note it in your reply instead of editing other files.
+- Avoid theme-park cosplay (retro OS chrome, anime HUDs) and fake telemetry (CH-01 tags, blinking REC dots, setInterval counters).
 
 Reply with the file path and one line on the concept.
 ```

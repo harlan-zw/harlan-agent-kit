@@ -32,20 +32,7 @@ Pass `REVIEW_ROOT` as `workdir` to every repository command. Discover changed fi
 
 ### Pasted code, no repository
 
-Sometimes there is no job, no checkout, and no dev server. The user pastes a
-component and asks for a review. Review it.
-
-Lead with the defects you can find by reading. A contract defect is visible in
-source: a handler that cannot do what it claims, async data with no loading,
-error, or empty state, an undeclared emit, a missing key. Those are the findings
-worth the review, and they do not need a browser.
-
-Do not refuse a snippet, and do not open with what you could not run. A list of
-unavailable tooling is not a review. Put the unrun checks in one short list at
-the end, so the reader learns the defects first and the gaps second.
-
-The verdict is PARTIAL at best. Runtime checks did not run, so nothing is
-cleared by positive evidence. Say that in one line and stop there.
+When the user pastes a component with no checkout or dev server, review it directly. Lead with static contract defects visible in source (broken handlers, missing loading/error/empty states, undeclared emits, missing keys). Never open by listing unavailable tooling; put unrun runtime checks in one short list at the end. Verdict is `PARTIAL` at best because runtime checks did not run.
 
 ## Step 0: Calibration
 
@@ -79,6 +66,8 @@ Proceed only once the page loads and the dev server log is clean.
 
 ## Step 3: Evaluate
 
+Grade hard rejections first, then acceptance criteria, mechanical checks, and rubric.
+
 ### Hard rejection criteria
 
 Any ONE means FAIL. Each needs **positive evidence** to pass. "I didn't see errors" is not evidence; "I clicked the button and the modal opened" is.
@@ -92,6 +81,8 @@ Any ONE means FAIL. Each needs **positive evidence** to pass. "I didn't see erro
 - **Theme incoherence**: implementation contradicts a stated design principle. Exception: decisions log items.
 - **Filter doc growth**: the diff adds a dated paragraph or a history clause to a root filter doc, or pushes a section over its [budget](../../references/root-docs.md#size-budgets).
 - **Unnecessary custom tokens**: custom `@theme` tokens or CSS properties duplicating `--ui-*` variables or Tailwind utilities. Override Nuxt UI tokens; do not invent parallel ones.
+- **Cosplay or fake telemetry**: retro OS or HUD chrome on a standard app, or fabricated status tags (`CH-01`, blinking `REC` dots, `setInterval` counters) unconnected to live data. Exception: explicitly requested treatments or decisions-log items.
+- **Dirty assets or theme bleed**: baked-in AI text, watermarks, cutout seams or halos, mismatched illustration styles, or unbridged legacy theme tokens.
 
 "This is minor, it's fine" is the signal to investigate, not to skip.
 

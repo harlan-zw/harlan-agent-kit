@@ -4,56 +4,51 @@ Two paths, in order of preference: `dev-browser` (scriptable, batched), then cur
 
 ## With dev-browser
 
-Write `dev-browser --headless` scripts per affected route, batching checks into single bash calls. Each script runs in a sandboxed Playwright environment.
+Batch checks into one `dev-browser --headless` script per route. Use `snapshotForAI()` for DOM checks and screenshots for visual evaluation.
 
-Use `snapshotForAI()` for structural checks (element existence, DOM structure, content rendering) and reserve screenshots for visual evaluation. That keeps context usage down.
-
-The heredoc below is unquoted so `$REVIEW_PORT` expands. Do not introduce JS template literals with `${...}` without re-quoting and switching to a pre-computed URL variable.
+The heredoc below is unquoted so `$REVIEW_PORT` expands. Do not add JS `${...}` template literals without re-quoting and pre-computing the URL.
 
 ```bash
 dev-browser --headless <<SCRIPT
 const page = await browser.getPage("review");
-await page.goto("http://localhost:$REVIEW_PORT/{route}");
-await page.waitForLoadState("networkidle");
-
-// 1. Desktop screenshot + structural snapshot
-const snap = await page.snapshotForAI();
-const desktop = await page.screenshot({ fullPage: true });
-await saveScreenshot(desktop, "{route}-desktop");
-
-// 2. Console errors
 const errors = [];
 page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
 
-// 3. SSR/hydration check
+// 1. Desktop (1280px) light + dark (when supported)
+await page.setViewportSize({ width: 1280, height: 900 });
+await page.goto("http://localhost:$REVIEW_PORT/{route}");
+await page.waitForLoadState("networkidle");
+const snap = await page.snapshotForAI();
+await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-desktop-light");
+
 const html = await page.content();
 const hasNuxtError = html.includes("nuxt-error");
 const hasContent = (await page.locator("#__nuxt").all()).length > 0;
 
-// 4. Interactive elements: click every visible button
-const buttons = await page.locator("button:visible").all();
+// 2. Interactive elements: click visible buttons
 const clickResults = [];
-for (const btn of buttons) {
+for (const btn of await page.locator("button:visible").all()) {
   const text = await btn.textContent();
   await btn.click();
   await page.waitForTimeout(300);
   clickResults.push(text?.trim().slice(0, 30));
 }
 
-// 5. Mobile viewport check
+// 3. Desktop dark mode (skip if single-theme app)
+await page.evaluate(() => document.documentElement.classList.toggle("dark"));
+await page.waitForTimeout(300);
+await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-desktop-dark");
+
+// 4. Mobile (375px) dark + light
 await page.setViewportSize({ width: 375, height: 812 });
-await page.waitForTimeout(500);
-const mobile = await page.screenshot({ fullPage: true });
-await saveScreenshot(mobile, "{route}-mobile");
+await page.waitForTimeout(400);
+await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-mobile-dark");
 const overflows = await page.evaluate(() =>
   document.documentElement.scrollWidth > window.innerWidth
 );
-
-// 6. Dark mode toggle
 await page.evaluate(() => document.documentElement.classList.toggle("dark"));
 await page.waitForTimeout(300);
-const dark = await page.screenshot({ fullPage: true });
-await saveScreenshot(dark, "{route}-dark");
+await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-mobile-light");
 
 console.log(JSON.stringify({
   hasNuxtError, hasContent,
@@ -64,9 +59,18 @@ console.log(JSON.stringify({
 SCRIPT
 ```
 
-Adapt per route: forms get `page.fill()` plus a submit click to test validation; navigation gets route-change assertions after link clicks.
+Adapt per route: forms get `page.fill()` plus submit; navigation gets route-change assertions. Translate `[C1]` criteria into assertions wherever possible.
 
-Translate `[C1] GIVEN/WHEN/THEN` criteria into assertions where possible. A script that clicks a button and verifies the result is stronger evidence than "I looked at the page."
+## Screenshot Inspection Rubric
+
+Open every captured desktop (`1280px`) and mobile (`375px`) screenshot across each supported theme. Grade each applicable check with visual evidence before passing; mark absent features `N/A` with a reason:
+
+1. **Above-fold framing**: Primary heading, main action, and lead visual or content fit cleanly inside the initial viewport without clipping or crowding.
+2. **Mobile single-line nav**: Header navigation stays on one clean row at `375px` with no awkward wrapping or overlapping controls.
+3. **Cutout seam and halo check**: When transparent cutouts exist, they blend cleanly across supported themes with zero seam boxes or matte halos.
+4. **Zero legacy theme bleed**: Embedded demos and third-party widgets share page surface tokens with no foreign backgrounds or leftover colors.
+5. **Asset continuity**: Illustrations, poses, and brand marks belong to one consistent visual world and stroke style.
+6. **Fresh demo data**: When demo data is present, timestamps, names, and metrics look current and realistic with no stale dates or lorem text.
 
 ## Accessibility
 
@@ -88,15 +92,10 @@ Any `critical` or `serious` axe violation is a FAIL.
 
 ## Without dev-browser
 
-Maximize what is verifiable:
+1. Run all mechanical checks.
+2. `curl` each affected route; verify HTTP 200, expected SSR content, and clean HTML structure.
+3. Note any client-side animations as unverified.
 
-1. Run all mechanical checks (they need no browser).
-2. `curl` each affected route, verify SSR content contains expected elements.
-3. Check HTML for structural issues (unclosed tags, empty containers, broken component names).
-4. Verify all routes return 200 with project-specific content.
-
-The verdict can never be PASS here. Flag it explicitly in the report:
+Verdict can never be `PASS` here. Flag explicitly in the report:
 
 > Visual verification was limited to HTML/SSR inspection (no browser tools available). UNVERIFIED: interactive behavior, client-side rendering, layout at breakpoints, accessibility (contrast, focus, tab order), mobile responsiveness. Install dev-browser (`npm install -g dev-browser && dev-browser install`) for a complete review.
-
-If the diff adds client-side animations, note that client-side animations were flagged but not verified.
