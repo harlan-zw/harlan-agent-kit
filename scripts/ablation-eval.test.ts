@@ -496,6 +496,15 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         'pr-lens-multi-module',
         'pr-artifacts-ui-change',
       ])
+      expect(prLensPlan.value.allowedTools).toEqual(['Bash', 'Edit', 'Write'])
+      expect(prLensPlan.value.command).toContain('--allow-tools Bash Edit Write')
+    }
+
+    const planCeoPlan = buildAblationPlan(discovered.value, { component: 'plan-ceo' })
+    expect(planCeoPlan._tag).toBe('Ok')
+    if (planCeoPlan._tag === 'Ok') {
+      expect(planCeoPlan.value.allowedTools).toEqual([])
+      expect(planCeoPlan.value.command).not.toContain('--allow-tools')
     }
 
     const prPlan = buildAblationPlan(discovered.value, { component: 'pr', maxCases: 4 })
@@ -543,6 +552,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         maxTurns: 8,
         hasScaffold: false,
         llmGraderCount: 1,
+        allowedTools: [],
         tags: [],
         searchableText: 'pr-a,b',
       },
@@ -562,6 +572,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         maxTurns: 8,
         hasScaffold: false,
         llmGraderCount: 1,
+        allowedTools: ['Bash(git:*)', 'Read'],
         tags: [],
         searchableText: 'unit-tests-one',
       },
@@ -578,6 +589,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
 
     expect(plan.value.command).toContain(`'my plugin/dir'`)
     expect(plan.value.command).toContain(`--model 'claude'\\''opus 5.5'`)
+    expect(plan.value.command).toContain(`--allow-tools 'Bash(git:*)'`)
     expect(plan.value.command).toContain(`--json '/tmp/my dir/out'\\''1.json'`)
   })
 })

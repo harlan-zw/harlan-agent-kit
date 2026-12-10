@@ -16,6 +16,12 @@ const DEFAULT_PLUGIN_TARGET = 'harlan-agent-kit'
 const EPSILON = 1e-9
 const VALID_CASE_NAME = /^[a-z0-9][\w.-]*$/i
 const SAFE_SHELL_TOKEN = /^[\w./:@%+=,-]+$/
+const GATED_TOOLS = new Set([
+  'Bash',
+  'Edit',
+  'WebFetch',
+  'Write',
+])
 
 const STOP_TOKENS = new Set([
   'agent',
@@ -130,6 +136,7 @@ export interface DiscoveredEvalCase {
   maxTurns: number
   hasScaffold: boolean
   llmGraderCount: number
+  allowedTools: string[]
   tags: string[]
   searchableText: string
 }
@@ -153,6 +160,7 @@ export interface AblationPlan {
   selectedCases: DiscoveredEvalCase[]
   caseGlob: string
   needsScaffold: boolean
+  allowedTools: string[]
   outputPath: string
   command: string
 }
@@ -697,6 +705,9 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
       const prompt = execution && typeof execution.prompt === 'string'
         ? execution.prompt
         : ''
+      const allowedTools = execution
+        ? parseStringArray(execution.allowed_tools)
+        : []
       const tags = parseStringArray(record.tags)
       const graders = readGradersMeta(caseDir)
       const inlineGraders = Array.isArray(record.graders)
@@ -723,6 +734,7 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         maxTurns,
         hasScaffold,
         llmGraderCount: graders.llmGraderCount + inlineLlmCount,
+        allowedTools,
         tags,
         searchableText: [
           name,
@@ -748,6 +760,7 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
       const maxTurns = isFiniteNumber(frontmatter.max_turns) && frontmatter.max_turns > 0
         ? frontmatter.max_turns
         : 12
+      const allowedTools = parseStringArray(frontmatter.allowed_tools)
       const tags = parseStringArray(frontmatter.tags)
       const graders = readGradersMeta(caseDir)
       const firstLine = body.trim().split('\n')[0]?.trim() ?? ''
@@ -760,6 +773,7 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         maxTurns,
         hasScaffold: false,
         llmGraderCount: graders.llmGraderCount,
+        allowedTools,
         tags,
         searchableText: [
           entry.name,
@@ -865,6 +879,22 @@ function shellQuote(value: string, forceSingleQuotes = false): string {
   return `'${value.replace(/'/g, '\'\\\'\'')}'`
 }
 
+function isGatedTool(tool: string): boolean {
+  const baseName = tool.split('(')[0] ?? tool
+  return GATED_TOOLS.has(baseName) || baseName.startsWith('mcp__')
+}
+
+function collectGatedTools(selected: readonly DiscoveredEvalCase[]): string[] {
+  const tools = new Set<string>()
+  for (const evalCase of selected) {
+    for (const tool of evalCase.allowedTools) {
+      if (isGatedTool(tool))
+        tools.add(tool)
+    }
+  }
+  return [...tools].sort((a, b) => a.localeCompare(b))
+}
+
 /** Selects the cheapest targeted eval cases and builds the `claude plugin eval` command. */
 export function buildAblationPlan(
   cases: readonly DiscoveredEvalCase[],
@@ -923,6 +953,7 @@ export function buildAblationPlan(
   const selectedCases = matchedCases.slice(0, Math.max(1, maxCases))
   const caseGlob = buildCaseGlob(selectedCases, cases)
   const needsScaffold = selectedCases.some(entry => entry.hasScaffold)
+  const allowedTools = collectGatedTools(selectedCases)
   const fileSlug = sanitizeFilenameSlug(options.component ?? 'suite')
   const outputPath = options.outputPath ?? `${evalDir}/results/ablation-${fileSlug}-candidate.json`
 
@@ -936,6 +967,8 @@ export function buildAblationPlan(
   ]
   if (needsScaffold)
     commandParts.push('--scaffold')
+  if (allowedTools.length > 0)
+    commandParts.push(`--allow-tools ${allowedTools.map(tool => shellQuote(tool)).join(' ')}`)
   commandParts.push(`--case ${shellQuote(caseGlob, true)}`)
   commandParts.push(`--json ${shellQuote(outputPath)}`)
 
@@ -948,6 +981,7 @@ export function buildAblationPlan(
     selectedCases,
     caseGlob,
     needsScaffold,
+    allowedTools,
     outputPath,
     command: commandParts.join(' '),
   })

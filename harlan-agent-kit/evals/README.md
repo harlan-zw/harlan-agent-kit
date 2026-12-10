@@ -7,7 +7,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 1. Save a baseline JSON run on the target model.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --scaffold --model claude-opus-5-5 --runs 1 --json harlan-agent-kit/evals/results/baseline.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --scaffold --allow-tools Bash Edit Write --model claude-opus-5-5 --runs 1 --json harlan-agent-kit/evals/results/baseline.json
    ```
 
 2. Plan a small targeted run for one Hook or Skill.
@@ -23,7 +23,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 4. Run the printed `claude plugin eval --no-publish` command to save the candidate JSON.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --allow-tools Bash Edit Write --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
    ```
 
 5. Compare the baseline and candidate files.
@@ -46,5 +46,6 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 
 - Keep targeted ablation runs to 2 to 4 cases with `--runs 1` before confirming borderline `REMOVE` verdicts with `--runs 3`.
 - Always pass `--no-publish` so temporary ablation reports stay local.
+- On the first run in a fresh checkout, accept the interactive trust prompt or pass `--trust-plugin` for non-interactive runs.
 - Check the `Warnings` block before acting on a `REMOVE` verdict. If either run hit a cost ceiling or skipped paid graders, rerun those cases with a higher budget first.
 - Compare only runs that used the same model. `pnpm eval:ablation` warns when `suite.modelOverride` differs between files.
