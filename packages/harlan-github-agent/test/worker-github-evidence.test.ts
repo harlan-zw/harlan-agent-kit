@@ -512,3 +512,86 @@ it('keeps controller authentication in the transport and supplies deployment sta
   expect(JSON.stringify(result)).not.toContain('controller-secret')
   expect(JSON.stringify(result)).not.toContain('private-payload')
 })
+
+it('collects Pulld outcome telemetry using only the read grant across tracked repositories', async () => {
+  const accesses: string[] = []
+  const source = createRoutineGitHubEvidenceSource({
+    tokens: {
+      getToken: async (_repository, access) => {
+        accesses.push(access)
+        return ok({ token: 'controller-secret', expiresAt: '2126-01-01T00:00:00Z' })
+      },
+      invalidate: () => undefined,
+    },
+    now: () => new Date('2026-11-01T07:00:00Z'),
+    jobs: {
+      getFailedJobContext: async () => { throw new Error('Telemetry must not read job logs.') },
+    },
+    createClient: options => new Octokit({
+      ...options,
+      request: {
+        fetch: async (url: string) => {
+          const parsed = new URL(url)
+          if (parsed.pathname.endsWith('/harlan-agent-kit/pulls')) {
+            return Response.json([
+              {
+                number: 101,
+                title: 'feat(github-agent): live telemetry',
+                body: '',
+                created_at: '2026-10-31T05:00:00Z',
+                updated_at: '2026-10-31T07:00:00Z',
+                closed_at: '2026-10-31T07:00:00Z',
+                merged_at: '2026-10-31T07:00:00Z',
+                auto_merge: null,
+                labels: [],
+              },
+            ])
+          }
+          if (parsed.pathname.endsWith('/pulls/101/commits')) {
+            return Response.json([
+              {
+                sha: 'aaaa101',
+                author: { login: 'harlan-zw', type: 'User' },
+                commit: {
+                  committer: { date: '2026-10-31T05:30:00Z' },
+                },
+              },
+            ])
+          }
+          if (parsed.pathname.endsWith('/commits/aaaa101/check-runs')) {
+            return Response.json({
+              total_count: 1,
+              check_runs: [
+                {
+                  name: 'pulld / review',
+                  status: 'completed',
+                  conclusion: 'success',
+                  started_at: '2026-10-31T06:00:00Z',
+                  completed_at: '2026-10-31T06:10:00Z',
+                  output: { title: 'Ready · V80' },
+                },
+              ],
+            })
+          }
+          return Response.json([])
+        },
+      },
+    } as never),
+  })
+
+  const telemetry = await source.collectPulldOutcomes([
+    repositoryMapping({ github: 'harlan-zw/harlan-agent-kit' }),
+    repositoryMapping({ github: 'harlan-zw/nuxtseo.com' }),
+  ], new AbortController().signal)
+
+  expect(accesses.sort()).toEqual(['checks_read', 'read', 'read'])
+  expect(telemetry.status).toBe('complete')
+  expect(telemetry.signalCoverage).toEqual({
+    mergeCoverage: 'complete',
+    humanCommits: 'complete',
+    reviewHistory: 'complete',
+  })
+  expect(telemetry.last7Days.mergedCount).toBe(1)
+  expect(telemetry.last30Days.mergedCount).toBe(1)
+  expect(JSON.stringify(telemetry)).not.toContain('controller-secret')
+})

@@ -1,0 +1,40 @@
+# Nested Pulld pull request review configuration for packages/harlan-github-agent.
+# Inherits root strict policy and tightens merge risk around durable Journal,
+# GitHub boundary, scheduler, and Service lifecycle modules.
+version: 1
+nested: inherit
+preset: strict
+classifierMode: observe
+
+mergeRisk:
+  maximumChangedFiles: 8
+  maximumChangedLines: 200
+  sensitivePaths:
+    - src/store.ts
+    - 'src/*-store.ts'
+    - src/store-migrations.ts
+    - 'src/github*.ts'
+    - 'src/scheduler*.ts'
+    - 'src/*-scheduler.ts'
+    - 'src/service*.ts'
+
+systemProfile:
+  productType: service
+  description: >-
+    Long-running harlan-github-agent Service that polls GitHub, schedules Tasks
+    and Routines, executes isolated Agent turns, persists state in SQLite, and
+    serves the Control API and Dashboard. Trust boundaries isolate untrusted
+    GitHub webhooks and item text from controller-held GitHub tokens, SQLite
+    Journal tables, and host Worktrees.
+  highCostFailureModes:
+    - SQLite Journal migration failure, lock contention, or non-atomic updates corrupting Task or Routine leases
+    - GitHub write gate bypass, token scope leak, or secret exposure in public comments or activity logs
+    - Scheduler lease race, duplicate Publication command, or runaway retry loop exhausting Agent capacity or GitHub rate limits
+    - Broken webhook signature verification or Control API Passkey authentication allowing unauthorized actions
+    - Routine or retro telemetry silently asserting Ok or complete coverage when GitHub reads fail or truncate
+  invariants:
+    - Every GitHub mutation passes through github-write-gate.ts and verifies the expected head SHA before publishing
+    - Journal writes in store.ts and *-store.ts stay transactional, idempotent on retry, and migration-safe
+    - Schedulers enforce single Lease holder ownership with explicit lease expiry, fencing, and bounded retries
+    - Routine and Service snapshots redact secrets and bound page and list sizes before entering Agent prompts
+    - Failure in optional telemetry or bridge probes degrades cleanly without aborting active Tasks or Routines

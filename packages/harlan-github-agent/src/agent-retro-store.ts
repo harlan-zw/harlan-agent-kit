@@ -7,6 +7,7 @@ export interface OutcomeWindowCounts {
   revertedAutoMergedCount: number
   humanCommitCount: number
   closedUnmergedCount: number
+  fixForwardCount?: number
 }
 
 /** One aggregated `(cause, repository)` bucket of `auto_merge_hold` workflow events. */
@@ -23,7 +24,8 @@ export interface AutoMergeHoldGroupRow {
 export interface MergedPullRequestFunnelRecord {
   openedAt: string | null
   mergedAt: string
-  reviewRounds: number
+  /** Number of review rounds when measured, or null when review history was not collected. */
+  reviewRounds: number | null
   firstReviewStartedAt: string | null
 }
 

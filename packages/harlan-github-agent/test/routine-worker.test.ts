@@ -1808,3 +1808,143 @@ describe('running a daily check-in only when the site changed', () => {
     }
   })
 })
+
+describe('agent retro Pulld outcome telemetry', () => {
+  it('passes live Pulld outcome telemetry into agent-retro evidence and degrades cleanly when telemetry fails', async () => {
+    const store = openJournalStore(':memory:')
+    try {
+      seed(store, 'agent-retro', 'harlan-zw/harlan-agent-kit')
+      const capture = { prompts: [] as string[] }
+      const provider = scanning({ report: 'Clean week.', candidates: [], verdict }, capture)
+      const requestedRepos: string[] = []
+      const worker = createRoutineScanWorker({
+        github: {
+          getIssue: async (_repository, number) => ok(issueItem({ number })),
+        },
+        serviceEvidence: store,
+        now,
+        store,
+        trackedRepositories: [
+          repositoryMapping({ github: 'harlan-zw/harlan-agent-kit' }),
+          repositoryMapping({ github: 'harlan-zw/nuxtseo.com' }),
+        ],
+        logger: {
+          error: () => undefined,
+          info: () => undefined,
+        },
+        runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider }),
+        workspaces: {
+          prepareRoutine: async () => ok({
+            path: '/tmp/routine',
+            baseSha: 'abc123',
+            headSha: 'abc123',
+            defaultBranchSha: 'abc123',
+          }),
+        },
+        githubEvidence: {
+          collect: async () => ({
+            observedAt: now().toISOString(),
+            issues: { _tag: 'Available', entries: [], truncated: false },
+            pullRequests: { _tag: 'Available', entries: [], truncated: false },
+            workflowRuns: { _tag: 'Available', entries: [], truncated: false },
+            deployments: { _tag: 'Available', entries: [], truncated: false },
+            deploymentStatuses: [],
+            jobLogs: { _tag: 'NotRequested' },
+            ownership: { _tag: 'NotRequested' },
+          }),
+          collectPulldOutcomes: async (mappings) => {
+            requestedRepos.push(...mappings.map(mapping => mapping.github))
+            return {
+              status: 'complete',
+              last7Days: {
+                mergedCount: 6,
+                revertCount: 0,
+                revertedAutoMergedCount: 0,
+                humanCommitCount: 0,
+                closedUnmergedCount: 0,
+                fixForwardCount: 0,
+              },
+              last30Days: {
+                mergedCount: 18,
+                revertCount: 0,
+                revertedAutoMergedCount: 0,
+                humanCommitCount: 0,
+                closedUnmergedCount: 1,
+                fixForwardCount: 0,
+              },
+              funnelRecords: [
+                {
+                  openedAt: '2026-08-26T05:00:00.000Z',
+                  mergedAt: '2026-08-26T07:00:00.000Z',
+                  reviewRounds: 1,
+                  firstReviewStartedAt: null,
+                },
+              ],
+            }
+          },
+        },
+      })
+
+      const result = await worker.run(claimStoredRun(store), new AbortController().signal)
+      expect(result._tag).toBe('Ok')
+      expect(requestedRepos).toEqual(['harlan-zw/harlan-agent-kit', 'harlan-zw/nuxtseo.com'])
+      expect(capture.prompts[0]).toContain('"pulldTelemetry":"complete"')
+      expect(capture.prompts[0]).toContain('"circuitBreaker":{"_tag":"Ok","reasons":[]}')
+
+      // Now verify a failing collector degrades cleanly to unavailable without failing the Routine.
+      store.openRoutineRun({
+        routineId: 'harlan-zw/harlan-agent-kit:agent-retro',
+        scheduledFor: '2026-09-03T07:00:00.000Z',
+        specSha: 'abc123',
+        at: '2026-09-03T07:00:05.000Z',
+      })
+      const failCapture = { prompts: [] as string[] }
+      const failProvider = scanning({ report: 'Degraded.', candidates: [], verdict }, failCapture)
+      const errors: string[] = []
+      const failingWorker = createRoutineScanWorker({
+        github: {
+          getIssue: async (_repository, number) => ok(issueItem({ number })),
+        },
+        serviceEvidence: store,
+        now,
+        store,
+        logger: {
+          error: (message) => { errors.push(message) },
+          info: () => undefined,
+        },
+        runtime: () => ({ profile: CODEX_AGENT_PROFILE, provider: failProvider }),
+        workspaces: {
+          prepareRoutine: async () => ok({
+            path: '/tmp/routine',
+            baseSha: 'abc123',
+            headSha: 'abc123',
+            defaultBranchSha: 'abc123',
+          }),
+        },
+        githubEvidence: {
+          collect: async () => ({
+            observedAt: now().toISOString(),
+            issues: { _tag: 'Available', entries: [], truncated: false },
+            pullRequests: { _tag: 'Available', entries: [], truncated: false },
+            workflowRuns: { _tag: 'Available', entries: [], truncated: false },
+            deployments: { _tag: 'Available', entries: [], truncated: false },
+            deploymentStatuses: [],
+            jobLogs: { _tag: 'NotRequested' },
+            ownership: { _tag: 'NotRequested' },
+          }),
+          collectPulldOutcomes: async () => {
+            throw new Error('GitHub 503 Bearer secret_value_1234567890')
+          },
+        },
+      })
+      const degraded = await failingWorker.run(claimStoredRun(store, '2026-09-03T07:05:00.000Z'), new AbortController().signal)
+      expect(degraded._tag).toBe('Ok')
+      expect(errors.length).toBeGreaterThan(0)
+      expect(failCapture.prompts[0]).toContain('"pulldTelemetry":"unavailable"')
+      expect(failCapture.prompts[0]).not.toContain('secret_value_1234567890')
+    }
+    finally {
+      store.close()
+    }
+  })
+})

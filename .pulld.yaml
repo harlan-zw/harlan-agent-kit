@@ -4,6 +4,28 @@
 version: 1
 preset: strict
 prConformance: true
+classifierMode: observe
+
+systemProfile:
+  productType: monorepo
+  description: >-
+    Harlan Agent Kit monorepo containing the installable Plugin (Skills, Hooks,
+    References, Agent instructions) and the harlan-github-agent Service. Trust
+    boundaries separate untrusted GitHub issues, pull requests, comments, and
+    webhook deliveries from controller-owned GitHub App credentials, SQLite
+    Journal state, and Worktree-isolated Agent turns.
+  highCostFailureModes:
+    - Credential or secret leak from controller, Hooks, or telemetry into Agent prompts, logs, or public GitHub comments
+    - Broken Agent instructions, Skills, or Hooks propagating unsafe defaults across every tracked repository
+    - Unbounded scheduler retry loops, duplicate GitHub publications, or silently dropped Routine runs in the Service
+    - SQLite Journal corruption or non-idempotent migrations breaking live Service state on Hogwild
+    - False-positive auto-merge or weakened Review gate bypassing protected paths or fail-closed telemetry checks
+  invariants:
+    - Controller owns every GitHub write, Publication command, and credential; Agents never hold write tokens or push to origin/main
+    - Untrusted GitHub payloads, comments, and logs stay delimited data and pass secret redaction before entering prompts or public text
+    - Every mutation runs in a wt Worktree while primary checkouts stay clean and read-only on main
+    - Missing or partial telemetry fails closed as Unavailable or incomplete instead of asserting Ok or complete
+    - Canonical vocabulary in GLOSSARY.md and packages/harlan-github-agent/GLOSSARY.md stays consistent across APIs, copy, and commit scopes
 
 review:
   roles:

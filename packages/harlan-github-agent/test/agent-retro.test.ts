@@ -294,6 +294,41 @@ describe('outcome revert rate and circuit breaker', () => {
     expect(summary.circuitBreaker.reasons).toEqual([
       expect.stringMatching(/^30d: .*auto-merged/),
     ])
+
+    const ok30dWindow = summarizeOutcomeWindow({
+      since: '2026-09-11T00:00:00.000Z',
+      until: at,
+      counts: {
+        mergedCount: 100,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 1,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+    })
+    expect(summarizeOutcomeHealth({ last7Days: okWindow, last30Days: ok30dWindow }, { pulldTelemetryStatus: 'complete' }).circuitBreaker).toEqual({
+      _tag: 'Ok',
+      reasons: [],
+    })
+    expect(summarizeOutcomeHealth({ last7Days: okWindow, last30Days: ok30dWindow }, { pulldTelemetryStatus: 'incomplete' }).circuitBreaker._tag).toBe('Unavailable')
+    expect(summarizeOutcomeHealth({ last7Days: okWindow, last30Days: ok30dWindow }).circuitBreaker._tag).toBe('Unavailable')
+  })
+
+  it('elevates when combined revert and fix-forward escape rate exceeds 25 per 1,000 merges', () => {
+    expect(evaluateOutcomeCircuitBreaker({
+      mergedCount: 40,
+      revertCount: 0,
+      revertedAutoMergedCount: 0,
+      humanCommitCount: 0,
+      closedUnmergedCount: 0,
+      fixForwardCount: 2,
+    })).toMatchObject({
+      _tag: 'Elevated',
+      reasons: [
+        expect.stringContaining('escape rate reached 50 per 1,000 merges'),
+      ],
+    })
   })
 })
 

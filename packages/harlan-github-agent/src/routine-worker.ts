@@ -4,12 +4,14 @@ import type { AgentPhase } from './agent-progress.ts'
 import type { AgentTokenUsage } from './agent-provider.ts'
 import type { AgentRetroEvidenceSource } from './agent-retro.ts'
 import type { GitHubSource } from './github.ts'
+import type { PulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { TrialReportSource } from './trial-report.ts'
-import type { ClaimedRoutineRun, OpenCandidateIssue, ServiceUpdateStatus } from './types.ts'
+import type { ClaimedRoutineRun, OpenCandidateIssue, RepositoryMapping, ServiceUpdateStatus } from './types.ts'
 import type { RoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
 import type { AgentWorkspaceManager } from './worktree.ts'
+import { redactSecrets } from './agent-activity.ts'
 import { GITHUB_EVIDENCE_LINES } from './agent-context.ts'
 import { agentPhase } from './agent-progress.ts'
 import { collectAgentRetroEvidence } from './agent-retro.ts'
@@ -18,6 +20,7 @@ import { candidateIssueCommands } from './candidate-issue-controller.ts'
 import { answersSchedule, checkinChange, readDeployEvidence } from './checkin-change.ts'
 import { writeCheckinGitHubEvidence } from './checkin-github-evidence.ts'
 import { githubAccountInstructions } from './github-account.ts'
+import { unavailablePulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
 import { err, ok } from './result.ts'
 import { routineReportCommand } from './routine-report-controller.ts'
 import { findRoutine } from './routines/index.ts'
@@ -28,7 +31,9 @@ export interface RoutineScanWorkerOptions {
   serviceEvidence?: AgentRetroEvidenceSource & TrialReportSource
   serviceUpdate?: () => ServiceUpdateStatus
   activityLog?: Pick<AgentActivityLog, 'record'>
-  githubEvidence?: Pick<RoutineGitHubEvidenceSource, 'collect'>
+  githubEvidence?: Pick<RoutineGitHubEvidenceSource, 'collect'> & Partial<Pick<RoutineGitHubEvidenceSource, 'collectPulldOutcomes'>>
+  trackedRepositories?: readonly RepositoryMapping[]
+  collectPulldTelemetry?: (signal: AbortSignal) => Promise<PulldOutcomeTelemetry>
   writeCheckinEvidence?: typeof writeCheckinGitHubEvidence
   logger: { error: (message: string) => void, info: (message: string) => void }
   maximumChangedFiles?: number
@@ -161,13 +166,38 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
           evidence: githubEvidence!,
         })
       }
+      let pulldTelemetry: PulldOutcomeTelemetry | undefined
+      if (task.name === 'agent-retro') {
+        const collector = options.collectPulldTelemetry
+          ?? (options.githubEvidence?.collectPulldOutcomes === undefined
+            ? undefined
+            : (abortSignal: AbortSignal) => options.githubEvidence!.collectPulldOutcomes!(
+                options.trackedRepositories !== undefined && options.trackedRepositories.length > 0
+                  ? options.trackedRepositories
+                  : [task.repositoryMapping],
+                abortSignal,
+              ))
+        if (collector !== undefined) {
+          try {
+            pulldTelemetry = await collector(signal)
+          }
+          catch (error: unknown) {
+            const rawMessage = error instanceof Error
+              ? error.message
+              : String(error)
+            const safeMessage = redactSecrets(rawMessage)
+            options.logger.error(`${task.repository}: Pulld outcome telemetry fetch failed: ${safeMessage}`)
+            pulldTelemetry = unavailablePulldOutcomeTelemetry(safeMessage)
+          }
+        }
+      }
       const serviceEvidence = !readsServiceEvidence
         ? null
         : options.serviceEvidence === undefined
           ? { _tag: 'Unavailable', reason: 'The controller has no Service evidence source.' }
           : task.name === 'trial-report'
             ? collectTrialReportEvidence(options.serviceEvidence, options.now())
-            : collectAgentRetroEvidence(options.serviceEvidence, options.now())
+            : collectAgentRetroEvidence(options.serviceEvidence, options.now(), pulldTelemetry)
       const openIssues: OpenCandidateIssue[] = []
       const turn = await runAgentTurn(
         {

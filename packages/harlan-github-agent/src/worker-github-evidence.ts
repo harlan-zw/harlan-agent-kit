@@ -1,10 +1,12 @@
 import type { Octokit } from 'octokit'
 import type { FailedJobContext, GitHubAgentSource, GitHubChecksSnapshot } from './github-agent-source.ts'
 import type { GitHubTokenProvider } from './github-auth.ts'
+import type { PulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
 import type { Result } from './result.ts'
 import type { GitHubRepositoryAccess, RepositoryMapping } from './types.ts'
 import { redactSecrets } from './agent-activity.ts'
 import { createAuthenticatedClient } from './github-auth.ts'
+import { collectPulldOutcomeTelemetryFromGitHub } from './pulld-outcome-telemetry.ts'
 import { err, ok } from './result.ts'
 
 const maximumEntries = 20
@@ -32,6 +34,7 @@ export interface RoutineGitHubEvidence {
 export interface RoutineGitHubEvidenceSource {
   collect: (mapping: RepositoryMapping, signal: AbortSignal, includeSuccessfulJobs?: boolean, workflowBranch?: string, evidenceScope?: RoutineEvidenceScope) => Promise<RoutineGitHubEvidence>
   collectOwnership: (mapping: RepositoryMapping, signal: AbortSignal) => Promise<GitHubOwnershipEvidence>
+  collectPulldOutcomes: (mappings: readonly RepositoryMapping[], signal: AbortSignal) => Promise<PulldOutcomeTelemetry>
 }
 
 export type GitHubOwnershipEvidence = Pick<RoutineGitHubEvidence, 'observedAt' | 'issues' | 'pullRequests'> & {
@@ -347,7 +350,7 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
     const repository = mapping.github
     const clients = new Map<GitHubRepositoryAccess, Promise<Result<Octokit, string>>>()
     return async (path) => {
-      const access = path.includes('/actions/')
+      const access = path.includes('/actions/') || path.includes('/check-runs')
         ? 'checks_read'
         : path.includes('/deployments')
           ? 'deployments_read'
@@ -437,6 +440,34 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
           pullRequests: ownershipSection(pullRequests),
         },
       }
+    },
+    async collectPulldOutcomes(mappings, signal) {
+      const readers = new Map<string, Read>()
+      const mappingByKey = new Map<string, RepositoryMapping>()
+      for (const mapping of mappings) {
+        const key = mapping.github.toLowerCase()
+        if (!mappingByKey.has(key))
+          mappingByKey.set(key, mapping)
+      }
+      return collectPulldOutcomeTelemetryFromGitHub({
+        repositories: [
+          ...mappingByKey.values(),
+        ].map(mapping => mapping.github),
+        now: options.now,
+        signal,
+        read: async (path, repository) => {
+          const key = repository.toLowerCase()
+          let reader = readers.get(key)
+          if (reader === undefined) {
+            const mapping = mappingByKey.get(key)
+            if (mapping === undefined)
+              return err(`No repository mapping found for ${repository}.`)
+            reader = repositoryRead(mapping, signal)
+            readers.set(key, reader)
+          }
+          return reader(path)
+        },
+      })
     },
   }
 }
