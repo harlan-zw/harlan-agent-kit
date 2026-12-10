@@ -5,6 +5,7 @@ set -euo pipefail
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
 shared_context="$repo_root/agent-context/context.md"
+shared_partial="$repo_root/agent-context/shared.md"
 worker_context="$repo_root/agent-context/worker.md"
 template_claude="$repo_root/agent-context/CLAUDE.md"
 template_codex="$repo_root/agent-context/AGENTS.md"
@@ -102,6 +103,7 @@ fail() {
 
 require_sources() {
   [ -f "$shared_context" ] || fail "Shared Agent instructions are missing: $shared_context"
+  [ -f "$shared_partial" ] || fail "Shared Agent partial is missing: $shared_partial"
   [ -f "$worker_context" ] || fail "Worker Agent instructions are missing: $worker_context"
   [ -f "$template_claude" ] || fail "Claude template is missing: $template_claude"
   [ -f "$template_codex" ] || fail "Codex template is missing: $template_codex"
@@ -140,24 +142,68 @@ require_sources() {
 render_template() {
   local template=$1
   local output=$2
-  local tag_count
-  tag_count=$(grep -Fxc '{{> context.md}}' "$template" || true)
-  [ "$tag_count" -eq 1 ] || fail "The template needs one {{> context.md}} tag: $template"
-  awk -v shared="$shared_context" '
-    $0 == "{{> context.md}}" {
-      while ((getline line < shared) > 0) print line
-      close(shared)
-      next
+  local expected_tag=${3:-}
+  if [ -n "$expected_tag" ]; then
+    local tag_count
+    tag_count=$(grep -Fxc "{{> $expected_tag}}" "$template" || true)
+    [ "$tag_count" -eq 1 ] || fail "The template needs one {{> $expected_tag}} tag: $template"
+  fi
+  awk -v dir="$repo_root/agent-context" '
+    function render(file, depth,    line, name, target, rc, probe) {
+      if (depth > 8) {
+        print "Template partial recursion limit exceeded: " file > "/dev/stderr"
+        exit 1
+      }
+      if (file in active) {
+        print "Template partial cycle detected: " file > "/dev/stderr"
+        exit 1
+      }
+      active[file] = 1
+      while ((rc = (getline line < file)) > 0) {
+        if (line ~ /^\{\{>/) {
+          if (line !~ /^\{\{> [A-Za-z0-9._-]+\}\}$/) {
+            print "Unsupported template partial syntax: " line > "/dev/stderr"
+            exit 1
+          }
+          name = substr(line, 5, length(line) - 6)
+          if (index(name, "..") > 0) {
+            print "Unsupported template partial name: " name > "/dev/stderr"
+            exit 1
+          }
+          target = dir "/" name
+          if ((getline probe < target) < 0) {
+            print "Template partial is missing: " target > "/dev/stderr"
+            exit 1
+          }
+          close(target)
+          render(target, depth + 1)
+          continue
+        }
+        print line
+      }
+      if (rc < 0) {
+        print "Template file could not be read: " file > "/dev/stderr"
+        exit 1
+      }
+      close(file)
+      delete active[file]
     }
-    { print }
+    BEGIN {
+      render(ARGV[1], 0)
+      exit 0
+    }
   ' "$template" > "$output"
 }
 
 render_sources() {
   local staging=$1
-  render_template "$template_claude" "$staging/CLAUDE.md"
-  render_template "$template_codex" "$staging/AGENTS.md"
-  render_template "$template_gemini" "$staging/GEMINI.md"
+  local context_tag_count
+  context_tag_count=$(grep -Fxc '{{> shared.md}}' "$shared_context" || true)
+  [ "$context_tag_count" -eq 1 ] || fail "The template needs one {{> shared.md}} tag: $shared_context"
+  render_template "$template_claude" "$staging/CLAUDE.md" "context.md"
+  render_template "$template_codex" "$staging/AGENTS.md" "context.md"
+  render_template "$template_gemini" "$staging/GEMINI.md" "context.md"
+  render_template "$worker_context" "$staging/worker.md" "shared.md"
 }
 
 validate_local_home() {
@@ -194,13 +240,15 @@ preserve_real_shim_target() {
 
 sync_local() {
   validate_local_home
-  mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini"
+  mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini" \
+    "$target_home/$(dirname "$worker_context_install_suffix")"
   local_staging=$(mktemp -d "$target_home/.agent-context.XXXXXX")
   render_sources "$local_staging"
-  chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md"
+  chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md" "$local_staging/worker.md"
   mv "$local_staging/CLAUDE.md" "$target_home/.claude/CLAUDE.md"
   mv "$local_staging/AGENTS.md" "$target_home/.codex/AGENTS.md"
   mv "$local_staging/GEMINI.md" "$target_home/.gemini/GEMINI.md"
+  mv "$local_staging/worker.md" "$target_home/$worker_context_install_suffix"
   rmdir "$local_staging"
   local_staging=''
   mkdir -p "$target_home/.config/git/hooks"
@@ -221,7 +269,6 @@ sync_local() {
     install -m 755 "$plugin_hooks_dir/$hook_file" "$target_home/$hooks_install_suffix/$hook_file"
   done
   install -m 644 "$plugin_manifest" "$target_home/$manifest_install_suffix"
-  install -m 644 "$worker_context" "$target_home/$worker_context_install_suffix"
   install -m 644 "$opencode_plugin" "$target_home/$plugin_install_suffix"
   # Antigravity reads global rules from ~/.gemini/GEMINI.md, plugins and skills from
   # ~/.gemini/config, plus per-instance config under ~/.t3/userdata/providers/antigravity/*/config.
@@ -326,12 +373,13 @@ opencode_remote_targets() {
 
 # Local sources in the same order, so the two hash lists line up.
 opencode_local_sources() {
+  local staging=$1
   local hook_file
   for hook_file in "${installed_hook_files[@]}"; do
     printf '%s\n' "$plugin_hooks_dir/$hook_file"
   done
   printf '%s\n' "$plugin_manifest"
-  printf '%s\n' "$worker_context"
+  printf '%s\n' "$staging/worker.md"
   printf '%s\n' "$opencode_plugin"
   printf '%s\n' "$github_wrapper"
   printf '%s\n' "$github_wrapper"
@@ -407,11 +455,11 @@ sync_hogwild() {
         ;;
     esac
     activation="$activation && chmod $mode '$target.$stage_token' && mv '$target.$stage_token' '$target'"
-  done < <(opencode_local_sources) 3< <(opencode_remote_targets)
+  done < <(opencode_local_sources "$local_staging") 3< <(opencode_remote_targets)
 
   opencode_hashes=$(while read -r source; do
     sha256sum "$source" | cut -d' ' -f1
-  done < <(opencode_local_sources))
+  done < <(opencode_local_sources "$local_staging"))
   remote_opencode_hashes=$(ssh -o BatchMode=yes "$hogwild_host" "sha256sum$staged_list" | cut -d' ' -f1)
 
   remote_claude_hash=$(ssh -o BatchMode=yes "$hogwild_host" \

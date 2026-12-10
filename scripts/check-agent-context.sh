@@ -30,12 +30,13 @@ trap 'rm -rf "$EXPECTED_HOME"' EXIT
 EXPECTED_CLAUDE="$EXPECTED_HOME/.claude/CLAUDE.md"
 EXPECTED_CODEX="$EXPECTED_HOME/.codex/AGENTS.md"
 EXPECTED_GEMINI="$EXPECTED_HOME/.gemini/GEMINI.md"
+EXPECTED_WORKER="$EXPECTED_HOME/.local/share/harlan-agent-kit/worker.md"
 
 fail=0
 note() { printf '%s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
 
-for f in "$REPO_ROOT/agent-context/context.md" "$WORKER_SOURCE" "$REPO_ROOT/agent-context/CLAUDE.md" "$REPO_ROOT/agent-context/AGENTS.md" "$REPO_ROOT/agent-context/GEMINI.md" "$SOURCE_MANIFEST" "$CLAUDE" "$CODEX" "$GEMINI" "$WORKER_INSTALLED" "$SKILL"; do
+for f in "$REPO_ROOT/agent-context/context.md" "$REPO_ROOT/agent-context/shared.md" "$WORKER_SOURCE" "$REPO_ROOT/agent-context/CLAUDE.md" "$REPO_ROOT/agent-context/AGENTS.md" "$REPO_ROOT/agent-context/GEMINI.md" "$SOURCE_MANIFEST" "$CLAUDE" "$CODEX" "$GEMINI" "$WORKER_INSTALLED" "$SKILL"; do
   [ -f "$f" ] || { bad "Missing file: $f"; }
 done
 [ "$fail" -eq 0 ] || exit 1
@@ -50,7 +51,7 @@ HARLAN_AGENT_CONTEXT_HOME="$EXPECTED_HOME" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
 cmp -s "$EXPECTED_CLAUDE" "$CLAUDE" || bad "Claude instructions differ. Run pnpm sync:context."
 cmp -s "$EXPECTED_CODEX" "$CODEX" || bad "Codex instructions differ. Run pnpm sync:context."
 cmp -s "$EXPECTED_GEMINI" "$GEMINI" || bad "Gemini instructions differ. Run pnpm sync:context."
-cmp -s "$WORKER_SOURCE" "$WORKER_INSTALLED" || bad "Worker instructions differ. Run pnpm sync:context."
+cmp -s "$EXPECTED_WORKER" "$WORKER_INSTALLED" || bad "Worker instructions differ. Run pnpm sync:context."
 
 if [ ! -f "$COMMIT_HOOK" ]; then
   bad "The commit-msg hook is not installed. Run pnpm sync:context."
@@ -161,20 +162,17 @@ if [ "$TARGET_HOME" = "$HOME" ]; then
   fi
 fi
 
-# Each principle is a bullet opening with a bold clause; compare the whole set.
-principles() { grep -E '^- \*\*(Make illegal|Errors as|No silent|Parse, don|Explicit dep|Pure core)' "$1" | sort; }
-
-c_p=$(principles "$EXPECTED_CLAUDE")
-x_p=$(principles "$EXPECTED_CODEX")
-g_p=$(principles "$EXPECTED_GEMINI")
-w_p=$(principles "$WORKER_SOURCE")
-s_p=$(principles "$SKILL")
-
-[ -n "$c_p" ] || bad "No design principles found in rendered Claude instructions."
-[ "$c_p" = "$x_p" ] || { bad "design principles differ between tracked files"; diff <(echo "$c_p") <(echo "$x_p") | sed 's/^/      /'; }
-[ "$c_p" = "$g_p" ] || { bad "design principles differ between tracked files"; diff <(echo "$c_p") <(echo "$g_p") | sed 's/^/      /'; }
-[ "$w_p" = "$s_p" ] || { bad "worker design principles differ from the skill"; diff <(echo "$w_p") <(echo "$s_p") | sed 's/^/      /'; }
-[ "$c_p" = "$s_p" ] || { bad "design principles differ from the skill"; diff <(echo "$c_p") <(echo "$s_p") | sed 's/^/      /'; }
+# Rendered instructions expand all partials and keep the pointer to ts-design-patterns.
+for rendered in "$EXPECTED_CLAUDE" "$EXPECTED_CODEX" "$EXPECTED_GEMINI" "$EXPECTED_WORKER"; do
+  if grep -Fq '{{>' "$rendered"; then
+    bad "Rendered Agent instructions still contain a template tag: $rendered"
+  fi
+  if ! grep -Fq 'ts-design-patterns' "$rendered"; then
+    bad "Rendered Agent instructions do not reference ts-design-patterns: $rendered"
+  fi
+done
+cmp -s "$EXPECTED_CLAUDE" "$EXPECTED_CODEX" || bad "Rendered Claude and Codex instructions differ."
+cmp -s "$EXPECTED_CLAUDE" "$EXPECTED_GEMINI" || bad "Rendered Claude and Gemini instructions differ."
 
 [ "$fail" -eq 0 ] && note 'ok    Agent instructions match tracked sources'
 exit "$fail"
