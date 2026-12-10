@@ -40,15 +40,10 @@ export type RoutinePreparation
   = | { _tag: 'Run', feedback: readonly AgentFeedbackSignal[] }
     | { _tag: 'Skip', evidence: string, progressLabel: string }
 
-/** Journal reads a Routine may make before its Agent turn. */
-export interface RoutineEvidence {
-  listAgentFeedback: (limit: number) => AgentFeedbackSignal[]
-}
-
 /** Built-in policy only. Repository YAML cannot supply implementations. */
 export interface RoutineDefinition {
   schema: Record<string, unknown>
-  prepare: (repository: string, evidence: RoutineEvidence) => Result<RoutinePreparation, string>
+  prepare: (repository: string) => Result<RoutinePreparation, string>
   scanPrompt: (input: RoutineScanInput) => string
   parseResponse: (input: unknown) => Result<RoutineScanResponse, string>
   /** Open issues let a Routine drop work that an open issue already holds. */

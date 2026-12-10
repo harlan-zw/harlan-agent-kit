@@ -42,19 +42,6 @@ describe('selection mode', () => {
     expect(createStore().getSelectionMode()).toBe('auto')
   })
 
-  it('does not queue retired local Review tasks for pull requests in Auto or Manual', () => {
-    const store = createStore()
-    observePullRequest(store)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
-  })
-
-  it('holds a trusted author pull request for selection in Manual', () => {
-    const store = createStore()
-    store.setSelectionMode('manual')
-    observePullRequest(store)
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:01:00.000Z', 10_000)).toBeNull()
-  })
-
   it('asks for the pull request in the Queue in Manual', () => {
     const store = createStore()
     store.setSelectionMode('manual')
@@ -78,7 +65,7 @@ describe('selection mode', () => {
       at: '2026-08-13T01:01:00.000Z',
     })
     expect(approved._tag).toBe('Approved')
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:02:00.000Z', 10_000)).toBeNull()
+    expect(store.listTasks().filter(task => task.kind === 'adversarial_review')).toEqual([])
   })
 
   it('refuses a selection that Auto never needed', () => {
@@ -94,19 +81,6 @@ describe('selection mode', () => {
       _tag: 'Rejected',
       reason: { _tag: 'ApprovalNotRequired' },
     })
-  })
-
-  it('drops a queued review when Manual takes over, on the next observation', () => {
-    const store = createStore()
-    observePullRequest(store)
-    store.setSelectionMode('manual')
-    store.recordObservation({
-      externalId: 'selection-observation',
-      observedAt: '2026-08-13T01:05:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ author: 'harlan-zw', mergeState: 'clean' }),
-    })
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:06:00.000Z', 10_000)).toBeNull()
   })
 
   it('keeps the mode across a restart', () => {
@@ -158,7 +132,6 @@ describe('selection mode route', () => {
           _tag: 'Rejected',
           reason: { _tag: 'TaskNotFound' },
         }),
-        stopReviewForHead: () => ({ _tag: 'Stopped' }),
         listRoutines: () => [],
         openRoutineRun: () => null,
         getDashboardSnapshot: () => dashboardSnapshot(),
@@ -174,20 +147,12 @@ describe('selection mode route', () => {
           throw new Error('Selection mode never reads the Timeline.')
         },
         pauseAgents: (at: string) => ({ _tag: 'Paused' as const, pausedAt: at }),
-        recordAgentFeedback: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ReviewRunNotFound' },
-        }),
         requestRestart: input => ({
           _tag: 'Requested',
           id: input.id,
           source: input.source,
           operation: input.operation,
           requestedAt: input.at,
-        }),
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
         }),
         listTrustedContributors: () => [],
         setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),

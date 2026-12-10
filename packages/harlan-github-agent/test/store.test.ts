@@ -1,4 +1,3 @@
-import type { ReviewGates } from '../src/types.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -24,38 +23,6 @@ function createStore() {
   return store
 }
 
-function passedReviewGates(): ReviewGates {
-  return {
-    merge: {
-      _tag: 'Passed',
-      evidence: [
-        {
-          label: 'mergeability',
-          sha256: 'b'.repeat(64),
-        },
-      ],
-    },
-    review: {
-      _tag: 'Passed',
-      evidence: [
-        {
-          label: 'review',
-          sha256: 'c'.repeat(64),
-        },
-      ],
-    },
-    ci: {
-      _tag: 'Passed',
-      evidence: [
-        {
-          label: 'required-ci',
-          sha256: 'e'.repeat(64),
-        },
-      ],
-    },
-  }
-}
-
 describe('journal store', () => {
   it('does not enqueue retired local adversarial_review tasks on PR observation', () => {
     const store = createStore()
@@ -69,7 +36,6 @@ describe('journal store', () => {
       subject: pullRequestItem({ author: 'harlan-zw', mergeState: 'clean' }),
     })
 
-    expect(store.claimNextAdversarialReviewTask('reviewer', '2026-09-02T00:02:00.000Z', 60_000)).toBeNull()
     expect(store.listTasks().filter(task => task.kind === 'adversarial_review')).toEqual([])
     expect(store.getDashboardSnapshot('2026-09-02T00:02:00.000Z').queue).toEqual([])
   })
@@ -1616,8 +1582,6 @@ describe('journal store', () => {
     })
     store.claimNextConflictTask('worker-1', '2026-08-13T01:04:00.000Z', 600_000)
 
-    expect(store.claimNextAdversarialReviewTask('reviewer-1', '2026-08-13T01:04:30.000Z', 600_000)).toBeNull()
-    expect(store.claimNextIssueTriageTask('triage-1', '2026-08-13T01:04:30.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:05:00.000Z').queue.map(entry => ({
       number: entry.number,
       position: entry.position,
@@ -1655,7 +1619,7 @@ describe('journal store', () => {
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new issue Revision.')
 
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
+    expect(store.listTasks().filter(task => task.kind === 'issue_triage')).toEqual([])
     expect(store.getIssueTriageEvidence('harlan-zw/example', 12, observed.revisionId)).toBeNull()
   })
 
@@ -1673,7 +1637,6 @@ describe('journal store', () => {
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new issue Revision.')
 
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:01:00.000Z').queue).toEqual([
       expect.objectContaining({
@@ -1785,7 +1748,6 @@ describe('journal store', () => {
     if (observed._tag !== 'Inserted')
       throw new Error('Expected a new issue Revision.')
 
-    expect(store.claimNextIssueTriageTask('issue-worker', '2026-08-13T01:01:00.000Z', 600_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:02:01.000Z').queue).toEqual([
       expect.objectContaining({
         number: 12,
@@ -1983,26 +1945,6 @@ describe('journal store', () => {
     expect(store.getDashboardSnapshot('2026-08-13T01:00:00.000Z').items[0]).toEqual(expect.objectContaining({
       approval: { _tag: 'ReviewRequired' },
     }))
-    expect(store.recordReviewRun({
-      id: 'unapproved-attempt',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex',
-      sessionId: 'unapproved-session',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:00:10.000Z',
-      completedAt: '2026-08-13T01:00:20.000Z',
-      gates: passedReviewGates(),
-      confidence: 95,
-      findings: [],
-    })).toEqual({
-      _tag: 'Rejected',
-      reason: { _tag: 'ReviewApprovalRequired' },
-    })
     expect(store.approvePullRequest({
       repository: 'harlan-zw/example',
       pullRequestNumber: 24,
@@ -2317,8 +2259,7 @@ describe('journal store', () => {
       throw new Error('Expected the open pull request Revision.')
     store.closeMissingItems(pullRequest.repository, [], '2026-08-13T02:00:00.000Z')
 
-    const exact = store.recordExactPullRequestObservation({
-      externalId: 'exact-open-after-inferred-closure',
+    const exact = store.recordPollObservation({
       observedAt: '2026-08-13T03:00:00.000Z',
       subject: pullRequest,
     })
@@ -2358,8 +2299,7 @@ describe('journal store', () => {
       subject,
     })
 
-    const exact = store.recordExactPullRequestObservation({
-      externalId: `delayed-exact-read-${source}`,
+    const exact = store.recordPollObservation({
       observedAt: '2026-08-13T05:00:00.000Z',
       subject: {
         ...pullRequest,
@@ -2384,8 +2324,7 @@ describe('journal store', () => {
       subject: pullRequest,
     })
     store.closeMissingItems(pullRequest.repository, [], '2026-08-13T02:00:00.000Z')
-    const closed = store.recordExactPullRequestObservation({
-      externalId: 'exact-verified-closure',
+    const closed = store.recordPollObservation({
       observedAt: '2026-08-13T03:00:00.000Z',
       subject: {
         ...pullRequest,
@@ -2405,8 +2344,7 @@ describe('journal store', () => {
       at: '2026-08-13T03:00:00.000Z',
     })).toBe(true)
 
-    const exact = store.recordExactPullRequestObservation({
-      externalId: 'older-exact-after-verified-closure',
+    const exact = store.recordPollObservation({
       observedAt: '2026-08-13T04:00:00.000Z',
       subject: pullRequest,
     })
@@ -2590,36 +2528,7 @@ describe('journal store', () => {
       repositoryMapping({ pullRequestReview: false }),
     ], '2026-08-13T01:01:00.000Z')
 
-    expect(store.claimNextAdversarialReviewTask('worker-1', '2026-08-13T01:02:00.000Z', 10_000)).toBeNull()
     expect(store.getDashboardSnapshot('2026-08-13T01:02:00.000Z').queue).toEqual([])
-  })
-
-  it('rejects a GitHub review rerun command from an untrusted author', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'untrusted-review-command',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request.')
-
-    expect(store.requestReviewRerun({
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      requestId: 'github-comment:43:2026-08-13T01:01:00.000Z',
-      source: 'github_comment',
-      requestedBy: 'outside-contributor',
-      at: '2026-08-13T01:01:00.000Z',
-    })).toEqual({
-      _tag: 'Rejected',
-      reason: { _tag: 'AuthorNotAllowed' },
-    })
   })
 
   it.each([
@@ -2771,7 +2680,6 @@ describe('journal store', () => {
 
     expect(store.retryRecoverableWorkerFailures('2026-08-13T01:00:07.000Z')).toBe(0)
     expect(store.claimNextIssueWorkTask('issue-worker-4', '2026-08-13T01:00:08.000Z', 10_000)).toBeNull()
-    expect(store.claimNextIssueTriageTask('triage-worker-2', '2026-08-13T01:00:08.000Z', 10_000)).toBeNull()
   })
 
   it('invalidates Approval when human Issue content changes', () => {
@@ -3084,221 +2992,6 @@ describe('journal store', () => {
     expect(store.claimNextConflictTask('worker-4', '2026-08-13T01:03:00.000Z', 10_000)?.state.fence).toBe(4)
   })
 
-  it('records one immutable review attempt and its exact published comment', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'clean-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-
-    expect(store.recordReviewRun({
-      id: 'attempt-1',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex',
-      sessionId: 'session-1',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      usage: {
-        _tag: 'Available' as const,
-        input: 12_000,
-        cachedInput: 90_000,
-        cacheWrite: 0,
-        output: 4_000,
-        reasoning: 1_500,
-      },
-      gates: passedReviewGates(),
-      confidence: 96,
-      findings: [
-        { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
-      ],
-    })).toEqual({ _tag: 'Inserted', reviewRunId: 'attempt-1' })
-
-    const body = '### 🤖 READY · 96/100\n\n- **Fixed:** Rejected an unsafe path.'
-    expect(store.recordReviewPublication({
-      id: 'publication-1',
-      reviewRunId: 'attempt-1',
-      body,
-      at: '2026-08-13T01:03:00.000Z',
-      result: {
-        _tag: 'Published',
-        githubCommentId: 42,
-        url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-      },
-    })).toEqual({ _tag: 'Inserted', publicationId: 'publication-1' })
-
-    expect(store.listReviewRuns('harlan-zw/example', 24)).toEqual([
-      expect.objectContaining({
-        id: 'attempt-1',
-        outcome: { _tag: 'Ready', confidence: 96 },
-        findings: [
-          { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
-        ],
-        publications: [
-          expect.objectContaining({
-            id: 'publication-1',
-            body,
-            result: {
-              _tag: 'Published',
-              githubCommentId: 42,
-              url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-            },
-          }),
-        ],
-      }),
-    ])
-    const dashboard = store.getDashboardSnapshot('2026-08-13T01:04:00.000Z')
-    expect(dashboard.agents).toEqual([
-      expect.objectContaining({
-        _tag: 'ReviewAgent',
-        id: 'attempt-1',
-        provider: 'codex',
-        model: 'gpt-5.6',
-        subjectUrl: 'https://github.com/harlan-zw/example/pull/24',
-        commitUrl: 'https://github.com/harlan-zw/example/commit/abc123',
-        outcome: { _tag: 'Ready', confidence: 96 },
-        findings: [
-          { _tag: 'Fixed', summary: 'Rejected an unsafe path.' },
-        ],
-        publications: [
-          expect.objectContaining({
-            result: {
-              _tag: 'Published',
-              githubCommentId: 42,
-              url: 'https://github.com/harlan-zw/example/pull/24#issuecomment-42',
-            },
-          }),
-        ],
-      }),
-    ])
-    expect(dashboard.queue).toEqual([])
-  })
-
-  it('keeps every current open pull request Review outside the recent History limit', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-
-    for (let index = 0; index < 31; index += 1) {
-      const number = index + 1
-      const headSha = number.toString(16).padStart(40, '0')
-      const observed = store.recordObservation({
-        externalId: `open-review-${number}`,
-        observedAt: '2026-08-13T01:00:00.000Z',
-        source: 'poll',
-        subject: pullRequestItem({ number, headSha, mergeState: 'clean' }),
-      })
-      if (observed._tag !== 'Inserted')
-        throw new Error(`Expected pull request ${number}.`)
-      expect(store.recordReviewRun({
-        id: `review-${number}`,
-        repository: 'harlan-zw/example',
-        pullRequestNumber: number,
-        revisionId: observed.revisionId,
-        headSha,
-        provider: 'codex',
-        sessionId: `session-${number}`,
-        model: 'gpt-5.6-sol',
-        agentVersion: '1.2.3',
-        skillDigest: 'f'.repeat(64),
-        startedAt: '2026-08-13T01:01:00.000Z',
-        completedAt: '2026-08-13T01:02:00.000Z',
-        gates: passedReviewGates(),
-        confidence: 96,
-        findings: [],
-      })).toEqual({ _tag: 'Inserted', reviewRunId: `review-${number}` })
-    }
-
-    const dashboard = store.getDashboardSnapshot('2026-08-13T01:03:00.000Z')
-
-    expect(dashboard.agents.filter(agent => agent._tag === 'ReviewAgent')).toHaveLength(31)
-    expect(dashboard.queue).toEqual([])
-  })
-
-  it('keeps a passing review that named no confidence', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'ready-without-confidence',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-
-    expect(store.recordReviewRun({
-      id: 'attempt-ready-without-confidence',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex',
-      sessionId: 'session-1',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates: passedReviewGates(),
-      findings: [],
-    })).toEqual({ _tag: 'Inserted', reviewRunId: 'attempt-ready-without-confidence' })
-    expect(store.listReviewRuns('harlan-zw/example', 24)[0]?.outcome).toEqual({ _tag: 'Ready' })
-  })
-
-  it('keeps the Agent score while controller gates settle', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'waiting-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'unknown' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-
-    const gates = passedReviewGates()
-    gates.merge = { _tag: 'Pending', reason: 'GitHub has not computed mergeability.', evidence: [] }
-    expect(store.recordReviewRun({
-      id: 'attempt-waiting',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex',
-      sessionId: 'session-1',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates,
-      confidence: 79,
-      findings: [],
-    })).toEqual({ _tag: 'Inserted', reviewRunId: 'attempt-waiting' })
-    // The score answers how sure the agent was, so it survives independently
-    // from the moving controller outcome.
-    expect(store.listReviewRuns('harlan-zw/example', 24)[0]?.outcome).toEqual({ _tag: 'Pending', confidence: 79 })
-  })
-
   it('names the item an agent is running on, and drops it once the task settles', () => {
     const store = createStore()
     store.syncRepositories([
@@ -3330,144 +3023,6 @@ describe('journal store', () => {
     })
 
     expect(store.listRunningTaskItems()).toEqual([])
-  })
-
-  it('never overwrites an immutable review attempt', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'immutable-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-    const input = {
-      id: 'attempt-immutable',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex' as const,
-      sessionId: 'session-1',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      usage: {
-        _tag: 'Available' as const,
-        input: 12_000,
-        cachedInput: 90_000,
-        cacheWrite: 0,
-        output: 4_000,
-        reasoning: 1_500,
-      },
-      gates: passedReviewGates(),
-      confidence: 96,
-      findings: [],
-    }
-
-    expect(store.recordReviewRun(input)).toEqual({ _tag: 'Inserted', reviewRunId: input.id })
-    expect(store.recordReviewRun(input)).toEqual({ _tag: 'Duplicate', reviewRunId: input.id })
-    expect(store.recordReviewRun({ ...input, model: 'different-model' })).toEqual({
-      _tag: 'Conflict',
-      reviewRunId: input.id,
-    })
-    expect(store.listReviewRuns(input.repository, input.pullRequestNumber)[0]?.model).toBe('gpt-5.6')
-    expect(store.listReviewRuns(input.repository, input.pullRequestNumber)[0]?.usage).toEqual(input.usage)
-  })
-
-  it('records comment publication failures for later analysis', () => {
-    const store = createStore()
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'blocked-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'conflicting' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-
-    const gates = passedReviewGates()
-    gates.merge = { _tag: 'Failed', reason: 'Merge conflicts present.', evidence: [] }
-    store.recordReviewRun({
-      id: 'attempt-blocked',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'claude',
-      sessionId: 'session-2',
-      model: 'claude-opus',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates,
-      findings: [
-        { _tag: 'Open', summary: 'Merge conflicts prevent review.', nextAction: 'Resolve conflicts.' },
-      ],
-    })
-
-    expect(store.recordReviewPublication({
-      id: 'publication-failed',
-      reviewRunId: 'attempt-blocked',
-      body: '### 🤖 BLOCKED',
-      at: '2026-08-13T01:03:00.000Z',
-      result: { _tag: 'Failed', reason: 'GitHub returned 502.' },
-    })).toEqual({ _tag: 'Inserted', publicationId: 'publication-failed' })
-    expect(store.listReviewRuns('harlan-zw/example', 24)[0]?.publications[0]?.result).toEqual({
-      _tag: 'Failed',
-      reason: 'GitHub returned 502.',
-    })
-  })
-
-  it('reopens the journal without losing review attempts', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'harlan-github-agent-'))
-    temporaryDirectories.push(directory)
-    const path = join(directory, 'journal.sqlite')
-    const store = openJournalStore(path)
-    store.syncRepositories([
-      repositoryMapping(),
-    ], '2026-08-13T00:00:00.000Z')
-    const observed = store.recordObservation({
-      externalId: 'persisted-pr',
-      observedAt: '2026-08-13T01:00:00.000Z',
-      source: 'poll',
-      subject: pullRequestItem({ mergeState: 'clean' }),
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected a new pull request revision.')
-
-    expect(store.recordReviewRun({
-      id: 'attempt-persisted',
-      repository: 'harlan-zw/example',
-      pullRequestNumber: 24,
-      revisionId: observed.revisionId,
-      headSha: 'abc123',
-      provider: 'codex',
-      sessionId: 'session-1',
-      model: 'gpt-5.6',
-      agentVersion: '1.2.3',
-      skillDigest: 'f'.repeat(64),
-      startedAt: '2026-08-13T01:01:00.000Z',
-      completedAt: '2026-08-13T01:02:00.000Z',
-      gates: passedReviewGates(),
-      confidence: 96,
-      findings: [],
-    })).toEqual({ _tag: 'Inserted', reviewRunId: 'attempt-persisted' })
-    store.close()
-
-    const reopened = openJournalStore(path)
-    stores.push(reopened)
-    expect(reopened.listReviewRuns('harlan-zw/example', 24)[0]?.id).toBe('attempt-persisted')
   })
 
   it('reopens a staged Publication command', () => {

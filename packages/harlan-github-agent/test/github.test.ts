@@ -259,20 +259,8 @@ describe('gitHub subjects', () => {
       })
       if (observed._tag !== 'Inserted')
         throw new Error('Expected an issue Revision.')
-      // Exercise the unsafe path too: a READY answer must never authorize work.
-      const triage = store.claimNextIssueTriageTask('triage', '2026-08-13T01:00:01.000Z', 60_000)
-      if (triage !== null) {
-        store.completeWorkerTask({
-          taskId: triage.id,
-          workerId: triage.state.workerId,
-          fence: triage.state.fence,
-          at: '2026-08-13T01:00:02.000Z',
-          evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-        })
-      }
       expect(store.claimNextIssueWorkTask('work', '2026-08-13T01:00:03.000Z', 60_000)).toBeNull()
       expect(store.isIssueApprovalPending(mapping.github, 31, observed.revisionId)).toBe(true)
-      expect(triage).toBeNull()
     }
     finally {
       store.close()

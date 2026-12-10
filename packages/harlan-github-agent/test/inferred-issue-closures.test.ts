@@ -45,7 +45,6 @@ describe('inferred issue closures', () => {
   it('restores the contributor issue without granting Approval', async () => {
     const { store, repository, issue, read } = setup()
     await read(issue, '2026-08-13T02:00:00.000Z')
-    expect(store.claimNextIssueTriageTask('triage', '2026-08-13T02:01:00.000Z', 60_000)).toBeNull()
     store.closeMissingItems(repository.github, [], '2026-08-14T00:00:00.000Z')
 
     await read(issue, '2026-08-15T00:00:00.000Z')
@@ -55,7 +54,6 @@ describe('inferred issue closures', () => {
         number: issue.number,
         state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
       }))
-    expect(store.claimNextIssueTriageTask('triage', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('implementation', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()
   })
 
