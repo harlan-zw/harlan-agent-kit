@@ -517,6 +517,69 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     if (result._tag === 'Err')
       expect(result.error.code).toBe('invalid-eval-dir')
   })
+
+  it('rejects unsafe case names that could break shell quoting or glob filters', () => {
+    const unsafeDir = join(work, 'evals-unsafe')
+    mkdirSync(join(unsafeDir, 'bad-case'), { recursive: true })
+    writeFileSync(join(unsafeDir, 'bad-case', 'case.yaml'), [
+      'schema_version: "1.0"',
+      'name: "pr-\'$(id)\'"',
+      'execution:',
+      '  max_turns: 8',
+      '  prompt: Test.',
+    ].join('\n'))
+
+    const discovered = discoverEvalCases(unsafeDir)
+    expect(discovered._tag).toBe('Err')
+    if (discovered._tag === 'Err')
+      expect(discovered.error.code).toBe('invalid-case-name')
+
+    const directPlan = buildAblationPlan([
+      {
+        name: 'pr-a,b',
+        dir: '/tmp/pr-a,b',
+        source: 'prompt.md',
+        description: '',
+        maxTurns: 8,
+        hasScaffold: false,
+        llmGraderCount: 1,
+        tags: [],
+        searchableText: 'pr-a,b',
+      },
+    ], { component: 'pr' })
+    expect(directPlan._tag).toBe('Err')
+    if (directPlan._tag === 'Err')
+      expect(directPlan.error.code).toBe('invalid-case-name')
+  })
+
+  it('shell-quotes dynamic command arguments containing spaces or quotes', () => {
+    const plan = buildAblationPlan([
+      {
+        name: 'unit-tests-one',
+        dir: '/tmp/unit-tests-one',
+        source: 'prompt.md',
+        description: '',
+        maxTurns: 8,
+        hasScaffold: false,
+        llmGraderCount: 1,
+        tags: [],
+        searchableText: 'unit-tests-one',
+      },
+    ], {
+      component: 'unit-tests',
+      model: 'claude\'opus 5.5',
+      pluginTarget: 'my plugin/dir',
+      outputPath: '/tmp/my dir/out\'1.json',
+    })
+
+    expect(plan._tag).toBe('Ok')
+    if (plan._tag !== 'Ok')
+      return
+
+    expect(plan.value.command).toContain(`'my plugin/dir'`)
+    expect(plan.value.command).toContain(`--model 'claude'\\''opus 5.5'`)
+    expect(plan.value.command).toContain(`--json '/tmp/my dir/out'\\''1.json'`)
+  })
 })
 
 describe('ablation-eval CLI', () => {

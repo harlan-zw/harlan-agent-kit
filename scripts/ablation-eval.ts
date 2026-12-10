@@ -14,6 +14,8 @@ const DEFAULT_RUNS = 1
 const DEFAULT_EVAL_DIR = 'harlan-agent-kit/evals'
 const DEFAULT_PLUGIN_TARGET = 'harlan-agent-kit'
 const EPSILON = 1e-9
+const VALID_CASE_NAME = /^[a-z0-9][\w.-]*$/i
+const SAFE_SHELL_TOKEN = /^[\w./:@%+=,-]+$/
 
 const STOP_TOKENS = new Set([
   'agent',
@@ -46,6 +48,7 @@ export interface AblationError {
     | 'invalid-min-delta'
     | 'no-shared-cases'
     | 'invalid-eval-dir'
+    | 'invalid-case-name'
     | 'no-matching-cases'
   message: string
 }
@@ -672,6 +675,12 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
       const name = typeof record.name === 'string' && record.name.trim() !== ''
         ? record.name.trim()
         : entry.name
+      if (!VALID_CASE_NAME.test(name)) {
+        return err({
+          code: 'invalid-case-name',
+          message: `Eval case name "${name}" in ${caseYamlPath} must match ${VALID_CASE_NAME.source}.`,
+        })
+      }
       const description = typeof record.description === 'string'
         ? record.description.trim()
         : ''
@@ -728,6 +737,12 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
     }
 
     if (existsSync(promptMdPath)) {
+      if (!VALID_CASE_NAME.test(entry.name)) {
+        return err({
+          code: 'invalid-case-name',
+          message: `Eval case directory "${entry.name}" must match ${VALID_CASE_NAME.source}.`,
+        })
+      }
       const rawPrompt = readFileSync(promptMdPath, 'utf8')
       const { frontmatter, body } = parseFrontmatter(rawPrompt)
       const maxTurns = isFiniteNumber(frontmatter.max_turns) && frontmatter.max_turns > 0
@@ -844,6 +859,12 @@ function sanitizeFilenameSlug(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'ablation'
 }
 
+function shellQuote(value: string, forceSingleQuotes = false): string {
+  if (!forceSingleQuotes && value !== '' && SAFE_SHELL_TOKEN.test(value))
+    return value
+  return `'${value.replace(/'/g, '\'\\\'\'')}'`
+}
+
 /** Selects the cheapest targeted eval cases and builds the `claude plugin eval` command. */
 export function buildAblationPlan(
   cases: readonly DiscoveredEvalCase[],
@@ -854,6 +875,15 @@ export function buildAblationPlan(
       code: 'no-matching-cases',
       message: 'Found no eval cases in the eval directory.',
     })
+  }
+
+  for (const evalCase of cases) {
+    if (!VALID_CASE_NAME.test(evalCase.name)) {
+      return err({
+        code: 'invalid-case-name',
+        message: `Eval case name "${evalCase.name}" must match ${VALID_CASE_NAME.source}.`,
+      })
+    }
   }
 
   const model = options.model ?? DEFAULT_MODEL
@@ -898,16 +928,16 @@ export function buildAblationPlan(
 
   const commandParts = [
     'claude plugin eval',
-    pluginTarget,
+    shellQuote(pluginTarget),
     '--ablation none',
     '--no-publish',
-    `--model ${model}`,
+    `--model ${shellQuote(model)}`,
     `--runs ${runs}`,
   ]
   if (needsScaffold)
     commandParts.push('--scaffold')
-  commandParts.push(`--case '${caseGlob}'`)
-  commandParts.push(`--json ${outputPath}`)
+  commandParts.push(`--case ${shellQuote(caseGlob, true)}`)
+  commandParts.push(`--json ${shellQuote(outputPath)}`)
 
   return ok({
     component: options.component,

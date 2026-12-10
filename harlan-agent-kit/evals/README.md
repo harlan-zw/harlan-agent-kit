@@ -7,7 +7,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 1. Save a baseline JSON run on the target model.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --json harlan-agent-kit/evals/results/baseline.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --scaffold --model claude-opus-5-5 --runs 1 --json harlan-agent-kit/evals/results/baseline.json
    ```
 
 2. Plan a small targeted run for one Hook or Skill.
@@ -23,7 +23,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 4. Run the printed `claude plugin eval --no-publish` command to save the candidate JSON.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --case 'pr-lens-*' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
    ```
 
 5. Compare the baseline and candidate files.
