@@ -88,6 +88,8 @@ export interface PulldPullRequestSnapshot {
   createdAt: string | null
   closedAt?: string | null
   mergedAt: string | null
+  /** False when the source payload omitted or corrupted merge status so unmerged cannot be proven. */
+  mergeStatusKnown?: boolean
   updatedAt?: string | null
   mergeCommitSha?: string | null
   headSha?: string | null
@@ -291,6 +293,10 @@ interface PullRequestTargetIndex {
   byRepoHeadSha: Map<string, PulldPullRequestSnapshot[]>
 }
 
+function pullRequestIdentityKey(pr: Pick<PulldPullRequestSnapshot, 'repository' | 'number'>): string {
+  return `${pr.repository.toLowerCase()}#${pr.number}`
+}
+
 function addIndexedSha(
   index: Map<string, PulldPullRequestSnapshot[]>,
   repoKey: string,
@@ -303,11 +309,12 @@ function addIndexedSha(
   if (normalized.length < 7)
     return
   const shaKey = `${repoKey}@${normalized}`
+  const prKey = pullRequestIdentityKey(pr)
   const existing = index.get(shaKey)
   if (existing === undefined) {
     index.set(shaKey, [pr])
   }
-  else if (!existing.includes(pr)) {
+  else if (!existing.some(entry => pullRequestIdentityKey(entry) === prKey)) {
     existing.push(pr)
   }
 }
@@ -326,8 +333,7 @@ function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): P
   const byRepoMergeSha = new Map<string, PulldPullRequestSnapshot[]>()
   const byRepoHeadSha = new Map<string, PulldPullRequestSnapshot[]>()
   for (const pr of pullRequests) {
-    const repoKey = pr.repository.toLowerCase()
-    const numberKey = `${repoKey}#${pr.number}`
+    const numberKey = pullRequestIdentityKey(pr)
     if (!byRepoNumber.has(numberKey))
       byRepoNumber.set(numberKey, pr)
     indexPullRequestShas({ byRepoMergeSha, byRepoHeadSha }, pr)
@@ -358,6 +364,7 @@ function findUniqueShaMatch(
   }
   const repoPrefix = `${repoKey}@`
   let matched: PulldPullRequestSnapshot | undefined
+  let matchedKey: string | undefined
   for (const [key, candidates] of shaMap) {
     if (!key.startsWith(repoPrefix))
       continue
@@ -365,9 +372,11 @@ function findUniqueShaMatch(
     if (!indexedSha.startsWith(normalized) && !normalized.startsWith(indexedSha))
       continue
     for (const candidate of candidates) {
-      if (matched !== undefined && matched !== candidate)
+      const candidateKey = pullRequestIdentityKey(candidate)
+      if (matchedKey !== undefined && matchedKey !== candidateKey)
         return { status: 'ambiguous' }
       matched = candidate
+      matchedKey = candidateKey
     }
   }
   return matched === undefined
@@ -397,6 +406,14 @@ function findIndexedTarget(
       return headMatch.pr
   }
   return undefined
+}
+
+function hasKnownMergeStatus(target: PulldPullRequestSnapshot): boolean {
+  if (target.mergeStatusKnown === false)
+    return false
+  if (target.mergedAt === null)
+    return true
+  return Number.isFinite(Date.parse(target.mergedAt))
 }
 
 function isEarlierMergedTarget(pr: PulldPullRequestSnapshot, target: PulldPullRequestSnapshot | undefined): boolean {
@@ -488,9 +505,9 @@ export function aggregatePulldOutcomeTelemetry(input: {
       const fixForwardTarget = fixForward === null
         ? undefined
         : findIndexedTarget(targetIndex, pr.repository, fixForward)
-      if (fixForward !== null && fixForwardTarget === undefined)
+      if (fixForward !== null && (fixForwardTarget === undefined || !hasKnownMergeStatus(fixForwardTarget)))
         unresolvedFixForwardPrs.push(`${pr.repository}#${pr.number}`)
-      const isFixForward = isEarlierMergedTarget(pr, fixForwardTarget)
+      const isFixForward = fixForwardTarget !== undefined && hasKnownMergeStatus(fixForwardTarget) && isEarlierMergedTarget(pr, fixForwardTarget)
 
       recordCounts(last30Days, pr, validRevertTarget, isFixForward)
       if (in7d)
@@ -597,6 +614,23 @@ function parseGitHubPullRequestSnapshot(repository: string, raw: unknown): Pulld
   const mergedBy = typeof mergedByRecord?.login === 'string' && mergedByRecord.login.trim() !== ''
     ? mergedByRecord.login.trim()
     : undefined
+  const mergedAtRaw = record.merged_at
+  let mergedAt: string | null = null
+  let mergeStatusKnown = false
+  if (typeof mergedAtRaw === 'string') {
+    if (Number.isFinite(Date.parse(mergedAtRaw)) && record.merged !== false) {
+      mergedAt = mergedAtRaw
+      mergeStatusKnown = true
+    }
+  }
+  else if (mergedAtRaw === null) {
+    if (record.merged !== true)
+      mergeStatusKnown = true
+  }
+  else if (mergedAtRaw === undefined) {
+    if (record.merged === false || record.state === 'open')
+      mergeStatusKnown = true
+  }
   return {
     repository,
     number: record.number,
@@ -610,9 +644,8 @@ function parseGitHubPullRequestSnapshot(repository: string, raw: unknown): Pulld
     closedAt: typeof record.closed_at === 'string'
       ? record.closed_at
       : null,
-    mergedAt: typeof record.merged_at === 'string'
-      ? record.merged_at
-      : null,
+    mergedAt,
+    mergeStatusKnown,
     updatedAt: typeof record.updated_at === 'string'
       ? record.updated_at
       : null,
@@ -1243,12 +1276,12 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         return undefined
       }
       const parsed = parseGitHubPullRequestSnapshot(targetRepo, response.value)
-      if (parsed === null) {
+      if (parsed === null || parsed.number !== ref.targetPrNumber || !hasKnownMergeStatus(parsed)) {
         unresolvedTargets += 1
-        reasons.push(`${pr.repository}#${pr.number}: invalid pull request payload for ${kind} target ${targetRepo}#${ref.targetPrNumber}.`)
+        reasons.push(`${pr.repository}#${pr.number}: pull request payload for ${kind} target ${targetRepo}#${ref.targetPrNumber} lacks valid merge status.`)
         return undefined
       }
-      hydratedDetailKeys.add(`${targetRepo.toLowerCase()}#${parsed.number}`)
+      hydratedDetailKeys.add(pullRequestIdentityKey(parsed))
       registerExternalTarget(parsed)
       return parsed
     }
@@ -1270,9 +1303,18 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
         return undefined
       }
       const normalizedTargetSha = ref.targetSha.toLowerCase()
-      const candidates = response.value
-        .map(row => parseGitHubPullRequestSnapshot(targetRepo, row))
-        .filter((entry): entry is PulldPullRequestSnapshot => entry !== null && isEarlierMergedTarget(pr, entry))
+      const uniqueCandidates = new Map<string, PulldPullRequestSnapshot>()
+      for (const row of response.value) {
+        const entry = parseGitHubPullRequestSnapshot(targetRepo, row)
+        if (entry === null || !isEarlierMergedTarget(pr, entry))
+          continue
+        const entryKey = pullRequestIdentityKey(entry)
+        if (!uniqueCandidates.has(entryKey))
+          uniqueCandidates.set(entryKey, entry)
+      }
+      const candidates = [
+        ...uniqueCandidates.values(),
+      ]
       const mergeShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.mergeCommitSha, normalizedTargetSha))
       const headShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.headSha, normalizedTargetSha))
       const matched = mergeShaMatches.length === 1
@@ -1378,8 +1420,13 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     }
 
     const fixForward = detectPullRequestFixForward(pr.title, pr.body)
-    if (fixForward !== null)
-      await resolveExternalTarget(pr, 'fix-forward', fixForward)
+    if (fixForward !== null) {
+      const target = await resolveExternalTarget(pr, 'fix-forward', fixForward)
+      if (target !== undefined && !hasKnownMergeStatus(target)) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: fix-forward target ${target.repository}#${target.number} lacks valid merge status.`)
+      }
+    }
   }
 
   const listComplete = failedRepos === 0 && truncatedRepos === 0 && uniqueRepos.length <= maxRepositories
