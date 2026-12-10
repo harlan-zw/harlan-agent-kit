@@ -55,6 +55,20 @@ Components:
 
 ---
 
+## Hero & Copy Budgets
+
+Keep the first screen scannable and restrained.
+
+- **Above-the-fold cap**: Show at most 5 distinct elements and keep at least 40% open negative space.
+- **Navigation**: Limit top nav to 5 links plus 1 primary CTA.
+- **Headline (H1)**: Write 2 to 5 words.
+- **Subhead**: Write 10 to 18 words.
+- **Body blocks**: Keep each marketing paragraph at 35 words or fewer.
+- **Surface token coherence**: Bridge embedded demos and third-party widgets to page surface tokens so no foreign chrome breaks the frame.
+- **Easter eggs**: Allow 1 to 2 playful brand moments only at page edges (footer, 404, empty state). Keep core flows clean.
+
+---
+
 ## Best Practices
 
 **Show, don't tell:** the rule lives in "Every Element Earns Its Place" in [SKILL.md](../../SKILL.md). On a landing page, the hero shows the product working as a silent demo.

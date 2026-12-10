@@ -61,7 +61,7 @@ Verify the finished pages against the running dev server (`http://localhost:$DEV
 1. Confirm each affected route returns HTTP 200 with expected SSR HTML and a clean dev server log.
 2. Open the affected routes in the browser (`dev-browser` or Chrome) and check for console errors, broken images, or hydration warnings.
 3. Exercise key interactions (navigation, form submits, toggles, modals, async loading, empty, and error states).
-4. Check desktop (1280px) and mobile (375px) viewports for horizontal overflow, readable text, and tap targets, plus dark mode when the app supports it.
+4. Capture and visually inspect screenshots at desktop (`1280px`) and mobile (`375px`) viewports in both light and dark modes (when supported). Open each screenshot to verify above-the-fold framing, horizontal overflow, readable text, tap targets, and clean asset seams.
 5. Run the subtraction pass: remove any element that has no clear job, then re-check the rendered page.
 
 If browser automation is unavailable, verify SSR HTML with `curl`, run project lint and typecheck, and state clearly what was not browser-verified.

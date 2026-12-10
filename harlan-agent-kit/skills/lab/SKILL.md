@@ -86,7 +86,8 @@ Read the `browser` Skill. Start the app's dev server if it is not already runnin
 2. Open `/_lab/<slug>` in the browser.
 3. Confirm `[data-nuxt-lab-toolbar]` renders inside the viewport, switch across variants (`Today`, `A`, `B`, ...), and open **Controls** when the experiment defines `states` or `controls`.
 4. Check dark and light themes, console errors, and card or viewport overflow.
-5. In `page` mode, open **Changes** (or press `d`) to confirm modified sections highlight cleanly, and check desktop (`1280`) and mobile (`390`) viewports.
+5. In `page` mode, open **Changes** (or press `d`) to confirm modified sections highlight cleanly.
+6. Capture and inspect desktop (`1280px`) and mobile (`390px`) screenshots in light and dark modes before replying. Confirm clean framing, crisp seams, and zero overflow.
 
 Reply with:
 

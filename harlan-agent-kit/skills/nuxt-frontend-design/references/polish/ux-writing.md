@@ -52,12 +52,14 @@ Transform empty screens into onboarding moments:
 
 ---
 
-## Voice vs Tone
+## Two-Tier Voice Split
 
-- **Voice** stays constant — your brand personality
-- **Tone** shifts with context — celebratory for success, empathetic for errors
+Split interface copy into two registers so personality never slows down a task.
 
-Humor doesn't belong in error contexts — users are already frustrated.
+- **Plain Speech (default)**: Use clear, literal wording across UI controls, pricing tables, docs, CLI output, and error messages. Prioritize speed and comprehension.
+- **Brand Voice (selective)**: Reserve playful quips and brand personality for hero lines, 404 pages, empty states, and release notes.
+
+Never inject humor into errors, billing flows, or destructive confirmations. Users in those states want clarity and a fast fix.
 
 ---
 

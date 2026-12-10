@@ -92,6 +92,8 @@ Any ONE means FAIL. Each needs **positive evidence** to pass. "I didn't see erro
 - **Theme incoherence**: implementation contradicts a stated design principle. Exception: decisions log items.
 - **Filter doc growth**: the diff adds a dated paragraph or a history clause to a root filter doc, or pushes a section over its [budget](../../references/root-docs.md#size-budgets).
 - **Unnecessary custom tokens**: custom `@theme` tokens or CSS properties duplicating `--ui-*` variables or Tailwind utilities. Override Nuxt UI tokens; do not invent parallel ones.
+- **Cosplay or fake telemetry**: retro OS or HUD chrome on a standard app, `CH-01`/`REC` labels, or `setInterval` counters unconnected to live data.
+- **Dirty assets or theme bleed**: baked-in AI text, watermarks, cutout seams or halos, mismatched illustration styles, or unbridged legacy theme tokens.
 
 "This is minor, it's fine" is the signal to investigate, not to skip.
 

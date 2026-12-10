@@ -86,6 +86,11 @@ Hard rejections unless the user explicitly asked for them:
 - Generic stat blocks ("10M+ users, 99.9% uptime, 24/7 support")
 - Overused sans stacks: Inter, Roboto, Open Sans, Lato, Montserrat, Arial, any bare `system-ui` / `sans-serif` fallback as the only font
 - SaaS-landing cliché serifs (Fraunces, Playfair, DM Serif) used *without commitment*, i.e. paired with a generic sans for body copy as decoration only. A theme that genuinely commits to an editorial, paper-craft, or literary aesthetic (kinetic-paper, flow, monograph) is right to use an editorial serif. The ban targets "add a serif heading for personality" tokenism.
+- Theme-park cosplay: retro OS windows, anime HUD overlays, or game-console chrome wrapping a standard web app
+- Fake telemetry: decorative `CH-01` tags, blinking `REC` dots, or `setInterval` counters unconnected to live data
+- Stickers or badges pasted over headlines or body copy
+- Artificial load stalls: fake splash screens, timed spinners, or synthetic delays on static views
+- Mixed design systems on one screen: unbridged theme tokens, raw library embeds, or mismatched surfaces side by side
 
 ### Placeholder Over Fake
 
@@ -99,6 +104,15 @@ A labelled placeholder beats a bad attempt at the real thing.
 Never leave broken `<img>` tags or unstyled fallback boxes. Placeholders should look intentional.
 
 Scope: placeholders suit internal tools, dashboards, and prototypes. Landing and marketing pages want real product demos, screenshots, and named logos per "Show, don't tell" above; a labelled grey box on a hero kills the sale. Fall back to placeholders only when real assets genuinely don't exist yet.
+
+### Visual Asset Hygiene
+
+Inspect every generated or imported asset before shipping it.
+
+- Open generated rasters at full size. Reject baked-in text, watermarks, cut-off edges, or visible seam boxes.
+- Keep one visual world across every illustration, mascot, and pose on the site.
+- Build brand marks and logos as true vector SVG paths, never rasterized bitmaps wrapped in `<svg>`.
+- Test transparent cutouts and alpha seams on both light and dark surfaces before commit.
 
 ### Minimum Scales
 

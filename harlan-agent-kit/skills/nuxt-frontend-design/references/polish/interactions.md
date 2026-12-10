@@ -134,6 +134,14 @@ When the press represents a deliberate commitment (hold-to-delete, long-press me
 }
 ```
 
+### Tactile Depth Grammar
+
+Match surface elevation to what the user does with each control.
+
+- **Clickable controls sit proud**: Give buttons, toggles, and segmented triggers a subtle top highlight or shadow so they invite a press.
+- **Text inputs sit recessed**: Use an inner shadow or deeper fill so fields read as wells waiting for text.
+- **Data tables stay flat**: Keep rows, cells, and icons monochrome and unraised so numbers scan cleanly without competing chrome.
+
 ---
 
 ## Origin-Aware Popovers

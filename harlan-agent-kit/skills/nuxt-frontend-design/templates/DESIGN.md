@@ -58,6 +58,8 @@ components:
 - **Influences**: {{design references that shaped decisions — products, sites, or libraries whose invariants we borrow}}
 - **Design principle**: {{one-line tradeoff statement, e.g. "We prioritise readability over visual impact" or "We prioritise tactile depth over minimalism". This is the tiebreaker when two valid options exist.}}
 - **Personality of motion**: {{how animations should feel — e.g. "crisp and utilitarian: 150-200ms, ease-out" or "slightly slow and elegant: 250-400ms, ease, matches Sonner"}}. Cohesion matters: motion should fit the vibe of the rest of the product.
+- **Layer 1 (Timeless Instrument)**: {{calm surface, type, and layout rules for ~80% of marketing and ~95% of app UI}}
+- **Layer 2 (Expressive World)**: {{brand moments for ~20% of marketing and ~5% of app UI; keep at workflow edges}}
 
 ## Color Decisions
 

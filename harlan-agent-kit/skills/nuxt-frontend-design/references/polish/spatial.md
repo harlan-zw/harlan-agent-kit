@@ -215,14 +215,6 @@ Create a consistent elevation scale (sm → md → lg → xl). Shadows should be
 Create depth and character beyond flat colors:
 
 ```css
-/* Gradient mesh */
-.bg-mesh {
-  background-image:
-    radial-gradient(at 20% 30%, rgba(168, 85, 247, 0.15) 0%, transparent 50%),
-    radial-gradient(at 80% 20%, rgba(59, 130, 246, 0.1) 0%, transparent 40%),
-    radial-gradient(at 60% 80%, rgba(34, 211, 238, 0.08) 0%, transparent 45%);
-}
-
 /* Noise texture overlay */
 .bg-noise {
   background-image: url("data:image/svg+xml,..."); /* tiny noise SVG */

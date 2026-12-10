@@ -142,7 +142,7 @@ const { scrollY } = useScroll()
 <template>
   <div class="relative overflow-hidden">
     <!-- Background moves slower -->
-    <Motion :style="{ y: scrollY * 0.3 }" class="absolute inset-0 bg-mesh" />
+    <Motion :style="{ y: scrollY * 0.3 }" class="absolute inset-0 bg-muted" />
     <!-- Content stays normal -->
     <div class="relative z-10">
       <slot />
@@ -153,16 +153,13 @@ const { scrollY } = useScroll()
 
 ---
 
-## Floating Elements
+## Lightweight Media Stack
 
-```vue
-<Motion
-  :animate="{ y: [0, -10, 0] }"
-  :transition="{ duration: 4, repeat: Infinity, ease: 'easeInOut' }"
->
-  <div class="decorative-orb" />
-</Motion>
-```
+Prefer native web primitives over heavy runtime media.
+
+- Reach first for inline vector SVG, transparent WebP cutouts, CSS `linear()` springs, `animation-timeline`, and View Transitions.
+- Avoid looping `<video>`, Lottie runtimes, and decorative `<canvas>` layers when CSS or SVG delivers the same motion with lower weight.
+- Keep decorative animations off the main thread so scroll and input stay responsive.
 
 ---
 
@@ -207,6 +204,16 @@ When CSS springs aren't available, use exponential curves — they mimic real ph
 **Default: avoid bounce and elastic curves.** For most UI they feel dated and amateurish. Real objects decelerate smoothly — they don't bounce when they stop. Overshoot draws attention to the animation instead of the content.
 
 **Exception: tactile / playful themes.** If the theme's identity is physical (clay, kinetic-paper, teenage-engineering), bounce *is* the voice — a clay button that doesn't spring is dead. Check the theme file's `Motion` line before applying this rule.
+
+### Discrete Cadence (steps())
+
+Use `steps(n, end)` when motion belongs to a mechanical, flip-book, or frame-by-frame brand voice. Stepped timing gives crisp beats for sprite poses, blinking cursors, and status ticks without muddy interpolation.
+
+```css
+.mascot-idle {
+  animation: idle-frames 800ms steps(4, end) infinite;
+}
+```
 
 ---
 

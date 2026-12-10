@@ -20,6 +20,7 @@ If the user names no reference, choose two strong brands from the same category 
 Put the thesis in `app/lab/brand/lab.ts` (`mode: 'brand'`):
 
 - State the texture atom, what the accent means, and the motion that belongs to the texture.
+- Define the two-layer split. Layer 1 (Timeless Instrument) owns ~80% of marketing and ~95% of app UI. Layer 2 (Expressive World) owns ~20% and ~5%.
 - Include a comparison note across the reference brands and the proposed direction.
 
 ## 3. Load logo-design guidance
@@ -42,7 +43,20 @@ Apply its concept exploration, geometric construction, typography, and optical r
 - Draw dot fields on a `<canvas>`, not with braille or rare glyphs (rare glyphs fall back to system fonts with uneven widths).
 - When drawing on a `<canvas>`, watch theme changes (via `useLabColorMode()` or a `MutationObserver` on `<html>`) so dark and light ink stay accurate.
 
-## 4. Structure the pieces
+## 4. Lock upstream gates before fan-out
+
+Lock each stage in order before fanning out full page variants. Skipping upstream locks causes rework across downstream screens.
+
+1. **Territory**: Agree on the visual world, Layer 1 vs Layer 2 split, and reference comparisons.
+2. **1-colour mark**: Lock the standalone mark silhouette in pure monochrome at 32 px and 16 px.
+3. **Wordmark**: Lock typography, spacing, and mark-plus-wordmark lockup.
+4. **Restraint proof**: Prove Layer 1 stays calm on one real utility screen before adding brand flair.
+5. **Character and asset sheet**: Lock one consistent illustration style, stroke weight, and transparent cutout quality across poses.
+6. **Micro to page**: Validate small UI motifs first, then compose full page variants.
+
+Keep every variant file at or under 350 lines. Extract shared mock fixtures or helpers into `_Helper.vue` or `data.ts`.
+
+## 5. Structure the pieces
 
 Use piece-letter filenames in `app/lab/brand/variants/`:
 

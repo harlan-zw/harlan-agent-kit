@@ -30,6 +30,10 @@ See gotchas in `nuxt-frontend-design` for banned font list and rationale.
 | Minimal | Crimson Pro | Source Sans 3 |
 | Premium | Fraunces | Newsreader |
 
+### Two-Font Ceiling
+
+Cap each project at two font families: one primary sans or editorial face, plus one optional display face. Reserve monospace strictly for code, terminal output, and tabular telemetry. Never mix three prose or heading families on one page.
+
 ### Pairing Rules
 - One well-chosen font family in multiple weights creates cleaner hierarchy than two competing typefaces
 - High contrast = interesting: serif + monospace, display + geometric sans
@@ -172,15 +176,3 @@ code { font-variant-ligatures: none; }
 - Minimum 16px body text
 - Ensure 44px+ tap targets for text links via padding or line-height
 - Use `ch` units for measure (line length) — `max-width: 65ch` for readable body text
-
----
-
-## Text Gradients
-
-For hero headlines:
-
-```css
-.text-gradient {
-  @apply bg-gradient-to-r from-primary-500 via-accent-500 to-secondary-500 bg-clip-text text-transparent;
-}
-```
