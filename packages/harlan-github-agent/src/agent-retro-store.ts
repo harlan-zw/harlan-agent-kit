@@ -7,6 +7,7 @@ export interface OutcomeWindowCounts {
   revertedAutoMergedCount: number
   humanCommitCount: number
   closedUnmergedCount: number
+  fixForwardCount?: number
 }
 
 /** One aggregated `(cause, repository)` bucket of `auto_merge_hold` workflow events. */

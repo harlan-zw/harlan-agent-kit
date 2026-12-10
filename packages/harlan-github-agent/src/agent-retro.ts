@@ -1,7 +1,11 @@
 import type { AutoMergeHoldGroupRow, MergedPullRequestFunnelRecord, OutcomeWindowCounts } from './agent-retro-store.ts'
+import type { PulldOutcomeTelemetry, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 import type { RoutineYieldRun } from './routine-yield-store.ts'
 import type { JournalStore } from './store.ts'
 import { redactSecrets } from './agent-activity.ts'
+
+export { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub, unavailablePulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
+export type { PulldOutcomeTelemetry, PulldPullRequestSnapshot, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 
 const failureGroupLimit = 150
 const detailedGroupLimit = 20
@@ -23,6 +27,8 @@ const REVERT_COUNT_TRIP_MINIMUM = 2
 const REVERT_RATE_ELEVATED_PER_THOUSAND = 2.5
 const HUMAN_COMMIT_ESCAPE_ELEVATED_SHARE = 0.25
 const HUMAN_COMMIT_ESCAPE_MINIMUM_MERGES = 5
+const ESCAPE_RATE_ELEVATED_PER_THOUSAND = 25
+const ESCAPE_COUNT_ELEVATED_MINIMUM = 2
 
 // Rows with a legend: 150 keyed groups alone would fill the prompt budget.
 const groupColumns = [
@@ -84,8 +90,11 @@ export type OutcomeCircuitBreaker
 export interface OutcomeWindowHealth extends OutcomeWindowCounts {
   since: string
   until: string
+  fixForwardCount: number
   /** Reverts per 1,000 merged pull requests, or null when no pull request merged in the window. */
   revertRatePerThousand: number | null
+  /** Fix-forwards per 1,000 merged pull requests, or null when no pull request merged in the window. */
+  fixForwardRatePerThousand: number | null
   /** Share of merged pull requests followed by a human commit after a READY review, or null when 0 merged. */
   humanCommitEscapeRate: number | null
   circuitBreaker: OutcomeCircuitBreaker
@@ -182,13 +191,24 @@ export function evaluateOutcomeCircuitBreaker(counts: OutcomeWindowCounts): Outc
   ) {
     elevatedReasons.push(`Human-commit follow-ups reached ${Math.round(humanCommitEscapeRate * 100)}% of ${counts.mergedCount} merges.`)
   }
+  const fixForwardCount = counts.fixForwardCount ?? 0
+  const totalEscapes = counts.revertCount + fixForwardCount
+  const escapeRate = revertRatePerThousand(totalEscapes, counts.mergedCount)
+  if (
+    fixForwardCount > 0
+    && totalEscapes >= ESCAPE_COUNT_ELEVATED_MINIMUM
+    && escapeRate !== null
+    && escapeRate > ESCAPE_RATE_ELEVATED_PER_THOUSAND
+  ) {
+    elevatedReasons.push(`Combined revert and fix-forward escape rate reached ${escapeRate} per 1,000 merges across ${totalEscapes} escapes.`)
+  }
   if (elevatedReasons.length > 0)
     return { _tag: 'Elevated', reasons: elevatedReasons }
 
   if (counts.mergedCount <= 0) {
     return {
       _tag: 'Unavailable',
-      reasons: ['No merged pull requests recorded in this window; local journal does not ingest Pulld review telemetry.'],
+      reasons: ['No merged pull requests recorded in this window.'],
     }
   }
 
@@ -202,6 +222,7 @@ export function summarizeOutcomeWindow(input: {
   counts: OutcomeWindowCounts
 }): OutcomeWindowHealth {
   const { counts } = input
+  const fixForwardCount = counts.fixForwardCount ?? 0
   const humanCommitEscapeRate = counts.mergedCount > 0
     ? round2(counts.humanCommitCount / counts.mergedCount)
     : null
@@ -209,17 +230,25 @@ export function summarizeOutcomeWindow(input: {
     since: input.since,
     until: input.until,
     ...counts,
+    fixForwardCount,
     revertRatePerThousand: revertRatePerThousand(counts.revertCount, counts.mergedCount),
+    fixForwardRatePerThousand: revertRatePerThousand(fixForwardCount, counts.mergedCount),
     humanCommitEscapeRate,
     circuitBreaker: evaluateOutcomeCircuitBreaker(counts),
   }
 }
 
 /** Combines 7-day and 30-day outcome health into one outer-loop circuit breaker reading. */
-export function summarizeOutcomeHealth(windows: {
-  last7Days: OutcomeWindowHealth
-  last30Days: OutcomeWindowHealth
-}): OutcomeHealthSummary {
+export function summarizeOutcomeHealth(
+  windows: {
+    last7Days: OutcomeWindowHealth
+    last30Days: OutcomeWindowHealth
+  },
+  options?: {
+    pulldTelemetryStatus?: PulldTelemetryStatus
+    reason?: string
+  },
+): OutcomeHealthSummary {
   const labeled = [
     { label: '7d', breaker: windows.last7Days.circuitBreaker },
     { label: '30d', breaker: windows.last30Days.circuitBreaker },
@@ -251,10 +280,22 @@ export function summarizeOutcomeHealth(windows: {
       ...windows,
     }
   }
+  if (options?.pulldTelemetryStatus === 'complete') {
+    return {
+      circuitBreaker: { _tag: 'Ok', reasons: [] },
+      ...windows,
+    }
+  }
+  const detail = options?.reason === undefined || options.reason.trim() === ''
+    ? ''
+    : ` (${redactSecrets(options.reason).trim().slice(0, sampleReasonLength)})`
+  const reason = options?.pulldTelemetryStatus === 'incomplete'
+    ? `Pulld telemetry is incomplete${detail}; Ok cannot be asserted.`
+    : `Local journal holds historical review records only; Pulld telemetry is unavailable${detail} so Ok cannot be asserted.`
   return {
     circuitBreaker: {
       _tag: 'Unavailable',
-      reasons: ['Local journal holds historical review records only; Pulld telemetry is unavailable so Ok cannot be asserted.'],
+      reasons: [reason],
     },
     ...windows,
   }
@@ -457,10 +498,22 @@ function routineYieldRows(runs: readonly RoutineYieldRun[]) {
     .map(entry => [...entry.row, entry.stalled, entry.requests] as const)
 }
 
+function mergeOutcomeWindowCounts(local: OutcomeWindowCounts, live: OutcomeWindowCounts): OutcomeWindowCounts {
+  return {
+    mergedCount: Math.max(local.mergedCount, live.mergedCount),
+    revertCount: Math.max(local.revertCount, live.revertCount),
+    revertedAutoMergedCount: Math.max(local.revertedAutoMergedCount, live.revertedAutoMergedCount),
+    humanCommitCount: Math.max(local.humanCommitCount, live.humanCommitCount),
+    closedUnmergedCount: Math.max(local.closedUnmergedCount, live.closedUnmergedCount),
+    fixForwardCount: Math.max(local.fixForwardCount ?? 0, live.fixForwardCount ?? 0),
+  }
+}
+
 /** Durable controller evidence. Never export credentials, prompts, or raw transcripts. */
 export function collectAgentRetroEvidence(
   store: AgentRetroEvidenceSource,
   now: Date,
+  pulldTelemetry?: PulldOutcomeTelemetry,
 ) {
   const until = now.toISOString()
   const since = new Date(now.getTime() - weekMilliseconds).toISOString()
@@ -472,25 +525,51 @@ export function collectAgentRetroEvidence(
   const incidents = store.listIncidents()
   const routineYield = routineYieldRows(store.listRoutineYieldRuns({ since }))
 
+  const pulldStatus: PulldTelemetryStatus = pulldTelemetry?.status ?? 'unavailable'
+  const hasLiveTelemetry = pulldTelemetry !== undefined && pulldStatus !== 'unavailable'
+
+  const store7d = store.readOutcomeWindowCounts({ since, until })
+  const store30d = store.readOutcomeWindowCounts({ since: since30Days, until })
   const outcome7d = summarizeOutcomeWindow({
     since,
     until,
-    counts: store.readOutcomeWindowCounts({ since, until }),
+    counts: hasLiveTelemetry
+      ? mergeOutcomeWindowCounts(store7d, pulldTelemetry.last7Days)
+      : store7d,
   })
   const outcome30d = summarizeOutcomeWindow({
     since: since30Days,
     until,
-    counts: store.readOutcomeWindowCounts({ since: since30Days, until }),
+    counts: hasLiveTelemetry
+      ? mergeOutcomeWindowCounts(store30d, pulldTelemetry.last30Days)
+      : store30d,
   })
-  const outcomeHealth = summarizeOutcomeHealth({
-    last7Days: outcome7d,
-    last30Days: outcome30d,
-  })
+  const outcomeHealth = summarizeOutcomeHealth(
+    {
+      last7Days: outcome7d,
+      last30Days: outcome30d,
+    },
+    {
+      pulldTelemetryStatus: pulldStatus,
+      ...(pulldTelemetry?.reason === undefined
+        ? {}
+        : { reason: pulldTelemetry.reason }),
+    },
+  )
 
-  const holdRows = store.listAutoMergeHoldGroups({ since, until })
+  const storeHoldRows = store.listAutoMergeHoldGroups({ since, until })
+  const holdRows = hasLiveTelemetry && pulldTelemetry.holdGroups !== undefined
+    ? [
+        ...storeHoldRows,
+        ...pulldTelemetry.holdGroups,
+      ]
+    : storeHoldRows
   const autoMergeHoldBlockers = aggregateAutoMergeHolds(holdRows.slice(0, autoMergeHoldLimit))
 
-  const funnelRows = store.listMergedPullRequestFunnel({ since: since30Days, until })
+  const storeFunnelRows = store.listMergedPullRequestFunnel({ since: since30Days, until })
+  const funnelRows = hasLiveTelemetry && (pulldStatus === 'complete' || pulldTelemetry.funnelRecords.length > 0)
+    ? pulldTelemetry.funnelRecords
+    : storeFunnelRows
   const boundedFunnelRows = funnelRows.slice(0, dxFunnelLimit)
   const dxFunnel = {
     last7Days: computeDxFunnel(boundedFunnelRows.filter(record => record.mergedAt >= since)),
@@ -513,12 +592,21 @@ export function collectAgentRetroEvidence(
         ? 'incomplete' as const
         : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
-      // Local PR review and auto-merge retired to Pulld; local journal tables only hold historical rows
-      // until Pulld telemetry ingestion is wired in, so coverage stays incomplete rather than claiming complete.
-      outcomeHealth: 'incomplete' as const,
-      autoMergeHolds: 'incomplete' as const,
-      dxFunnel: 'incomplete' as const,
-      pulldTelemetry: 'unavailable' as const,
+      outcomeHealth: pulldStatus === 'complete'
+        ? 'complete' as const
+        : 'incomplete' as const,
+      autoMergeHolds: pulldStatus === 'complete' && pulldTelemetry?.holdGroups !== undefined && holdRows.length <= autoMergeHoldLimit
+        ? 'complete' as const
+        : 'incomplete' as const,
+      dxFunnel: pulldStatus === 'complete' && funnelRows.length <= dxFunnelLimit
+        ? 'complete' as const
+        : 'incomplete' as const,
+      pulldTelemetry: pulldStatus,
+      ...(pulldTelemetry?.reason === undefined || pulldTelemetry.reason.trim() === ''
+        ? {}
+        : {
+            pulldTelemetryReason: redactSecrets(pulldTelemetry.reason).trim().slice(0, sampleReasonLength),
+          }),
       transcripts: 'unavailable' as const,
       resolvedIncidents: 'unavailable' as const,
       systemLogs: 'unavailable' as const,

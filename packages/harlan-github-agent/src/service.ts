@@ -1056,6 +1056,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
           serviceUpdate: options.serviceUpdate.read,
           activityLog,
           githubEvidence: workerGitHubEvidence,
+          trackedRepositories: config.repositories.filter(repository => repository.enabled),
           logger: {
             error: message => options.logger.error(message),
             info: message => options.logger.info(message),

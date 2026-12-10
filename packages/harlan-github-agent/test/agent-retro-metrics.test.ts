@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { collectAgentRetroEvidence } from '../src/agent-retro.ts'
+import { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub } from '../src/pulld-outcome-telemetry.ts'
+import { err, ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
 
@@ -330,5 +332,376 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       dxFunnel: 'incomplete',
       pulldTelemetry: 'unavailable',
     })
+  })
+
+  it('reports Ok circuit breaker and complete coverage when complete Pulld telemetry is clean', () => {
+    const store = seedDatabase(() => {})
+    const evidence = collectAgentRetroEvidence(store, now, {
+      status: 'complete',
+      last7Days: {
+        mergedCount: 8,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 1,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 25,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 2,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [
+        {
+          openedAt: hoursAgo(26),
+          mergedAt: hoursAgo(24),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(25),
+        },
+        {
+          openedAt: hoursAgo(54),
+          mergedAt: hoursAgo(48),
+          reviewRounds: 2,
+          firstReviewStartedAt: hoursAgo(50),
+        },
+      ],
+    })
+    store.close()
+
+    expect(evidence.outcomeHealth.circuitBreaker).toEqual({ _tag: 'Ok', reasons: [] })
+    expect(evidence.outcomeHealth.last7Days.circuitBreaker._tag).toBe('Ok')
+    expect(evidence.outcomeHealth.last30Days.circuitBreaker._tag).toBe('Ok')
+    expect(evidence.outcomeHealth.last7Days.mergedCount).toBe(8)
+    expect(evidence.outcomeHealth.last30Days.mergedCount).toBe(25)
+    expect(evidence.dxFunnel.last7Days).toEqual({
+      mergedPullRequests: 2,
+      reviewedPullRequests: 2,
+      reviewRoundsP50: 1.5,
+      reviewRoundsP95: 1.95,
+      medianHoursOpenToMerge: 4,
+      medianHoursFirstReviewToMerge: 1.5,
+    })
+    expect(evidence.coverage).toMatchObject({
+      pulldTelemetry: 'complete',
+      outcomeHealth: 'complete',
+      dxFunnel: 'complete',
+      autoMergeHolds: 'incomplete',
+    })
+  })
+
+  it('reports Elevated and Tripped states when complete Pulld telemetry crosses thresholds', () => {
+    const store = seedDatabase(() => {})
+    const elevated = collectAgentRetroEvidence(store, now, {
+      status: 'complete',
+      last7Days: {
+        mergedCount: 10,
+        revertCount: 1,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 40,
+        revertCount: 1,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [],
+    })
+    const tripped = collectAgentRetroEvidence(store, now, {
+      status: 'complete',
+      last7Days: {
+        mergedCount: 10,
+        revertCount: 1,
+        revertedAutoMergedCount: 1,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 40,
+        revertCount: 1,
+        revertedAutoMergedCount: 1,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [],
+    })
+    store.close()
+
+    expect(elevated.outcomeHealth.circuitBreaker._tag).toBe('Elevated')
+    expect(elevated.coverage.pulldTelemetry).toBe('complete')
+    expect(tripped.outcomeHealth.circuitBreaker._tag).toBe('Tripped')
+    expect(tripped.coverage.pulldTelemetry).toBe('complete')
+  })
+
+  it('never reports false Ok when Pulld telemetry is incomplete, while still tripping on known escapes', () => {
+    const store = seedDatabase(() => {})
+    const cleanIncomplete = collectAgentRetroEvidence(store, now, {
+      status: 'incomplete',
+      last7Days: {
+        mergedCount: 10,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 30,
+        revertCount: 0,
+        revertedAutoMergedCount: 0,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [
+        {
+          openedAt: hoursAgo(26),
+          mergedAt: hoursAgo(24),
+          reviewRounds: 1,
+          firstReviewStartedAt: null,
+        },
+      ],
+      reason: 'Repository harlan-zw/nuxtseo.com returned 403.',
+    })
+    const trippedIncomplete = collectAgentRetroEvidence(store, now, {
+      status: 'incomplete',
+      last7Days: {
+        mergedCount: 5,
+        revertCount: 1,
+        revertedAutoMergedCount: 1,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      last30Days: {
+        mergedCount: 12,
+        revertCount: 1,
+        revertedAutoMergedCount: 1,
+        humanCommitCount: 0,
+        closedUnmergedCount: 0,
+        fixForwardCount: 0,
+      },
+      funnelRecords: [],
+      reason: 'Partial repository fetch.',
+    })
+    store.close()
+
+    expect(cleanIncomplete.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+    expect(cleanIncomplete.coverage).toMatchObject({
+      pulldTelemetry: 'incomplete',
+      outcomeHealth: 'incomplete',
+      dxFunnel: 'incomplete',
+    })
+    expect(trippedIncomplete.outcomeHealth.circuitBreaker._tag).toBe('Tripped')
+    expect(trippedIncomplete.coverage.pulldTelemetry).toBe('incomplete')
+  })
+
+  it('aggregates live pull requests into reverts, fix-forwards, auto-merge reverts, and open-to-merge funnel records', () => {
+    const telemetry = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      pullRequests: [
+        // PR #10: auto-merged 3 days ago (4h open-to-merge), later reverted by #11.
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 10,
+          title: 'feat(github-agent): tighten scheduler lease',
+          body: 'Updates lease check.',
+          createdAt: hoursAgo(76),
+          closedAt: hoursAgo(72),
+          mergedAt: hoursAgo(72),
+          mergeCommitSha: 'abcdef1234567890',
+          labels: ['harlan-agent-auto-merge'],
+          githubAutoMerge: true,
+        },
+        // PR #11: reverts PR #10 2 days ago (1h open-to-merge).
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 11,
+          title: 'Revert "feat(github-agent): tighten scheduler lease (#10)"',
+          body: 'Reverts harlan-zw/harlan-agent-kit#10',
+          createdAt: hoursAgo(49),
+          closedAt: hoursAgo(48),
+          mergedAt: hoursAgo(48),
+        },
+        // PR #12: fix-forward referencing #10, merged 1 day ago (2h open-to-merge).
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 12,
+          title: 'fix(github-agent): repair lease timer',
+          body: 'Fixes regression from #10.',
+          createdAt: hoursAgo(26),
+          closedAt: hoursAgo(24),
+          mergedAt: hoursAgo(24),
+        },
+        // PR #13: follow-up fix-forward merged 12 days ago (30d only, 6h open-to-merge).
+        {
+          repository: 'harlan-zw/nuxtseo.com',
+          number: 13,
+          title: 'fix: adjust canonical header',
+          body: 'Follow-up to #9 after deploy check.',
+          createdAt: hoursAgo(12 * 24 + 6),
+          closedAt: daysAgo(12),
+          mergedAt: daysAgo(12),
+          pulldOverviewBody: '<!-- pulld:overview:pr-13 -->\n🟢 **Ready** · auto-merge',
+        },
+        // PR #14: closed unmerged 2 days ago.
+        {
+          repository: 'harlan-zw/nuxtseo.com',
+          number: 14,
+          title: 'chore: abandoned draft',
+          body: '',
+          createdAt: hoursAgo(60),
+          closedAt: hoursAgo(48),
+          mergedAt: null,
+        },
+        // PR #15: merged 40 days ago (outside 30d window).
+        {
+          repository: 'harlan-zw/nuxtseo.com',
+          number: 15,
+          title: 'feat: older change',
+          body: '',
+          createdAt: daysAgo(41),
+          closedAt: daysAgo(40),
+          mergedAt: daysAgo(40),
+        },
+      ],
+    })
+
+    expect(telemetry.status).toBe('complete')
+    expect(telemetry.last7Days).toEqual({
+      mergedCount: 3,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+      humanCommitCount: 0,
+      closedUnmergedCount: 1,
+      fixForwardCount: 1,
+    })
+    expect(telemetry.last30Days).toEqual({
+      mergedCount: 4,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+      humanCommitCount: 0,
+      closedUnmergedCount: 1,
+      fixForwardCount: 2,
+    })
+    expect(telemetry.funnelRecords).toHaveLength(4)
+
+    const store = seedDatabase(() => {})
+    const evidence = collectAgentRetroEvidence(store, now, telemetry)
+    store.close()
+    expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Tripped')
+    expect(evidence.dxFunnel.last7Days.medianHoursOpenToMerge).toBe(2)
+    expect(evidence.dxFunnel.last30Days.medianHoursOpenToMerge).toBe(3)
+    expect(evidence.coverage.pulldTelemetry).toBe('complete')
+  })
+
+  it('collects bounded closed pull requests from GitHub and degrades cleanly on partial or total errors', async () => {
+    const requestedPaths: string[] = []
+    const completeTelemetry = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        requestedPaths.push(path)
+        if (path.includes('/pulls?')) {
+          return ok([
+            {
+              number: 20,
+              title: 'feat(github-agent): add telemetry',
+              body: 'Adds telemetry.',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              merge_commit_sha: '1111111111111111',
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 19,
+              title: 'Revert "feat(github-agent): prior change (#18)"',
+              body: 'Reverts #18',
+              created_at: hoursAgo(30),
+              updated_at: hoursAgo(28),
+              closed_at: hoursAgo(28),
+              merged_at: hoursAgo(28),
+              merge_commit_sha: '2222222222222222',
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 18,
+              title: 'feat(github-agent): prior change',
+              body: 'Prior change.',
+              created_at: hoursAgo(40),
+              updated_at: hoursAgo(36),
+              closed_at: hoursAgo(36),
+              merged_at: hoursAgo(36),
+              merge_commit_sha: '3333333333333333',
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.includes('/issues/18/comments')) {
+          return ok([
+            {
+              user: { login: 'github-actions[bot]' },
+              body: '<!-- pulld:overview:pr-18 -->\n🟢 **Ready** · auto-merge',
+            },
+          ])
+        }
+        return ok([])
+      },
+    })
+
+    expect(requestedPaths[0]).toContain('/repos/harlan-zw/harlan-agent-kit/pulls?state=closed')
+    expect(completeTelemetry.status).toBe('complete')
+    expect(completeTelemetry.last7Days).toMatchObject({
+      mergedCount: 3,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+    })
+
+    const partialTelemetry = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit', 'harlan-zw/nuxtseo.com'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('nuxtseo.com'))
+          return err('Forbidden: Bearer secret_token_1234567890')
+        return ok([
+          {
+            number: 21,
+            title: 'docs: clarify glossary',
+            body: '',
+            created_at: hoursAgo(5),
+            updated_at: hoursAgo(4),
+            closed_at: hoursAgo(4),
+            merged_at: hoursAgo(4),
+            auto_merge: null,
+            labels: [],
+          },
+        ])
+      },
+    })
+    expect(partialTelemetry.status).toBe('incomplete')
+    expect(partialTelemetry.last7Days.mergedCount).toBe(1)
+    expect(partialTelemetry.reason).not.toContain('secret_token_1234567890')
+
+    const failedTelemetry = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async () => err('GitHub outage'),
+    })
+    expect(failedTelemetry.status).toBe('unavailable')
   })
 })
