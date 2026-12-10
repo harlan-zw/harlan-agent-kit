@@ -31,8 +31,12 @@ import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
 // A branch tip here would invalidate every stored session each time the
 // default branch moved.
 export function issueSnapshotDigest(snapshot: { body: string, comments: string[], state: string, title: string, updatedAt: string }): string {
-  const { updatedAt: _githubActivityAt, ...issue } = snapshot
-  return createHash('sha256').update(JSON.stringify(issue)).digest('hex')
+  return createHash('sha256').update(JSON.stringify({
+    body: snapshot.body,
+    comments: snapshot.comments,
+    state: snapshot.state,
+    title: snapshot.title,
+  })).digest('hex')
 }
 
 interface ImplementedAgentResponse {
@@ -482,8 +486,13 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
         return snapshot
       if (template._tag === 'Err')
         return template
-      if (snapshot.value.state !== 'open' || snapshot.value.title !== task.issue.title)
+      if (
+        snapshot.value.state !== 'open'
+        || snapshot.value.title !== task.issue.title
+        || snapshot.value.contentDigest !== task.issue.contentDigest
+      ) {
         return err('The issue changed before work started.')
+      }
 
       const candidates = options.store.listOpenAgentPullRequests(task.repository)
       const routineSource = options.store.getRoutineIssueSource?.(task.repository, task.issueNumber) ?? null
@@ -684,8 +693,14 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const frozen = await options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal)
       if (frozen._tag === 'Err')
         return frozen
-      if (issueSnapshotDigest(frozen.value) !== scopeDigest)
+      if (
+        frozen.value.state !== 'open'
+        || frozen.value.title !== task.issue.title
+        || frozen.value.contentDigest !== task.issue.contentDigest
+        || issueSnapshotDigest(frozen.value) !== scopeDigest
+      ) {
         return err('The issue changed before the controller committed the fix.')
+      }
 
       const committed = await options.worktrees.commit(task, prepared.value, verified.value, response.commitMessage, signal)
       if (committed._tag === 'Err')

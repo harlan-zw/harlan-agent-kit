@@ -221,6 +221,32 @@ function issueContentDigest(input: {
   })).digest('hex')
 }
 
+export function issueContentDigestFromGitHub(
+  issue: Pick<GitHubIssue, 'title' | 'body' | 'labels'>,
+  comments: readonly Pick<GitHubIssueComment, 'id' | 'user' | 'body' | 'updated_at'>[],
+  actorLogin: string,
+  labels: readonly string[] = labelNames(issue.labels),
+): string {
+  const controllerLogin = actorLogin.toLowerCase()
+  return issueContentDigest({
+    title: issue.title,
+    body: issue.body ?? '',
+    comments: comments.flatMap(comment =>
+      comment.user?.login === undefined || comment.body === undefined || comment.body === null
+      || (comment.user.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
+        ? []
+        : [
+            {
+              id: comment.id,
+              author: comment.user.login,
+              body: comment.body,
+              updatedAt: comment.updated_at,
+            },
+          ]),
+    labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
+  })
+}
+
 function issueItem(
   repository: RepositoryMapping,
   issue: GitHubIssue,
@@ -237,23 +263,7 @@ function issueItem(
     closureDetail: comments.filter(comment => comment.user?.login.toLowerCase() !== controllerLogin
       && repository.writablePullRequestAuthors.includes(comment.user?.login ?? '')).at(-1)?.body ?? null,
     approvalLabels: approvalLabels(labels),
-    contentDigest: issueContentDigest({
-      title: issue.title,
-      body: issue.body ?? '',
-      comments: comments.flatMap(comment =>
-        comment.user?.login === undefined || comment.body === undefined || comment.body === null
-        || (comment.user.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
-          ? []
-          : [
-              {
-                id: comment.id,
-                author: comment.user.login,
-                body: comment.body,
-                updatedAt: comment.updated_at,
-              },
-            ]),
-      labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
-    }),
+    contentDigest: issueContentDigestFromGitHub(issue, comments, actorLogin, labels),
     repository: repository.github,
     number: issue.number,
     state: issue.state === 'closed'

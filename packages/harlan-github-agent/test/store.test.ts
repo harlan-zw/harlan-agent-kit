@@ -3630,6 +3630,64 @@ describe('agent selection', () => {
     expect(beforeSwitch).toBe('session-codex')
     expect(afterSwitch).toBeNull()
   })
+
+  it('rejects approvals for dismissed issues and requeues unchanged issues once restored', () => {
+    const store = createStore()
+    store.syncRepositories([
+      repositoryMapping(),
+    ], '2026-08-13T00:00:00.000Z')
+    const outside = store.recordObservation({
+      externalId: 'dismissed-outside-issue',
+      observedAt: '2026-08-13T01:00:00.000Z',
+      source: 'poll',
+      subject: issueItem({ number: 12 }),
+    })
+    const trusted = store.recordObservation({
+      externalId: 'dismissed-trusted-issue',
+      observedAt: '2026-08-13T01:00:01.000Z',
+      source: 'poll',
+      subject: issueItem({ number: 13, author: 'harlan-zw' }),
+    })
+    if (outside._tag !== 'Inserted' || trusted._tag !== 'Inserted')
+      throw new Error('Expected inserted issue revisions.')
+
+    expect(store.dismissItem({
+      repository: 'harlan-zw/example',
+      itemNumber: 12,
+      at: '2026-08-13T01:01:00.000Z',
+    })).toEqual({ _tag: 'Dismissed' })
+    expect(store.dismissItem({
+      repository: 'harlan-zw/example',
+      itemNumber: 13,
+      at: '2026-08-13T01:01:01.000Z',
+    })).toEqual({ _tag: 'Dismissed' })
+
+    expect(store.isIssueApprovalPending('harlan-zw/example', 12, outside.revisionId)).toBe(false)
+    expect(store.approveIssue({
+      repository: 'harlan-zw/example',
+      issueNumber: 12,
+      revisionId: outside.revisionId,
+      at: '2026-08-13T01:02:00.000Z',
+    })).toEqual({
+      _tag: 'Rejected',
+      reason: { _tag: 'NothingToStart' },
+    })
+    expect(store.claimNextIssueWorkTask('worker-1', '2026-08-13T01:02:01.000Z', 60_000)).toBeNull()
+
+    expect(store.restoreItem({
+      repository: 'harlan-zw/example',
+      itemNumber: 13,
+      at: '2026-08-13T01:03:00.000Z',
+    })).toEqual({ _tag: 'Restored' })
+    store.recordObservation({
+      externalId: 'restored-trusted-issue',
+      observedAt: '2026-08-13T01:04:00.000Z',
+      source: 'poll',
+      subject: issueItem({ number: 13, author: 'harlan-zw' }),
+    })
+    expect(store.claimNextIssueWorkTask('worker-2', '2026-08-13T01:04:01.000Z', 60_000))
+      .toEqual(expect.objectContaining({ kind: 'issue_work', issueNumber: 13, revisionId: trusted.revisionId }))
+  })
 })
 
 describe('agent slots', () => {

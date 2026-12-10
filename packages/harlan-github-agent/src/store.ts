@@ -5474,6 +5474,11 @@ function planIssueWork(
   ) {
     return
   }
+  const classificationHeld = database.prepare(`
+    SELECT 1 FROM issue_triage_runs WHERE subject_id = ? AND revision_id = ? AND route_tag != 'AGENT_TRIAGE'
+  `).get(subjectId, revisionId) !== undefined
+  if (classificationHeld)
+    return
 
   if (!requiresIssueWorkApproval(mapping, subject) || hasIssueApproval(database, subjectId, revisionId))
     queueIssueWork(database, subjectId, revisionId, subject, mapping, observedAt)
@@ -5534,21 +5539,31 @@ function queueIssueWork(
     const existing = database.prepare(`
       SELECT state_tag, reason, fence FROM tasks WHERE id = ? AND kind = 'issue_work'
     `).get(taskId) as { state_tag: TaskRow['state_tag'], reason: string | null, fence: number } | undefined
-    if (existing?.state_tag === 'Superseded' && existing.reason === freshIssueTriageReason) {
+    if (
+      existing?.state_tag === 'Superseded'
+      && (
+        existing.reason === freshIssueTriageReason
+        || existing.reason === 'The item is dismissed.'
+        || existing.reason === 'The issue closed.'
+      )
+    ) {
+      const resumeReason = existing.reason === freshIssueTriageReason
+        ? 'Fresh Issue triage confirmed the approved work.'
+        : 'The issue is eligible for work again.'
       inserted = database.prepare(`
         UPDATE tasks
         SET state_tag = 'Queued', reason = NULL, evidence = NULL, attempts = 0,
           worker_id = NULL, command_id = NULL, lease_expires_at = NULL,
           progress_percent = 0, progress_label = 'Starting', updated_at = ?
         WHERE id = ? AND state_tag = 'Superseded' AND reason = ?
-      `).run(at, taskId, freshIssueTriageReason).changes === 1
+      `).run(at, taskId, existing.reason).changes === 1
       if (inserted) {
         resumed = true
         recordTransition(database, {
           taskId,
           from: 'Superseded',
           to: 'Queued',
-          reason: 'Fresh Issue triage confirmed the approved work.',
+          reason: resumeReason,
           fence: existing.fence,
           at,
         })
@@ -9315,7 +9330,14 @@ export function openJournalStore(
   const approveIssue: JournalStore['approveIssue'] = (input) => {
     const row = database.prepare(`
       SELECT subjects.id AS subject_id, subjects.current_revision_id, revisions.payload, repositories.policy_json,
-        triage.id AS triage_id, triage.state_tag AS triage_state, triage.evidence AS triage_evidence
+        triage.id AS triage_id, triage.state_tag AS triage_state, triage.evidence AS triage_evidence,
+        EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id) AS dismissed,
+        EXISTS (
+          SELECT 1 FROM issue_triage_runs
+          WHERE issue_triage_runs.subject_id = subjects.id
+            AND issue_triage_runs.revision_id = subjects.current_revision_id
+            AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
+        ) AS classification_held
       FROM subjects
       JOIN repositories ON repositories.id = subjects.repository_id
       LEFT JOIN revisions ON revisions.id = subjects.current_revision_id
@@ -9331,6 +9353,8 @@ export function openJournalStore(
       triage_id: string | null
       triage_state: TaskRow['state_tag'] | null
       triage_evidence: string | null
+      dismissed: number
+      classification_held: number
     } | undefined
     if (row === undefined || row.payload === null) {
       return {
@@ -9360,7 +9384,12 @@ export function openJournalStore(
       }
     }
 
-    if (issue.routineTracking || routineTrackingIssueInDatabase(database, input.repository, input.issueNumber)) {
+    if (
+      row.dismissed === 1
+      || row.classification_held === 1
+      || issue.routineTracking
+      || routineTrackingIssueInDatabase(database, input.repository, input.issueNumber)
+    ) {
       return {
         _tag: 'Rejected',
         reason: { _tag: 'NothingToStart' },
@@ -9381,6 +9410,15 @@ export function openJournalStore(
 
     database.exec('BEGIN IMMEDIATE')
     try {
+      const dismissedNow = database.prepare('SELECT 1 FROM item_dismissals WHERE subject_id = ?')
+        .get(row.subject_id) !== undefined
+      if (dismissedNow) {
+        database.exec('COMMIT')
+        return {
+          _tag: 'Rejected',
+          reason: { _tag: 'NothingToStart' },
+        }
+      }
       const inserted = database.prepare(`
         INSERT OR IGNORE INTO issue_approvals (subject_id, revision_id, approved_at) VALUES (?, ?, ?)
       `).run(row.subject_id, input.revisionId, input.at).changes === 1
@@ -9404,6 +9442,13 @@ export function openJournalStore(
     const row = database.prepare(`
       SELECT subjects.current_revision_id, revisions.payload, repositories.policy_json,
         triage.state_tag AS triage_state, triage.evidence AS triage_evidence,
+        EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id) AS dismissed,
+        EXISTS (
+          SELECT 1 FROM issue_triage_runs
+          WHERE issue_triage_runs.subject_id = subjects.id
+            AND issue_triage_runs.revision_id = subjects.current_revision_id
+            AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
+        ) AS classification_held,
         EXISTS (
           SELECT 1 FROM issue_approvals
           WHERE issue_approvals.subject_id = subjects.id
@@ -9422,10 +9467,20 @@ export function openJournalStore(
       policy_json: string
       triage_state: TaskRow['state_tag'] | null
       triage_evidence: string | null
+      dismissed: number
+      classification_held: number
       approved: number
     } | undefined
-    if (row === undefined || row.current_revision_id !== revisionId || row.payload === null || row.approved === 1)
+    if (
+      row === undefined
+      || row.current_revision_id !== revisionId
+      || row.payload === null
+      || row.approved === 1
+      || row.dismissed === 1
+      || row.classification_held === 1
+    ) {
       return false
+    }
     const issue = JSON.parse(row.payload) as GitHubItem
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
     if (
@@ -10879,6 +10934,7 @@ export function openJournalStore(
             WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
           )
           AND ${mutationRevisionAuthoritySql}
+          AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id)
           AND NOT EXISTS (SELECT 1 FROM tasks AS scoped
             WHERE scoped.subject_id = subjects.id AND scoped.id != tasks.id AND scoped.state_tag IN ('Running', 'Publishing')
               AND (EXISTS (SELECT 1 FROM pull_request_change_requests WHERE task_id = scoped.id)
@@ -15892,6 +15948,12 @@ export function openJournalStore(
                 SELECT 1 FROM routines
                 WHERE routines.repository = repositories.github
                   AND routines.tracking_issue_number = subjects.github_number
+              )
+              OR EXISTS (
+                SELECT 1 FROM issue_triage_runs
+                WHERE issue_triage_runs.subject_id = subjects.id
+                  AND issue_triage_runs.revision_id = subjects.current_revision_id
+                  AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
               )
             )
         `).all() as unknown as Array<{ repository: string, github_number: number }>)

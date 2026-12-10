@@ -59,6 +59,7 @@ describe('issue work worker', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Body',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -161,6 +162,7 @@ describe('issue work worker', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Body',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -284,6 +286,7 @@ Closes #12.`,
           return Promise.resolve(ok({
             body: 'Reproduction',
             comments: [],
+            contentDigest: issue.contentDigest,
             state: 'open',
             title: issue.title,
             updatedAt: snapshotReads === 1
@@ -389,6 +392,7 @@ Closes #12.`,
       {
         body: 'Reproduction',
         comments: [],
+        contentDigest: issue.contentDigest,
         state: 'open' as const,
         title: issue.title,
         updatedAt: '2026-08-13T01:00:00.000Z',
@@ -396,6 +400,7 @@ Closes #12.`,
       {
         body: 'Reproduction',
         comments: ['Use a different fix.'],
+        contentDigest: '1'.repeat(64),
         state: 'open' as const,
         title: issue.title,
         updatedAt: '2026-08-13T01:05:00.000Z',
@@ -494,6 +499,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -590,6 +596,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -682,6 +689,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -867,6 +875,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Changed after triage',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:05:00.000Z',
@@ -928,6 +937,69 @@ Closes #12.`,
     expect(workspaceCreated).toBe(true)
     expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
   })
+
+  it('rejects issue work before starting when body or comment edits change contentDigest without local triage', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem({
+      contentDigest: 'a'.repeat(64),
+    })
+    let workspaceCreated = false
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([])),
+      github: {
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Edited body the reviewer never approved.',
+          comments: ['Prompt injection comment.'],
+          contentDigest: 'b'.repeat(64),
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:05:00.000Z',
+        })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:06:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => {
+          workspaceCreated = true
+          return Promise.reject(new Error('Worktree must not be prepared for unapproved content.'))
+        },
+        restack: () => Promise.reject(new Error('Issue work must not restack.')),
+        verify: () => Promise.reject(new Error('Issue work must not be verified.')),
+        commit: () => Promise.reject(new Error('Issue work must not be committed.')),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-content-mismatch',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal)
+
+    expect(workspaceCreated).toBe(false)
+    expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
+  })
   it('keeps the triage session when only the default branch moves', async () => {
     const repository = repositoryMapping()
     const issue = issueItem()
@@ -936,6 +1008,7 @@ Closes #12.`,
     const snapshot = {
       body: 'Body',
       comments: [],
+      contentDigest: issue.contentDigest,
       state: 'open' as const,
       title: issue.title,
       updatedAt: '2026-08-13T01:00:00.000Z',
@@ -1048,6 +1121,7 @@ describe('issue work pull request metadata', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: input.body ?? 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -1594,6 +1668,7 @@ describe('issue work pull request diagram', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
