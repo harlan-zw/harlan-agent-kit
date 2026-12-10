@@ -498,6 +498,11 @@ describe('discoverEvalCases and buildAblationPlan', () => {
       ])
       expect(prLensPlan.value.allowedTools).toEqual(['Bash', 'Edit', 'Write'])
       expect(prLensPlan.value.command).toContain('--allow-tools Bash Edit Write')
+      expect(prLensPlan.value.baselineCommand).toBe(
+        prLensPlan.value.command.replace(prLensPlan.value.outputPath, prLensPlan.value.baselineOutputPath),
+      )
+      expect(prLensPlan.value.compareCommand).toContain('--baseline ')
+      expect(prLensPlan.value.compareCommand).toContain('--candidate ')
     }
 
     const planCeoPlan = buildAblationPlan(discovered.value, { component: 'plan-ceo' })

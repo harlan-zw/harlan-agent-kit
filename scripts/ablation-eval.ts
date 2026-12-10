@@ -20,6 +20,7 @@ const GATED_TOOLS = new Set([
   'Bash',
   'Edit',
   'WebFetch',
+  'WebSearch',
   'Write',
 ])
 
@@ -161,8 +162,11 @@ export interface AblationPlan {
   caseGlob: string
   needsScaffold: boolean
   allowedTools: string[]
+  baselineOutputPath: string
   outputPath: string
+  baselineCommand: string
   command: string
+  compareCommand: string
 }
 
 export type CliCommand
@@ -955,9 +959,10 @@ export function buildAblationPlan(
   const needsScaffold = selectedCases.some(entry => entry.hasScaffold)
   const allowedTools = collectGatedTools(selectedCases)
   const fileSlug = sanitizeFilenameSlug(options.component ?? 'suite')
+  const baselineOutputPath = `${evalDir}/results/ablation-${fileSlug}-baseline.json`
   const outputPath = options.outputPath ?? `${evalDir}/results/ablation-${fileSlug}-candidate.json`
 
-  const commandParts = [
+  const sharedCommandParts = [
     'claude plugin eval',
     shellQuote(pluginTarget),
     '--ablation none',
@@ -966,11 +971,21 @@ export function buildAblationPlan(
     `--runs ${runs}`,
   ]
   if (needsScaffold)
-    commandParts.push('--scaffold')
+    sharedCommandParts.push('--scaffold')
   if (allowedTools.length > 0)
-    commandParts.push(`--allow-tools ${allowedTools.map(tool => shellQuote(tool)).join(' ')}`)
-  commandParts.push(`--case ${shellQuote(caseGlob, true)}`)
-  commandParts.push(`--json ${shellQuote(outputPath)}`)
+    sharedCommandParts.push(`--allow-tools ${allowedTools.map(tool => shellQuote(tool)).join(' ')}`)
+  sharedCommandParts.push(`--case ${shellQuote(caseGlob, true)}`)
+
+  const baselineCommand = [...sharedCommandParts, `--json ${shellQuote(baselineOutputPath)}`].join(' ')
+  const command = [...sharedCommandParts, `--json ${shellQuote(outputPath)}`].join(' ')
+  const compareParts = [
+    'pnpm eval:ablation',
+    `--baseline ${shellQuote(baselineOutputPath)}`,
+    `--candidate ${shellQuote(outputPath)}`,
+  ]
+  if (options.component)
+    compareParts.push(`--component ${shellQuote(options.component)}`)
+  const compareCommand = compareParts.join(' ')
 
   return ok({
     component: options.component,
@@ -982,8 +997,11 @@ export function buildAblationPlan(
     caseGlob,
     needsScaffold,
     allowedTools,
+    baselineOutputPath,
     outputPath,
-    command: commandParts.join(' '),
+    baselineCommand,
+    command,
+    compareCommand,
   })
 }
 
@@ -1109,8 +1127,14 @@ export function formatPlanReport(plan: AblationPlan): string {
   ]
   lines.push(formatTable(tableRows, new Set([2, 3])))
   lines.push('')
-  lines.push('Targeted eval command:')
+  lines.push('Baseline eval command (run before editing):')
+  lines.push(`  ${plan.baselineCommand}`)
+  lines.push('')
+  lines.push('Candidate eval command (run after removing the component):')
   lines.push(`  ${plan.command}`)
+  lines.push('')
+  lines.push('Compare command:')
+  lines.push(`  ${plan.compareCommand}`)
   return lines.join('\n')
 }
 
