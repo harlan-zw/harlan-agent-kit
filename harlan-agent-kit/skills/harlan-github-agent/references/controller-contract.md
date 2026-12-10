@@ -239,11 +239,11 @@ Treat an approved outside contributor pull request as untrusted input. Never let
 If Review records `Repair` findings above 80, queue them under the existing Approval.
 Limit the Repair Agent to its worktree. Only the controller may publish a verified commit.
 
-Available empty base and head GitHub Actions check sets mean the repository has no CI. This passes the CI Review gate and permits Repair. An unavailable, running, or failed base check set does not permit Repair.
+A head commit with no GitHub Actions check run keeps the CI Review gate `Pending`. This holds after any wait. A dropped GitHub webhook and a trigger filter both leave an empty set, and the controller cannot tell them apart. A required context of the base branch that has not reported on the head also keeps the gate `Pending`. Follow [missing CI runs](../../adversarial-review/references/review-contract.md#missing-ci-runs) to read required contexts and to start CI again.
 
-If GitHub reports no Actions check run on the head commit 15 minutes after the Review started, the head ran no CI. The trigger filters of the repository skipped it, as an event-level `paths-ignore` does for a docs only change. This passes the CI Review gate unless the base branch failed.
+An available empty base check set permits Repair. An unavailable, running, or failed base check set does not permit Repair.
 
-A workflow that skips its jobs through `if:` reports them as skipped check runs instead. Read a skipped check run as passed, as GitHub reads a required check. This holds for the CI Review gate, the base commit, and the package release check gate. A base commit with skipped check runs ends the walk back to earlier commits.
+A workflow that skips its jobs through `if:` reports them as skipped check runs. Read a skipped check run as passed, as GitHub reads a required check. This holds for the CI Review gate, the base commit, and the package release check gate. A base commit with skipped check runs ends the walk back to earlier commits.
 
 Ignore a base check run that a `workflow_run`, `dynamic`, or an unfinished `schedule` event attached to the base commit. The first reports on another commit's workflow. The second is Dependabot's updater, which fails when an update is not possible. A cron run GitHub has not reported `completed` stalls the base gate on a timer, in any of its unfinished statuses, so drop it too. A cron run reported `completed` executed on the base commit tip: keep it as base evidence, so a failed one holds the gate red and queues a Baseline repair.
 
@@ -251,7 +251,7 @@ When the gate refresh of a settled review finds the default branch failed, queue
 
 Raise one `ci_gate_pending` Incident when a CI Review gate reads PENDING past its bound. Allow a check run with no conclusion 6 hours, because GitHub stops a job then. Allow a gate with nothing in flight 4 hours. Name the repository, the pull request, the cause, and when the gate last moved. Resolve the Incident when the gate moves. Report only. Never cancel, re-run, or repair a check run because of this Incident.
 
-Raise no Incident when the repository has no CI, when another Review gate holds the pull request, or when a runner lost its job. The last one raises `runner_lost` instead.
+Raise no Incident when another Review gate holds the pull request, or when a runner lost its job. The last one raises `runner_lost` instead.
 
 If Review recommends Dismissal, queue no Repair. Use this only when the premise is wrong and Repair would replace the pull request intent. Harlan decides whether to Dismiss.
 

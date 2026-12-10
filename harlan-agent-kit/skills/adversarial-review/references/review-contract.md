@@ -42,13 +42,56 @@ The controller records `Passed`, `Pending`, or `Failed` for three gates:
 | --- | --- | --- | --- |
 | Merge | GitHub reports conflict-free | Mergeability unknown, or conflicts with repair active | Conflicts present |
 | Review | The Agent report has no finding above 80/100 | Never, a valid Agent report completes this gate | One or more findings score above 80/100 |
-| CI | Every GitHub Actions check run passed | GitHub Actions CI unavailable, running, or blocked by a confirmed head or base failure with repair active | The PR caused a GitHub Actions check run to fail, or repair exhausted its attempts |
+| CI | The head has at least one GitHub Actions check run, every required context reported, and every Actions check run passed | The head has no Actions check run, a required context has not reported, or GitHub Actions CI is unavailable, running, or blocked by a confirmed head or base failure with repair active | The PR caused a GitHub Actions check run to fail, or repair exhausted its attempts |
 
-Only check runs from the `github-actions` app count as CI. Ignore commit statuses
-and check runs from other apps, even when GitHub branch rules require them.
+Only check runs from the `github-actions` app decide whether CI passed or failed.
+Ignore the conclusions of commit statuses and check runs from other apps.
 Do not mention ignored checks in the Review finding or status comment.
-Available empty base and head Actions check snapshots pass CI.
 An unavailable Actions snapshot stays `Pending`.
+
+### Missing CI runs
+
+CI never passes on an empty check set.
+A dropped GitHub webhook leaves the same empty set as a repository with no CI.
+On 2026-12-02 a GitHub Actions incident fired no run for nuxt-modules/sitemap#764.
+The empty set read as passed, the pull request got `READY`, and it merged untested.
+
+- If the head has no GitHub Actions check run, CI is `Pending`.
+- Runs of the review itself, such as `Pulld` and `pulld / review`, are not CI. Leave them out of this count.
+- If any context that the base branch requires has no check run or status on the head, CI is `Pending`. This applies to contexts from every app.
+- If the ruleset read fails, CI is `Pending`. The required contexts are unknown, so a green check cannot prove the rest ran.
+
+Read the required contexts for the base branch. Rulesets and classic branch protection can both require them:
+
+```bash
+agent-gh api repos/OWNER/REPO/rules/branches/BASE --paginate \
+  --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'
+agent-gh api repos/OWNER/REPO/branches/BASE --jq '.protection.required_status_checks.contexts // []'
+```
+
+Classic branch protection can hide its contexts from a token without admin access.
+An empty answer from the second read does not prove that the branch requires no context.
+
+Compare them with the check run names and status contexts on the head:
+
+```bash
+agent-gh api repos/OWNER/REPO/commits/HEAD_SHA/check-runs --paginate --jq '.check_runs[].name'
+agent-gh api repos/OWNER/REPO/commits/HEAD_SHA/status --jq '.statuses[].context'
+```
+
+For a private repository, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api` instead.
+
+### Start missing CI again
+
+If the head still has no GitHub Actions run 15 minutes after the push, start CI again. Do not apply a verdict label.
+
+- **Owned head branch:** if [mutation authority](mutation-authority.md) permits a push, push an empty commit with `git commit --allow-empty -m "ci: rerun checks"`. Then review the new head.
+- **Fork head branch:** do not push to it. Ask the maintainer to close and reopen the pull request. The `Pending` Status line names this step.
+
+Keep the outcome `PENDING` until the new runs report.
+Start CI again only once for each pull request.
+If the new head also has no Actions run, the repository workflows may not run for this change.
+Keep `PENDING`, name that reason in the Status line, and leave the merge decision to a person.
 
 Head stability is an invariant. Store the Agent report against its exact
 Revision before later GitHub reads. If the head moved, keep that history but

@@ -71,6 +71,7 @@ Determine the intended result and applicable CI, merge, deployment, release, and
 
 A Markdown-only pull request runs no CI unless a workflow event uses `paths` to include that Markdown.
 After its merge, verify the merge commit on `origin/main` instead of a green check.
+Before merge, a head with no CI run is still `PENDING`. See [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs).
 
 Ask only when multiple targets remain plausible or the intended result materially changes the work.
 

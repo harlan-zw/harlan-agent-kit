@@ -45,6 +45,8 @@ Skip this command when `harlan-github-agent` does not track the repository or wh
 
 ## Wait for merge
 
+An empty CI run list for the head is not a pass. Follow [missing CI runs](../../adversarial-review/references/review-contract.md#missing-ci-runs) first.
+
 After CI and `pulld / review` pass, resolve the merge path under [Auto merge](../../../references/auto-merge.md).
 
 - If the current head qualifies for automatic merge, keep a foreground watch through merge and Completion.
