@@ -3,7 +3,7 @@ import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { Candidate, CandidateIssueCommand, ClaimedRoutineRun } from './types.ts'
 import { err, ok } from './result.ts'
-import { getRoutine } from './routines/index.ts'
+import { findRoutine } from './routines/index.ts'
 
 type CandidateIssueContext = Pick<ClaimedRoutineRun, 'repository' | 'name' | 'scheduledFor'>
 
@@ -66,6 +66,7 @@ export function candidateIssueTitle(candidate: Pick<Candidate, 'title' | 'claim'
  * ledger can still be matched to the issue by eye when something looks wrong.
  */
 export function candidateIssueBody(candidate: Candidate, routine: CandidateIssueContext): string {
+  const issueFingerprint = findRoutine(routine.name)?.issueFingerprint(candidate.fingerprint) ?? candidate.fingerprint
   return `${candidate.claim}
 
 **Target:** \`${candidate.target}\`
@@ -78,8 +79,8 @@ Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChan
 
 <!-- harlan-agent-kit:routine ${routine.name} -->
 ${candidateFingerprintMarker(candidate.fingerprint)}
-${getRoutine(routine.name).issueFingerprint(candidate.fingerprint) !== candidate.fingerprint
-  ? candidateFingerprintMarker(getRoutine(routine.name).issueFingerprint(candidate.fingerprint))
+${issueFingerprint !== candidate.fingerprint
+  ? candidateFingerprintMarker(issueFingerprint)
   : ''}
 
 > The ${routine.name} routine opened this issue automatically on its ${routine.scheduledFor} run. It is not Harlan's own report. Close it to reject the proposal, and the reason you give stops it being offered again.`
@@ -141,12 +142,25 @@ export function createCandidateIssueController(options: CandidateIssueController
         if (command === null)
           return results
 
+        const definition = findRoutine(command.routineName)
+        if (definition === undefined) {
+          options.store.failCandidateIssue({
+            commandId: command.id,
+            workerId: command.workerId,
+            fence: command.fence,
+            at: options.now().toISOString(),
+            reason: `Routine "${command.routineName}" is retired.`,
+            status: 410,
+          })
+          continue
+        }
+
         // GitHub may have accepted a write whose reply was lost. Finding the
         // issue by its fingerprint marker first keeps one proposal at one
         // issue, however often the pass before this one crashed mid flight.
         const existing = await options.github.findOpenIssueByFingerprint({
           repository: command.repositoryMapping,
-          fingerprint: getRoutine(command.routineName).issueFingerprint(command.fingerprint),
+          fingerprint: definition.issueFingerprint(command.fingerprint),
         }, signal)
         if (existing._tag === 'Err') {
           if (!signal.aborted) {

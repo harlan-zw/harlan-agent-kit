@@ -1894,7 +1894,7 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         ? ok(undefined)
         : err(`Could not publish the prepared commit: ${result.stderr}`)
     },
-    async finalize(command, signal) {
+    async finalize(command, signal, beforeCreate) {
       if (command._tag === 'UpdatePullRequest')
         return ok({ evidence: `Published ${command.commitSha}.` })
       if (options.pullRequests === undefined)
@@ -1923,6 +1923,9 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         ...(command.taskKind === 'issue_work' && command.diagram !== null
           ? { diagram: command.diagram }
           : {}),
+        ...(beforeCreate === undefined
+          ? {}
+          : { beforeCreate }),
       }, signal)
       if (pullRequest._tag === 'Err')
         return err(pullRequest.error.message)

@@ -18,7 +18,7 @@ import { writeCheckinGitHubEvidence } from './checkin-github-evidence.ts'
 import { githubAccountInstructions } from './github-account.ts'
 import { err, ok } from './result.ts'
 import { routineReportCommand } from './routine-report-controller.ts'
-import { getRoutine } from './routines/index.ts'
+import { findRoutine } from './routines/index.ts'
 import { collectTrialReportEvidence } from './trial-report.ts'
 
 export interface RoutineScanWorkerOptions {
@@ -63,7 +63,9 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
 
   return {
     run: async (task, signal) => {
-      const definition = getRoutine(task.name)
+      const definition = findRoutine(task.name)
+      if (definition === undefined)
+        return err(`Routine "${task.name}" is retired.`)
       const readsServiceEvidence = task.name === 'agent-retro' || task.name === 'trial-report'
       if (readsServiceEvidence && options.serviceEvidence === undefined)
         return err(`The controller has no Service evidence source for ${task.name}.`)

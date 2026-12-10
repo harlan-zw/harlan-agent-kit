@@ -144,6 +144,7 @@ import { createRepositoryHandoffStore, repositoryHandoffSchema } from './reposit
 import { canRepairBaseline, canRepairPullRequestHead, canResolveConflictPullRequestHead, canWorkIssues, conflictWriteBoundary, requiresConflictOnlyApproval } from './repository-policy.ts'
 import { foldCandidatesIntoDailyHeading, parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
 import { createRoutineYieldStore } from './routine-yield-store.ts'
+import { isRoutineName, ROUTINE_NAMES } from './routines/index.ts'
 import { buildStats } from './stats.ts'
 import { createTakeOwnershipStore } from './take-ownership-store.ts'
 import { cleanLine } from './text.ts'
@@ -4461,10 +4462,167 @@ const COMBINED_ISSUE_AUTHORITY_SQL = `NOT EXISTS (
   SELECT 1 FROM combined_issue_publications AS combined
   JOIN tasks AS companion ON companion.id = combined.task_id
   JOIN subjects AS issue ON issue.id = companion.subject_id
+  JOIN revisions AS companion_revision ON companion_revision.id = companion.revision_id
   WHERE combined.command_id = publication_commands.id
-    AND (companion.state_tag != 'Queued' OR companion.revision_id != issue.current_revision_id
-      OR EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = issue.id))
+    AND (
+      companion.kind != 'issue_work'
+      OR companion.state_tag != 'Queued'
+      OR companion.revision_id != issue.current_revision_id
+      OR json_extract(companion_revision.payload, '$.state') != 'open'
+      OR EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = issue.id)
+    )
 )`
+
+const COMBINED_ISSUE_REVOKED_REASON = 'A combined issue changed or was cancelled before publication.'
+const RETIRED_ROUTINE_REASON = 'The Routine definition is retired.'
+
+/** Supersedes any unpublished combined pull request linked to a companion Task that lost authority. */
+function supersedeCombinedPublicationsForCompanion(database: DatabaseSync, companionTaskId: string, at: string): void {
+  const affected = database.prepare(`
+    SELECT publication_commands.id, publication_commands.state_tag, publication_commands.fence,
+      tasks.id AS task_id, tasks.fence AS task_fence
+    FROM combined_issue_publications
+    JOIN publication_commands ON publication_commands.id = combined_issue_publications.command_id
+    JOIN tasks ON tasks.id = publication_commands.task_id
+    WHERE combined_issue_publications.task_id = ?
+      AND publication_commands.state_tag IN ('Pending', 'Running')
+  `).all(companionTaskId) as Array<{
+    id: string
+    state_tag: 'Pending' | 'Running'
+    fence: number
+    task_id: string
+    task_fence: number
+  }>
+  for (const command of affected) {
+    const updatedCommand = database.prepare(`
+      UPDATE publication_commands
+      SET state_tag = 'Superseded', reason = ?, worker_id = NULL, lease_expires_at = NULL, updated_at = ?
+      WHERE id = ? AND state_tag = ?
+    `).run(COMBINED_ISSUE_REVOKED_REASON, at, command.id, command.state_tag)
+    if (updatedCommand.changes !== 1)
+      continue
+    recordPublicationEvent(database, {
+      commandId: command.id,
+      from: command.state_tag,
+      to: 'Superseded',
+      reason: COMBINED_ISSUE_REVOKED_REASON,
+      fence: command.fence,
+      at,
+    })
+    const updatedTask = database.prepare(`
+      UPDATE tasks
+      SET state_tag = 'Superseded', reason = ?, worker_id = NULL, command_id = NULL,
+        lease_expires_at = NULL, updated_at = ?
+      WHERE id = ? AND state_tag = 'Publishing' AND command_id = ?
+    `).run(COMBINED_ISSUE_REVOKED_REASON, at, command.task_id, command.id)
+    if (updatedTask.changes === 1) {
+      recordTransition(database, {
+        taskId: command.task_id,
+        from: 'Publishing',
+        to: 'Superseded',
+        reason: COMBINED_ISSUE_REVOKED_REASON,
+        fence: command.task_fence,
+        at,
+      })
+      resolveTaskIncidents(database, command.task_id, at)
+    }
+  }
+}
+
+/** Retires stored Routine definitions, queued runs, and pending commands whose compiled definition was removed. */
+function retireRemovedRoutineDefinitions(database: DatabaseSync, at: string): void {
+  const placeholders = ROUTINE_NAMES.map(() => '?').join(', ')
+  const activeNames = [...ROUTINE_NAMES]
+
+  database.prepare(`
+    UPDATE routines
+    SET retired_at = ?, updated_at = ?
+    WHERE retired_at IS NULL AND name NOT IN (${placeholders})
+  `).run(at, at, ...activeNames)
+
+  const queuedRuns = database.prepare(`
+    SELECT routine_runs.id, routine_runs.fence
+    FROM routine_runs
+    JOIN routines ON routines.id = routine_runs.routine_id
+    WHERE routine_runs.state_tag = 'Queued'
+      AND routines.name NOT IN (${placeholders})
+  `).all(...activeNames) as unknown as Array<{ id: string, fence: number }>
+  for (const run of queuedRuns) {
+    const updated = database.prepare(`
+      UPDATE routine_runs
+      SET state_tag = 'Superseded', reason = ?, updated_at = ?
+      WHERE id = ? AND state_tag = 'Queued'
+    `).run(RETIRED_ROUTINE_REASON, at, run.id)
+    if (updated.changes === 1) {
+      recordRoutineRunEvent(database, {
+        runId: run.id,
+        event: 'Superseded',
+        from: 'Queued',
+        to: 'Superseded',
+        reason: RETIRED_ROUTINE_REASON,
+        fence: run.fence,
+        at,
+      })
+    }
+  }
+
+  const pendingCandidateIssues = database.prepare(`
+    SELECT id, candidate_id, fence
+    FROM candidate_issue_commands
+    WHERE state_tag = 'Pending' AND routine_name NOT IN (${placeholders})
+  `).all(...activeNames) as unknown as Array<{ id: string, candidate_id: string, fence: number }>
+  for (const command of pendingCandidateIssues) {
+    const updated = database.prepare(`
+      UPDATE candidate_issue_commands
+      SET state_tag = 'Failed', reason = ?, attempts = max_attempts,
+        worker_id = NULL, lease_expires_at = NULL, updated_at = ?
+      WHERE id = ? AND state_tag = 'Pending'
+    `).run(RETIRED_ROUTINE_REASON, at, command.id)
+    if (updated.changes === 1) {
+      recordDurableCommandEvent(database, {
+        stream: 'candidate_issue',
+        commandId: command.id,
+        event: 'Failed',
+        from: 'Pending',
+        to: 'Failed',
+        reason: RETIRED_ROUTINE_REASON,
+        fence: command.fence,
+        at,
+      })
+      database.prepare(`
+        UPDATE candidates
+        SET result_tag = 'Superseded', reason = ?, updated_at = ?
+        WHERE id = ? AND result_tag = 'Proposed'
+      `).run(RETIRED_ROUTINE_REASON, at, command.candidate_id)
+    }
+  }
+
+  const pendingReports = database.prepare(`
+    SELECT id, fence
+    FROM routine_report_commands
+    WHERE state_tag = 'Pending' AND routine_name NOT IN (${placeholders})
+  `).all(...activeNames) as unknown as Array<{ id: string, fence: number }>
+  for (const command of pendingReports) {
+    const updated = database.prepare(`
+      UPDATE routine_report_commands
+      SET state_tag = 'Failed', reason = ?, attempts = max_attempts,
+        worker_id = NULL, lease_expires_at = NULL, updated_at = ?
+      WHERE id = ? AND state_tag = 'Pending'
+    `).run(RETIRED_ROUTINE_REASON, at, command.id)
+    if (updated.changes === 1) {
+      recordDurableCommandEvent(database, {
+        stream: 'routine_report',
+        commandId: command.id,
+        event: 'Failed',
+        from: 'Pending',
+        to: 'Failed',
+        reason: RETIRED_ROUTINE_REASON,
+        fence: command.fence,
+        at,
+      })
+    }
+  }
+}
 
 /**
  * Which Tasks a repository still lets the controller publish.
@@ -4554,6 +4712,8 @@ function supersedeTasks(
         SET state_tag = 'Superseded', reason = ?, worker_id = NULL, lease_expires_at = NULL, updated_at = ?
         WHERE task_id = ? AND state_tag IN ('Pending', 'Running')
       `).run(reason, at, row.id)
+      if (kind === 'issue_work')
+        supersedeCombinedPublicationsForCompanion(database, row.id, at)
       if (kind === 'review_fix') {
         database.prepare(`
           UPDATE review_status_commands
@@ -5280,6 +5440,7 @@ function cancelStoredTask(database: DatabaseSync, taskId: string, at: string, re
       fence: command.fence,
       at,
     }))
+    supersedeCombinedPublicationsForCompanion(database, taskId, at)
     database.prepare(`
       UPDATE review_status_commands
       SET state_tag = 'Superseded', reason = ?, worker_id = NULL,
@@ -8186,6 +8347,15 @@ export function openJournalStore(
   roleReasoningEfforts: RoleReasoningEfforts = {},
 ): JournalStore {
   const database = openDatabase(path)
+  database.exec('BEGIN IMMEDIATE')
+  try {
+    retireRemovedRoutineDefinitions(database, new Date().toISOString())
+    database.exec('COMMIT')
+  }
+  catch (error) {
+    database.exec('ROLLBACK')
+    throw error
+  }
   const packageReleaseStore = createPackageReleaseStore(database)
   const takeOwnershipStore = createTakeOwnershipStore(database)
   const reservationObservationStore = createReservationObservationStore(database)
@@ -13891,11 +14061,13 @@ export function openJournalStore(
           const combined = database.prepare(`
             SELECT tasks.id FROM tasks
             JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN revisions ON revisions.id = tasks.revision_id
             JOIN repositories ON repositories.id = subjects.repository_id
             WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
               AND tasks.id = ? AND tasks.revision_id = ?
               AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
               AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND json_extract(revisions.payload, '$.state') = 'open'
               AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
               AND NOT EXISTS (
                 SELECT 1 FROM combined_issue_publications AS combined
@@ -13915,10 +14087,12 @@ export function openJournalStore(
           const combined = database.prepare(`
             SELECT tasks.id FROM tasks
             JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN revisions ON revisions.id = tasks.revision_id
             JOIN repositories ON repositories.id = subjects.repository_id
             WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
               AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
               AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND json_extract(revisions.payload, '$.state') = 'open'
               AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
               AND NOT EXISTS (
                 SELECT 1 FROM combined_issue_publications AS combined
@@ -14215,6 +14389,7 @@ export function openJournalStore(
       UPDATE publication_commands SET lease_expires_at = ?, updated_at = ?
       WHERE id = ? AND state_tag = 'Running' AND worker_id = ? AND fence = ?
         AND lease_expires_at > ?
+        AND ${COMBINED_ISSUE_AUTHORITY_SQL}
     `).run(leaseExpiresAt, input.at, input.commandId, input.workerId, input.fence, input.at).changes === 1
   }
 
@@ -17285,7 +17460,7 @@ export function openJournalStore(
     const rows = repository === undefined
       ? database.prepare('SELECT * FROM routines WHERE retired_at IS NULL ORDER BY repository, name').all() as unknown as RoutineRow[]
       : database.prepare('SELECT * FROM routines WHERE repository = ? AND retired_at IS NULL ORDER BY name').all(repository) as unknown as RoutineRow[]
-    return rows.map(readRoutine)
+    return rows.filter(row => isRoutineName(row.name)).map(readRoutine)
   }
 
   interface RoutineRunRow {
@@ -17597,15 +17772,15 @@ export function openJournalStore(
         AND candidate_issue_commands.github_issue_number = ?
         AND candidate_issue_commands.state_tag = 'Published'
       LIMIT 1
-    `).get(repository, issueNumber) as { routine_name: RoutineIssueSource['routineName'], target: string, fingerprint: string, claim: string } | undefined
-    return row === undefined
-      ? null
-      : {
-          routineName: row.routine_name,
-          target: row.target,
-          fingerprint: row.fingerprint,
-          claim: row.claim,
-        }
+    `).get(repository, issueNumber) as { routine_name: string, target: string, fingerprint: string, claim: string } | undefined
+    if (row === undefined || !isRoutineName(row.routine_name))
+      return null
+    return {
+      routineName: row.routine_name,
+      target: row.target,
+      fingerprint: row.fingerprint,
+      claim: row.claim,
+    }
   }
 
   /** Reconcile keeps a filed Candidate Proposed until its issue closes or its pull request merges. */
@@ -17717,6 +17892,8 @@ export function openJournalStore(
     database.exec('BEGIN IMMEDIATE')
     try {
       recoverExpiredRoutineRuns(now)
+      retireRemovedRoutineDefinitions(database, now)
+      const activePlaceholders = ROUTINE_NAMES.map(() => '?').join(', ')
       const rows = database.prepare(`
         SELECT
           routine_runs.id,
@@ -17736,9 +17913,10 @@ export function openJournalStore(
         WHERE routine_runs.state_tag = 'Queued'
           AND routines.enabled = 1
           AND routines.retired_at IS NULL
+          AND routines.name IN (${activePlaceholders})
           AND repositories.enabled = 1
         ORDER BY routine_runs.agent_selection_json IS NULL, routine_runs.scheduled_for
-      `).all() as unknown as Array<{
+      `).all(...ROUTINE_NAMES) as unknown as Array<{
         id: string
         routine_id: string
         scheduled_for: string
@@ -17875,12 +18053,12 @@ export function openJournalStore(
       JOIN routines ON routines.id = routine_runs.routine_id
       WHERE routine_runs.id = ?
     `).get(taskId) as unknown as { scheduled_for: string, routine_id: string, repository: string, name: string } | undefined
-    if (run === undefined)
+    if (run === undefined || !isRoutineName(run.name))
       return
     const command = routineReportCommand({
       repository: run.repository,
       routineId: run.routine_id,
-      routineName: run.name as Routine['name'],
+      routineName: run.name,
       run: { id: taskId, scheduledFor: run.scheduled_for },
       report: { _tag: 'Failed', reason },
     })
@@ -17968,6 +18146,8 @@ export function openJournalStore(
     database.exec('BEGIN IMMEDIATE')
     try {
       input.commands.forEach((command) => {
+        if (!isRoutineName(command.routineName))
+          return
         if (revive.run(input.at, command.candidateId, revivableBefore).changes === 1) {
           staged += 1
           recordDurableCommandEvent(database, {
@@ -18046,7 +18226,9 @@ export function openJournalStore(
           fence = fence + 1, updated_at = ?
         WHERE state_tag = 'Running' AND lease_expires_at <= ?
       `).run(now, now)
+      retireRemovedRoutineDefinitions(database, now)
 
+      const activePlaceholders = ROUTINE_NAMES.map(() => '?').join(', ')
       const row = database.prepare(`
         SELECT
           candidate_issue_commands.id,
@@ -18063,22 +18245,23 @@ export function openJournalStore(
         JOIN candidates ON candidates.id = candidate_issue_commands.candidate_id
         JOIN repositories ON repositories.github = candidate_issue_commands.repository
         WHERE candidate_issue_commands.state_tag = 'Pending'
+          AND candidate_issue_commands.routine_name IN (${activePlaceholders})
           AND repositories.enabled = 1
           AND repositories.writes_enabled = 1
         ORDER BY candidate_issue_commands.updated_at, candidate_issue_commands.id
         LIMIT 1
-      `).get() as unknown as {
-        id: string
-        candidate_id: string
-        repository: string
-        routine_name: string
-        title: string
-        body: string
-        reason: string | null
-        fingerprint: string
-        fence: number
-        policy_json: string
-      } | undefined
+      `).get(...ROUTINE_NAMES) as unknown as {
+            id: string
+            candidate_id: string
+            repository: string
+            routine_name: string
+            title: string
+            body: string
+            reason: string | null
+            fingerprint: string
+            fence: number
+            policy_json: string
+          } | undefined
       if (row === undefined) {
         database.exec('COMMIT')
         return null
@@ -18290,6 +18473,8 @@ export function openJournalStore(
         }
       })
 
+      retireRemovedRoutineDefinitions(database, now)
+      const activePlaceholders = ROUTINE_NAMES.map(() => '?').join(', ')
       const exclusion = excludedCommandIds.length === 0
         ? ''
         : `AND routine_report_commands.id NOT IN (${excludedCommandIds.map(() => '?').join(', ')})`
@@ -18312,6 +18497,7 @@ export function openJournalStore(
         JOIN routine_runs ON routine_runs.id = routine_report_commands.run_id
         JOIN repositories ON repositories.github = routine_report_commands.repository
         WHERE routine_report_commands.state_tag = 'Pending'
+          AND routine_report_commands.routine_name IN (${activePlaceholders})
           AND routine_runs.state_tag NOT IN ('Queued', 'Running')
           AND NOT EXISTS (SELECT 1 FROM routine_report_commands active
             WHERE active.routine_id = routine_report_commands.routine_id AND active.state_tag = 'Running')
@@ -18320,7 +18506,7 @@ export function openJournalStore(
           ${exclusion}
         ORDER BY routine_report_commands.created_at, routine_report_commands.id
         LIMIT 1
-      `).get(...excludedCommandIds) as unknown as {
+      `).get(...ROUTINE_NAMES, ...excludedCommandIds) as unknown as {
             id: string
             routine_id: string
             run_id: string

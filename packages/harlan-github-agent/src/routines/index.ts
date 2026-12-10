@@ -20,6 +20,16 @@ const routines = {
 export type RoutineName = keyof typeof routines
 export const ROUTINE_NAMES: readonly RoutineName[] = Object.keys(routines) as RoutineName[]
 
+export function isRoutineName(name: string): name is RoutineName {
+  return Object.hasOwn(routines, name)
+}
+
+export function findRoutine(name: string) {
+  return isRoutineName(name)
+    ? routines[name]
+    : undefined
+}
+
 export function getRoutine(name: RoutineName) {
   return routines[name]
 }

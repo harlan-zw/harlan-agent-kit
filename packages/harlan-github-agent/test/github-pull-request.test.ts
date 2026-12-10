@@ -408,4 +408,27 @@ describe('pull request diagram attachment', () => {
       diagram: { _tag: 'Skipped', reason: 'No asset uploader is configured.' },
     })))
   })
+
+  it('refuses creating a pull request when beforeCreate revokes authority after diagram preparation', async () => {
+    let created = false
+    const result = await publisher(
+      () => Promise.resolve(ok('https://github.com/user-attachments/assets/abc')),
+      () => { created = true },
+    ).ensurePullRequest({
+      repository: repositoryMapping(),
+      baseRef: 'main',
+      headRef: 'fix/issue-30',
+      expectedHeadSha: 'abc123',
+      title: 'fix: broken thing',
+      body,
+      diagram,
+      beforeCreate: () => Promise.resolve(err('The pull request no longer authorizes publication.')),
+    })
+
+    expect(created).toBe(false)
+    expect(result).toEqual(err({
+      repository: 'harlan-zw/example',
+      message: 'The pull request no longer authorizes publication.',
+    }))
+  })
 })

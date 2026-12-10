@@ -83,6 +83,64 @@ function stagedIssueStore() {
   return store
 }
 
+function stagedCombinedIssueStore(companionNumber = 13) {
+  const store = openJournalStore(':memory:')
+  store.syncRepositories([
+    repositoryMapping(),
+  ], '2026-08-13T00:00:00.000Z')
+  for (const [index, number] of [12, companionNumber].entries()) {
+    const observed = store.recordObservation({
+      externalId: `issue-${number}`,
+      observedAt: `2026-08-13T01:00:0${index}.000Z`,
+      source: 'poll',
+      subject: issueItem({ number, author: 'harlan-zw' }),
+    })
+    if (observed._tag !== 'Inserted')
+      throw new Error(`Expected issue #${number} observation.`)
+  }
+  const companion = store.getDashboardSnapshot('2026-08-13T01:01:00.000Z')
+    .tasks
+    .find(task => task.kind === 'issue_work' && task.issueNumber === companionNumber)
+  if (companion === undefined)
+    throw new Error('Expected queued companion task.')
+  const task = store.claimNextIssueWorkTask('worker', '2026-08-13T01:01:03.000Z', 60_000)
+  if (task === null)
+    throw new Error('Expected issue work.')
+  const staged = store.stagePublication({
+    taskId: task.id,
+    workerId: 'worker',
+    fence: task.state.fence,
+    at: '2026-08-13T01:01:04.000Z',
+    publication: {
+      _tag: 'OpenPullRequest',
+      taskKind: 'issue_work',
+      issueNumber: 12,
+      combinedIssueNumbers: [companionNumber],
+      combinedIssues: [
+        {
+          issueNumber: companionNumber,
+          taskId: companion.id,
+          revisionId: companion.revisionId,
+        },
+      ],
+      pullRequestTitle: 'Fix #12 and #13',
+      pullRequestBody: `Closes #12.\nCloses #${companionNumber}.`,
+      diagram: null,
+      commitSha: 'issue-commit',
+      baseSha: 'base-sha',
+      baseRef: 'main',
+      expectedHeadSha: 'base-sha',
+      headRef: 'fix/issue-12',
+      artifactRef: 'refs/harlan-github-agent/publications/issue',
+      patchDigest: 'patch',
+      changedFiles: 1,
+    },
+  })
+  if (staged._tag !== 'Staged')
+    throw new Error('Expected staged combined publication.')
+  return { store, companion }
+}
+
 describe('publication scheduler', () => {
   it('blocks a prepared conflict fix when publication authority is revoked', async () => {
     const store = stagedStore()
@@ -287,6 +345,176 @@ describe('publication scheduler', () => {
 
     expect(pushes).toBe(1)
     expect(store.getDashboardSnapshot('2026-08-13T02:00:00.000Z').tasks[0]?.state._tag).toBe('Publishing')
+    await scheduler.stop()
+    store.close()
+  })
+
+  it('blocks opening a combined pull request when a companion loses approval after push', async () => {
+    const { store, companion } = stagedCombinedIssueStore()
+    let head: string | null = null
+    const calls: string[] = []
+    const scheduler = createPublicationScheduler({
+      intervalMilliseconds: 60_000,
+      leaseMilliseconds: 10_000,
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
+      onError: (error) => { throw error },
+      store,
+      publisher: {
+        finalize: () => {
+          calls.push('finalize')
+          return Promise.resolve(ok({ evidence: 'Opened pull request #42.', pullRequestNumber: 42 }))
+        },
+        getHeadSha: () => Promise.resolve(ok(head)),
+        push: (command) => {
+          calls.push('push')
+          head = command.commitSha
+          // Companion loses approval while the push is in flight.
+          store.cancelTask({
+            taskId: companion.id,
+            at: '2026-08-13T02:00:00.000Z',
+          })
+          return Promise.resolve(ok(undefined))
+        },
+        validateAuthority: () => Promise.resolve(ok(undefined)),
+      },
+      workerId: 'publisher',
+    })
+
+    await scheduler.runNow()
+
+    expect(calls).toEqual(['push'])
+    expect(store.getDashboardSnapshot('2026-08-13T02:00:01.000Z').tasks.find(task => task.kind === 'issue_work' && task.issueNumber === 12)?.state._tag).toBe('Superseded')
+    await scheduler.stop()
+    store.close()
+  })
+
+  it('blocks opening a combined pull request when a companion loses approval while recovering an earlier push', async () => {
+    const { store } = stagedCombinedIssueStore()
+    const calls: string[] = []
+    const scheduler = createPublicationScheduler({
+      intervalMilliseconds: 60_000,
+      leaseMilliseconds: 10_000,
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
+      onError: (error) => { throw error },
+      store,
+      beforeAuthorize: async () => {
+        calls.push('beforeAuthorize')
+        // Companion was edited on GitHub before the earlier push recovered.
+        store.recordObservation({
+          externalId: 'issue-13-edited',
+          observedAt: '2026-08-13T02:00:00.000Z',
+          source: 'poll',
+          subject: issueItem({
+            number: 13,
+            author: 'harlan-zw',
+            title: 'Changed companion scope',
+            contentDigest: '9'.repeat(64),
+            updatedAt: '2026-08-13T02:00:00.000Z',
+          }),
+        })
+        return ok(undefined)
+      },
+      publisher: {
+        finalize: () => {
+          calls.push('finalize')
+          return Promise.resolve(ok({ evidence: 'Opened pull request #42.', pullRequestNumber: 42 }))
+        },
+        // Branch already has the commit from an earlier interrupted attempt.
+        getHeadSha: () => Promise.resolve(ok('issue-commit')),
+        push: () => {
+          calls.push('push')
+          return Promise.resolve(ok(undefined))
+        },
+        validateAuthority: () => Promise.resolve(ok(undefined)),
+      },
+      workerId: 'publisher',
+    })
+
+    await scheduler.runNow()
+
+    expect(calls).toEqual(['beforeAuthorize'])
+    expect(store.getDashboardSnapshot('2026-08-13T02:00:01.000Z').tasks.find(task => task.kind === 'issue_work' && task.issueNumber === 12)?.state._tag).toBe('Superseded')
+    await scheduler.stop()
+    store.close()
+  })
+
+  it('blocks opening a combined pull request when a companion is dismissed during push error reconciliation', async () => {
+    const { store } = stagedCombinedIssueStore()
+    let reads = 0
+    const calls: string[] = []
+    const scheduler = createPublicationScheduler({
+      intervalMilliseconds: 60_000,
+      leaseMilliseconds: 10_000,
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
+      onError: (error) => { throw error },
+      store,
+      publisher: {
+        finalize: () => {
+          calls.push('finalize')
+          return Promise.resolve(ok({ evidence: 'Opened pull request #42.', pullRequestNumber: 42 }))
+        },
+        getHeadSha: () => {
+          reads += 1
+          return Promise.resolve(ok(reads === 1
+            ? null
+            : 'issue-commit'))
+        },
+        push: () => {
+          calls.push('push')
+          store.dismissItem({
+            repository: 'harlan-zw/example',
+            itemNumber: 13,
+            at: '2026-08-13T02:00:00.000Z',
+          })
+          return Promise.resolve(err('connection reset after push'))
+        },
+        validateAuthority: () => Promise.resolve(ok(undefined)),
+      },
+      workerId: 'publisher',
+    })
+
+    await scheduler.runNow()
+
+    expect(calls).toEqual(['push'])
+    expect(store.getDashboardSnapshot('2026-08-13T02:00:01.000Z').tasks.find(task => task.kind === 'issue_work' && task.issueNumber === 12)?.state._tag).toBe('Superseded')
+    await scheduler.stop()
+    store.close()
+  })
+
+  it('blocks pull request creation when a companion loses approval during finalize preparation', async () => {
+    const { store, companion } = stagedCombinedIssueStore()
+    const calls: string[] = []
+    const scheduler = createPublicationScheduler({
+      intervalMilliseconds: 60_000,
+      leaseMilliseconds: 10_000,
+      now: () => new Date('2026-08-13T02:00:00.000Z'),
+      onError: (error) => { throw error },
+      store,
+      publisher: {
+        finalize: async (_command, _signal, beforeCreate) => {
+          calls.push('finalize-prepare')
+          // Companion loses approval while finalize is preparing (e.g. uploading diagram) right before pulls.create.
+          store.cancelTask({
+            taskId: companion.id,
+            at: '2026-08-13T02:00:00.000Z',
+          })
+          const authorized = await beforeCreate?.()
+          if (authorized?._tag === 'Err')
+            return authorized
+          calls.push('create-pr')
+          return ok({ evidence: 'Opened pull request #42.', pullRequestNumber: 42 })
+        },
+        getHeadSha: () => Promise.resolve(ok('issue-commit')),
+        push: () => Promise.resolve(ok(undefined)),
+        validateAuthority: () => Promise.resolve(ok(undefined)),
+      },
+      workerId: 'publisher',
+    })
+
+    await scheduler.runNow()
+
+    expect(calls).toEqual(['finalize-prepare'])
+    expect(store.getDashboardSnapshot('2026-08-13T02:00:01.000Z').tasks.find(task => task.kind === 'issue_work' && task.issueNumber === 12)?.state._tag).toBe('Superseded')
     await scheduler.stop()
     store.close()
   })
