@@ -133,12 +133,27 @@ const open = ref(false)
 
 ---
 
-## Tooltips
+## Tooltips & Info Popovers
+
+Use `<UTooltip>` for one-line hints on controls or metric labels:
 
 ```vue
 <UTooltip text="Copy to clipboard">
   <UButton icon="i-lucide-copy" variant="ghost" />
 </UTooltip>
+```
+
+Use `<UPopover>` on a compact `?` icon trigger for non-obvious data caveats, formula definitions, and filter cutoffs instead of printing permanent paragraphs on the page:
+
+```vue
+<UPopover>
+  <UButton icon="i-lucide-help-circle" size="xs" variant="ghost" color="neutral" aria-label="About unattributed clicks" />
+  <template #content>
+    <p class="max-w-xs p-3 text-sm text-muted">
+      Gap between page clicks and query-attributed clicks. Google hides anonymized query text.
+    </p>
+  </template>
+</UPopover>
 ```
 
 ---
