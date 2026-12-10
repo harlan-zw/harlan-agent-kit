@@ -5,9 +5,9 @@ import { dashboardSnapshot } from './fixtures.ts'
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {
-    id: 'harlan-zw/example:seo-review',
+    id: 'harlan-zw/example:agent-retro',
     repository: 'harlan-zw/example',
-    name: 'seo-review',
+    name: 'agent-retro',
     crons: ['0 7 * * *'],
     timeZone: 'UTC',
     mode: 'report',
@@ -23,9 +23,9 @@ function routine(overrides: Partial<Routine> = {}): Routine {
 function run(overrides: Partial<DashboardRoutineRun> = {}): DashboardRoutineRun {
   return {
     id: 'run-1',
-    routineId: 'harlan-zw/example:seo-review',
+    routineId: 'harlan-zw/example:agent-retro',
     repository: 'harlan-zw/example',
-    name: 'seo-review',
+    name: 'agent-retro',
     scheduledFor: '2026-08-27T07:00:00.000Z',
     specSha: 'abc123',
     mode: 'report',
@@ -77,7 +77,7 @@ describe('routineRows', () => {
       scheduledFor: '2026-08-28T07:00:00.000Z',
       state: { _tag: 'Queued' },
     })
-    const filters = { repository: 'harlan-zw/example', routine: 'seo-review', result: 'Failed' }
+    const filters = { repository: 'harlan-zw/example', routine: 'agent-retro', result: 'Failed' }
     expect(filterRoutineRows(routineRows([
       routine(),
     ], [failure, queued], now), filters).map(row => row.routine.id)).toEqual([routine().id])
@@ -137,7 +137,7 @@ describe('routineRows', () => {
       name: 'daily-checkin',
       crons: ['0 9 * * *'],
     })
-    const disabled = routine({ id: 'c', name: 'd1-query-review', enabled: false })
+    const disabled = routine({ id: 'c', name: 'trial-report', enabled: false })
     const rows = routineRows([
       disabled,
       later,
@@ -147,7 +147,7 @@ describe('routineRows', () => {
     ], now)
 
     expect(rows.map(row => [row.routine.id, row.next])).toEqual([
-      ['harlan-zw/example:seo-review', '2026-08-28T07:00:00.000Z'],
+      ['harlan-zw/example:agent-retro', '2026-08-28T07:00:00.000Z'],
       ['b', '2026-08-28T09:00:00.000Z'],
       ['c', null],
     ])
@@ -173,7 +173,7 @@ describe('routineRows', () => {
 
   it('keeps scan counters in run evidence and removes them from action rows', () => {
     const completed = run({
-      state: { _tag: 'Completed', evidence: 'seo-review on harlan-zw/example | 0 found | 0 new | 0 issues requested' },
+      state: { _tag: 'Completed', evidence: 'agent-retro on harlan-zw/example | 0 found | 0 new | 0 issues requested' },
       report: {
         body: 'The deployment needs attention.',
         verdict: { severity: 'AMBER', coverage: 'complete' },
@@ -203,7 +203,7 @@ describe('recentRoutineRuns', () => {
 describe('routineRunDetail', () => {
   it('drops the name and repository the row already shows and lists the counts', () => {
     const completed = run({
-      state: { _tag: 'Completed', evidence: 'seo-review on harlan-zw/example | 2 found | 1 new | 0 outside allowed scope' },
+      state: { _tag: 'Completed', evidence: 'agent-retro on harlan-zw/example | 2 found | 1 new | 0 outside allowed scope' },
     })
 
     expect(routineRunDetail(completed)).toBe('2 found · 1 new · 0 outside allowed scope')

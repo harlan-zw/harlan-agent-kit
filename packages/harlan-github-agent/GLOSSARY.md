@@ -27,7 +27,6 @@ did not cover it.
 | Handoff | `repository_handoffs` | Journal | N to 1 Repository mapping, optional Item or earlier Handoff | Handoff |
 | Routine | `routines` | Scheduler | N to 1 Repository mapping, 1 to N Routine runs | Routine |
 | Routine run | `routine_runs` | Scheduler | N to 1 Routine | run |
-| d1-query-review | compiled Routine definition | Scheduler | One weekly Routine per production site | d1-query-review |
 | ready-digest | compiled Routine definition | Scheduler | One weekly Routine, kit only | ready-digest |
 | Lease holder | `tasks.worker_id` | Scheduler | One per Running Task | none |
 | Queue | derived dashboard state | Controller | Orders active Tasks and actionable Items | queue |

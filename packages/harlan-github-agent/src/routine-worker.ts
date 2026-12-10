@@ -94,7 +94,7 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
 
       // Trial evidence comes from the Journal, so it spends no GitHub read.
       // Titles alone cannot pass the open-work duplicate check, so repair-proposing Routines get bodies.
-      const ownershipScope = task.name === 'seo-review' || task.name === 'vitals-review' || task.name === 'daily-checkin'
+      const ownershipScope = task.name === 'daily-checkin'
       const githubEvidence = task.name === 'trial-report'
         ? null
         : options.githubEvidence === undefined

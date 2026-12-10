@@ -9,7 +9,6 @@ import { agentProviderFailureReason, agentTextEvent } from './agent-provider.ts'
 import { prepareAgentSandbox } from './agent-sandbox.ts'
 import { agentSkillCatalogPrompt } from './agent-skill-catalog.ts'
 import { materializeAgentMedia } from './github-media.ts'
-import { createVitalsEvidenceDirectory, inspectVitalsComparison, vitalsEvidenceInstructions } from './vitals-comparison-runtime.ts'
 import { workspaceEnvironment } from './workspace-environment.ts'
 
 interface CodexThread {
@@ -145,13 +144,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
     runTurn: (request: AgentTurnRequest) => (async function* () {
       const media = await materializeAgentMedia(request.media)
       let sandbox: AgentSandbox | undefined
-      let vitalsEvidenceDirectory: string | undefined
       try {
-        if (request.vitalsComparison !== undefined) {
-          if (request.routineContext?.routineName !== 'vitals-review' || request.taskId !== request.vitalsComparison.taskId)
-            throw new Error('The performance evidence request has no trusted vitals Task.')
-          vitalsEvidenceDirectory = await createVitalsEvidenceDirectory(process.env.HOME ?? '/home/harlan', request.vitalsComparison)
-        }
         if (options.createCodex === undefined) {
           const prepared = await prepareAgentSandbox({
             workspace: request.workspace,
@@ -164,15 +157,9 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
               ...media.paths,
               ...(request.instructionPaths ?? []),
             ],
-            ...(vitalsEvidenceDirectory === undefined
-              ? {}
-              : { vitalsEvidenceDirectory }),
             ...(request.taskId === undefined
               ? {}
               : { taskId: request.taskId }),
-            ...(request.routineContext === undefined
-              ? {}
-              : { routineContext: request.routineContext }),
             ...(options.readOnly === undefined
               ? {}
               : { readOnly: options.readOnly }),
@@ -221,9 +208,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
         const threadOptions: ThreadOptions = request.reasoningEffort === undefined
           ? baseOptions
           : { ...baseOptions, modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']> }
-        const prompt = agentSkillCatalogPrompt(`${request.prompt}${request.vitalsComparison === undefined
-          ? ''
-          : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, sandbox?.skillCatalogPath)
+        const prompt = agentSkillCatalogPrompt(request.prompt, sandbox?.skillCatalogPath)
         const input: Input = media.paths.length === 0
           ? prompt
           : [
@@ -257,25 +242,12 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
         yield { _tag: 'Failed', reason: 'The Agent Task exceeded its memory budget.', cause: 'resource-limit' }
       }
       finally {
-        let comparisonEvent: Extract<AgentEvent, { _tag: 'VitalsComparison' }> | undefined
         try {
-          if (request.vitalsComparison !== undefined) {
-            const result = sandbox === undefined
-              ? { _tag: 'Unavailable' as const, requestId: request.vitalsComparison.id, reason: 'The performance evidence reader requires an isolated Agent.' }
-              : await inspectVitalsComparison(sandbox, request.vitalsComparison, request.signal)
-            comparisonEvent = { _tag: 'VitalsComparison', result, retainedDirectory: vitalsEvidenceDirectory ?? null }
-          }
+          await sandbox?.release()
         }
         finally {
-          try {
-            await sandbox?.release()
-          }
-          finally {
-            await media.release()
-          }
+          await media.release()
         }
-        if (comparisonEvent !== undefined)
-          yield comparisonEvent
       }
     })(),
   }

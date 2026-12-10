@@ -2,7 +2,6 @@ import type { ChildProcessByStdio } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import type { AgentEvent, AgentProvider, AgentTokenUsage, AgentTurnRequest, ContextBudgetPhase } from './agent-provider.ts'
 import type { Result } from './result.ts'
-import type { VitalsComparisonRequest, VitalsComparisonResult } from './vitals-comparison.ts'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -19,7 +18,6 @@ import { createAgentTransport } from './agent-transport.ts'
 import { materializeAgentMedia } from './github-media.ts'
 import { createOpencodeSession, opencodeDeliveryKey, readOpencodeMessages, recoverOpencodeResult } from './opencode-result.ts'
 import { err, ok } from './result.ts'
-import { createVitalsEvidenceDirectory, inspectVitalsComparison, vitalsEvidenceInstructions } from './vitals-comparison-runtime.ts'
 import { dailyCheckinDirectory } from './workspace-environment.ts'
 
 /** Tools that write files, so activity shows a file change instead of a command. */
@@ -52,8 +50,6 @@ export interface OpencodeServer {
   /** The catalog belongs to the server namespace where model tools run. */
   skillCatalogPath?: string
   memoryExceeded?: () => Promise<boolean>
-  /** Only a controller-created server namespace can inspect its retained reports. */
-  performanceEvidence?: { directory: string, inspect: (signal: AbortSignal) => Promise<VitalsComparisonResult> }
   createSession: (signal: AbortSignal) => Promise<Result<string, string>>
   /** Adds one user message to a busy session. The session reads it before its next model step. */
   steer: (sessionId: string, text: string) => Promise<Result<void, string>>
@@ -62,7 +58,7 @@ export interface OpencodeServer {
   close: (signal: NodeJS.Signals) => void | Promise<void>
 }
 
-export type StartOpencodeServer = (workspace: string, environment: NodeJS.ProcessEnv, readOnlyPaths?: readonly string[], taskId?: string, routineContext?: AgentTurnRequest['routineContext'], vitalsComparison?: VitalsComparisonRequest) => Promise<Result<OpencodeServer, string | { _tag: 'SandboxSetupFailed' | 'ResourceLimit', reason: string }>>
+export type StartOpencodeServer = (workspace: string, environment: NodeJS.ProcessEnv, readOnlyPaths?: readonly string[], taskId?: string) => Promise<Result<OpencodeServer, string | { _tag: 'SandboxSetupFailed' | 'ResourceLimit', reason: string }>>
 
 /** The fixed user name OpenCode expects with a server password. */
 const serverUsername = 'opencode'
@@ -82,12 +78,7 @@ function serverCredentials(password: string): NodeJS.ProcessEnv {
 
 /** Starts `opencode serve` on a free local port in the turn's worktree. */
 export function spawnOpencodeServer(readOnly?: boolean, memoryPerAgentGiB?: number): StartOpencodeServer {
-  return async (workspace, environment, readOnlyPaths = [], taskId, routineContext, vitalsComparison) => {
-    if (vitalsComparison !== undefined && (routineContext?.routineName !== 'vitals-review' || taskId !== vitalsComparison.taskId))
-      return err({ _tag: 'SandboxSetupFailed', reason: 'The performance evidence request has no trusted vitals Task.' })
-    const vitalsEvidenceDirectory = vitalsComparison === undefined
-      ? undefined
-      : await createVitalsEvidenceDirectory(environment.HOME ?? '/home/harlan', vitalsComparison)
+  return async (workspace, environment, readOnlyPaths = [], taskId) => {
     const password = randomBytes(24).toString('hex')
     const transportDirectory = await mkdtemp(join(tmpdir(), 'agent-transport-'))
     const transport = await createAgentTransport(join(transportDirectory, 'opencode.sock'))
@@ -109,17 +100,11 @@ export function spawnOpencodeServer(readOnly?: boolean, memoryPerAgentGiB?: numb
         ...opencodeSandboxPaths(environment),
         ...readOnlyPaths,
       ],
-      ...(vitalsEvidenceDirectory === undefined
-        ? {}
-        : { vitalsEvidenceDirectory }),
       networkMode: 'opencode-server',
       transportDirectory,
       ...(taskId === undefined
         ? {}
         : { taskId }),
-      ...(routineContext === undefined
-        ? {}
-        : { routineContext }),
       ...(readOnly === undefined
         ? {}
         : { readOnly }),
@@ -187,14 +172,6 @@ export function spawnOpencodeServer(readOnly?: boolean, memoryPerAgentGiB?: numb
             ...(sandbox.skillCatalogPath === undefined
               ? {}
               : { skillCatalogPath: sandbox.skillCatalogPath }),
-            ...(vitalsComparison === undefined || vitalsEvidenceDirectory === undefined
-              ? {}
-              : {
-                  performanceEvidence: {
-                    directory: vitalsEvidenceDirectory,
-                    inspect: (signal: AbortSignal) => inspectVitalsComparison(sandbox, vitalsComparison, signal),
-                  },
-                }),
             memoryExceeded: sandbox.memoryExceeded,
             close: async (signal) => {
               child.kill(signal)
@@ -514,7 +491,7 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
       yield { _tag: 'Failed', reason: turnEnvironment.error }
       return
     }
-    const started = await startOpencodeServer(request.workspace, turnEnvironment.value, mediaPaths, taskId, request.routineContext, request.vitalsComparison)
+    const started = await startOpencodeServer(request.workspace, turnEnvironment.value, mediaPaths, taskId)
     if (started._tag === 'Err') {
       yield typeof started.error === 'string'
         ? {
@@ -589,9 +566,7 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
       inputError = error
       stop('SIGKILL')
     })
-    child.stdin?.end(agentSkillCatalogPrompt(`${prompt}${request.vitalsComparison === undefined
-      ? ''
-      : `\n\n${vitalsEvidenceInstructions(request.vitalsComparison)}`}`, server.skillCatalogPath))
+    child.stdin?.end(agentSkillCatalogPrompt(prompt, server.skillCatalogPath))
 
     // A silent run means a wedged agent, and its Task holds its lease until the
     // process ends. Stop it so the Task can fail and retry.
@@ -788,20 +763,7 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
       clearInterval(watchdog)
       request.signal.removeEventListener('abort', abort)
       // The run ended, so its server has no session left to serve.
-      let comparisonEvent: Extract<AgentEvent, { _tag: 'VitalsComparison' }> | undefined
-      try {
-        if (request.vitalsComparison !== undefined) {
-          const result = server.performanceEvidence === undefined
-            ? { _tag: 'Unavailable' as const, requestId: request.vitalsComparison.id, reason: 'The performance evidence reader requires an isolated Agent server.' }
-            : await server.performanceEvidence.inspect(request.signal)
-          comparisonEvent = { _tag: 'VitalsComparison', result, retainedDirectory: server.performanceEvidence?.directory ?? null }
-        }
-      }
-      finally {
-        await server.close('SIGTERM')
-      }
-      if (comparisonEvent !== undefined)
-        yield comparisonEvent
+      await server.close('SIGTERM')
     }
   }
 

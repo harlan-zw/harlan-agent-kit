@@ -107,7 +107,7 @@ describe('payback rows', () => {
   it('gives each Routine its own row, named beside the Routine chip', () => {
     const rows = paybackRows(report([
       kind({
-        work: { _tag: 'Routine', name: 'seo-review' },
+        work: { _tag: 'Routine', name: 'agent-retro' },
         outcomes: {
           useful: 19,
           wasted: 0,
@@ -118,7 +118,7 @@ describe('payback rows', () => {
         },
       }),
       kind({
-        work: { _tag: 'Routine', name: 'vitals-review' },
+        work: { _tag: 'Routine', name: 'daily-checkin' },
         outcomes: {
           useful: 20,
           wasted: 16,
@@ -137,15 +137,15 @@ describe('payback rows', () => {
       row.useful,
     ])).toEqual([
       [
-        'routine:seo-review',
+        'routine:agent-retro',
         'routine_scan',
-        'seo-review',
+        'agent-retro',
         '19 of 103 runs',
       ],
       [
-        'routine:vitals-review',
+        'routine:daily-checkin',
         'routine_scan',
-        'vitals-review',
+        'daily-checkin',
         '20 of 129 runs',
       ],
     ])

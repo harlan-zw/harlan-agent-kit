@@ -22,10 +22,5 @@ export default defineBuildConfig({
         './src/github-media-render.ts',
       ],
     },
-    {
-      type: 'bundle',
-      dts: { eager: true },
-      input: ['./src/vitals-comparison.ts'],
-    },
   ],
 })

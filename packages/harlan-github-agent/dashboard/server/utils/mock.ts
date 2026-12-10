@@ -378,9 +378,9 @@ function fixture(): DashboardSnapshot {
     ],
     routines: [
       {
-        id: `${nuxtSeo}:seo-review`,
+        id: `${nuxtSeo}:daily-checkin`,
         repository: nuxtSeo,
-        name: 'seo-review',
+        name: 'daily-checkin',
         crons: ['0 9 * * 1-5'],
         timeZone: 'Australia/Sydney',
         mode: 'report',
@@ -394,9 +394,9 @@ function fixture(): DashboardSnapshot {
     routineRuns: [
       {
         id: 'run-1',
-        routineId: `${nuxtSeo}:seo-review`,
+        routineId: `${nuxtSeo}:daily-checkin`,
         repository: nuxtSeo,
-        name: 'seo-review',
+        name: 'daily-checkin',
         scheduledFor: minutesAgo(600),
         specSha: hex('7'),
         mode: 'report',

@@ -120,7 +120,7 @@ function isDirectory(path: string): boolean {
 
 /** Routine IDs carry the trusted repository, independent of worktree and run date. */
 export function dailyCheckinDirectory(base: NodeJS.ProcessEnv, taskId?: string): string | undefined {
-  const routine = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][\w.-]*):(daily-checkin|d1-query-review):/i.exec(taskId ?? '')
+  const routine = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9][\w.-]*):(daily-checkin):/i.exec(taskId ?? '')
   if (!routine)
     return undefined
   const stateHome = base.XDG_STATE_HOME && isAbsolute(base.XDG_STATE_HOME)

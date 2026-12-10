@@ -6,7 +6,7 @@ import { repositoryMapping } from './fixtures.ts'
 it('retains a settled result outside recent runs while a new scan is queued', () => {
   const store = openJournalStore(':memory:')
   const at = '2026-10-01T00:00:00.000Z'
-  const routineId = 'harlan-zw/example:seo-review'
+  const routineId = 'harlan-zw/example:agent-retro'
   try {
     store.syncRepositories([
       repositoryMapping(),
@@ -15,7 +15,7 @@ it('retains a settled result outside recent runs while a new scan is queued', ()
     store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc',
-      entries: (['seo-review', 'daily-checkin'] as const).map(name => ({
+      entries: (['agent-retro', 'daily-checkin'] as const).map(name => ({
         name,
         crons: ['0 7 * * *'],
         timeZone: 'UTC',

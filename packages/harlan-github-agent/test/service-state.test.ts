@@ -40,7 +40,7 @@ function seedGitHubState(path: string, paused = true): void {
       specSha: 'old',
       entries: [
         {
-          name: 'seo-review',
+          name: 'daily-checkin',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -50,7 +50,7 @@ function seedGitHubState(path: string, paused = true): void {
       at: '2026-08-26T00:00:00.000Z',
     })
     store.skipRoutineRun({
-      routineId: 'harlan-zw/example:seo-review',
+      routineId: 'harlan-zw/example:daily-checkin',
       scheduledFor: '2026-08-26T07:00:00.000Z',
       specSha: 'old',
       reason: 'The old machine skipped this run.',
@@ -75,7 +75,7 @@ function seedRoutineState(path: string): void {
       specSha: 'new',
       entries: [
         {
-          name: 'seo-review',
+          name: 'daily-checkin',
           crons: ['0 8 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -85,7 +85,7 @@ function seedRoutineState(path: string): void {
       at: '2026-08-28T00:01:00.000Z',
     })
     const run = store.openRoutineRun({
-      routineId: 'harlan-zw/example:seo-review',
+      routineId: 'harlan-zw/example:daily-checkin',
       scheduledFor: '2026-08-28T08:00:00.000Z',
       specSha: 'new',
       at: '2026-08-28T08:00:00.000Z',
@@ -111,7 +111,7 @@ function seedRoutineState(path: string): void {
       command: routineReportCommand({
         repository: 'harlan-zw/example',
         routineId: run.routineId,
-        routineName: 'seo-review',
+        routineName: 'daily-checkin',
         run: { id: run.id, scheduledFor: run.scheduledFor },
         report: {
           _tag: 'Scanned',
@@ -161,15 +161,15 @@ describe('combining service state', () => {
         expect.objectContaining({ number: 12, title: 'Broken thing' }),
       ])
       expect(dashboard.routines).toEqual([
-        expect.objectContaining({ name: 'seo-review', specSha: 'new' }),
+        expect.objectContaining({ name: 'daily-checkin', specSha: 'new' }),
       ])
       expect(dashboard.routineRuns).toEqual([
         expect.objectContaining({
-          id: 'harlan-zw/example:seo-review:2026-08-28T08:00:00.000Z',
+          id: 'harlan-zw/example:daily-checkin:2026-08-28T08:00:00.000Z',
           reportState: 'Pending',
         }),
       ])
-      expect(combined.listCandidates('harlan-zw/example:seo-review')).toEqual([
+      expect(combined.listCandidates('harlan-zw/example:daily-checkin')).toEqual([
         expect.objectContaining({ claim: 'One Routine result belongs on Hogwild.' }),
       ])
       expect(combined.getAgentControl()).toEqual({ _tag: 'Paused', pausedAt: '2026-08-28T00:02:00.000Z' })
@@ -207,7 +207,7 @@ describe('combining service state', () => {
     })
     const untouched = openJournalStore(path.output)
     try {
-      expect(untouched.getDashboardSnapshot('2026-08-28T08:07:00.000Z').routines[0]?.name).toBe('seo-review')
+      expect(untouched.getDashboardSnapshot('2026-08-28T08:07:00.000Z').routines[0]?.name).toBe('daily-checkin')
     }
     finally {
       untouched.close()

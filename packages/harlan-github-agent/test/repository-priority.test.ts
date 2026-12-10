@@ -574,7 +574,7 @@ it.each([
     triggers: ['routine'] as const,
     now: later,
     canClaim: true,
-    expected: ['seo-review'],
+    expected: ['agent-retro'],
   },
   {
     triggers: ['github', 'routine'] as const,
@@ -592,7 +592,7 @@ it.each([
     triggers: ['github', 'routine'] as const,
     now: '2026-09-08T00:30:00.000Z',
     canClaim: true,
-    expected: ['seo-review'],
+    expected: ['agent-retro'],
   },
   {
     triggers: ['github', 'routine'] as const,
@@ -613,7 +613,7 @@ it.each([
     specSha: 'spec',
     entries: [
       {
-        name: 'seo-review',
+        name: 'agent-retro',
         crons: ['0 0 * * *'],
         timeZone: 'UTC',
         mode: 'report',

@@ -15,11 +15,11 @@ import { agentRuntime, issueItem, repositoryMapping, stubProvider } from './fixt
 const now = () => new Date('2026-08-27T07:10:00.000Z')
 
 const routine: ClaimedRoutineRun = {
-  id: 'harlan-zw/example:seo-review:2026-08-27T07:00:00.000Z',
-  routineId: 'harlan-zw/example:seo-review',
+  id: 'harlan-zw/example:daily-checkin:2026-08-27T07:00:00.000Z',
+  routineId: 'harlan-zw/example:daily-checkin',
   repository: 'harlan-zw/example',
   repositoryMapping: repositoryMapping(),
-  name: 'seo-review',
+  name: 'daily-checkin',
   mode: 'propose',
   scheduledFor: '2026-08-27T07:00:00.000Z',
   specSha: 'abc123',
@@ -57,7 +57,7 @@ function seed(store: ReturnType<typeof openJournalStore>): void {
     specSha: 'abc123',
     entries: [
       {
-        name: 'seo-review',
+        name: 'daily-checkin',
         crons: ['0 7 * * *'],
         timeZone: 'UTC',
         mode: 'propose',
@@ -161,7 +161,7 @@ describe('writing the issue a Candidate proposes', () => {
   })
 
   it('labels every routine issue by its routine', () => {
-    expect(routineIssueLabel('seo-review')).toBe('routine:seo-review')
+    expect(routineIssueLabel('daily-checkin')).toBe('routine:daily-checkin')
   })
 
   it('caps the title and body so GitHub accepts them', () => {
@@ -179,7 +179,7 @@ describe('writing the issue a Candidate proposes', () => {
       expect.objectContaining({
         candidateId: 'candidate-1',
         repository: 'harlan-zw/example',
-        routineName: 'seo-review',
+        routineName: 'daily-checkin',
       }),
     ])
   })
@@ -210,9 +210,9 @@ describe('filing the issues Candidates propose', () => {
           value: { repository: 'harlan-zw/example', issueNumber: 101 },
         },
       ])
-      expect(calls[0]?.labels).toEqual(['routine:seo-review'])
+      expect(calls[0]?.labels).toEqual(['routine:daily-checkin'])
       expect(store.getRoutineIssueSource('harlan-zw/example', 101)).toEqual({
-        routineName: 'seo-review',
+        routineName: 'daily-checkin',
         target: 'src/store.ts',
         fingerprint: candidate.fingerprint,
         claim: candidate.claim,
@@ -689,14 +689,14 @@ describe('handling stored Candidate work after Routine retirement', () => {
       const reopened = openJournalStore(path)
       try {
         // Active routines list excludes retired definitions, and queued retired runs cannot be claimed.
-        expect(reopened.listRoutines('harlan-zw/example').map(item => item.name)).toEqual(['seo-review'])
+        expect(reopened.listRoutines('harlan-zw/example').map(item => item.name)).toEqual(['daily-checkin'])
         expect(reopened.claimNextRoutineRun('worker-1', now().toISOString(), 60_000)?.name).not.toBe('ci-review')
         expect(reopened.claimNextRoutineReport('worker-1', now().toISOString(), 60_000)).toBeNull()
 
         // Published issues from a retired Routine are handed off as plain Issue work.
         expect(reopened.getRoutineIssueSource('harlan-zw/example', 77)).toBeNull()
 
-        // Publishing pending candidate issues retires the ci-review command and still files seo-review.
+        // Publishing pending candidate issues retires the ci-review command and still files daily-checkin.
         const calls: Array<{ title: string, labels?: readonly string[] }> = []
         const results = await createCandidateIssueController({
           github: publisher(calls),
@@ -712,7 +712,7 @@ describe('handling stored Candidate work after Routine retirement', () => {
           },
         ])
         expect(calls.map(call => call.labels)).toEqual([
-          ['routine:seo-review'],
+          ['routine:daily-checkin'],
         ])
         expect(reopened.listCandidates(retiredRoutineId).find(item => item.id === 'retired-pending-cand')?.result).toEqual({
           _tag: 'Superseded',

@@ -63,7 +63,7 @@ function task(taskId: string, overrides: Partial<PaybackTaskFact> = {}): Payback
 function routineRun(runId: string, overrides: Partial<PaybackRoutineRunFact> = {}): PaybackRoutineRunFact {
   return {
     runId,
-    work: { _tag: 'Routine', name: 'd1-query-review' },
+    work: { _tag: 'Routine', name: 'daily-checkin' },
     mode: 'propose',
     state: 'Completed',
     candidates: { merged: 0, open: 0, closed: 0 },
@@ -261,7 +261,7 @@ describe('buildPayback', () => {
         }),
         routineRun('ci-quiet'),
         routineRun('seo-1', {
-          work: { _tag: 'Routine', name: 'seo-review' },
+          work: { _tag: 'Routine', name: 'trial-report' },
           candidates: { merged: 0, open: 0, closed: 2 },
         }),
       ],
@@ -282,7 +282,7 @@ describe('buildPayback', () => {
         },
       ],
       [
-        { _tag: 'Routine', name: 'd1-query-review' },
+        { _tag: 'Routine', name: 'daily-checkin' },
         {
           useful: 1,
           wasted: 0,
@@ -293,7 +293,7 @@ describe('buildPayback', () => {
         },
       ],
       [
-        { _tag: 'Routine', name: 'seo-review' },
+        { _tag: 'Routine', name: 'trial-report' },
         {
           useful: 0,
           wasted: 1,

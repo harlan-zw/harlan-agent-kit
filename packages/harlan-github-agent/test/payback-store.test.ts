@@ -126,8 +126,8 @@ describe('listPaybackTasks', () => {
 })
 
 describe('listPaybackRoutineRuns', () => {
-  const routine = { repository: 'harlan-zw/example', name: 'seo-review', scheduledFor: '2026-08-13T01:00:00.000Z' } as const
-  const routineId = 'harlan-zw/example:seo-review'
+  const routine = { repository: 'harlan-zw/example', name: 'agent-retro', scheduledFor: '2026-08-13T01:00:00.000Z' } as const
+  const routineId = 'harlan-zw/example:agent-retro'
   const found = `${routineId}:2026-08-13T01:00:00.000Z`
   const quiet = `${routineId}:2026-08-13T02:00:00.000Z`
 
@@ -156,7 +156,7 @@ describe('listPaybackRoutineRuns', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'seo-review',
+          name: 'agent-retro',
           crons: ['0 * * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -221,14 +221,14 @@ describe('listPaybackRoutineRuns', () => {
     expect(store.listPaybackRoutineRuns(range)).toEqual([
       {
         runId: found,
-        work: { _tag: 'Routine', name: 'seo-review' },
+        work: { _tag: 'Routine', name: 'agent-retro' },
         mode: 'propose',
         state: 'Queued',
         candidates: { merged: 0, open: 1, closed: 1 },
       },
       {
         runId: quiet,
-        work: { _tag: 'Routine', name: 'seo-review' },
+        work: { _tag: 'Routine', name: 'agent-retro' },
         mode: 'propose',
         state: 'Queued',
         candidates: { merged: 0, open: 0, closed: 0 },

@@ -72,7 +72,7 @@ describe('choosing an Agent for one Routine run', () => {
         specSha: 'head',
         entries: [
           {
-            name: 'seo-review',
+            name: 'daily-checkin',
             crons: ['0 1 * * *'],
             timeZone: 'UTC',
             mode: 'report',

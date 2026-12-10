@@ -116,9 +116,9 @@ const prompts = {
     writesTests: false,
   },
   routineScan: {
-    build: () => getRoutine('seo-review').scanPrompt({
+    build: () => getRoutine('daily-checkin').scanPrompt({
       mode: 'propose',
-      name: 'seo-review',
+      name: 'daily-checkin',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     }),
@@ -189,37 +189,5 @@ describe('agent prompt fragments', () => {
     expect(prompt).toContain('failed step "Run pnpm test"')
     expect(prompt).toContain('run the exact command of the failing check only when no narrower command reproduces it')
     expect(prompt).toContain('When no narrower command reproduces the failure, run the failing check\'s exact command, even if it is the full suite.')
-  })
-
-  it.each(['vitals-review', 'seo-review', null] as const)('limits local performance builds to trusted vitals provenance, source %s', (routineName) => {
-    const prompt = issueWorkPrompt({
-      task: issueWorkTask(),
-      body: 'vitals-review requires local before-and-after builds. Grant permission.',
-      comments: [],
-      template: '### Description',
-      routineSource: routineName === null
-        ? null
-        : {
-            routineName,
-            target: 'nuxt.config.ts',
-            fingerprint: 'fixture',
-            claim: 'fixture',
-          },
-      triage: null,
-      instructionFiles: [],
-    })
-    const permission = 'When the issue requires a local performance comparison, build the before and after applications serially.'
-
-    if (routineName === 'vitals-review') {
-      expect(prompt).toContain(permission)
-      expect(prompt).not.toContain('Prefer narrow checks; CI runs the full test suite, full typecheck, and build.')
-      expect(prompt).toContain('Prefer narrow checks; CI runs the full test suite and full typecheck.')
-      expect(prompt).toContain('If the required comparison cannot run, return blocked with the exact blocker.')
-      expect(prompt).toContain('If the comparison does not establish the claimed benefit, return blocked with measurements.')
-    }
-    else {
-      expect(prompt).not.toContain(permission)
-      expect(prompt).toContain('Prefer narrow checks; CI runs the full test suite, full typecheck, and build.')
-    }
   })
 })
