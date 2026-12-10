@@ -35,11 +35,11 @@ For Hold Scope or Scope Reduction, omit this section and renumber later sections
 
 ## 6. Zero Silent Failures Registry
 
-| Path | Potential Failure | Handling Strategy | User Visibility |
-| :--- | :--- | :--- | :--- |
-| **Nil/Empty** | {Failure} | {Handling} | {Visible?} |
-| **Error** | {Failure} | {Handling} | {Visible?} |
-| **Stale** | {Failure} | {Handling} | {Visible?} |
+| Path | Potential Failure | Severity | Handling Strategy | User Visibility |
+| :--- | :--- | :--- | :--- | :--- |
+| **Nil/Empty** | {Failure} | {Low/Med/High/Critical + evidence} | {Handling} | {Visible?} |
+| **Error** | {Failure} | {Low/Med/High/Critical + evidence} | {Handling} | {Visible?} |
+| **Stale** | {Failure} | {Low/Med/High/Critical + evidence} | {Handling} | {Visible?} |
 
 ## 7. Post-Review Action Items
 

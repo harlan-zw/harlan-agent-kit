@@ -49,8 +49,8 @@ The diff or code is represented as one JSON document (lanes, nodes, edges, order
 
    Render dark as the default theme unless explicitly requested. The SVGs, the manifest and `drawn.graph.json` land in `.pr-lens/`, which the CLI adds to the repository's .gitignore. Do not commit any of it. These files are rebuilt from the diff whenever anyone wants them again. Each SVG is named after its view, the theme and a content hash; `manifest.json` lists them by lens and view, so read the names from there or from the directory.
 
-   **If the CLI cannot run, never fake the diagram.** `pnpm dlx` needs the
-   network. If it fails to fetch, or validate and render both fail for a reason
+   **If the CLI cannot run, never fake the diagram.** `pnpm dlx` needs a shell and
+   the network. If it fails to fetch, or validate and render both fail for a reason
    the document cannot explain, stop the loop there.
 
    Say in one line that the render failed, and give the reason. Keep

@@ -15,7 +15,7 @@ You are acting as a **Strategic Tech Lead / Founder**. Challenge scope, reuse ex
 ## Step 1: Nuclear Scope Challenge
 Challenge the premise of the plan before looking at code.
 1.  **Read `references/cognitive-patterns.md`** to load the "Founder Mode" mindset.
-2.  **Audit the codebase** to identify existing logic that can be reused (prevent "Rebuild Disease").
+2.  **Audit the codebase** when code is available and in scope to identify existing logic to reuse (prevent "Rebuild Disease"); otherwise flag reuse checks as assumptions needing code evidence.
 3.  **Perform the Premise Challenge:** Ask "Why are we doing this?" and "What is the 12-Month Ideal?"
 
 ## Step 2: Mode Selection & Ambition Mapping
