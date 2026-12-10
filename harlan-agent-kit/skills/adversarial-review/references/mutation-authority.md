@@ -49,7 +49,7 @@ Only `take-ownership` may merge a pull request. Allow it only when every conditi
 5. The pull request is not a draft and GitHub reports it mergeable.
 
 A canonical Review has the trusted marked comment and matching outcome label required by the review contract.
-Service publication and permitted standalone publication both qualify. An independent capacity assessment never qualifies.
+Pulld publication and permitted standalone publication both qualify. An independent capacity assessment never qualifies.
 
 Recheck the head, base, gates, and authority immediately before the merge.
 
@@ -59,23 +59,11 @@ Skill selection and generated default prompts never grant merge authority. This 
 
 ## Auto merge authority
 
-`harlan-github-agent` merges a labelled pull request without a per-pull-request instruction. Configuration carries the decision instead. See [auto merge](../../../references/auto-merge.md).
-
-Allow it only when every condition holds:
-
-1. The service configuration enables auto merge.
-2. The pull request carries the `harlan-agent-auto-merge` label, or the repository block sets `auto_merge.pull_requests: every`.
-3. The base repository owner exactly matches the authenticated GitHub login.
-4. The pull request author is a trusted author for that repository.
-5. `adversarial-review` returned `READY` for the exact current head commit.
-6. Review confidence meets the configured minimum, the repository's own under `pull_requests: every`.
-7. The pull request is open, is not a draft, and GitHub reports it mergeable.
-
-Recheck the head commit immediately before the merge. Abandon the merge when it moved, then review the new head.
+Pulld and GitHub auto-merge handle labelled pull requests without a per-pull-request instruction. See [auto merge](../../../references/auto-merge.md).
 
 The label never changes whether a pull request is reviewed. Review runs either way.
 
-This authority belongs to the service alone. It never applies to `adversarial-review`, `pr-triage`, or an interactive session. It never permits force push, branch-protection bypass, self-approval, or merging a maintained or external repository.
+This authority never applies to `adversarial-review`, `pr-triage`, or an interactive session. It never permits force push, branch-protection bypass, self-approval, or merging a maintained or external repository.
 
 ## Default branch repair
 
