@@ -309,9 +309,9 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       medianHoursFirstReviewToMerge: 4,
     })
     expect(evidence.coverage).toMatchObject({
-      outcomeHealth: 'complete',
-      autoMergeHolds: 'complete',
-      dxFunnel: 'complete',
+      outcomeHealth: 'incomplete',
+      autoMergeHolds: 'incomplete',
+      dxFunnel: 'incomplete',
       pulldTelemetry: 'unavailable',
     })
   })

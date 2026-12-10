@@ -252,7 +252,10 @@ export function summarizeOutcomeHealth(windows: {
     }
   }
   return {
-    circuitBreaker: { _tag: 'Ok', reasons: [] },
+    circuitBreaker: {
+      _tag: 'Unavailable',
+      reasons: ['Local journal holds historical review records only; Pulld telemetry is unavailable so Ok cannot be asserted.'],
+    },
     ...windows,
   }
 }
@@ -510,15 +513,11 @@ export function collectAgentRetroEvidence(
         ? 'incomplete' as const
         : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
-      outcomeHealth: outcome30d.mergedCount === 0 || dxFunnel.last30Days.reviewedPullRequests === 0
-        ? 'incomplete' as const
-        : 'complete' as const,
-      autoMergeHolds: holdRows.length > autoMergeHoldLimit || holdRows.length === 0
-        ? 'incomplete' as const
-        : 'complete' as const,
-      dxFunnel: funnelRows.length > dxFunnelLimit || boundedFunnelRows.length === 0 || dxFunnel.last30Days.reviewedPullRequests === 0
-        ? 'incomplete' as const
-        : 'complete' as const,
+      // Local PR review and auto-merge retired to Pulld; local journal tables only hold historical rows
+      // until Pulld telemetry ingestion is wired in, so coverage stays incomplete rather than claiming complete.
+      outcomeHealth: 'incomplete' as const,
+      autoMergeHolds: 'incomplete' as const,
+      dxFunnel: 'incomplete' as const,
       pulldTelemetry: 'unavailable' as const,
       transcripts: 'unavailable' as const,
       resolvedIncidents: 'unavailable' as const,
