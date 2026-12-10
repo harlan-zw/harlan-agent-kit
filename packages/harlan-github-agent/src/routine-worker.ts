@@ -2,9 +2,11 @@ import type { AgentActivityLog } from './agent-activity.ts'
 import type { AgentRuntimeSource } from './agent-profile.ts'
 import type { AgentPhase } from './agent-progress.ts'
 import type { AgentTokenUsage } from './agent-provider.ts'
+import type { AgentRetroEvidenceSource } from './agent-retro.ts'
 import type { GitHubSource } from './github.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
+import type { TrialReportSource } from './trial-report.ts'
 import type { ClaimedRoutineRun, OpenCandidateIssue, ServiceUpdateStatus } from './types.ts'
 import type { RoutineGitHubEvidenceSource } from './worker-github-evidence.ts'
 import type { AgentWorkspaceManager } from './worktree.ts'
@@ -23,7 +25,7 @@ import { collectTrialReportEvidence } from './trial-report.ts'
 
 export interface RoutineScanWorkerOptions {
   github: Pick<GitHubSource, 'getIssue'>
-  serviceEvidence?: Pick<JournalStore, 'groupWorkflowFailures' | 'listIncidents' | 'listRoutineYieldRuns' | 'listWorkflowEvents' | 'summarizeWorkflowEvents' | 'listRoutines' | 'listTrialRoutineRuns' | 'listTrialIssueRoutes' | 'firstTrialEventAt' | 'listTrialRetroCandidates'>
+  serviceEvidence?: AgentRetroEvidenceSource & TrialReportSource
   serviceUpdate?: () => ServiceUpdateStatus
   activityLog?: Pick<AgentActivityLog, 'record'>
   githubEvidence?: Pick<RoutineGitHubEvidenceSource, 'collect'>

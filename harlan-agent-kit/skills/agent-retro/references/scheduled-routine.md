@@ -26,6 +26,9 @@ Each finding belongs to this repository's Service or Skills, even when another r
 - `noVerdict` counts unchanged runs, failed runs, and runs that returned no verdict. They are neither GREEN nor non-GREEN.
 - `controllerRequests` counts reports that name the controller as next actor. Examples: `Controller:`, `Next action: controller`, `Controller must`.
 - `requests` holds up to three distinct requests, newest first.
+- `outcomeHealth` reports 7-day and 30-day merged pull request counts, revert counts, reverts per 1,000 merges, reverted auto-merged pull requests, human-commit follow-ups, closed-unmerged counts, and a deterministic `circuitBreaker` (`Ok`, `Elevated`, or `Tripped`).
+- `autoMergeHoldBlockers` aggregates `auto_merge_hold` workflow events over the 7-day window by cause (`byCause`) and by `(cause, repository)` (`byCauseAndRepository`).
+- `dxFunnel` reports 7-day and 30-day merged pull request counts, reviewed counts, `reviewRoundsP50`, `reviewRoundsP95`, `medianHoursOpenToMerge`, and `medianHoursFirstReviewToMerge`.
 - Never read credentials, the live journal, provider databases, raw transcripts, or host logs.
 - Never start analyst Agents, change host settings, restart, deploy, or write GitHub state.
 
@@ -37,6 +40,9 @@ Prioritize repeated failed work, retry loops, lost results, misleading progress,
 Read the relevant implementation before assigning the cause.
 Every proposed fix needs a reproduction command and a saving or reliability benefit.
 Do not change model selection, budgets, permissions, merge policy, or Review rules.
+When `outcomeHealth.circuitBreaker` is `Elevated` or `Tripped`, report the breach and recommend policy or classifier tightening for Harlan rather than emitting an automated policy Candidate.
+Cluster recurring failure groups and review findings to recommend concrete `AGENTS.md`, `eslint-plugin-harlanzw`, or Skill updates. Propose Skill updates as Candidates when in scope; report `AGENTS.md` and `eslint-plugin-harlanzw` proposals in the report for Harlan.
+Use `autoMergeHoldBlockers` and `dxFunnel` to highlight top 0-human auto-merge blockers and propose blast-radius isolation refactors in the report.
 Check open and closed issues, pull requests, and prior Candidates before proposing.
 Reuse existing work when the cause matches. Do not rename an unchanged finding.
 
