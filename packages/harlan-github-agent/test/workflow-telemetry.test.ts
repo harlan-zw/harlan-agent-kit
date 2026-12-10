@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { openJournalStore } from '../src/store.ts'
-import { issueItem, repositoryMapping } from './fixtures.ts'
+import { repositoryMapping } from './fixtures.ts'
 
 const stores: Array<ReturnType<typeof openJournalStore>> = []
 
@@ -16,174 +16,6 @@ function createStore() {
 }
 
 describe('workflow telemetry', () => {
-  it('keeps every Issue triage status transition with retry telemetry', () => {
-    const store = createStore()
-    const issue = issueItem({ author: 'harlan-zw' })
-    const observed = store.recordObservation({
-      externalId: 'telemetry-issue-status',
-      observedAt: '2026-08-13T00:00:00.000Z',
-      source: 'poll',
-      subject: issue,
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected an Issue.')
-    const task = store.claimNextIssueTriageTask('triage-1', '2026-08-13T00:00:10.000Z', 120_000)
-    if (task === null)
-      throw new Error('Expected an Issue triage Task.')
-    const staged = store.stageIssueTriageComment({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T00:00:20.000Z',
-      revisionId: observed.revisionId,
-      body: 'READY_TO_IMPLEMENT',
-    })
-    if (staged._tag === 'Rejected')
-      throw new Error(staged.reason)
-    const first = store.claimIssueTriageComment(staged.commandId, 'publisher-1', '2026-08-13T00:00:30.000Z', 60_000)
-    if (first === null)
-      throw new Error('Expected the first status claim.')
-    store.deferIssueTriageComment({
-      commandId: first.id,
-      workerId: first.workerId,
-      fence: first.fence,
-      at: '2026-08-13T00:00:40.000Z',
-      reason: 'GitHub timed out with token ghp_1234567890123456.',
-    })
-    const second = store.claimIssueTriageComment(staged.commandId, 'publisher-2', '2026-08-13T00:00:50.000Z', 60_000)
-    if (second === null)
-      throw new Error('Expected the retry status claim.')
-    store.completeIssueTriageComment({
-      commandId: second.id,
-      workerId: second.workerId,
-      fence: second.fence,
-      at: '2026-08-13T00:01:00.000Z',
-      commentId: 41,
-      url: `${issue.url}#issuecomment-41`,
-    })
-
-    expect(store.listWorkflowEvents({ stream: 'issue_triage_status', limit: 10 })).toMatchObject([
-      {
-        event: 'Published',
-        from: 'Running',
-        to: 'Published',
-        attempt: 2,
-        durationMilliseconds: 10_000,
-      },
-      {
-        event: 'Claimed',
-        from: 'Pending',
-        to: 'Running',
-        attempt: 2,
-        durationMilliseconds: 10_000,
-      },
-      {
-        event: 'Deferred',
-        from: 'Running',
-        to: 'Pending',
-        attempt: 1,
-        durationMilliseconds: 10_000,
-        reason: 'GitHub timed out with token ghp_***.',
-      },
-      {
-        event: 'Claimed',
-        from: 'Pending',
-        to: 'Running',
-        attempt: 1,
-        durationMilliseconds: 10_000,
-      },
-      {
-        event: 'Staged',
-        entityId: staged.commandId,
-        repository: issue.repository,
-        itemNumber: issue.number,
-        revisionId: observed.revisionId,
-        taskId: task.id,
-        from: null,
-        to: 'Pending',
-        attempt: 0,
-        durationMilliseconds: null,
-      },
-    ])
-  })
-
-  it('records status recovery when the service restarts', () => {
-    const store = createStore()
-    const issue = issueItem({ author: 'harlan-zw' })
-    const observedIssue = store.recordObservation({
-      externalId: 'telemetry-restart-issue',
-      observedAt: '2026-08-13T00:00:00.000Z',
-      source: 'poll',
-      subject: issue,
-    })
-    if (observedIssue._tag !== 'Inserted')
-      throw new Error('Expected an Issue.')
-    const triage = store.claimNextIssueTriageTask('triage-1', '2026-08-13T00:00:10.000Z', 60_000)
-    if (triage === null)
-      throw new Error('Expected an Issue triage Task.')
-    const stagedIssue = store.stageIssueTriageComment({
-      taskId: triage.id,
-      workerId: triage.state.workerId,
-      fence: triage.state.fence,
-      at: '2026-08-13T00:00:20.000Z',
-      revisionId: observedIssue.revisionId,
-      body: 'READY_TO_IMPLEMENT',
-    })
-    if (stagedIssue._tag === 'Rejected')
-      throw new Error(stagedIssue.reason)
-    if (store.claimIssueTriageComment(stagedIssue.commandId, 'publisher-1', '2026-08-13T00:00:30.000Z', 60_000) === null)
-      throw new Error('Expected an Issue status claim.')
-    store.recoverInterruptedAgentTasks('2026-08-13T00:00:40.000Z')
-
-    expect(store.listWorkflowEvents({ stream: 'issue_triage_status', limit: 1 })[0]).toMatchObject({
-      event: 'RestartSuperseded',
-      from: 'Running',
-      to: 'Superseded',
-      reason: 'The service restarted.',
-    })
-  })
-
-  it('keeps Issue triage Agent usage on its terminal transition', () => {
-    const store = createStore()
-    store.recordObservation({
-      externalId: 'telemetry-issue-triage',
-      observedAt: '2026-08-13T00:01:00.000Z',
-      source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const task = store.claimNextIssueTriageTask('triage-1', '2026-08-13T00:01:10.000Z', 60_000)
-    if (task === null)
-      throw new Error('Expected an Issue triage Task.')
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: task.state.workerId,
-      fence: task.state.fence,
-      at: '2026-08-13T00:01:20.000Z',
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-      usage: {
-        _tag: 'Available',
-        input: 80,
-        cachedInput: 40,
-        cacheWrite: 0,
-        output: 12,
-        reasoning: 4,
-      },
-    })
-
-    expect(store.listWorkflowEvents({ stream: 'worker_task', limit: 1 })[0]).toMatchObject({
-      event: 'Completed',
-      entityId: task.id,
-      usage: {
-        _tag: 'Available',
-        input: 80,
-        cachedInput: 40,
-        cacheWrite: 0,
-        output: 12,
-        reasoning: 4,
-      },
-    })
-  })
-
   it('stores Routine Agent usage and every retry transition', () => {
     const store = createStore()
     const [routine] = store.syncRoutines({
@@ -191,7 +23,7 @@ describe('workflow telemetry', () => {
       specSha: 'spec-1',
       entries: [
         {
-          name: 'pr-triage',
+          name: 'seo-review',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',

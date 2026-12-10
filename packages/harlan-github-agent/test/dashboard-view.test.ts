@@ -89,9 +89,9 @@ function activeAgent(overrides: Partial<ActiveAgent> = {}): ActiveAgent {
 
 function routine(overrides: Partial<Routine> = {}): Routine {
   return {
-    id: 'harlan-zw/example:sentry-checkin',
+    id: 'harlan-zw/example:seo-review',
     repository: 'harlan-zw/example',
-    name: 'sentry-checkin',
+    name: 'seo-review',
     crons: ['0 7 * * *'],
     timeZone: 'Australia/Melbourne',
     mode: 'report',
@@ -107,9 +107,9 @@ function routine(overrides: Partial<Routine> = {}): Routine {
 function routineRun(overrides: Partial<DashboardRoutineRun> = {}): DashboardRoutineRun {
   return {
     id: 'routine-run-1',
-    routineId: 'harlan-zw/example:sentry-checkin',
+    routineId: 'harlan-zw/example:seo-review',
     repository: 'harlan-zw/example',
-    name: 'sentry-checkin',
+    name: 'seo-review',
     scheduledFor: '2026-08-27T21:00:00.000Z',
     specSha: 'abc123',
     mode: 'report',
@@ -1600,18 +1600,22 @@ describe('batchRow', () => {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: '',
+          contentDigest: '0'.repeat(64),
           triageSummary: null,
           relatedIssues: [],
           target: null,
         },
         {
           taskId: 't2',
+          revisionId: 'rev-102',
           issueNumber: 102,
           title: 'B',
           body: '',
+          contentDigest: '0'.repeat(64),
           triageSummary: null,
           relatedIssues: [],
           target: null,

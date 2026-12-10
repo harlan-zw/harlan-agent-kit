@@ -17,7 +17,6 @@ import { redactSecrets, truncateOutput } from './agent-activity.ts'
 import { CHECK_SCOPES, checkBudgetLines, findRepositoryMemory, instructionFilesLine, listInstructionFiles, PULL_REQUEST_BODY_LINES, repositoryMemoryLine, TOOLCHAIN_LINES, UNIT_TEST_LINES } from './agent-context.ts'
 import { agentPhase } from './agent-progress.ts'
 import { runRepairedAgentTurn, unwrapJsonResponse } from './agent-turn.ts'
-import { issueSnapshotDigest } from './issue-triage-worker.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
 import { PULL_REQUEST_DIAGRAM_PATH, readPullRequestDiagram } from './pull-request-diagram.ts'
 import { canWorkIssues } from './repository-policy.ts'
@@ -27,6 +26,18 @@ import { chooseStackBase } from './stack.ts'
 import { cleanLine } from './text.ts'
 import { vitalsIssueEvidence } from './vitals-issue-evidence.ts'
 import { issueGitHubOwnershipLines } from './worker-github-evidence.ts'
+
+// The digest keys an issue's scope, so it carries the issue and nothing else.
+// A branch tip here would invalidate every stored session each time the
+// default branch moved.
+export function issueSnapshotDigest(snapshot: { body: string, comments: string[], state: string, title: string, updatedAt: string }): string {
+  return createHash('sha256').update(JSON.stringify({
+    body: snapshot.body,
+    comments: snapshot.comments,
+    state: snapshot.state,
+    title: snapshot.title,
+  })).digest('hex')
+}
 
 interface ImplementedAgentResponse {
   outcome: 'implemented'
@@ -56,9 +67,12 @@ interface AgentResponsePayload {
 
 /** One issue a unit closes besides its primary issue, with the text the Agent reads. */
 export interface CombinedIssue {
+  taskId: string
+  revisionId: string
   number: number
   title: string
   body: string
+  contentDigest: string
 }
 
 /**
@@ -467,16 +481,45 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const prefix = validated.value.writablePullRequestHeadPrefixes[0]
       if (!canWorkIssues(validated.value) || prefix === undefined)
         return err('Repository policy no longer authorizes issue work.')
-      const [snapshot, template] = await Promise.all([
+      const [snapshot, template, ...companionSnapshots] = await Promise.all([
         options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal),
         options.github.getPullRequestTemplate(validated.value, signal),
+        ...combinedIssues.map(issue => options.github.getIssueTriageSnapshot(validated.value, issue.number, signal)),
       ])
       if (snapshot._tag === 'Err')
         return snapshot
       if (template._tag === 'Err')
         return template
-      if (snapshot.value.state !== 'open' || snapshot.value.title !== task.issue.title)
+      if (
+        snapshot.value.state !== 'open'
+        || snapshot.value.title !== task.issue.title
+        || snapshot.value.contentDigest !== task.issue.contentDigest
+      ) {
         return err('The issue changed before work started.')
+      }
+      const companionScopes: Array<{ issue: CombinedIssue, scopeDigest: string }> = []
+      for (const [index, companion] of combinedIssues.entries()) {
+        const companionSnapshot = companionSnapshots[index]
+        if (companionSnapshot === undefined)
+          return err('The issue changed before work started.')
+        if (companionSnapshot._tag === 'Err')
+          return companionSnapshot
+        if (
+          companionSnapshot.value.state !== 'open'
+          || companionSnapshot.value.title !== companion.title
+          || companionSnapshot.value.contentDigest !== companion.contentDigest
+        ) {
+          return err('The issue changed before work started.')
+        }
+        companionScopes.push({
+          issue: {
+            ...companion,
+            title: companionSnapshot.value.title,
+            body: companionSnapshot.value.body,
+          },
+          scopeDigest: issueSnapshotDigest(companionSnapshot.value),
+        })
+      }
 
       const candidates = options.store.listOpenAgentPullRequests(task.repository)
       const routineSource = options.store.getRoutineIssueSource?.(task.repository, task.issueNumber) ?? null
@@ -517,10 +560,12 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const triage = parseStoredIssueTriage(options.store.getIssueTriageEvidence(task.repository, task.issueNumber, task.revisionId))
 
       // The triage session is keyed on the issue alone, so neither stacking nor
-      // a moved default branch loses the session that triaged it.
+      // a moved default branch loses the session that triaged it. When historical
+      // local triage evidence exists, require the matching triage session so a
+      // changed issue stops before work; without local triage, start a fresh session.
       const scopeDigest = issueSnapshotDigest(snapshot.value)
       const sessionId = options.store.getWorkerSession(task.repository, task.issueNumber, 'issue_triage', scopeDigest)
-      if (sessionId === null)
+      if (triage !== null && sessionId === null)
         return err('The issue changed before work started.')
       const githubEvidence = await options.githubEvidence.collectOwnership(validated.value, signal)
       const templateBody = pullRequestTemplateBody(template.value)
@@ -570,7 +615,7 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
           routineSource,
           triage,
           instructionFiles,
-          combinedIssues,
+          combinedIssues: companionScopes.map(entry => entry.issue),
           memory,
           diagramReference: options.diagramReference ?? null,
         })}\n\n${issueGitHubOwnershipLines(githubEvidence)}`,
@@ -672,11 +717,35 @@ export function createIssueWorkWorker(options: IssueWorkWorkerOptions): IssueWor
       const checked = reportProgress(agentPhase('Checked', 'Issue work checked'))
       if (checked._tag === 'Err')
         return checked
-      const frozen = await options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal)
+      const [frozen, ...frozenCompanions] = await Promise.all([
+        options.github.getIssueTriageSnapshot(validated.value, task.issueNumber, signal),
+        ...companionScopes.map(({ issue }) => options.github.getIssueTriageSnapshot(validated.value, issue.number, signal)),
+      ])
       if (frozen._tag === 'Err')
         return frozen
-      if (issueSnapshotDigest(frozen.value) !== scopeDigest)
+      if (
+        frozen.value.state !== 'open'
+        || frozen.value.title !== task.issue.title
+        || frozen.value.contentDigest !== task.issue.contentDigest
+        || issueSnapshotDigest(frozen.value) !== scopeDigest
+      ) {
         return err('The issue changed before the controller committed the fix.')
+      }
+      for (const [index, { issue: companion, scopeDigest: companionScopeDigest }] of companionScopes.entries()) {
+        const frozenCompanion = frozenCompanions[index]
+        if (frozenCompanion === undefined)
+          return err('The issue changed before the controller committed the fix.')
+        if (frozenCompanion._tag === 'Err')
+          return frozenCompanion
+        if (
+          frozenCompanion.value.state !== 'open'
+          || frozenCompanion.value.title !== companion.title
+          || frozenCompanion.value.contentDigest !== companion.contentDigest
+          || issueSnapshotDigest(frozenCompanion.value) !== companionScopeDigest
+        ) {
+          return err('The issue changed before the controller committed the fix.')
+        }
+      }
 
       const committed = await options.worktrees.commit(task, prepared.value, verified.value, response.commitMessage, signal)
       if (committed._tag === 'Err')
@@ -748,6 +817,15 @@ HTML: ${value.before.document.bytes} bytes before; ${value.after.document.bytes}
           taskKind: 'issue_work',
           issueNumber: task.issueNumber,
           combinedIssueNumbers: combinedIssues.map(issue => issue.number),
+          ...(combinedIssues.length === 0
+            ? {}
+            : {
+                combinedIssues: combinedIssues.map(issue => ({
+                  issueNumber: issue.number,
+                  taskId: issue.taskId,
+                  revisionId: issue.revisionId,
+                })),
+              }),
           pullRequestTitle: response.pullRequestTitle,
           pullRequestBody: response.pullRequestBody,
           diagram: drawn._tag === 'Drawn'

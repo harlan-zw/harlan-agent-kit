@@ -138,10 +138,10 @@ describe('persistent Agent provider circuits', () => {
 
     for (let index = 0; index < 5; index += 1) {
       const minute = String(index).padStart(2, '0')
-      const task = journal.claimNextIssueTriageTask('worker-1', `2026-08-13T01:${minute}:00.000Z`, 60_000)
+      const task = journal.claimNextIssueWorkTask('worker-1', `2026-08-13T01:${minute}:00.000Z`, 60_000)
       if (task === null)
         throw new Error('Expected the provider paused Task to remain queued.')
-      expect(journal.failWorkerTask({
+      expect(journal.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -149,7 +149,7 @@ describe('persistent Agent provider circuits', () => {
         reason: 'The Agent provider circuit is open.',
       })).toBe('Retrying')
     }
-    expect(journal.listWorkflowEvents({ stream: 'worker_task', limit: 30 })
+    expect(journal.listWorkflowEvents({ stream: 'task', limit: 30 })
       .filter(event => event.event === 'Claimed')
       .map(event => event.attempt)).toEqual([1, 1, 1, 1, 1])
   })
@@ -199,13 +199,13 @@ describe('persistent Agent provider circuits', () => {
     for (let index = 0; index < 5; index += 1) {
       const second = 10 + index
       const mutationTask = journal.claimNextConflictTask(`mutation-${index}`, `2026-08-13T01:05:${second}.000Z`, 30_000)
-      const workerTask = journal.claimNextIssueTriageTask(`worker-${index}`, `2026-08-13T01:05:${second}.000Z`, 30_000)
-      if (workerTask === null || mutationTask === null)
+      const issueTask = journal.claimNextIssueWorkTask(`worker-${index}`, `2026-08-13T01:05:${second}.000Z`, 30_000)
+      if (issueTask === null || mutationTask === null)
         throw new Error('Expected provider-gated Tasks to remain queued.')
-      expect(journal.failWorkerTask({
-        taskId: workerTask.id,
-        workerId: workerTask.state.workerId,
-        fence: workerTask.state.fence,
+      expect(journal.failTask({
+        taskId: issueTask.id,
+        workerId: issueTask.state.workerId,
+        fence: issueTask.state.fence,
         at: `2026-08-13T01:05:${second + 1}.000Z`,
         reason,
       })).toBe('Retrying')
@@ -217,7 +217,7 @@ describe('persistent Agent provider circuits', () => {
         reason,
       })).toBe('Retrying')
     }
-    expect(journal.listWorkflowEvents({ stream: 'worker_task', limit: 30 })
+    expect(journal.listWorkflowEvents({ stream: 'task', limit: 30 })
       .filter(event => event.event === 'Claimed' && event.itemNumber === 12)
       .map(event => event.attempt)).toEqual([1, 1, 1, 1, 1])
     expect(journal.listWorkflowEvents({ stream: 'task', limit: 30 })

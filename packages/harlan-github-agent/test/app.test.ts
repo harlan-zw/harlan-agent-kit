@@ -52,10 +52,6 @@ const agentControls = {
     value: { _tag: 'Resolved' as const },
   }),
   getOpenIssueStatus: () => null,
-  requestIssueTriageRerun: () => ({
-    _tag: 'Rejected' as const,
-    reason: { _tag: 'ItemNotFound' as const },
-  }),
   stopReviewForHead: () => ({ _tag: 'Stopped' as const }),
   getOpenPullRequestStatus: (_repository: string, _number: number) => null,
   getStats: (range: StatsRange, generatedAt: string) => statsSnapshot(range, generatedAt),
@@ -385,9 +381,9 @@ describe('dashboard HTTP app', () => {
       routineRuns: [
         {
           id: runId,
-          routineId: 'harlan-zw/example:sentry-checkin',
+          routineId: 'harlan-zw/example:seo-review',
           repository: 'harlan-zw/example',
-          name: 'sentry-checkin',
+          name: 'seo-review',
           scheduledFor: '2026-08-13T00:00:00.000Z',
           specSha: 'abc123',
           mode: 'report',

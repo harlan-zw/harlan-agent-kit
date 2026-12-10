@@ -23,20 +23,12 @@ function readyIssues(numbers = [12], path = ':memory:') {
     repositoryMapping(),
   ], at(0))
   const issues = numbers.map(number => issueItem({ number, author: 'harlan-zw' }))
-  for (const issue of issues) {
+  for (const [index, issue] of issues.entries()) {
     store.recordObservation({
       externalId: `issue-${issue.number}`,
-      observedAt: at(1),
+      observedAt: at(1 + index),
       source: 'poll',
       subject: issue,
-    })
-    const triage = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
-    store.completeWorkerTask({
-      taskId: triage.id,
-      workerId: 'triage',
-      fence: triage.state.fence,
-      at: at(3 + numbers.indexOf(issue.number)),
-      evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
     })
   }
   return { store, issues }
@@ -443,28 +435,59 @@ describe('issue work handoffs', () => {
     expect(store.claimNextIssueWorkTask('other', at(9), 600_000)?.issueNumber).toBe(13)
   })
 
-  it('shows the next action for Ready to spec', () => {
-    const store = openJournalStore(':memory:')
-    stores.push(store)
-    store.syncRepositories([
-      repositoryMapping(),
-    ], at(0))
+  it('rejects staging combined publication when a companion issue was replaced by a newer Revision', () => {
+    const { store } = readyIssues([12, 13])
+    const originalCompanion = store.getDashboardSnapshot(at(4)).tasks.find(task => task.kind === 'issue_work' && task.issueNumber === 13)
+    if (originalCompanion === undefined)
+      throw new Error('Expected queued companion task.')
+    const task = store.claimNextIssueWorkTask('implementer', at(5), 600_000)
+    if (task === null)
+      throw new Error('Expected primary issue work task.')
+
+    // A newer Revision arrives for companion #13 while primary #12 is committing.
     store.recordObservation({
-      externalId: 'spec',
-      observedAt: at(1),
+      externalId: 'issue-13-updated',
+      observedAt: at(6),
       source: 'poll',
-      subject: issueItem({ author: 'harlan-zw' }),
-    })
-    const task = store.claimNextIssueTriageTask('triage', at(2), 600_000)!
-    store.completeWorkerTask({
-      taskId: task.id,
-      workerId: 'triage',
-      fence: task.state.fence,
-      at: at(3),
-      evidence: JSON.stringify({ _tag: 'READY_TO_SPEC', nextAction: 'Decide the discovery spending limit.' }),
+      subject: issueItem({
+        number: 13,
+        author: 'harlan-zw',
+        title: 'Updated companion scope',
+        contentDigest: '1'.repeat(64),
+        updatedAt: at(6),
+      }),
     })
 
-    expect(store.claimNextIssueWorkTask('implementer', at(4), 600_000)).toBeNull()
-    expect(store.getDashboardSnapshot(at(4)).queue[0]?.state).toEqual({ _tag: 'ActionRequired', reason: 'Ready to spec. Decide the discovery spending limit.' })
+    const staged = store.stagePublication({
+      taskId: task.id,
+      workerId: 'implementer',
+      fence: task.state.fence,
+      at: at(7),
+      publication: {
+        _tag: 'OpenPullRequest',
+        taskKind: 'issue_work',
+        issueNumber: task.issueNumber,
+        combinedIssueNumbers: [13],
+        combinedIssues: [
+          {
+            issueNumber: 13,
+            taskId: originalCompanion.id,
+            revisionId: originalCompanion.revisionId,
+          },
+        ],
+        pullRequestTitle: 'fix: repair issues',
+        pullRequestBody: 'Closes #12.\nCloses #13.',
+        diagram: null,
+        commitSha: 'commit-12',
+        baseSha: 'base-12',
+        baseRef: 'main',
+        expectedHeadSha: 'base-12',
+        headRef: 'fix/issue-12',
+        artifactRef: 'refs/artifact-12',
+        patchDigest: 'patch-12',
+        changedFiles: 1,
+      },
+    })
+    expect(staged._tag).toBe('Rejected')
   })
 })

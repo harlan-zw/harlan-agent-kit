@@ -74,18 +74,22 @@ describe('batchPlanPrompt', () => {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: 'Body A',
+          contentDigest: '0'.repeat(64),
           triageSummary: 'Summary A',
           relatedIssues: [102],
           target: 'src/a.ts',
         },
         {
           taskId: 't2',
+          revisionId: 'rev-102',
           issueNumber: 102,
           title: 'B',
           body: 'Body B',
+          contentDigest: '0'.repeat(64),
           triageSummary: null,
           relatedIssues: [],
           target: null,

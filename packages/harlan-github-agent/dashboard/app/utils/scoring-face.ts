@@ -1,9 +1,25 @@
-import type { IssueScore } from '../../../src/issue-scoring.ts'
+import type { IssueTriageState } from '../../../src/issue-triage.ts'
 import type { EaseTier, PresetBucket, ReviewPolicy, RiskTriangle, ScopeFit, VisionFit, WorthTier } from '../../../src/scoring-policy.ts'
 import type { DashboardSnapshot, ItemSummary, QueueEntry, RepositoryStatus, ReviewAgent } from '../../../src/types.ts'
 import type { BoardCard } from './dashboard.ts'
 import { parseStoredIssueTriage } from '../../../src/issue-triage.ts'
 import { BUILTIN_REVIEW_POLICIES, isPresetBucket, sanitizeConfidence, worthToValue } from '../../../src/scoring-policy.ts'
+
+export type IssueScoringRoute = IssueTriageState | 'DISCUSSION'
+
+/** Structured issue scoring payload rendered on dashboard cards. */
+export interface IssueScore {
+  route: IssueScoringRoute
+  shortLabel: 'Ready' | 'Spec' | 'Needs info' | 'Reject' | 'Discussion'
+  value: number
+  face: string
+  worth: WorthTier
+  visionFit: VisionFit
+  confidence: number
+  ease: EaseTier
+  needsYouDecision: boolean
+  reason: string
+}
 
 /** Canonical verdict for a pull request scoring assessment. */
 export type PullRequestVerdict = 'Fast' | 'Review' | 'Delicate' | 'Pending' | 'Unproven' | 'Blocked' | 'Reject'

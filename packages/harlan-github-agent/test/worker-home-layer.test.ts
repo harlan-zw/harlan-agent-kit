@@ -24,6 +24,14 @@ async function fixture(root: string) {
   await execute('git', [
     '-C',
     primary,
+    'remote',
+    'add',
+    'origin',
+    'https://github.com/owner/site.git',
+  ])
+  await execute('git', [
+    '-C',
+    primary,
     '-c',
     'user.name=Agent',
     '-c',
@@ -91,7 +99,7 @@ it.skipIf(homeOverlayMissing)('keeps home writes outside the persisted paths to 
       environment: { HOME: controller },
       profilePath: profile,
       provider: 'codex',
-      taskId: 'owner/site:sentry-checkin:2026-11-24T00:00:00.000Z',
+      taskId: 'owner/site:daily-checkin:2026-11-24T00:00:00.000Z',
     })
     try {
       await run(first, `
@@ -106,7 +114,7 @@ it.skipIf(homeOverlayMissing)('keeps home writes outside the persisted paths to 
         # Toolchain and package manager downloads are code caches that later turns reuse.
         mkdir -p ~/.rustup/toolchains && echo toolchain > ~/.rustup/toolchains/entry
         mkdir -p ~/.local/share/pnpm/package-manager-store/v11 && echo manager > ~/.local/share/pnpm/package-manager-store/v11/entry
-        echo run > ~/.local/state/sentry-checkin/history.tsv
+        echo run > ~/.local/state/daily-checkin/owner/site/history.tsv
         echo other > ~/.local/state/other-record
       `)
       // A second process in the same sandbox sees the same turn layer.
@@ -124,7 +132,7 @@ it.skipIf(homeOverlayMissing)('keeps home writes outside the persisted paths to 
     expect(await readFile(join(worker, '.local/share/pnpm/store/v11/entry'), 'utf8')).toBe('cached\n')
     expect(await readFile(join(worker, '.rustup/toolchains/entry'), 'utf8')).toBe('toolchain\n')
     expect(await readFile(join(worker, '.local/share/pnpm/package-manager-store/v11/entry'), 'utf8')).toBe('manager\n')
-    expect(await readFile(join(worker, '.local/state/sentry-checkin/history.tsv'), 'utf8')).toBe('run\n')
+    expect(await readFile(join(worker, '.local/state/daily-checkin/owner/site/history.tsv'), 'utf8')).toBe('run\n')
 
     const second = await prepareAgentSandbox({
       workspace,

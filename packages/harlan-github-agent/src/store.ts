@@ -4,8 +4,7 @@ import type { BatchStore } from './batch-store.ts'
 import type { TransientKind } from './failure.ts'
 import type { AgentHost, AgentSlotSetting } from './host-capacity.ts'
 import type { IncidentResolutionError, IncidentResolutionReceipt, IncidentResolutionRequest } from './incident-resolution.ts'
-import type { IssueClassificationDecision, IssueRouteReading } from './issue-classification.ts'
-import type { IssueTriageResult, IssueTriageState } from './issue-triage.ts'
+import type { IssueTriageState } from './issue-triage.ts'
 import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { PackageReleaseStore } from './package-release-store.ts'
 import type { PaybackStore } from './payback-store.ts'
@@ -37,7 +36,6 @@ import type {
   ClaimedBaselineRepairTask,
   ClaimedCandidateIssueCommand,
   ClaimedConflictResolutionTask,
-  ClaimedIssueTriageCommentCommand,
   ClaimedIssueTriageTask,
   ClaimedIssueWorkTask,
   ClaimedPublicationCommand,
@@ -58,7 +56,6 @@ import type {
   IncidentRecovery,
   IncidentScope,
   IssueApprovalResult,
-  IssueTriageRerunResult,
   IssueTriageTask,
   IssueWorkTask,
   ItemDismissalResult,
@@ -139,7 +136,6 @@ import { conflictByHandStep, conflictStopReason } from './conflict-stop.ts'
 import { canRecoverFailure, classifyFailure, MAXIMUM_PROVIDER_RECOVERY_ATTEMPTS, MAXIMUM_RECOVERY_ATTEMPTS, mayRetryFailure, nextRecoveryAt, REVIEW_NOT_READY_REASON, REVIEW_REPAIR_REFUSALS } from './failure.ts'
 import { gitHubRateLimitRetryAt } from './github-rate-limit.ts'
 import { isRepositoryWriteQuarantineReason } from './github-write-gate.ts'
-import { routedResult } from './issue-classification.ts'
 import { isIssueTriageState } from './issue-triage.ts'
 import { createReservationObservationStore, reservationObservationSchema } from './merge-reservation-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
@@ -861,17 +857,6 @@ export interface LatestPullRequestTriageRun {
   settledAt: string | null
 }
 
-/** One classified Issue triage decision, recorded at observation time. */
-export type StoredIssueTriageRun
-  = | { _tag: 'AgentTriage', reason: string, decidedAt: string }
-    | {
-      _tag: 'Routed'
-      result: Extract<IssueTriageResult, { _tag: 'NEEDS_INFO' | 'WAIT_TO_IMPLEMENT' }>
-      confidence: number
-      decidedAt: string
-    }
-    | { _tag: 'Discussion', confidence: number, decidedAt: string }
-
 export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwnershipStore, AgentTurnStore, PaybackStore, TrialStore, RoutineYieldStore, TimelineStore {
   getTask: (taskId: string) => DashboardTask | null
   listTasks: () => DashboardTask[]
@@ -987,7 +972,6 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
     at: string
   }) => number
   claimNextPublication: (workerId: string, now: string, leaseMilliseconds: number) => ClaimedPublicationCommand | null
-  claimIssueTriageComment: (commandId: string, workerId: string, now: string, leaseMilliseconds: number) => ClaimedIssueTriageCommentCommand | null
   claimReviewStatus: (commandId: string, workerId: string, now: string, leaseMilliseconds: number) => ClaimedReviewStatusCommand | null
   listBaselineRepairRetirementCandidates: (repository: string) => BaselineRepairRetirementCandidate[]
   /** Open non-draft default-branch pull requests eligible to anchor a Baseline repair. */
@@ -1086,7 +1070,6 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
   completeTask: (input: { taskId: string, workerId: string, fence: number, at: string, evidence: string }) => boolean
   completeReviewTask: (input: { taskId: string, workerId: string, fence: number, at: string, evidence: string, resolution: ReviewResolution }) => boolean
   completeWorkerTask: (input: { taskId: string, workerId: string, fence: number, at: string, evidence: string, usage?: AgentTokenUsage }) => boolean
-  completeIssueTriageComment: (input: { commandId: string, workerId: string, fence: number, at: string, commentId: number, url: string }) => boolean
   completeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string, commentId: number, url: string }) => boolean
   /** Authorizes a write, or atomically defers Pause and supersedes revoked authority under the same lease. */
   authorizeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string }) => boolean
@@ -1105,7 +1088,6 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
   failWorkerTask: (input: { taskId: string, workerId: string, fence: number, at: string, reason: string }) => 'Retrying' | 'Failed' | 'Rejected'
   deferReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string, reason: string }) => boolean
   supersedeReviewStatus: (input: { commandId: string, workerId: string, fence: number, at: string, reason: string }) => boolean
-  deferIssueTriageComment: (input: { commandId: string, workerId: string, fence: number, at: string, reason: string }) => boolean
   failPublication: (input: { commandId: string, workerId: string, fence: number, at: string, reason: string }) => 'Retrying' | 'Failed' | 'Rejected'
   getDashboardSnapshot: (generatedAt: string) => DashboardSnapshot
   recordReservationObservation: (observation: ReservationObservation) => void
@@ -1359,13 +1341,7 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
     observedAt: string
     source: 'poll' | 'webhook'
     subject: GitHubItem
-    /** The Issue triage classification decision computed for this observation, when one was. */
-    issueTriage?: IssueClassificationDecision
   }) => RecordObservationResult
-  /** The routed Issue triage decision recorded for one Revision, or null when none was. */
-  getLatestIssueTriageRun: (repository: string, issueNumber: number, revisionId: string) => StoredIssueTriageRun | null
-  /** True when an Agent triage Task already answered this Revision, so no classification is needed. */
-  hasIssueTriageEvidence: (repository: string, issueNumber: number, revisionId: string) => boolean
   recordPollAttempt: (github: string, at: string) => void
   recordPollFailure: (github: string, at: string, message: string, status?: number) => void
   recordPollSuccess: (github: string, at: string) => void
@@ -1382,12 +1358,6 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
   /** Atomically stores a refreshed Review and its published GitHub projection. */
   supersedeReviewRun: (input: SupersedeReviewRunInput) => SupersedeReviewRunResult
   recordReviewPublication: (input: RecordReviewPublicationInput) => RecordReviewPublicationResult
-  requestIssueTriageRerun: (input: {
-    repository: string
-    issueNumber: number
-    revisionId: string
-    at: string
-  }) => IssueTriageRerunResult
   requestReviewRerun: (input: {
     repository: string
     pullRequestNumber: number
@@ -1421,14 +1391,6 @@ export interface JournalStore extends BatchStore, PackageReleaseStore, TakeOwner
   updateAgentProgress: (input: { taskId: string, taskKind: AgentTask['kind'], workerId: string, fence: number, progress: AgentProgress, at: string }) => boolean
   stageReviewStatus: (input: StageReviewStatusInput) => { _tag: 'Staged' | 'Duplicate', commandId: string } | { _tag: 'Published', commandId: string, commentId: number, url: string } | { _tag: 'Rejected', reason: string }
   stageReviewGateStatus: (input: StageReviewGateStatusInput) => { _tag: 'Staged' | 'Duplicate', commandId: string } | { _tag: 'Rejected', reason: string }
-  stageIssueTriageComment: (input: {
-    taskId: string
-    workerId: string
-    fence: number
-    at: string
-    revisionId: string
-    body: string
-  }) => { _tag: 'Staged' | 'Duplicate', commandId: string } | { _tag: 'Rejected', reason: string }
   stagePublication: (input: {
     taskId: string
     workerId: string
@@ -3161,11 +3123,6 @@ function requiresIssueWorkApproval(mapping: RepositoryMapping, issue: { author: 
   return !issue.routineFiled && !isTrustedAuthor(mapping, issue.author)
 }
 
-/** Trusted contributors get automatic Issue triage while Issue work still requires Approval. */
-function requiresIssueTriageApproval(database: DatabaseSync, mapping: RepositoryMapping, issue: { author: string, routineFiled: boolean }): boolean {
-  return requiresIssueWorkApproval(mapping, issue) && !isTrustedContributorRow(database, issue.author)
-}
-
 /** An Approval names one exact issue state. A new Revision needs a new one. */
 function hasIssueApproval(database: DatabaseSync, subjectId: number, revisionId: string): boolean {
   return database.prepare(`
@@ -3471,6 +3428,7 @@ function dashboardQueue(
   batchReservationReasons: Map<string, string> = new Map(),
   stoppedReviews: Set<string> = new Set(),
   trustedContributors: ReadonlySet<string> = new Set(),
+  routineTrackingIssues: ReadonlySet<string> = new Set(),
 ): QueueEntry[] {
   const currentTasks = new Map<string, DashboardTask>()
   tasks.forEach((task) => {
@@ -3605,8 +3563,25 @@ function dashboardQueue(
         }
       }
       const task = currentTasks.get(`${subject.repository}:${subject.number}:${subject.revisionId}:issue_triage`)
+      const awaitingWorkApproval = (): UnpositionedQueueEntry[] => {
+        if (
+          !canWorkIssues(mapping)
+          || routineTrackingIssues.has(`${subject.repository}:${subject.number}`)
+          || !requiresIssueWorkApproval(mapping, subject)
+          || issueApprovals.has(`${subject.repository}:${subject.number}:${subject.revisionId}`)
+        ) {
+          return []
+        }
+        return [
+          {
+            ...base,
+            kind: 'issue',
+            state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
+          },
+        ]
+      }
       if (task?.kind !== 'issue_triage')
-        return []
+        return awaitingWorkApproval()
       switch (task.state._tag) {
         case 'Running': return [
           {
@@ -3681,7 +3656,7 @@ function dashboardQueue(
           }
           return []
         }
-        case 'Superseded': return []
+        case 'Superseded': return awaitingWorkApproval()
         case 'Publishing': throw new Error('Issue triage cannot enter publication state.')
       }
       return []
@@ -4509,37 +4484,40 @@ const mutationRevisionAuthoritySql = `((tasks.kind = 'baseline_repair' OR tasks.
 
 const PUBLICATION_AUTHORITY_SQL = `
   (
-    (tasks.kind = 'resolve_conflict' AND json_extract(repositories.policy_json, '$.conflictResolution') = 1
-      AND (
-        EXISTS (
-          SELECT 1 FROM revisions
-          WHERE revisions.id = tasks.revision_id
-            AND lower(json_extract(revisions.payload, '$.headRepository')) = lower(repositories.github)
+    NOT EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id)
+    AND (
+      (tasks.kind = 'resolve_conflict' AND json_extract(repositories.policy_json, '$.conflictResolution') = 1
+        AND (
+          EXISTS (
+            SELECT 1 FROM revisions
+            WHERE revisions.id = tasks.revision_id
+              AND lower(json_extract(revisions.payload, '$.headRepository')) = lower(repositories.github)
+          )
+          OR EXISTS (
+            SELECT 1 FROM pull_request_approvals
+            WHERE pull_request_approvals.subject_id = subjects.id
+              AND pull_request_approvals.revision_id = tasks.revision_id
+              AND pull_request_approvals.kind = 'review'
+          )
         )
-        OR EXISTS (
+      )
+      OR (
+        tasks.kind = 'review_fix'
+        AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
+        AND EXISTS (
           SELECT 1 FROM pull_request_approvals
           WHERE pull_request_approvals.subject_id = subjects.id
             AND pull_request_approvals.revision_id = tasks.revision_id
-            AND pull_request_approvals.kind = 'review'
+            AND pull_request_approvals.kind = 'fixes'
         )
       )
-    )
-    OR (
-      tasks.kind = 'review_fix'
-      AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
-      AND EXISTS (
-        SELECT 1 FROM pull_request_approvals
-        WHERE pull_request_approvals.subject_id = subjects.id
-          AND pull_request_approvals.revision_id = tasks.revision_id
-          AND pull_request_approvals.kind = 'fixes'
+      OR (
+        tasks.kind = 'baseline_repair'
+        AND repositories.ownership != 'external'
+        AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
       )
+      OR (tasks.kind = 'issue_work' AND json_extract(repositories.policy_json, '$.issueWork') = 1)
     )
-    OR (
-      tasks.kind = 'baseline_repair'
-      AND repositories.ownership != 'external'
-      AND json_extract(repositories.policy_json, '$.pullRequestReview') = 1
-    )
-    OR (tasks.kind = 'issue_work' AND json_extract(repositories.policy_json, '$.issueWork') = 1)
   )
 `
 
@@ -4557,7 +4535,7 @@ function supersedeTasks(
     SELECT id, state_tag, fence FROM tasks
     WHERE subject_id = ?
       AND kind = ?
-      AND state_tag IN ('Queued', 'ActionRequired', 'Running', 'Publishing')
+      AND state_tag IN ('Queued', 'ActionRequired', 'Running', 'Publishing', 'Failed')
       AND (? IS NULL OR revision_id != ?)
       AND (NOT ? OR id NOT IN (SELECT task_id FROM logged_finding_requests WHERE task_id IS NOT NULL))
       AND (NOT ? OR id NOT IN (SELECT task_id FROM pull_request_change_requests))
@@ -5447,93 +5425,7 @@ const existingReviewLabelClaimSql = `(review_status_commands.task_kind = 'existi
       ))`
 
 /**
- * Records one routed Issue triage decision inside the caller's transaction.
- *
- * The row answers every later poll for the same Revision, so the decision is
- * paid for once and the Agent Task is never queued for it.
- */
-function insertIssueTriageRun(
-  database: DatabaseSync,
-  subjectId: number,
-  revisionId: string,
-  decision: IssueClassificationDecision,
-  at: string,
-): void {
-  const routed = decision._tag === 'Routed'
-  const discussion = decision._tag === 'Discussion'
-  const inserted = database.prepare(`
-    INSERT OR IGNORE INTO issue_triage_runs (
-      subject_id, revision_id, route_tag, confidence, difficulty, impact,
-      has_reproduction, state_title, state_body, reason, decided_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    subjectId,
-    revisionId,
-    routed
-      ? decision.result._tag
-      : discussion ? 'DISCUSSION' : 'AGENT_TRIAGE',
-    routed
-      ? decision.confidence
-      : discussion ? decision.reading.confidence : 0,
-    routed ? decision.result.difficulty : 0,
-    routed ? decision.result.impact : 0,
-    routed && decision.result.hasReproduction
-      ? 1
-      : 0,
-    routed || discussion
-      ? decision.title
-      : '',
-    routed || discussion
-      ? decision.body
-      : '',
-    routed
-      ? `model: classification routed ${decision.result._tag} with confidence ${Math.round(decision.confidence * 100) / 100}.`
-      : discussion
-        ? `model: classification routed DISCUSSION with confidence ${decision.reading.confidence}.`
-        : `model: classification left the route to the Agent: ${decision.reason}`,
-    at,
-  ).changes === 1
-  if (inserted && decision.reading !== undefined)
-    recordIssueRouteReading(database, subjectId, revisionId, decision.reading, at)
-}
-
-/**
- * Counts one Discussion route reading, once per Revision, beside the row it
- * decided. The reason is JSON so a query can read the numbers back.
- */
-function recordIssueRouteReading(database: DatabaseSync, subjectId: number, revisionId: string, reading: IssueRouteReading, at: string): void {
-  const item = database.prepare(`
-    SELECT repositories.github AS repository, subjects.github_number AS item_number
-    FROM subjects JOIN repositories ON repositories.id = subjects.repository_id
-    WHERE subjects.id = ?
-  `).get(subjectId) as { repository: string, item_number: number }
-  recordWorkflowEvent(database, {
-    stream: 'issue_triage_status',
-    event: reading.mode === 'Live'
-      ? 'discussion_live'
-      : 'discussion_shadow',
-    entityId: `issue-route:${subjectId}:${revisionId}`,
-    repository: item.repository,
-    itemNumber: item.item_number,
-    revisionId,
-    from: null,
-    to: reading.route,
-    reason: JSON.stringify({
-      confidence: reading.confidence,
-      needsCodebaseReview: reading.needsCodebaseReview,
-      band: reading.band,
-      skipsTriage: reading.skipsTriage,
-    }),
-    durationMilliseconds: null,
-    at,
-  })
-}
-
-/**
  * Whether the routines table names one issue as a Routine's tracking issue.
- *
- * The payload heuristic misses an issue the table already registered, so the
- * planner and the classifier both read the table through here.
  */
 function routineTrackingIssueInDatabase(database: DatabaseSync, repository: string, issueNumber: number): boolean {
   return database.prepare(`
@@ -5541,14 +5433,13 @@ function routineTrackingIssueInDatabase(database: DatabaseSync, repository: stri
   `).get(repository, issueNumber) !== undefined
 }
 
-function planIssueTriage(
+function planIssueWork(
   database: DatabaseSync,
   subject: GitHubItem,
   subjectId: number,
   revisionId: string,
   observedAt: string,
   mapping: RepositoryMapping,
-  classification?: IssueClassificationDecision,
 ): void {
   const routineTrackingIssue = subject.kind === 'issue' && (
     subject.routineTracking === true
@@ -5564,74 +5455,36 @@ function planIssueTriage(
     return
   }
 
-  supersedeWorkerTasks(database, subjectId, 'issue_triage', observedAt, 'Updated issue state replaced this triage.', revisionId)
+  // Local Issue triage is retired; Pulld owns issue triage. Supersede any
+  // remaining non-completed local triage tasks while keeping historical
+  // Completed triage rows untouched on disk.
+  supersedeWorkerTasks(
+    database,
+    subjectId,
+    'issue_triage',
+    observedAt,
+    'Local Issue triage is retired; Pulld owns issue triage.',
+  )
   supersedeTasks(database, subjectId, observedAt, 'Updated issue state replaced this work.', revisionId, 'issue_work')
-  const existing = database.prepare(`
-    SELECT id, state_tag, evidence, fence FROM worker_tasks
+  const existingTriage = database.prepare(`
+    SELECT state_tag, evidence FROM worker_tasks
     WHERE subject_id = ? AND kind = 'issue_triage' AND revision_id = ?
-  `).get(subjectId, revisionId) as { id: string, state_tag: TaskRow['state_tag'], evidence: string | null, fence: number } | undefined
-  // An Agent answer for this Revision outranks any later classification: it
-  // investigated the repository, and its evidence drives Issue work.
-  const agentAnswered = existing?.state_tag === 'Completed' && existing.evidence !== null
-  // Every classified outcome is durable, so none is asked twice. The row
-  // lands even when a Task row already exists: a queued Task that has not
-  // answered must not leave the decision unpersisted, or every later poll
-  // re-asks the classification and re-settles the comment against it.
-  if (!agentAnswered && classification !== undefined) {
-    insertIssueTriageRun(database, subjectId, revisionId, classification, observedAt)
-    if (classification._tag !== 'AgentTriage')
-      return
-  }
-  if (existing !== undefined) {
-    if (existing.state_tag === 'Superseded') {
-      // Closing the issue superseded a triage that had not run. The same
-      // content came back open, so the same triage waits again. An outside
-      // author's Approval, when one exists, names this Revision and still holds.
-      database.prepare(`
-        UPDATE worker_tasks SET state_tag = 'Queued', reason = NULL, updated_at = ? WHERE id = ?
-      `).run(observedAt, existing.id)
-      recordWorkerTransition(database, {
-        taskId: existing.id,
-        from: 'Superseded',
-        to: 'Queued',
-        reason: 'The issue is open again.',
-        fence: existing.fence,
-        at: observedAt,
-      })
-      return
-    }
-    if (
-      existing.state_tag === 'Completed'
-      && existing.evidence !== null
-      && issueTriageState(existing.evidence) === 'READY_TO_IMPLEMENT'
-      && subject.kind === 'issue'
-      && canWorkIssues(mapping)
-      && (!requiresIssueWorkApproval(mapping, subject) || hasIssueApproval(database, subjectId, revisionId))
-    ) {
-      queueIssueWork(database, subjectId, revisionId, subject, mapping, observedAt)
-    }
+  `).get(subjectId, revisionId) as { state_tag: TaskRow['state_tag'], evidence: string | null } | undefined
+  if (
+    existingTriage?.state_tag === 'Completed'
+    && existingTriage.evidence !== null
+    && issueTriageState(existingTriage.evidence) !== 'READY_TO_IMPLEMENT'
+  ) {
     return
   }
-
-  const routed = database.prepare(`
+  const classificationHeld = database.prepare(`
     SELECT 1 FROM issue_triage_runs WHERE subject_id = ? AND revision_id = ? AND route_tag != 'AGENT_TRIAGE'
   `).get(subjectId, revisionId) !== undefined
-  if (routed)
+  if (classificationHeld)
     return
 
-  const taskId = digest(`${mapping.github}:issue:${subject.number}:${revisionId}:issue_triage`)
-  database.prepare(`
-    INSERT INTO worker_tasks (id, subject_id, revision_id, kind, state_tag, updated_at)
-    VALUES (?, ?, ?, 'issue_triage', 'Queued', ?)
-  `).run(taskId, subjectId, revisionId, observedAt)
-  recordWorkerTransition(database, {
-    taskId,
-    from: null,
-    to: 'Queued',
-    reason: null,
-    fence: 0,
-    at: observedAt,
-  })
+  if (!requiresIssueWorkApproval(mapping, subject) || hasIssueApproval(database, subjectId, revisionId))
+    queueIssueWork(database, subjectId, revisionId, subject, mapping, observedAt)
 }
 
 /** A staged change proves approval for this exact issue. A base update does not revoke it. */
@@ -5689,21 +5542,32 @@ function queueIssueWork(
     const existing = database.prepare(`
       SELECT state_tag, reason, fence FROM tasks WHERE id = ? AND kind = 'issue_work'
     `).get(taskId) as { state_tag: TaskRow['state_tag'], reason: string | null, fence: number } | undefined
-    if (existing?.state_tag === 'Superseded' && existing.reason === freshIssueTriageReason) {
+    if (
+      existing?.state_tag === 'Superseded'
+      && (
+        existing.reason === freshIssueTriageReason
+        || existing.reason === 'The item is dismissed.'
+        || existing.reason === 'The issue closed.'
+      )
+    ) {
+      const resumeReason = existing.reason === freshIssueTriageReason
+        ? 'Fresh Issue triage confirmed the approved work.'
+        : 'The issue is eligible for work again.'
       inserted = database.prepare(`
         UPDATE tasks
         SET state_tag = 'Queued', reason = NULL, evidence = NULL, attempts = 0,
           worker_id = NULL, command_id = NULL, lease_expires_at = NULL,
           progress_percent = 0, progress_label = 'Starting', updated_at = ?
         WHERE id = ? AND state_tag = 'Superseded' AND reason = ?
-      `).run(at, taskId, freshIssueTriageReason).changes === 1
+      `).run(at, taskId, existing.reason).changes === 1
       if (inserted) {
         resumed = true
+        database.prepare('DELETE FROM task_cancellations WHERE task_id = ?').run(taskId)
         recordTransition(database, {
           taskId,
           from: 'Superseded',
           to: 'Queued',
-          reason: 'Fresh Issue triage confirmed the approved work.',
+          reason: resumeReason,
           fence: existing.fence,
           at,
         })
@@ -8761,123 +8625,6 @@ export function openJournalStore(
     }
   }
 
-  const requestIssueTriageRerun: JournalStore['requestIssueTriageRerun'] = (input) => {
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const row = database.prepare(`
-        SELECT subjects.id AS subject_id, subjects.current_revision_id,
-          revisions.payload, repositories.policy_json, repositories.paused,
-          repositories.writes_enabled, worker_tasks.id AS task_id,
-          worker_tasks.state_tag, worker_tasks.fence
-        FROM subjects
-        JOIN repositories ON repositories.id = subjects.repository_id
-        JOIN revisions ON revisions.id = subjects.current_revision_id
-        LEFT JOIN worker_tasks ON worker_tasks.subject_id = subjects.id
-          AND worker_tasks.revision_id = subjects.current_revision_id AND worker_tasks.kind = 'issue_triage'
-        WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'issue'
-      `).get(input.repository, input.issueNumber) as {
-        subject_id: number
-        current_revision_id: string
-        payload: string
-        policy_json: string
-        paused: number
-        writes_enabled: number
-        task_id: string | null
-        state_tag: Exclude<TaskRow['state_tag'], 'Publishing'> | null
-        fence: number | null
-      } | undefined
-      const issue = row === undefined
-        ? undefined
-        : JSON.parse(row.payload) as Extract<GitHubItem, { kind: 'issue' }>
-      const mapping = row === undefined
-        ? undefined
-        : JSON.parse(row.policy_json) as RepositoryMapping
-      const rejection = (): Extract<IssueTriageRerunResult, { _tag: 'Rejected' }>['reason'] | undefined => {
-        if (row === undefined || issue?.state !== 'open')
-          return { _tag: 'ItemNotFound' }
-        if (row.current_revision_id !== input.revisionId)
-          return { _tag: 'RevisionMismatch' }
-        if (issue.routineTracking || routineTrackingIssueInDatabase(database, input.repository, input.issueNumber))
-          return { _tag: 'NotAuthorized' }
-        if (database.prepare('SELECT 1 FROM item_dismissals WHERE subject_id = ?').get(row.subject_id) !== undefined)
-          return { _tag: 'Dismissed' }
-        if (mapping === undefined || !canWorkIssues(mapping) || row.paused === 1 || (mutationsEnabled && row.writes_enabled !== 1))
-          return { _tag: 'NotAuthorized' }
-        if (requiresIssueTriageApproval(database, mapping, issue) && !hasIssueApproval(database, row.subject_id, input.revisionId))
-          return { _tag: 'ApprovalRequired' }
-        if (database.prepare(`
-          SELECT 1 FROM tasks WHERE subject_id = ? AND kind = 'issue_work'
-            AND state_tag IN ('Queued', 'Running', 'Publishing')
-        `).get(row.subject_id) !== undefined) {
-          return { _tag: 'WorkActive' }
-        }
-      }
-      const reason = rejection()
-      if (reason !== undefined || row === undefined) {
-        database.exec('COMMIT')
-        return { _tag: 'Rejected', reason: reason ?? { _tag: 'ItemNotFound' } }
-      }
-      const stoppedWork = database.prepare(`
-        SELECT id, state_tag, fence FROM tasks
-        WHERE subject_id = ? AND revision_id = ? AND kind = 'issue_work'
-          AND state_tag IN ('ActionRequired', 'Failed')
-      `).all(row.subject_id, input.revisionId) as unknown as Array<{ id: string, state_tag: 'ActionRequired' | 'Failed', fence: number }>
-      for (const work of stoppedWork) {
-        // An explicit rerun requires a fresh route before the same work may resume.
-        database.prepare(`
-          UPDATE tasks SET state_tag = 'Superseded', reason = ?, updated_at = ?
-          WHERE id = ? AND state_tag = ?
-        `).run(freshIssueTriageReason, input.at, work.id, work.state_tag)
-        recordTransition(database, {
-          taskId: work.id,
-          from: work.state_tag,
-          to: 'Superseded',
-          reason: freshIssueTriageReason,
-          fence: work.fence,
-          at: input.at,
-        })
-      }
-      if (row.task_id !== null && (row.state_tag === 'Queued' || row.state_tag === 'Running')) {
-        database.exec('COMMIT')
-        return { _tag: 'AlreadyQueued', taskId: row.task_id }
-      }
-      const taskId = row.task_id ?? digest(`${input.repository}:issue:${input.issueNumber}:${input.revisionId}:issue_triage`)
-      if (row.task_id === null) {
-        database.prepare(`
-          INSERT INTO worker_tasks (id, subject_id, revision_id, kind, state_tag, updated_at)
-          VALUES (?, ?, ?, 'issue_triage', 'Queued', ?)
-        `).run(taskId, row.subject_id, input.revisionId, input.at)
-      }
-      else {
-        database.prepare(`
-          UPDATE worker_tasks SET state_tag = 'Queued', reason = NULL, evidence = NULL, attempts = 0,
-            worker_id = NULL, lease_expires_at = NULL, progress_percent = 0,
-            progress_label = 'Starting', updated_at = ? WHERE id = ?
-        `).run(input.at, taskId)
-        database.prepare('DELETE FROM task_cancellations WHERE task_id = ?').run(taskId)
-      }
-      database.prepare('DELETE FROM issue_triage_runs WHERE subject_id = ? AND revision_id = ?').run(row.subject_id, input.revisionId)
-      // Persist the Agent route so later polls cannot restore a cached classification.
-      insertIssueTriageRun(database, row.subject_id, input.revisionId, { _tag: 'AgentTriage', reason: 'Issue triage rerun requested.' }, input.at)
-      database.prepare('UPDATE issue_triage_runs SET reason = ? WHERE subject_id = ? AND revision_id = ?')
-        .run('Issue triage rerun requested.', row.subject_id, input.revisionId)
-      recordWorkerTransition(database, {
-        taskId,
-        from: row.state_tag,
-        to: 'Queued',
-        reason: 'Issue triage rerun requested.',
-        fence: row.fence ?? 0,
-        at: input.at,
-      })
-      database.exec('COMMIT')
-      return { _tag: 'Queued', taskId }
-    }
-    catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
   const requestReviewRerun: JournalStore['requestReviewRerun'] = (input) => {
     const revisionId = currentSameHeadRevision(database, input.revisionId)
     database.exec('BEGIN IMMEDIATE')
@@ -9349,7 +9096,7 @@ export function openJournalStore(
           input.observedAt,
           'Internal pull request Review is retired; Pulld owns pull request reviews.',
         )
-        planIssueTriage(database, input.subject, subject.id, revisionId, input.observedAt, mapping, input.issueTriage)
+        planIssueWork(database, input.subject, subject.id, revisionId, input.observedAt, mapping)
       }
       const isStaleAgainstCurrent = (current: GitHubItem, currentRevisionId: string): boolean => {
         const older = input.subject.updatedAt < current.updatedAt
@@ -9587,7 +9334,14 @@ export function openJournalStore(
   const approveIssue: JournalStore['approveIssue'] = (input) => {
     const row = database.prepare(`
       SELECT subjects.id AS subject_id, subjects.current_revision_id, revisions.payload, repositories.policy_json,
-        triage.id AS triage_id, triage.state_tag AS triage_state, triage.evidence AS triage_evidence
+        triage.id AS triage_id, triage.state_tag AS triage_state, triage.evidence AS triage_evidence,
+        EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id) AS dismissed,
+        EXISTS (
+          SELECT 1 FROM issue_triage_runs
+          WHERE issue_triage_runs.subject_id = subjects.id
+            AND issue_triage_runs.revision_id = subjects.current_revision_id
+            AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
+        ) AS classification_held
       FROM subjects
       JOIN repositories ON repositories.id = subjects.repository_id
       LEFT JOIN revisions ON revisions.id = subjects.current_revision_id
@@ -9603,6 +9357,8 @@ export function openJournalStore(
       triage_id: string | null
       triage_state: TaskRow['state_tag'] | null
       triage_evidence: string | null
+      dismissed: number
+      classification_held: number
     } | undefined
     if (row === undefined || row.payload === null) {
       return {
@@ -9632,20 +9388,24 @@ export function openJournalStore(
       }
     }
 
-    // Triage that already said ready continues into work. Triage still waiting
-    // becomes claimable. Anything else has nothing an Approval can start, and
-    // recording one would only mislead the next Revision's reader.
-    const triageReady = row.triage_state === 'Completed' && issueTriageState(row.triage_evidence) === 'READY_TO_IMPLEMENT'
-    const triageWaiting = row.triage_id !== null && (row.triage_state === 'Queued' || row.triage_state === 'Running')
-    if (!triageReady && !triageWaiting) {
+    if (
+      row.dismissed === 1
+      || row.classification_held === 1
+      || issue.routineTracking
+      || routineTrackingIssueInDatabase(database, input.repository, input.issueNumber)
+    ) {
       return {
         _tag: 'Rejected',
         reason: { _tag: 'NothingToStart' },
       }
     }
-    if (triageReady
-      ? !requiresIssueWorkApproval(mapping, issue)
-      : !requiresIssueTriageApproval(database, mapping, issue)) {
+    if (row.triage_state === 'Completed' && issueTriageState(row.triage_evidence) !== 'READY_TO_IMPLEMENT') {
+      return {
+        _tag: 'Rejected',
+        reason: { _tag: 'NothingToStart' },
+      }
+    }
+    if (!requiresIssueWorkApproval(mapping, issue)) {
       return {
         _tag: 'Rejected',
         reason: { _tag: 'ApprovalNotRequired' },
@@ -9654,25 +9414,26 @@ export function openJournalStore(
 
     database.exec('BEGIN IMMEDIATE')
     try {
+      const dismissedNow = database.prepare('SELECT 1 FROM item_dismissals WHERE subject_id = ?')
+        .get(row.subject_id) !== undefined
+      if (dismissedNow) {
+        database.exec('COMMIT')
+        return {
+          _tag: 'Rejected',
+          reason: { _tag: 'NothingToStart' },
+        }
+      }
       const inserted = database.prepare(`
         INSERT OR IGNORE INTO issue_approvals (subject_id, revision_id, approved_at) VALUES (?, ?, ?)
       `).run(row.subject_id, input.revisionId, input.at).changes === 1
-      if (triageReady) {
-        const queued = queueIssueWork(database, row.subject_id, input.revisionId, issue, mapping, input.at)
-        database.exec('COMMIT')
-        return {
-          _tag: inserted || queued.inserted
-            ? 'Approved'
-            : 'Duplicate',
-          work: 'issue_work',
-          taskId: queued.taskId,
-        }
-      }
+      const queued = queueIssueWork(database, row.subject_id, input.revisionId, issue, mapping, input.at)
       database.exec('COMMIT')
       return {
-        _tag: inserted ? 'Approved' : 'Duplicate',
-        work: 'issue_triage',
-        taskId: row.triage_id as string,
+        _tag: inserted || queued.inserted
+          ? 'Approved'
+          : 'Duplicate',
+        work: 'issue_work',
+        taskId: queued.taskId,
       }
     }
     catch (error) {
@@ -9685,6 +9446,13 @@ export function openJournalStore(
     const row = database.prepare(`
       SELECT subjects.current_revision_id, revisions.payload, repositories.policy_json,
         triage.state_tag AS triage_state, triage.evidence AS triage_evidence,
+        EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id) AS dismissed,
+        EXISTS (
+          SELECT 1 FROM issue_triage_runs
+          WHERE issue_triage_runs.subject_id = subjects.id
+            AND issue_triage_runs.revision_id = subjects.current_revision_id
+            AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
+        ) AS classification_held,
         EXISTS (
           SELECT 1 FROM issue_approvals
           WHERE issue_approvals.subject_id = subjects.id
@@ -9703,19 +9471,34 @@ export function openJournalStore(
       policy_json: string
       triage_state: TaskRow['state_tag'] | null
       triage_evidence: string | null
+      dismissed: number
+      classification_held: number
       approved: number
     } | undefined
-    if (row === undefined || row.current_revision_id !== revisionId || row.payload === null || row.approved === 1 || row.triage_state === null)
+    if (
+      row === undefined
+      || row.current_revision_id !== revisionId
+      || row.payload === null
+      || row.approved === 1
+      || row.dismissed === 1
+      || row.classification_held === 1
+    ) {
       return false
+    }
     const issue = JSON.parse(row.payload) as GitHubItem
     const mapping = JSON.parse(row.policy_json) as RepositoryMapping
-    if (issue.kind !== 'issue' || issue.state !== 'open' || !canWorkIssues(mapping))
+    if (
+      issue.kind !== 'issue'
+      || issue.state !== 'open'
+      || issue.routineTracking
+      || routineTrackingIssueInDatabase(database, repository, issueNumber)
+      || !canWorkIssues(mapping)
+    ) {
       return false
-    const waitingTriage = row.triage_state === 'Queued' && requiresIssueTriageApproval(database, mapping, issue)
-    const waitingWork = row.triage_state === 'Completed'
-      && issueTriageState(row.triage_evidence) === 'READY_TO_IMPLEMENT'
-      && requiresIssueWorkApproval(mapping, issue)
-    return waitingTriage || waitingWork
+    }
+    if (row.triage_state === 'Completed' && issueTriageState(row.triage_evidence) !== 'READY_TO_IMPLEMENT')
+      return false
+    return requiresIssueWorkApproval(mapping, issue)
   }
 
   const hasPullRequestApproval: JournalStore['hasPullRequestApproval'] = (repository, pullRequestNumber, revisionId, kind) => database.prepare(`
@@ -10279,55 +10062,6 @@ export function openJournalStore(
       at,
     })
   }
-
-  const getLatestIssueTriageRun: JournalStore['getLatestIssueTriageRun'] = (repository, issueNumber, revisionId) => {
-    const row = database.prepare(`
-      SELECT route_tag, confidence, difficulty, impact, has_reproduction, reason, decided_at
-      FROM issue_triage_runs
-      JOIN subjects ON subjects.id = issue_triage_runs.subject_id
-      JOIN repositories ON repositories.id = subjects.repository_id
-      WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'issue'
-        AND issue_triage_runs.revision_id = ?
-    `).get(repository, issueNumber, revisionId) as {
-      route_tag: 'NEEDS_INFO' | 'WAIT_TO_IMPLEMENT' | 'DISCUSSION' | 'AGENT_TRIAGE'
-      confidence: number
-      difficulty: number
-      impact: number
-      has_reproduction: number
-      reason: string
-      decided_at: string
-    } | undefined
-    if (row === undefined)
-      return null
-    if (row.route_tag === 'AGENT_TRIAGE')
-      return { _tag: 'AgentTriage', reason: row.reason, decidedAt: row.decided_at }
-    if (row.route_tag === 'DISCUSSION')
-      return { _tag: 'Discussion', confidence: row.confidence, decidedAt: row.decided_at }
-    return {
-      _tag: 'Routed',
-      // The rebuild must reproduce the settled decision exactly: the poll
-      // settles a stored route again, and a shorter summary or next action
-      // would rewrite the comment the first poll after it landed.
-      result: routedResult({
-        route: row.route_tag,
-        difficulty: row.difficulty,
-        impact: row.impact,
-        hasReproduction: row.has_reproduction === 1,
-      }),
-      confidence: row.confidence,
-      decidedAt: row.decided_at,
-    }
-  }
-
-  const hasIssueTriageEvidence: JournalStore['hasIssueTriageEvidence'] = (repository, issueNumber, revisionId) => database.prepare(`
-    SELECT 1
-    FROM worker_tasks
-    JOIN subjects ON subjects.id = worker_tasks.subject_id
-    JOIN repositories ON repositories.id = subjects.repository_id
-    WHERE repositories.github = ? AND subjects.github_number = ? AND subjects.kind = 'issue'
-      AND worker_tasks.kind = 'issue_triage' AND worker_tasks.revision_id = ?
-      AND worker_tasks.state_tag = 'Completed' AND worker_tasks.evidence IS NOT NULL
-  `).get(repository, issueNumber, revisionId) !== undefined
 
   const getLatestPullRequestTriageRun: JournalStore['getLatestPullRequestTriageRun'] = (repository, pullRequestNumber, headSha) => {
     const row = database.prepare(`
@@ -11204,6 +10938,7 @@ export function openJournalStore(
             WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
           )
           AND ${mutationRevisionAuthoritySql}
+          AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE item_dismissals.subject_id = subjects.id)
           AND NOT EXISTS (SELECT 1 FROM tasks AS scoped
             WHERE scoped.subject_id = subjects.id AND scoped.id != tasks.id AND scoped.state_tag IN ('Running', 'Publishing')
               AND (EXISTS (SELECT 1 FROM pull_request_change_requests WHERE task_id = scoped.id)
@@ -12497,9 +12232,9 @@ export function openJournalStore(
                 ))
               )
           )
-          -- Approved issue work whose scope moved needs fresh triage before it
-          -- runs again, which the issue scope pass below arranges. A plain
-          -- requeue here would skip that and work against the old approval.
+          -- Issue work whose scope moved before starting waits for the next
+          -- GitHub observation to record the updated revision rather than
+          -- blindly requeuing against the stale approval.
           AND NOT (tasks.kind = 'issue_work' AND tasks.reason = 'The issue changed before work started.')
       `).all() as unknown as RecoveryCandidateRow[]).filter(row => isRecoverable(row, at))
       // Only the newest run of a Routine recovers. Once the next instant has
@@ -12521,30 +12256,6 @@ export function openJournalStore(
               AND newer.scheduled_for > routine_runs.scheduled_for
           )
       `).all() as unknown as RecoveryCandidateRow[]).filter(row => isRecoverable(row, at))
-      // The capability that claims Issue work decides the retry, so a
-      // maintained repository never strands a changed-scope failure.
-      const issueScopeRows = (database.prepare(`
-        SELECT tasks.id AS task_id, tasks.fence AS task_fence,
-          worker_tasks.id AS triage_id, worker_tasks.fence AS triage_fence,
-          repositories.policy_json AS policy_json
-        FROM tasks
-        JOIN subjects ON subjects.id = tasks.subject_id
-        JOIN repositories ON repositories.id = subjects.repository_id
-        JOIN worker_tasks ON worker_tasks.subject_id = tasks.subject_id
-          AND worker_tasks.revision_id = tasks.revision_id
-          AND worker_tasks.kind = 'issue_triage'
-        WHERE tasks.kind = 'issue_work'
-          AND tasks.state_tag = 'Failed'
-          AND tasks.reason = 'The issue changed before work started.'
-          AND tasks.revision_id = subjects.current_revision_id
-          AND worker_tasks.state_tag = 'Completed'
-      `).all() as unknown as Array<{
-        task_id: string
-        task_fence: number
-        triage_id: string
-        triage_fence: number
-        policy_json: string
-      }>).filter(row => canWorkIssues(JSON.parse(row.policy_json) as RepositoryMapping))
       const retry = database.prepare(`
         UPDATE worker_tasks
         SET state_tag = 'Queued', reason = NULL, attempts = 0, worker_id = NULL,
@@ -12565,20 +12276,6 @@ export function openJournalStore(
           recovery_attempts = recovery_attempts + 1,
           lease_expires_at = NULL, progress_percent = 0, progress_label = 'Starting', updated_at = ?
         WHERE id = ? AND state_tag = 'Failed'
-      `)
-      const awaitFreshTriage = database.prepare(`
-        UPDATE tasks
-        SET state_tag = 'Superseded', reason = ?,
-          worker_id = NULL, lease_expires_at = NULL, progress_percent = 0,
-          progress_label = 'Starting', updated_at = ?
-        WHERE id = ? AND kind = 'issue_work' AND state_tag = 'Failed'
-      `)
-      const retryTriage = database.prepare(`
-        UPDATE worker_tasks
-        SET state_tag = 'Queued', reason = NULL, evidence = NULL, attempts = 0,
-          worker_id = NULL, lease_expires_at = NULL, progress_percent = 0,
-          progress_label = 'Starting', updated_at = ?
-        WHERE id = ? AND kind = 'issue_triage' AND state_tag = 'Completed'
       `)
       let retried = 0
       rows.forEach((row) => {
@@ -12618,29 +12315,6 @@ export function openJournalStore(
           to: 'Queued',
           reason: 'A recoverable controller failure was repaired.',
           fence: row.fence,
-          at,
-        })
-      })
-      issueScopeRows.forEach((row) => {
-        if (awaitFreshTriage.run(freshIssueTriageReason, at, row.task_id).changes !== 1)
-          return
-        if (retryTriage.run(at, row.triage_id).changes !== 1)
-          throw new Error('Approved issue work was superseded without queuing fresh triage.')
-        retried += 1
-        recordTransition(database, {
-          taskId: row.task_id,
-          from: 'Failed',
-          to: 'Superseded',
-          reason: freshIssueTriageReason,
-          fence: row.task_fence,
-          at,
-        })
-        recordWorkerTransition(database, {
-          taskId: row.triage_id,
-          from: 'Completed',
-          to: 'Queued',
-          reason: 'The approved issue work requires fresh triage.',
-          fence: row.triage_fence,
           at,
         })
       })
@@ -12788,260 +12462,6 @@ export function openJournalStore(
       }))
       database.exec('COMMIT')
       return recovered
-    }
-    catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  const stageIssueTriageComment: JournalStore['stageIssueTriageComment'] = (input) => {
-    const bodySha256 = digest(input.body)
-    const commandId = digest(`${input.taskId}:${input.fence}:${bodySha256}`)
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const authorized = database.prepare(`
-        SELECT 1
-        FROM worker_tasks
-        JOIN subjects ON subjects.id = worker_tasks.subject_id
-        JOIN repositories ON repositories.id = subjects.repository_id
-        JOIN revisions ON revisions.id = worker_tasks.revision_id
-        WHERE worker_tasks.id = ? AND worker_tasks.kind = 'issue_triage'
-          AND worker_tasks.state_tag = 'Running' AND worker_tasks.worker_id = ?
-          AND worker_tasks.fence = ? AND worker_tasks.lease_expires_at > ?
-          AND worker_tasks.revision_id = ? AND subjects.current_revision_id = ?
-          AND repositories.enabled = 1
-          ${repositoryWriteAuthoritySql}
-          AND json_extract(repositories.policy_json, '$.issueWork') = 1
-      `).get(
-        input.taskId,
-        input.workerId,
-        input.fence,
-        input.at,
-        input.revisionId,
-        input.revisionId,
-      )
-      if (authorized === undefined) {
-        database.exec('COMMIT')
-        return { _tag: 'Rejected', reason: 'The Task lease or repository policy no longer authorizes this issue triage comment.' }
-      }
-
-      const existing = database.prepare(`
-        SELECT id, body FROM issue_triage_comment_commands WHERE id = ?
-      `).get(commandId) as { id: string, body: string } | undefined
-      if (existing !== undefined) {
-        database.exec('COMMIT')
-        return existing.body === input.body
-          ? { _tag: 'Duplicate', commandId }
-          : { _tag: 'Rejected', reason: 'The issue triage comment identifier has different content.' }
-      }
-      database.prepare(`
-        INSERT INTO issue_triage_comment_commands (
-          id, task_id, task_fence, revision_id, body, body_sha256,
-          state_tag, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'Pending', ?, ?)
-      `).run(
-        commandId,
-        input.taskId,
-        input.fence,
-        input.revisionId,
-        input.body,
-        bodySha256,
-        input.at,
-        input.at,
-      )
-      recordIssueTriageStatusEvent(database, {
-        commandId,
-        event: 'Staged',
-        from: null,
-        to: 'Pending',
-        at: input.at,
-      })
-      database.exec('COMMIT')
-      return { _tag: 'Staged', commandId }
-    }
-    catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  const claimIssueTriageComment: JournalStore['claimIssueTriageComment'] = (commandId, workerId, now, leaseMilliseconds) => {
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const recovered = database.prepare(`
-        UPDATE issue_triage_comment_commands
-        SET state_tag = 'Pending', outcome_unknown = 1, reason = 'Comment lease expired.',
-          worker_id = NULL, lease_expires_at = NULL, updated_at = ?
-        WHERE id = ? AND state_tag = 'Running' AND lease_expires_at <= ?
-      `).run(now, commandId, now)
-      if (recovered.changes === 1) {
-        recordIssueTriageStatusEvent(database, {
-          commandId,
-          event: 'LeaseRecovered',
-          from: 'Running',
-          to: 'Pending',
-          reason: 'Comment lease expired.',
-          at: now,
-        })
-      }
-      const row = database.prepare(`
-        SELECT
-          issue_triage_comment_commands.id,
-          issue_triage_comment_commands.task_id,
-          repositories.github AS repository,
-          subjects.github_number,
-          issue_triage_comment_commands.revision_id,
-          issue_triage_comment_commands.body,
-          issue_triage_comment_commands.outcome_unknown,
-          COALESCE(issue_triage_comment_commands.github_comment_id, (
-            SELECT previous.github_comment_id
-            FROM issue_triage_comment_commands AS previous
-            JOIN worker_tasks AS previous_task ON previous_task.id = previous.task_id
-            WHERE previous_task.subject_id = worker_tasks.subject_id
-              AND previous.state_tag = 'Published'
-            ORDER BY previous.updated_at DESC, previous.id DESC
-            LIMIT 1
-          )) AS github_comment_id,
-          issue_triage_comment_commands.fence,
-          repositories.policy_json
-        FROM issue_triage_comment_commands
-        JOIN worker_tasks ON worker_tasks.id = issue_triage_comment_commands.task_id
-        JOIN subjects ON subjects.id = worker_tasks.subject_id
-        JOIN repositories ON repositories.id = subjects.repository_id
-        WHERE issue_triage_comment_commands.id = ? AND issue_triage_comment_commands.state_tag = 'Pending'
-          AND worker_tasks.kind = 'issue_triage' AND worker_tasks.state_tag = 'Running'
-          AND worker_tasks.fence = issue_triage_comment_commands.task_fence
-          AND worker_tasks.lease_expires_at > ?
-          AND worker_tasks.revision_id = subjects.current_revision_id
-          AND issue_triage_comment_commands.revision_id = subjects.current_revision_id
-          AND repositories.enabled = 1
-          ${repositoryWriteAuthoritySql}
-          AND json_extract(repositories.policy_json, '$.issueWork') = 1
-      `).get(commandId, now) as {
-            id: string
-            task_id: string
-            repository: string
-            github_number: number
-            revision_id: string
-            body: string
-            outcome_unknown: number
-            github_comment_id: number | null
-            fence: number
-            policy_json: string
-          } | undefined
-      if (row === undefined) {
-        database.exec('COMMIT')
-        return null
-      }
-      const fence = row.fence + 1
-      const leaseExpiresAt = new Date(new Date(now).getTime() + leaseMilliseconds).toISOString()
-      const update = database.prepare(`
-        UPDATE issue_triage_comment_commands
-        SET state_tag = 'Running', worker_id = ?, fence = ?, lease_expires_at = ?, updated_at = ?
-        WHERE id = ? AND state_tag = 'Pending' AND fence = ?
-      `).run(workerId, fence, leaseExpiresAt, now, row.id, row.fence)
-      if (update.changes !== 1)
-        throw new Error(`Issue triage comment claim lost for ${row.id}.`)
-      recordIssueTriageStatusEvent(database, {
-        commandId: row.id,
-        event: 'Claimed',
-        from: 'Pending',
-        to: 'Running',
-        fence,
-        at: now,
-      })
-      database.exec('COMMIT')
-      return {
-        id: row.id,
-        taskId: row.task_id,
-        repository: row.repository,
-        issueNumber: row.github_number,
-        revisionId: row.revision_id,
-        body: row.body,
-        outcomeUnknown: row.outcome_unknown === 1,
-        commentId: row.github_comment_id,
-        workerId,
-        fence,
-        leaseExpiresAt,
-        repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
-      }
-    }
-    catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  const completeIssueTriageComment: JournalStore['completeIssueTriageComment'] = (input) => {
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const changed = database.prepare(`
-        UPDATE issue_triage_comment_commands
-        SET state_tag = 'Published', github_comment_id = ?, github_url = ?, reason = NULL,
-          outcome_unknown = 0, worker_id = NULL, lease_expires_at = NULL, updated_at = ?
-        -- No clock here on purpose. GitHub has already accepted this write, and a
-        -- record refused because a lease ran out cannot un-send it: the outcome is
-        -- lost and the next attempt sends it again. The worker and the fence prove
-        -- this is the attempt that was authorized, because every re-claim raises the
-        -- fence. One triage comment posted twelve minutes after a two minute lease,
-        -- and the deadlock that followed took a completed triage to Failed.
-        WHERE id = ? AND state_tag = 'Running' AND worker_id = ? AND fence = ?
-          AND revision_id = (
-            SELECT subjects.current_revision_id
-            FROM worker_tasks JOIN subjects ON subjects.id = worker_tasks.subject_id
-            WHERE worker_tasks.id = issue_triage_comment_commands.task_id
-          )
-          AND EXISTS (
-            SELECT 1 FROM worker_tasks
-            WHERE worker_tasks.id = issue_triage_comment_commands.task_id
-              AND worker_tasks.kind = 'issue_triage'
-              AND worker_tasks.state_tag = 'Running'
-              AND worker_tasks.fence = issue_triage_comment_commands.task_fence
-          )
-      `).run(input.commentId, input.url, input.at, input.commandId, input.workerId, input.fence).changes === 1
-      if (changed) {
-        recordIssueTriageStatusEvent(database, {
-          commandId: input.commandId,
-          event: 'Published',
-          from: 'Running',
-          to: 'Published',
-          fence: input.fence,
-          at: input.at,
-        })
-      }
-      database.exec('COMMIT')
-      return changed
-    }
-    catch (error) {
-      database.exec('ROLLBACK')
-      throw error
-    }
-  }
-
-  const deferIssueTriageComment: JournalStore['deferIssueTriageComment'] = (input) => {
-    database.exec('BEGIN IMMEDIATE')
-    try {
-      const changed = database.prepare(`
-        UPDATE issue_triage_comment_commands
-        SET state_tag = 'Pending', outcome_unknown = 1, reason = ?, worker_id = NULL,
-          lease_expires_at = NULL, updated_at = ?
-        WHERE id = ? AND state_tag = 'Running' AND worker_id = ? AND fence = ?
-          AND lease_expires_at > ?
-      `).run(input.reason, input.at, input.commandId, input.workerId, input.fence, input.at).changes === 1
-      if (changed) {
-        recordIssueTriageStatusEvent(database, {
-          commandId: input.commandId,
-          event: 'Deferred',
-          from: 'Running',
-          to: 'Pending',
-          reason: input.reason,
-          fence: input.fence,
-          at: input.at,
-        })
-      }
-      database.exec('COMMIT')
-      return changed
     }
     catch (error) {
       database.exec('ROLLBACK')
@@ -14346,6 +13766,9 @@ export function openJournalStore(
       const combinedNumbers = input.publication._tag === 'OpenPullRequest' && input.publication.taskKind === 'issue_work'
         ? input.publication.combinedIssueNumbers ?? []
         : []
+      const combinedTargets = input.publication._tag === 'OpenPullRequest' && input.publication.taskKind === 'issue_work'
+        ? input.publication.combinedIssues
+        : undefined
       const existing = database.prepare(`
         SELECT id, commit_sha, base_sha, base_ref, expected_head_sha, head_ref, artifact_ref, patch_digest,
           changed_files, pull_request_title, pull_request_body
@@ -14366,13 +13789,27 @@ export function openJournalStore(
       } | undefined
       if (existing !== undefined) {
         const publication = input.publication
-        const linkedNumbers = (database.prepare(`
-          SELECT subjects.github_number FROM combined_issue_publications
+        const linkedRows = database.prepare(`
+          SELECT subjects.github_number, tasks.id AS task_id, tasks.revision_id
+          FROM combined_issue_publications
           JOIN tasks ON tasks.id = combined_issue_publications.task_id
           JOIN subjects ON subjects.id = tasks.subject_id
           WHERE combined_issue_publications.command_id = ? ORDER BY subjects.github_number
-        `).all(existing.id) as Array<{ github_number: number }>).map(row => row.github_number)
-        const duplicate = JSON.stringify(linkedNumbers) === JSON.stringify([...combinedNumbers].sort((a, b) => a - b))
+        `).all(existing.id) as Array<{ github_number: number, task_id: string, revision_id: string }>
+        const linkedNumbers = linkedRows.map(row => row.github_number)
+        const expectedNumbers = combinedTargets !== undefined
+          ? [
+              ...combinedTargets.map(target => target.issueNumber),
+            ].sort((a, b) => a - b)
+          : [...combinedNumbers].sort((a, b) => a - b)
+        const linkedTargetsMatch = combinedTargets === undefined
+          || JSON.stringify(linkedRows.map(row => ({
+            issueNumber: row.github_number,
+            taskId: row.task_id,
+            revisionId: row.revision_id,
+          }))) === JSON.stringify([...combinedTargets].sort((left, right) => left.issueNumber - right.issueNumber))
+        const duplicate = JSON.stringify(linkedNumbers) === JSON.stringify(expectedNumbers)
+          && linkedTargetsMatch
           && existing.commit_sha === publication.commitSha
           && existing.base_sha === publication.baseSha
           && existing.base_ref === publication.baseRef
@@ -14440,26 +13877,61 @@ export function openJournalStore(
       }
 
       const combinedTasks: string[] = []
-      for (const number of combinedNumbers) {
-        const combined = database.prepare(`
-          SELECT tasks.id FROM tasks
-          JOIN subjects ON subjects.id = tasks.subject_id
-          JOIN repositories ON repositories.id = subjects.repository_id
-          WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
-            AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
-            AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
-            AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
-            AND NOT EXISTS (
-              SELECT 1 FROM combined_issue_publications AS combined
-              JOIN publication_commands AS commands ON commands.id = combined.command_id
-              WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
-            )
-        `).get(subject.repository, number, input.taskId) as { id: string } | undefined
-        if (combined === undefined || combinedTasks.includes(combined.id)) {
+      if (combinedTargets !== undefined) {
+        if (
+          combinedNumbers.length > 0
+          && JSON.stringify([...combinedNumbers].sort((a, b) => a - b)) !== JSON.stringify([
+            ...combinedTargets.map(target => target.issueNumber),
+          ].sort((a, b) => a - b))
+        ) {
           database.exec('COMMIT')
           return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
         }
-        combinedTasks.push(combined.id)
+        for (const target of combinedTargets) {
+          const combined = database.prepare(`
+            SELECT tasks.id FROM tasks
+            JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN repositories ON repositories.id = subjects.repository_id
+            WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
+              AND tasks.id = ? AND tasks.revision_id = ?
+              AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
+              AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM combined_issue_publications AS combined
+                JOIN publication_commands AS commands ON commands.id = combined.command_id
+                WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
+              )
+          `).get(subject.repository, target.issueNumber, target.taskId, target.revisionId, input.taskId) as { id: string } | undefined
+          if (combined === undefined || combinedTasks.includes(combined.id)) {
+            database.exec('COMMIT')
+            return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
+          }
+          combinedTasks.push(combined.id)
+        }
+      }
+      else {
+        for (const number of combinedNumbers) {
+          const combined = database.prepare(`
+            SELECT tasks.id FROM tasks
+            JOIN subjects ON subjects.id = tasks.subject_id
+            JOIN repositories ON repositories.id = subjects.repository_id
+            WHERE repositories.github = ? AND subjects.kind = 'issue' AND subjects.github_number = ?
+              AND tasks.kind = 'issue_work' AND tasks.state_tag = 'Queued'
+              AND tasks.revision_id = subjects.current_revision_id AND tasks.id != ?
+              AND NOT EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id)
+              AND NOT EXISTS (
+                SELECT 1 FROM combined_issue_publications AS combined
+                JOIN publication_commands AS commands ON commands.id = combined.command_id
+                WHERE combined.task_id = tasks.id AND commands.state_tag IN ('Pending', 'Running')
+              )
+          `).get(subject.repository, number, input.taskId) as { id: string } | undefined
+          if (combined === undefined || combinedTasks.includes(combined.id)) {
+            database.exec('COMMIT')
+            return { _tag: 'Rejected', reason: 'A combined issue no longer authorizes this change.' }
+          }
+          combinedTasks.push(combined.id)
+        }
       }
 
       const commandId = digest(JSON.stringify({
@@ -16519,6 +15991,29 @@ export function openJournalStore(
         batchStore.batchReservationReasons(),
         stoppedReviews,
         enabledTrustedContributors,
+        new Set((database.prepare(`
+          SELECT repositories.github AS repository, subjects.github_number
+          FROM subjects
+          JOIN repositories ON repositories.id = subjects.repository_id
+          JOIN revisions ON revisions.id = subjects.current_revision_id
+          WHERE subjects.kind = 'issue'
+            AND json_extract(revisions.payload, '$.state') = 'open'
+            AND (
+              json_extract(revisions.payload, '$.routineTracking') = 1
+              OR EXISTS (
+                SELECT 1 FROM routines
+                WHERE routines.repository = repositories.github
+                  AND routines.tracking_issue_number = subjects.github_number
+              )
+              OR EXISTS (
+                SELECT 1 FROM issue_triage_runs
+                WHERE issue_triage_runs.subject_id = subjects.id
+                  AND issue_triage_runs.revision_id = subjects.current_revision_id
+                  AND issue_triage_runs.route_tag != 'AGENT_TRIAGE'
+              )
+            )
+        `).all() as unknown as Array<{ repository: string, github_number: number }>)
+          .map(row => `${row.repository}:${row.github_number}`)),
       ),
       repositories,
       items,
@@ -19101,8 +18596,6 @@ export function openJournalStore(
     cancelReviewForHead,
     stopReviewForHead,
     getLatestPullRequestTriageRun,
-    getLatestIssueTriageRun,
-    hasIssueTriageEvidence,
     hasActiveReviewTask,
     markPullRequestTriageSettled,
     hasPriorityAgentTask: now => hasHigherPriorityTask(0, now, 'adversarial_review'),
@@ -19126,7 +18619,6 @@ export function openJournalStore(
     queueBaselineRepairForGate,
     retireBaselineRepairForReview,
     claimNextPublication,
-    claimIssueTriageComment,
     claimReviewStatus,
     claimNextTerminalReviewStatus,
     close: () => database.close(),
@@ -19135,12 +18627,10 @@ export function openJournalStore(
     supersedeTask,
     completeReviewTask,
     completeWorkerTask,
-    completeIssueTriageComment,
     completePublication,
     completeReviewStatus,
     recordReviewStatusReceipt,
     deferPublication,
-    deferIssueTriageComment,
     deferReviewStatus,
     supersedeReviewStatus,
     failPublication,
@@ -19242,7 +18732,6 @@ export function openJournalStore(
     supersedeReviewRun,
     recordReviewPublication,
     requestReviewRerun,
-    requestIssueTriageRerun,
     requestPullRequestChange,
     resumeAgents,
     selectAgent,
@@ -19252,7 +18741,6 @@ export function openJournalStore(
     resolveStaleTaskIncidents,
     saveWorkerSession,
     stagePublication,
-    stageIssueTriageComment,
     stageReviewStatus,
     stageReviewGateStatus,
     supersedePublication,

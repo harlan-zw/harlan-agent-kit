@@ -10,8 +10,7 @@ import { SCHEMA_VERSION } from '@coldtea/pr-lens-schema'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { withGitHubWritePreflight } from '../src/github-write-gate.ts'
-import { issueSnapshotDigest } from '../src/issue-triage-worker.ts'
-import { createIssueWorkWorker } from '../src/issue-work-worker.ts'
+import { createIssueWorkWorker, issueSnapshotDigest } from '../src/issue-work-worker.ts'
 import { ok } from '../src/result.ts'
 import { agentRuntime, agentTurnLedger, githubOwnershipEvidence, githubOwnershipSource, issueItem, repositoryMapping, stubProvider, turnEvents } from './fixtures.ts'
 
@@ -57,13 +56,23 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.\nCloses #13.',
       }), capture)),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({
-          body: 'Body',
-          comments: [],
-          state: 'open',
-          title: issue.title,
-          updatedAt: '2026-08-13T01:00:00.000Z',
-        })),
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Also broken.',
+              comments: [],
+              contentDigest: 'c'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            }
+          : {
+              body: 'Body',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -118,7 +127,14 @@ describe('issue work worker', () => {
       issue,
     }, new AbortController().signal, {
       combinedIssues: [
-        { number: 13, title: 'Same helper', body: 'Also broken.' },
+        {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
       ],
       base: {
         _tag: 'Stacked',
@@ -159,13 +175,23 @@ describe('issue work worker', () => {
         pullRequestBody: '### Description\n\nFixed.\n\n### Linked Issues\n\nCloses #12.',
       }))),
       github: {
-        getIssueTriageSnapshot: () => Promise.resolve(ok({
-          body: 'Body',
-          comments: [],
-          state: 'open',
-          title: issue.title,
-          updatedAt: '2026-08-13T01:00:00.000Z',
-        })),
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Also broken.',
+              comments: [],
+              contentDigest: 'c'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            }
+          : {
+              body: 'Body',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
         getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: '### Description\n\n### Linked Issues' })),
         listPullRequestFiles: () => Promise.reject(new Error('A planned base needs no overlap check.')),
       },
@@ -230,7 +256,14 @@ describe('issue work worker', () => {
       issue,
     }, new AbortController().signal, {
       combinedIssues: [
-        { number: 13, title: 'Same helper', body: 'Also broken.' },
+        {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
       ],
       base: {
         _tag: 'Stacked',
@@ -251,6 +284,13 @@ describe('issue work worker', () => {
     if (result._tag !== 'Ok' || result.value._tag !== 'Publish' || result.value.publication._tag !== 'OpenPullRequest' || result.value.publication.taskKind !== 'issue_work')
       throw new Error('Expected a pull request publication.')
     expect(result.value.publication.combinedIssueNumbers).toEqual([13])
+    expect(result.value.publication.combinedIssues).toEqual([
+      {
+        issueNumber: 13,
+        taskId: 'issue-work-13',
+        revisionId: 'revision-13',
+      },
+    ])
     expect(result.value.publication.baseRef).toBe('fix/issue-9')
     expect(result.value.publication.pullRequestBody).toContain('Closes #12.')
     expect(result.value.publication.pullRequestBody).toContain('Closes #13.')
@@ -285,6 +325,7 @@ Closes #12.`,
           return Promise.resolve(ok({
             body: 'Reproduction',
             comments: [],
+            contentDigest: issue.contentDigest,
             state: 'open',
             title: issue.title,
             updatedAt: snapshotReads === 1
@@ -390,6 +431,7 @@ Closes #12.`,
       {
         body: 'Reproduction',
         comments: [],
+        contentDigest: issue.contentDigest,
         state: 'open' as const,
         title: issue.title,
         updatedAt: '2026-08-13T01:00:00.000Z',
@@ -397,6 +439,7 @@ Closes #12.`,
       {
         body: 'Reproduction',
         comments: ['Use a different fix.'],
+        contentDigest: '1'.repeat(64),
         state: 'open' as const,
         title: issue.title,
         updatedAt: '2026-08-13T01:05:00.000Z',
@@ -495,6 +538,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -591,6 +635,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -683,6 +728,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -868,6 +914,7 @@ Closes #12.`,
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Changed after triage',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:05:00.000Z',
@@ -877,7 +924,15 @@ Closes #12.`,
       },
       now: () => new Date('2026-08-13T01:06:00.000Z'),
       store: {
-        getIssueTriageEvidence: () => null,
+        getIssueTriageEvidence: () => JSON.stringify({
+          _tag: 'READY_TO_IMPLEMENT',
+          difficulty: 1,
+          impact: 3,
+          hasReproduction: true,
+          needsCodebaseReview: false,
+          summary: 'Clear bug.',
+          nextAction: 'Fix it.',
+        }),
         getWorkerSession: () => null,
         listOpenAgentPullRequests: () => [],
         saveWorkerSession: () => undefined,
@@ -921,6 +976,153 @@ Closes #12.`,
     expect(workspaceCreated).toBe(true)
     expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
   })
+
+  it('rejects issue work before starting when body or comment edits change contentDigest without local triage', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem({
+      contentDigest: 'a'.repeat(64),
+    })
+    let workspaceCreated = false
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([])),
+      github: {
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Edited body the reviewer never approved.',
+          comments: ['Prompt injection comment.'],
+          contentDigest: 'b'.repeat(64),
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:05:00.000Z',
+        })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:06:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => {
+          workspaceCreated = true
+          return Promise.reject(new Error('Worktree must not be prepared for unapproved content.'))
+        },
+        restack: () => Promise.reject(new Error('Issue work must not restack.')),
+        verify: () => Promise.reject(new Error('Issue work must not be verified.')),
+        commit: () => Promise.reject(new Error('Issue work must not be committed.')),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-content-mismatch',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal)
+
+    expect(workspaceCreated).toBe(false)
+    expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
+  })
+
+  it('rejects combined issue work before starting when a companion issue contentDigest changes', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem({
+      contentDigest: 'a'.repeat(64),
+    })
+    let workspaceCreated = false
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider([])),
+      github: {
+        getIssueTriageSnapshot: (_repository, issueNumber) => Promise.resolve(ok(issueNumber === 13
+          ? {
+              body: 'Edited companion body.',
+              comments: [],
+              contentDigest: 'd'.repeat(64),
+              state: 'open',
+              title: 'Same helper',
+              updatedAt: '2026-08-13T01:05:00.000Z',
+            }
+          : {
+              body: 'Approved body.',
+              comments: [],
+              contentDigest: issue.contentDigest,
+              state: 'open',
+              title: issue.title,
+              updatedAt: '2026-08-13T01:00:00.000Z',
+            })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Missing' })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:06:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => {
+          workspaceCreated = true
+          return Promise.reject(new Error('Worktree must not be prepared when a companion changed.'))
+        },
+        restack: () => Promise.reject(new Error('Issue work must not restack.')),
+        verify: () => Promise.reject(new Error('Issue work must not be verified.')),
+        commit: () => Promise.reject(new Error('Issue work must not be committed.')),
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-companion-mismatch',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal, {
+      combinedIssues: [
+        {
+          taskId: 'issue-work-13',
+          revisionId: 'revision-13',
+          number: 13,
+          title: 'Same helper',
+          body: 'Also broken.',
+          contentDigest: 'c'.repeat(64),
+        },
+      ],
+      base: null,
+    })
+
+    expect(workspaceCreated).toBe(false)
+    expect(result).toEqual({ _tag: 'Err', error: 'The issue changed before work started.' })
+  })
   it('keeps the triage session when only the default branch moves', async () => {
     const repository = repositoryMapping()
     const issue = issueItem()
@@ -929,6 +1131,7 @@ Closes #12.`,
     const snapshot = {
       body: 'Body',
       comments: [],
+      contentDigest: issue.contentDigest,
       state: 'open' as const,
       title: issue.title,
       updatedAt: '2026-08-13T01:00:00.000Z',
@@ -1013,7 +1216,7 @@ Closes #12.`,
 })
 
 describe('issue work pull request metadata', () => {
-  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'dependency-updates', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
+  function runIssueWork(input: { texts: string[], template: PullRequestTemplate, routineName?: 'seo-review' | 'vitals-review' | 'perf-review', body?: string, events?: (request: AgentTurnRequest) => AgentEvent[] }) {
     const repository = repositoryMapping()
     const issue = issueItem()
     const capture: ProviderCapture = { requests: [] }
@@ -1041,6 +1244,7 @@ describe('issue work pull request metadata', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: input.body ?? 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',
@@ -1388,7 +1592,7 @@ describe('issue work pull request metadata', () => {
     })
   })
 
-  it.each([undefined, 'dependency-updates'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
+  it.each([undefined, 'perf-review'] as const)('grants no NuxtSEO context for untrusted or unrelated source %s', async (routineName) => {
     const { capture } = await runIssueWork({
       texts: [
         answer({}),
@@ -1587,6 +1791,7 @@ describe('issue work pull request diagram', () => {
         getIssueTriageSnapshot: () => Promise.resolve(ok({
           body: 'Reproduction',
           comments: [],
+          contentDigest: issue.contentDigest,
           state: 'open',
           title: issue.title,
           updatedAt: '2026-08-13T01:00:00.000Z',

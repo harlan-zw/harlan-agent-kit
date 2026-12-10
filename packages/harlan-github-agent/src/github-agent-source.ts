@@ -13,7 +13,8 @@ import { createAuthenticatedClient } from './github-auth.ts'
 import { currentBaseChecks, currentBaseSha } from './github-base.ts'
 import { AGENT_ACTOR_LOGIN } from './github-comment-format.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
-import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage-comment.ts'
+import { issueContentDigestFromGitHub, issueHumanComments } from './github.ts'
+import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage.ts'
 import { collectJobWorkflowContext } from './job-workflow-context.ts'
 import { publicBody } from './public-text.ts'
 import { err, ok } from './result.ts'
@@ -195,6 +196,7 @@ export function requiredCheckContexts(rules: unknown): string[] {
 export interface IssueTriageSnapshot {
   body: string
   comments: string[]
+  contentDigest: string
   state: 'open' | 'closed'
   title: string
   updatedAt: string
@@ -831,18 +833,19 @@ export function createGitHubAgentSource(options: GitHubAgentSourceOptions): GitH
           per_page: 100,
           request: { signal },
         }),
-      ]).then(([issue, comments]) => ok({
-        body: issue.data.body ?? '',
-        comments: comments.flatMap(comment => comment.body === undefined || comment.body === null
-          || (comment.user?.login.toLowerCase() === options.actorLogin(repository).toLowerCase() && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
-          ? []
-          : [comment.body]),
-        state: issue.data.state === 'closed'
-          ? 'closed' as const
-          : 'open' as const,
-        title: issue.data.title,
-        updatedAt: issue.data.updated_at,
-      })).catch((error: unknown) => err(message(error)))
+      ]).then(([issue, comments]) => {
+        const actorLogin = options.actorLogin(repository)
+        return ok({
+          body: issue.data.body ?? '',
+          comments: issueHumanComments(comments, actorLogin).map(comment => comment.body),
+          contentDigest: issueContentDigestFromGitHub(issue.data, comments, actorLogin),
+          state: issue.data.state === 'closed'
+            ? 'closed' as const
+            : 'open' as const,
+          title: issue.data.title,
+          updatedAt: issue.data.updated_at,
+        })
+      }).catch((error: unknown) => err(message(error)))
     },
 
     async getPullRequestTemplate(repository, signal) {

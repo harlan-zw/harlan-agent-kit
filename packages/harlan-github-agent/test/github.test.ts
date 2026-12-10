@@ -4,7 +4,7 @@ import { approvalLabels } from '../src/approval-labels.ts'
 import { BASELINE_REPAIR_MARKER, pullRequestPurpose } from '../src/baseline-repair-state.ts'
 import { candidateFingerprintMarker } from '../src/candidate-issue-controller.ts'
 import { createGitHubIssuePublisher, createGitHubSource, isAutomatedGitHubActor, isIssueAtOrAfterCutoff } from '../src/github.ts'
-import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage-comment.ts'
+import { AUTOMATED_ISSUE_TRIAGE_MARKER } from '../src/issue-triage.ts'
 import { ok } from '../src/result.ts'
 import { trackingIssueBody } from '../src/routine-report-controller.ts'
 import { openJournalStore } from '../src/store.ts'
@@ -125,14 +125,14 @@ describe('gitHub subjects', () => {
             {
               number: 23,
               state: 'open',
-              title: 'sentry-checkin: run log for harlan-zw/example',
-              body: trackingIssueBody('sentry-checkin'),
+              title: 'seo-review: run log for harlan-zw/example',
+              body: trackingIssueBody('seo-review'),
               user: { login: 'harlan-github-agent[bot]', type: 'Bot' },
               html_url: 'https://github.com/harlan-zw/example/issues/23',
               created_at: '2026-08-01T00:00:00.000Z',
               updated_at: '2026-08-13T00:00:00.000Z',
               labels: [
-                { name: 'routine:sentry-checkin' },
+                { name: 'routine:seo-review' },
               ],
             },
           ]

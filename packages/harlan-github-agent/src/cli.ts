@@ -4,15 +4,13 @@ import type { Result } from './result.ts'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import process from 'node:process'
-import { jev } from 'advocaat'
 import { defineCommand, runMain } from 'citty'
 import { consola } from 'consola'
 import { agentWorkerHomes, checkAgentWorker } from './agent-sandbox.ts'
 import { createPairingLink, pairingTarget } from './browser-auth-authorities.ts'
-import { createClassificationSource } from './classification.ts'
 import { forwardLeadingOptions } from './cli-leading-options.ts'
 import { invokesSubCommand } from './cli-subcommand.ts'
-import { configuredCheckoutRoots, loadClassificationToken, loadConfig } from './config.ts'
+import { configuredCheckoutRoots, loadConfig } from './config.ts'
 import { parseContributorTrustChange } from './contributor-analysis.ts'
 import { createControlClient } from './control-client.ts'
 import { loadDashboardPassword } from './dashboard-password.ts'
@@ -28,7 +26,6 @@ import { createGitServiceUpdateSource } from './service-update.ts'
 import { startAgentService } from './service.ts'
 import { describeStopOutcome, stopWithin } from './shutdown.ts'
 import { openJournalStore } from './store.ts'
-import { replayStoredIssueTriage } from './triage-evaluation.ts'
 import { parseTrustedContributorChange } from './trusted-contributors.ts'
 import { agentWorktreeLeaseKey, listSweepableAgentWorktrees, sweepAgentWorktrees } from './worktree.ts'
 
@@ -590,31 +587,6 @@ const controlCommand = defineCommand({
         await runControl(args, client => client.resolveIncident(parsed.value))
       },
     }),
-    'rerun-issue': defineCommand({
-      meta: { name: 'rerun-issue', description: 'Run Issue triage again for the current version of a GitHub issue.' },
-      args: {
-        ...controlConnectionArguments,
-        repository: { type: 'string', description: 'Repository as OWNER/NAME.', required: true },
-        number: { type: 'string', description: 'Issue number.', required: true },
-        revision: { type: 'string', description: 'Optional ID of the current issue version.' },
-      },
-      async run({ args }) {
-        const number = Number(args.number)
-        if (!/^[^/]+\/[^/]+$/.test(args.repository) || !Number.isSafeInteger(number) || number < 1 || (args.revision !== undefined && !/^[a-f\d]{64}$/.test(args.revision))) {
-          writeJson({ _tag: 'InvalidIssueTarget', message: 'Enter a repository and issue number. If you pass --revision, use the current issue version ID.' } satisfies ControlCommandError, process.stderr)
-          process.exitCode = 1
-          return
-        }
-        await runControl(args, async (client) => {
-          if (args.revision !== undefined)
-            return client.rerunIssueTriage(args.repository, number, args.revision)
-          const current = await client.issueStatus(args.repository, number)
-          return current._tag === 'Err'
-            ? current
-            : client.rerunIssueTriage(args.repository, number, current.value.revisionId)
-        })
-      },
-    }),
     'routine-run': defineCommand({
       meta: { name: 'routine-run', description: 'Queue a Routine run before its next scheduled time.' },
       args: {
@@ -733,54 +705,6 @@ const rootArguments = {
   config: configArgument,
 }
 
-const evaluateIssueTriage = defineCommand({
-  meta: {
-    name: 'evaluate-issue-triage',
-    description: 'Replay saved issue triage decisions and suggest a confidence threshold.',
-  },
-  args: {
-    ...rootArguments,
-    limit: {
-      type: 'string',
-      alias: 'l',
-      description: 'Newest decisions to replay.',
-      default: '100',
-    },
-  },
-  async run({ args }) {
-    const parsed = await loadConfig(resolve(args.config))
-    if (parsed._tag === 'Err')
-      throw new Error(parsed.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
-    const classification = parsed.value.classification
-    if (classification._tag !== 'Enabled')
-      throw new Error('Add a classification block to the configuration before running this command.')
-    const token = await loadClassificationToken(classification.tokenPath)
-    if (token._tag === 'Err')
-      throw new Error(token.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
-    const limit = Number.parseInt(args.limit ?? '100', 10)
-    if (!Number.isInteger(limit) || limit < 1)
-      throw new Error('--limit needs a whole number above zero.')
-    const source = createClassificationSource({
-      client: jev({
-        accountId: classification.accountId,
-        apiToken: token.value,
-        ...(classification.gatewayId === undefined
-          ? {}
-          : { gatewayId: classification.gatewayId }),
-        model: classification.model,
-      }),
-    })
-    const summary = await replayStoredIssueTriage({
-      journalPath: parsed.value.storage.path,
-      limit,
-      classification: source,
-      log: line => consola.info(line),
-    })
-    consola.success(`Replayed ${summary.replayed} triage decisions using issue titles. The classifier answered ${summary.answered}.`)
-    consola.info(`Suggested issue_triage_band is ${summary.suggestion.band}. It would skip Agent triage for ${summary.suggestion.routedAsStored} of ${summary.answered} answered cases, in line with the saved decisions. ${summary.suggestion.readyStalled} issues marked ready would wait.`)
-  },
-})
-
 const checkConfig = defineCommand({
   meta: {
     name: 'check-config',
@@ -841,7 +765,6 @@ const rootSubCommandNames = [
   'combine-service-state',
   'sweep-worktrees',
   'control',
-  'evaluate-issue-triage',
   'pair',
 ]
 
@@ -857,7 +780,6 @@ const command = defineCommand({
     'combine-service-state': combineState,
     'sweep-worktrees': sweepWorktrees,
     'control': controlCommand,
-    'evaluate-issue-triage': evaluateIssueTriage,
     'pair': pair,
   },
   async run({ args, rawArgs }) {

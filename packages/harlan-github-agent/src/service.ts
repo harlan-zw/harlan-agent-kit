@@ -61,9 +61,6 @@ import { createGitHubIssuePublisher, createGitHubPullRequestPublisher, createGit
 import { createHostAgentPool } from './host-capacity.ts'
 import { agentSlotLine, agentSlotSizing, localAgentMemoryBytes } from './host-memory.ts'
 import { effectiveMaintenanceReserve, readHostSharedMemory, setHostSlotPolicy } from './host-slot-policy.ts'
-import { createIssueClassificationController } from './issue-classification.ts'
-import { createIssueTriageCommentController } from './issue-triage-comment-controller.ts'
-import { createIssueTriageWorker } from './issue-triage-worker.ts'
 import { createIssueWorkWorker, pullRequestTemplateBody } from './issue-work-worker.ts'
 import { createMaintenanceScopeProvider } from './maintenance-scope.ts'
 import { createReservationSource } from './merge-reservation-github.ts'
@@ -858,19 +855,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     })
     return { pilot, poller }
   })()
-  // Issue triage classification runs only when the configuration sets a band
-  // or the Discussion route: without either the Agent turn keeps every route,
-  // and evaluate-issue-triage names the band worth trying.
-  const issueClassification = createIssueClassificationController({
-    classification,
-    band: config.classification._tag === 'Enabled'
-      ? config.classification.issueTriageBand
-      : null,
-    discussion: config.classification._tag === 'Enabled'
-      ? config.classification.issueDiscussion
-      : { _tag: 'Off' },
-    github: workerGithub,
-  })
   const mutationSchedulers = await (async () => {
     if (!config.mutationsEnabled)
       return undefined
@@ -886,7 +870,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         }),
       }),
       root: controllerRoot,
-      routineIssueSource: store.getRoutineIssueSource,
       tokens,
     })
     const worktrees = createConflictWorktreeManager({
@@ -1010,13 +993,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         validateMapping,
       }),
     })
-    const issueTriageStatus = createIssueTriageCommentController({
-      github: workerGithub,
-      leaseMilliseconds: 2 * 60_000,
-      now,
-      store,
-      workerId: randomUUID(),
-    })
     const { items: permits, routines: routinePermits } = createRoutinePermitPools(sharedPermits, () =>
       config.triggers.includes('routine') && canClaim() && store.hasOverdueRoutineRun(now().toISOString()))
     return {
@@ -1079,7 +1055,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         onTaskStarted: stampRunningLabel,
         onTaskSettled: settleTask,
         permits: routinePermits,
-        // GitHub writes remain controller-owned. Sentry propose runs may resolve verified fixes.
+        // GitHub writes remain controller-owned.
         worker: createRoutineScanWorker({
           github,
           serviceEvidence: store,
@@ -1119,36 +1095,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         }),
         workerId: randomUUID(),
       }),
-      issues: Array.from({ length: profile.maximumActiveAgents }, () => createWorkerTaskScheduler({
-        canClaim,
-        claim: store.claimNextIssueTriageTask,
-        complete: store.completeWorkerTask,
-        fail: store.failWorkerTask,
-        heartbeat: store.heartbeatWorkerTask,
-        intervalMilliseconds: 5_000,
-        leaseMilliseconds: 20 * 60_000,
-        now,
-        onError: error => options.logger.error(error),
-        onTaskStarted: stampRunningLabel,
-        onTaskSettled: settleTask,
-        permits,
-        worker: withGitHubWritePreflight({
-          accesses: ['item_write'],
-          source: tokens,
-          worker: createIssueTriageWorker({
-            activityLog,
-            claudeHome: agentContext.value.claudeHome,
-            github: workerGithub,
-            githubEvidence: workerGitHubEvidence,
-            now,
-            runtime,
-            store,
-            triageStatus: issueTriageStatus,
-            workspaces,
-          }),
-        }),
-        workerId: randomUUID(),
-      })),
       publications: createPublicationScheduler({
         intervalMilliseconds: 2_000,
         leaseMilliseconds: 2 * 60_000,
@@ -1481,9 +1427,8 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
                     now,
                   }, recoverySignal),
                 }),
-            // A read-only deployment runs no classification and settles nothing.
+            // A read-only deployment performs no GitHub writes.
             mutationsEnabled: config.mutationsEnabled,
-            issueClassification,
             github,
             store,
             now,
@@ -1806,7 +1751,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       requestRestart: store.requestRestart,
       finishUpdatePreparation: store.finishUpdatePreparation,
       requestReviewRerun: store.requestReviewRerun,
-      requestIssueTriageRerun: store.requestIssueTriageRerun,
       resumeAgents: store.resumeAgents,
       selectAgent: store.selectAgent,
       setRepositoryPaused: store.setRepositoryPaused,
@@ -1980,8 +1924,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   mutationSchedulers?.batches.forEach(scheduler => scheduler.start())
   if (answers('github'))
     mutationSchedulers?.publications.start()
-  if (answers('github'))
-    mutationSchedulers?.issues.forEach(scheduler => scheduler.start())
   // Package releases answer GitHub webhooks, so their drafts do too.
   if (answers('github'))
     mutationSchedulers?.releaseNotes.start()
@@ -2022,7 +1964,6 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
         ...schedulerStages('Issue work', mutationSchedulers?.issueWork),
         ...schedulerStages('Batch', mutationSchedulers?.batches),
         ...schedulerStages('Publication command', mutationSchedulers && [mutationSchedulers.publications]),
-        ...schedulerStages('Issue triage', mutationSchedulers?.issues),
         ...schedulerStages('Routine', mutationSchedulers && [mutationSchedulers.routines]),
         ...schedulerStages('release notes', mutationSchedulers && [mutationSchedulers.releaseNotes]),
       ])

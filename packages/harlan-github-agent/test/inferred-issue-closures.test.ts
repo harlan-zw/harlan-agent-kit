@@ -53,7 +53,7 @@ describe('inferred issue closures', () => {
     expect(store.getDashboardSnapshot('2026-08-15T00:00:00.000Z').queue)
       .toContainEqual(expect.objectContaining({
         number: issue.number,
-        state: { _tag: 'AwaitingApproval', kind: 'issue_triage' },
+        state: { _tag: 'AwaitingApproval', kind: 'issue_work' },
       }))
     expect(store.claimNextIssueTriageTask('triage', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()
     expect(store.claimNextIssueWorkTask('implementation', '2026-08-15T00:01:00.000Z', 60_000)).toBeNull()

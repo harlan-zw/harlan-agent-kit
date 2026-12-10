@@ -1,20 +1,19 @@
 import type { GitHubIssuePublisher } from '../src/github.ts'
 import type { Candidate, ClaimedRoutineRun } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
-import { candidateFingerprintMarker, candidateIssueBody, candidateIssueCommands, candidateIssueTitle, createCandidateIssueController, routineIssueLabel } from '../src/candidate-issue-controller.ts'
+import { candidateIssueBody, candidateIssueCommands, candidateIssueTitle, createCandidateIssueController, routineIssueLabel } from '../src/candidate-issue-controller.ts'
 import { err, ok } from '../src/result.ts'
-import { getRoutine } from '../src/routines/index.ts'
 import { openJournalStore } from '../src/store.ts'
 import { issueItem, repositoryMapping } from './fixtures.ts'
 
 const now = () => new Date('2026-08-27T07:10:00.000Z')
 
 const routine: ClaimedRoutineRun = {
-  id: 'harlan-zw/example:pr-triage:2026-08-27T07:00:00.000Z',
-  routineId: 'harlan-zw/example:pr-triage',
+  id: 'harlan-zw/example:seo-review:2026-08-27T07:00:00.000Z',
+  routineId: 'harlan-zw/example:seo-review',
   repository: 'harlan-zw/example',
   repositoryMapping: repositoryMapping(),
-  name: 'pr-triage',
+  name: 'seo-review',
   mode: 'propose',
   scheduledFor: '2026-08-27T07:00:00.000Z',
   specSha: 'abc123',
@@ -52,7 +51,7 @@ function seed(store: ReturnType<typeof openJournalStore>): void {
     specSha: 'abc123',
     entries: [
       {
-        name: 'pr-triage',
+        name: 'seo-review',
         crons: ['0 7 * * *'],
         timeZone: 'UTC',
         mode: 'propose',
@@ -156,7 +155,7 @@ describe('writing the issue a Candidate proposes', () => {
   })
 
   it('labels every routine issue by its routine', () => {
-    expect(routineIssueLabel('sentry-checkin')).toBe('routine:sentry-checkin')
+    expect(routineIssueLabel('seo-review')).toBe('routine:seo-review')
   })
 
   it('caps the title and body so GitHub accepts them', () => {
@@ -174,7 +173,7 @@ describe('writing the issue a Candidate proposes', () => {
       expect.objectContaining({
         candidateId: 'candidate-1',
         repository: 'harlan-zw/example',
-        routineName: 'pr-triage',
+        routineName: 'seo-review',
       }),
     ])
   })
@@ -205,9 +204,9 @@ describe('filing the issues Candidates propose', () => {
           value: { repository: 'harlan-zw/example', issueNumber: 101 },
         },
       ])
-      expect(calls[0]?.labels).toEqual(['routine:pr-triage'])
+      expect(calls[0]?.labels).toEqual(['routine:seo-review'])
       expect(store.getRoutineIssueSource('harlan-zw/example', 101)).toEqual({
-        routineName: 'pr-triage',
+        routineName: 'seo-review',
         target: 'src/store.ts',
         fingerprint: candidate.fingerprint,
         claim: candidate.claim,
@@ -346,129 +345,6 @@ describe('filing the issues Candidates propose', () => {
       expect(results).toEqual([
         { _tag: 'Err', error: 'harlan-zw/example: GitHub timed out.' },
       ])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('reuses one open dependency issue when a different version batch arrives', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store)
-      const dependencyRoutine = { ...routine, name: 'dependency-updates' as const }
-      store.recordCandidates({
-        routineId: routine.routineId,
-        runId: routine.id,
-        candidates: [
-          { ...candidate, fingerprint: 'dependency-updates:new-version' },
-        ],
-        at: now().toISOString(),
-      })
-      store.stageCandidateIssues({
-        commands: candidateIssueCommands(store.listCandidates(routine.routineId), dependencyRoutine),
-        at: now().toISOString(),
-      })
-      let open: { number: number, url: string } | null = null
-      const created: string[] = []
-      const searched: string[] = []
-      const controller = createCandidateIssueController({
-        now,
-        store,
-        workerId: 'controller-1',
-        github: {
-          findOpenIssueByFingerprint: async ({ fingerprint }) => {
-            searched.push(fingerprint)
-            return ok(open)
-          },
-          createIssue: async ({ body }) => {
-            created.push(body)
-            open = { number: 7, url: 'https://github.com/harlan-zw/example/issues/7' }
-            return ok(open)
-          },
-        },
-      })
-      const results = await controller.publishPending(new AbortController().signal)
-      expect(results).toEqual([
-        {
-          _tag: 'Ok',
-          value: { repository: routine.repository, issueNumber: 7 },
-        },
-        {
-          _tag: 'Ok',
-          value: { repository: routine.repository, issueNumber: 7 },
-        },
-      ])
-      expect(created).toHaveLength(1)
-      expect(created[0]).toContain('<!-- candidate-fingerprint: dependency-updates -->')
-      expect(searched).toEqual(['dependency-updates', 'dependency-updates'])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('files minor and patch work and major work as two dependency issues', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store)
-      const dependencyRoutine = { ...routine, name: 'dependency-updates' as const }
-      const parsed = getRoutine('dependency-updates').parseResponse({
-        outcome: 'complete',
-        report: 'Registry scan completed.',
-        updates: [
-          {
-            manifest: 'package.json',
-            name: 'vue',
-            current: '3.5.0',
-            latest: '3.6.0',
-          },
-          {
-            manifest: 'package.json',
-            name: 'nuxt',
-            current: '4.0.0',
-            latest: '5.0.0',
-          },
-        ],
-      })
-      if (parsed._tag !== 'Ok')
-        throw new Error('Expected dependency proposals.')
-      store.recordCandidates({
-        routineId: routine.routineId,
-        runId: routine.id,
-        candidates: parsed.value.candidates,
-        at: now().toISOString(),
-      })
-      store.stageCandidateIssues({
-        commands: candidateIssueCommands(store.listCandidates(routine.routineId).filter(value => value.fingerprint.startsWith('dependency-updates:')), dependencyRoutine),
-        at: now().toISOString(),
-      })
-      // GitHub finds an open issue by its exact marker, as the real search does.
-      const bodies: string[] = []
-      const controller = createCandidateIssueController({
-        now,
-        store,
-        workerId: 'controller-1',
-        github: {
-          findOpenIssueByFingerprint: async ({ fingerprint }) => {
-            const index = bodies.findIndex(body => body.includes(candidateFingerprintMarker(fingerprint)))
-            return ok(index === -1
-              ? null
-              : { number: 7 + index, url: `https://github.com/harlan-zw/example/issues/${7 + index}` })
-          },
-          createIssue: async ({ body }) => {
-            bodies.push(body)
-            return ok({ number: 6 + bodies.length, url: `https://github.com/harlan-zw/example/issues/${6 + bodies.length}` })
-          },
-        },
-      })
-
-      const results = await controller.publishPending(new AbortController().signal)
-
-      expect(results.map(result => result._tag === 'Ok'
-        ? result.value.issueNumber
-        : result.error).sort()).toEqual([7, 8])
-      expect(bodies).toHaveLength(2)
     }
     finally {
       store.close()

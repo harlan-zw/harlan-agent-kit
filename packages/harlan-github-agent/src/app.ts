@@ -61,7 +61,7 @@ export interface AgentAppOptions {
   wakeRepositories?: (repositories: readonly string[]) => void
   /** Dated rates and an hourly value for Payback. Absent leaves every cost unpriced. */
   paybackPricing?: PaybackPricing
-  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'requestIssueTriageRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident' | 'listTrustedContributors' | 'setTrustedContributor' | 'removeTrustedContributor'>
+  store: Pick<JournalStore, 'getTask' | 'listTasks' | 'listCompletionTasks' | 'listIncidents' | 'getOpenPullRequest' | 'approveIssue' | 'approvePullRequest' | 'cancelTask' | 'getDashboardSnapshot' | 'getOpenPullRequestStatus' | 'getOpenIssueStatus' | 'getStats' | 'getTimelineHistory' | 'listAgentTurns' | 'listPaybackRoutineRuns' | 'listPaybackSignals' | 'listPaybackTasks' | 'listReviewRuns' | 'listWorkflowEvents' | 'listRoutines' | 'openRoutineRun' | 'pauseAgents' | 'recordAgentFeedback' | 'requestRestart' | 'finishUpdatePreparation' | 'requestReviewRerun' | 'resumeAgents' | 'selectAgent' | 'setRepositoryPaused' | 'setSelectionMode' | 'dismissItem' | 'restoreItem' | 'setRepositoryWritesEnabled' | 'stopReviewForHead' | 'resolveIncident' | 'listTrustedContributors' | 'setTrustedContributor' | 'removeTrustedContributor'>
   allowedOrigin: string
   /**
    * The service's own listen address, such as `http://127.0.0.1:3210`. The
@@ -1080,33 +1080,6 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       case 'ApprovalNotRequired': throw createError({ status: 409, statusText: 'Conflict', message: 'This issue does not require local approval.' })
       case 'NothingToStart': throw createError({ status: 409, statusText: 'Conflict', message: 'Nothing on this issue is waiting for approval.' })
       case 'NotAuthorized': throw createError({ status: 409, statusText: 'Conflict', message: 'Repository policy does not permit issue work.' })
-    }
-  })
-
-  app.post('/api/issues/rerun-triage', async (event) => {
-    const body = issueApprovalRequest(await event.req.json().catch(() => {
-      // The parser reports malformed JSON as a bad request.
-      return undefined
-    }))
-    if (body === undefined)
-      throw createError({ status: 400, statusText: 'Bad Request', message: 'Set a valid repository, issue number, and Revision ID.' })
-    const result = options.store.requestIssueTriageRerun({
-      ...body,
-      at: options.now().toISOString(),
-    })
-    if (result._tag !== 'Rejected') {
-      return new Response(JSON.stringify(result), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      })
-    }
-    switch (result.reason._tag) {
-      case 'ItemNotFound': throw createError({ status: 404, statusText: 'Not Found', message: 'The issue is no longer open.' })
-      case 'RevisionMismatch': throw createError({ status: 409, statusText: 'Conflict', message: 'The issue changed. Refresh before rerunning triage.' })
-      case 'Dismissed': throw createError({ status: 409, statusText: 'Conflict', message: 'The issue is dismissed.' })
-      case 'NotAuthorized': throw createError({ status: 409, statusText: 'Conflict', message: 'Repository policy does not permit Issue triage.' })
-      case 'ApprovalRequired': throw createError({ status: 409, statusText: 'Conflict', message: 'Approve this issue Revision before rerunning triage.' })
-      case 'WorkActive': throw createError({ status: 409, statusText: 'Conflict', message: 'Issue work is active. Wait before rerunning triage.' })
     }
   })
 

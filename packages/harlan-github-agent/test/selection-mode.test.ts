@@ -145,10 +145,6 @@ describe('selection mode route', () => {
           _tag: 'Ok',
           value: { _tag: 'Resolved' },
         }),
-        requestIssueTriageRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
         getOpenIssueStatus: () => null,
         approveIssue: () => ({
           _tag: 'Rejected',

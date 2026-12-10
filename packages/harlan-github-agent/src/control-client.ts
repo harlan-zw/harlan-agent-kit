@@ -6,7 +6,7 @@ import type { Result } from './result.ts'
 import type { CancelTaskResult } from './store.ts'
 import type { CompletionRegistrationReceipt } from './take-ownership-store.ts'
 import type { TrustedContributor, TrustedContributorChange } from './trusted-contributors.ts'
-import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, IssueTriageRerunResult, RestartRequest, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
+import type { AgentActivityItem, DashboardSnapshot, DashboardTask, Incident, IssueApprovalResult, RestartRequest, RoutineRun, StoredAgentControl, WorkflowEvent, WorkflowEventStream } from './types.ts'
 import { Buffer } from 'node:buffer'
 import { parseIncidentResolutionReceipt, parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { parsePullRequestWatchTarget, watchPullRequestStream } from './pull-request-watch.ts'
@@ -87,7 +87,6 @@ export interface ControlClient {
   reloadExternalWatches: () => Promise<Result<{ repositories: number, issues: number }, ControlApiError>>
   update: (targetCommit?: string) => Promise<Result<RestartRequest, ControlApiError>>
   cancelTask: (taskId: string) => Promise<Result<TaskCancellation, ControlApiError>>
-  rerunIssueTriage: (repository: string, issueNumber: number, revisionId: string) => Promise<Result<Exclude<IssueTriageRerunResult, { _tag: 'Rejected' }>, ControlApiError>>
   issueStatus: (repository: string, issueNumber: number) => Promise<Result<{ revisionId: string, dismissed: boolean }, ControlApiError>>
   /** Opens one run of a Routine for the current minute, ahead of its schedule. */
   runRoutine: (routineId: string) => Promise<Result<RoutineRun, ControlApiError>>
@@ -288,13 +287,6 @@ function parseIssueStatus(value: unknown): Parsed<{ revisionId: string, dismisse
   if (typeof input?.revisionId === 'string' && /^[a-f\d]{64}$/.test(input.revisionId) && typeof input.dismissed === 'boolean')
     return ok({ revisionId: input.revisionId, dismissed: input.dismissed })
   return err('The service returned invalid Issue status.')
-}
-
-function parseIssueTriageRerun(value: unknown): Parsed<Exclude<IssueTriageRerunResult, { _tag: 'Rejected' }>> {
-  const input = record(value)
-  if ((input?._tag === 'Queued' || input?._tag === 'AlreadyQueued') && typeof input.taskId === 'string' && /^[a-f\d]{64}$/.test(input.taskId))
-    return ok({ _tag: input._tag, taskId: input.taskId })
-  return err('The service returned an invalid Issue triage rerun result.')
 }
 
 function parseCompletionRegistration(value: unknown): Parsed<CompletionRegistrationReceipt> {
@@ -549,13 +541,6 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       path: 'api/tasks/cancel',
       body: { taskId },
       parse: parseCancellation,
-    }),
-    rerunIssueTriage: (repository, issueNumber, revisionId) => request({
-      method: 'POST',
-      path: 'api/issues/rerun-triage',
-      body: { repository, issueNumber, revisionId },
-      parse: parseIssueTriageRerun,
-      acceptedStatuses: [202],
     }),
     issueStatus: (repository, issueNumber) => request({ method: 'GET', path: `api/items/issue-status?${new URLSearchParams({
       repository,

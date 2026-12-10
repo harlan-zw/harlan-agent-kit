@@ -1,5 +1,7 @@
 import { cleanLine } from './text.ts'
 
+export const AUTOMATED_ISSUE_TRIAGE_MARKER = '<!-- harlan-agent-kit:issue-triage -->'
+
 export const ISSUE_TRIAGE_STATES = [
   'READY_TO_IMPLEMENT',
   'READY_TO_SPEC',

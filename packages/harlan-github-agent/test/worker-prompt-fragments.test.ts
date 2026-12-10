@@ -116,9 +116,9 @@ const prompts = {
     writesTests: false,
   },
   routineScan: {
-    build: () => getRoutine('pr-triage').scanPrompt({
+    build: () => getRoutine('seo-review').scanPrompt({
       mode: 'propose',
-      name: 'pr-triage',
+      name: 'seo-review',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     }),
@@ -131,9 +131,11 @@ const prompts = {
       issues: [
         {
           taskId: 't1',
+          revisionId: 'rev-101',
           issueNumber: 101,
           title: 'A',
           body: 'Body A',
+          contentDigest: '0'.repeat(64),
           triageSummary: 'Summary A',
           relatedIssues: [],
           target: 'src/a.ts',

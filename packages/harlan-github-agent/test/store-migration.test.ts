@@ -239,7 +239,7 @@ it('upgrades version 88 Routine runs for manual Agent selection', () => {
     specSha: 'head',
     entries: [
       {
-        name: 'ci-review',
+        name: 'seo-review',
         crons: ['0 1 * * *'],
         timeZone: 'UTC',
         mode: 'report',
@@ -310,16 +310,6 @@ it('backfills an issue Approval from every issue work Task an older journal queu
     revisionId: observed.revisionId,
     at: '2026-08-13T01:00:01.000Z',
   })._tag).toBe('Approved')
-  const triage = before.claimNextIssueTriageTask('triage', '2026-08-13T01:00:02.000Z', 60_000)
-  if (triage === null)
-    throw new Error('Expected Issue triage.')
-  before.completeWorkerTask({
-    taskId: triage.id,
-    workerId: triage.state.workerId,
-    fence: triage.state.fence,
-    at: '2026-08-13T01:00:03.000Z',
-    evidence: JSON.stringify({ _tag: 'READY_TO_IMPLEMENT' }),
-  })
   before.close()
   // An older journal proved the Approval only through the work Task it queued.
   const legacy = new DatabaseSync(path)
@@ -513,7 +503,7 @@ function journalAtVersion22(path: string): void {
   database.exec('CREATE INDEX attempts_subject_completed ON attempts(subject_id, completed_at DESC)')
   database.exec('CREATE INDEX review_publications_attempt_created ON review_publications(attempt_id, created_at)')
 
-  database.prepare(`UPDATE worker_tasks SET state_tag = 'NeedsAttention', reason = 'Legacy state.'`).run()
+  database.prepare(`UPDATE tasks SET state_tag = 'NeedsAttention', reason = 'Legacy state.'`).run()
   // Version 22 stored no Agent selection.
   database.exec('DROP TABLE IF EXISTS agent_selection')
   dropSelectionMode(database)
@@ -536,24 +526,6 @@ function journalAtVersion25(path: string): void {
     observedAt: '2026-08-18T00:00:00.000Z',
     source: 'poll',
     subject: issueItem({ author: 'harlan-zw' }),
-  })
-  const triage = store.claimNextIssueTriageTask('triage-agent', '2026-08-18T00:01:00.000Z', 600_000)
-  if (triage === null)
-    throw new Error('Expected the issue triage Task.')
-  store.completeWorkerTask({
-    taskId: triage.id,
-    workerId: triage.state.workerId,
-    fence: triage.state.fence,
-    at: '2026-08-18T00:02:00.000Z',
-    evidence: JSON.stringify({
-      _tag: 'READY_TO_IMPLEMENT',
-      difficulty: 2,
-      impact: 4,
-      hasReproduction: true,
-      needsCodebaseReview: false,
-      summary: 'Ready.',
-      nextAction: 'Implement.',
-    }),
   })
   const work = store.claimNextIssueWorkTask('issue-agent', '2026-08-18T00:03:00.000Z', 600_000)
   if (work === null)
@@ -767,10 +739,10 @@ describe('provider session recovery migration', () => {
     }
     for (let recovery = 0; recovery <= 5; recovery += 1) {
       for (const attempt of [1, 2, 3]) {
-        const task = store.claimNextIssueTriageTask(`worker-${recovery}-${attempt}`, at(), 60_000)
+        const task = store.claimNextIssueWorkTask(`worker-${recovery}-${attempt}`, at(), 60_000)
         if (task === null)
           throw new Error(`Expected attempt ${attempt} of recovery ${recovery}.`)
-        store.failWorkerTask({
+        store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -794,7 +766,7 @@ describe('provider session recovery migration', () => {
     try {
       expect(migrated.listIncidents()).toEqual([])
       expect(migrated.retryRecoverableWorkerFailures(at())).toBe(1)
-      expect(migrated.claimNextIssueTriageTask('fresh-worker', at(), 60_000)?.state.fence).toBeGreaterThan(1)
+      expect(migrated.claimNextIssueWorkTask('fresh-worker', at(), 60_000)?.state.fence).toBeGreaterThan(1)
     }
     finally {
       migrated.close()
@@ -1092,39 +1064,13 @@ it('converges a sibling journal that carries no issue triage runs', () => {
   sibling.close()
 
   const migrated = openJournalStore(path)
+  migrated.close()
+  const verified = new DatabaseSync(path)
   try {
-    const issue = issueItem({ author: 'harlan-zw' })
-    const observed = migrated.recordObservation({
-      externalId: 'sibling-converged-route',
-      observedAt: '2026-09-18T00:01:00.000Z',
-      source: 'poll',
-      subject: issue,
-      issueTriage: {
-        _tag: 'Routed',
-        confidence: 0.95,
-        title: 'Button does nothing',
-        body: 'Steps: open the app.',
-        result: {
-          _tag: 'NEEDS_INFO',
-          difficulty: 2,
-          impact: 3,
-          hasReproduction: true,
-          needsCodebaseReview: false,
-          summary: 'The classification service routed this from the report alone: information is missing before work can start.',
-          nextAction: 'Add what is missing. The next comment after an edit re-runs triage.',
-          relatedIssues: [],
-          duplicateIssue: null,
-          relatedPullRequests: [],
-          ask: [],
-        },
-      },
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected one inserted Revision.')
-    expect(migrated.getLatestIssueTriageRun(issue.repository, issue.number, observed.revisionId)).toMatchObject({ _tag: 'Routed', confidence: 0.95 })
+    expect(verified.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'issue_triage_runs'`).get()).toEqual({ name: 'issue_triage_runs' })
   }
   finally {
-    migrated.close()
+    verified.close()
   }
 })
 
@@ -1140,9 +1086,10 @@ it('widens a stored issue triage journal to hold the Discussion route', () => {
     observedAt: '2026-09-18T00:01:00.000Z',
     source: 'poll',
     subject: issue,
-    issueTriage: { _tag: 'AgentTriage', reason: 'The classification left the route to the Agent turn.' },
   })
   before.close()
+  if (kept._tag !== 'Inserted')
+    throw new Error('Expected one inserted Revision.')
   // The journal as version 95 left it: three routes and nothing else.
   const previous = new DatabaseSync(path)
   const shape = previous.prepare(`SELECT sql FROM sqlite_master WHERE name = 'issue_triage_runs'`).get() as { sql: string }
@@ -1155,36 +1102,14 @@ it('widens a stored issue triage journal to hold the Discussion route', () => {
   previous.close()
 
   const migrated = openJournalStore(path)
+  migrated.close()
+  const verified = new DatabaseSync(path)
   try {
-    if (kept._tag !== 'Inserted')
-      throw new Error('Expected one inserted Revision.')
-    expect(migrated.getLatestIssueTriageRun(issue.repository, issue.number, kept.revisionId)).toMatchObject({ _tag: 'AgentTriage' })
-    const later = issueItem({ author: 'harlan-zw', number: issue.number + 1 })
-    const observed = migrated.recordObservation({
-      externalId: 'post-discussion-route',
-      observedAt: '2026-09-18T00:02:00.000Z',
-      source: 'poll',
-      subject: later,
-      issueTriage: {
-        _tag: 'Discussion',
-        reading: {
-          mode: 'Live',
-          band: 0.9,
-          route: 'DISCUSSION',
-          confidence: 0.95,
-          needsCodebaseReview: 0.1,
-          skipsTriage: true,
-        },
-        title: 'Ideas for v6',
-        body: 'What should the next major focus on?',
-      },
-    })
-    if (observed._tag !== 'Inserted')
-      throw new Error('Expected one inserted Revision.')
-    expect(migrated.getLatestIssueTriageRun(later.repository, later.number, observed.revisionId)).toMatchObject({ _tag: 'Discussion', confidence: 0.95 })
+    const widened = verified.prepare(`SELECT sql FROM sqlite_master WHERE name = 'issue_triage_runs'`).get() as { sql: string }
+    expect(widened.sql).toContain('\'DISCUSSION\'')
   }
   finally {
-    migrated.close()
+    verified.close()
   }
 })
 

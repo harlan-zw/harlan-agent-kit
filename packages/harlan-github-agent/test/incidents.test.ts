@@ -273,10 +273,10 @@ describe('incident log', () => {
 
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -290,7 +290,7 @@ describe('incident log', () => {
     expect(incidents[0]).toMatchObject({
       scope: { _tag: 'Task', repository: 'harlan-zw/example', itemNumber: 24 },
       kind: 'github_access',
-      operation: 'issue_triage',
+      operation: 'issue_work',
       severity: 'warning',
     })
     expect(incidents[0]?.recovery._tag).toBe('Retrying')
@@ -310,10 +310,10 @@ describe('incident log', () => {
 
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -340,11 +340,11 @@ describe('incident log', () => {
       source: 'poll',
       subject: issueItem({ number: 24, author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('worker-1', '2026-08-18T00:01:01.000Z', 10_000)
+    const task = store.claimNextIssueWorkTask('worker-1', '2026-08-18T00:01:01.000Z', 10_000)
     if (task === null)
-      throw new Error('Expected one triage task.')
+      throw new Error('Expected one issue work task.')
 
-    const outcome = store.failWorkerTask({
+    const outcome = store.failTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
@@ -363,7 +363,7 @@ describe('incident log', () => {
     expect(incidents[0]).toMatchObject({
       scope: { _tag: 'Task', repository: 'harlan-zw/example', itemNumber: 24 },
       kind: 'context_budget',
-      operation: 'issue_triage',
+      operation: 'issue_work',
       severity: 'error',
       recovery: { _tag: 'ActionRequired' },
     })
@@ -383,10 +383,10 @@ describe('incident log', () => {
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:01:0${attempt}.000Z`
-      const failing = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const failing = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (failing === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: failing.id,
         workerId: failing.state.workerId,
         fence: failing.state.fence,
@@ -397,15 +397,15 @@ describe('incident log', () => {
     expect(store.listIncidents()).toHaveLength(1)
 
     expect(store.retryRecoverableWorkerFailures('2026-08-18T00:01:05.000Z')).toBe(1)
-    const recovered = store.claimNextIssueTriageTask('worker-4', '2026-08-18T00:01:06.000Z', 10_000)
+    const recovered = store.claimNextIssueWorkTask('worker-4', '2026-08-18T00:01:06.000Z', 10_000)
     if (recovered === null)
-      throw new Error('Expected the recovered triage.')
-    store.completeWorkerTask({
+      throw new Error('Expected the recovered issue work.')
+    store.completeTask({
       taskId: recovered.id,
       workerId: recovered.state.workerId,
       fence: recovered.state.fence,
       at: '2026-08-18T00:01:07.000Z',
-      evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
+      evidence: 'completed',
     })
 
     expect(store.listIncidents()).toEqual([])
@@ -445,12 +445,12 @@ describe('recoverable failure budget', () => {
       source: 'poll',
       subject,
     })
-    const claim = (second: number) => store.claimNextIssueTriageTask('worker', at(second), 60_000)
+    const claim = (second: number) => store.claimNextIssueWorkTask('worker', at(second), 60_000)
     const exhaustAttempts = (second: number) => {
       for (let attempt = 0; attempt < 3; attempt++) {
         const task = claim(second + attempt)!
         expect(task).not.toBeNull()
-        expect(store.failWorkerTask({
+        expect(store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -513,10 +513,10 @@ describe('recoverable failure budget', () => {
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueWorkTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null)
           break
-        store.failWorkerTask({
+        store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -542,20 +542,20 @@ describe('recoverable failure budget', () => {
       source: 'poll',
       subject: issueItem({ number: 24, author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('worker-1', '2026-08-18T00:00:01.000Z', 10_000)
+    const task = store.claimNextIssueWorkTask('worker-1', '2026-08-18T00:00:01.000Z', 10_000)
     if (task === null)
-      throw new Error('Expected the triage Task.')
+      throw new Error('Expected the issue work Task.')
 
     // One attempt settles it. Two more would read the same policy, refuse
     // again, and spend one whole agent turn each time.
-    expect(store.failWorkerTask({
+    expect(store.failTask({
       taskId: task.id,
       workerId: task.state.workerId,
       fence: task.state.fence,
       at: '2026-08-18T00:00:02.000Z',
       reason: 'Repository policy does not authorize an automated review comment.',
     })).toBe('Failed')
-    expect(store.claimNextIssueTriageTask('worker-2', '2026-08-18T00:00:03.000Z', 10_000)).toBeNull()
+    expect(store.claimNextIssueWorkTask('worker-2', '2026-08-18T00:00:03.000Z', 10_000)).toBeNull()
     expect(store.retryRecoverableWorkerFailures('2026-08-18T01:00:00.000Z')).toBe(0)
   })
 })
@@ -651,10 +651,10 @@ describe('recovery budget after a GitHub outage', () => {
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueWorkTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null)
           break
-        store.failWorkerTask({
+        store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -697,10 +697,10 @@ describe('recovery budget after a GitHub outage', () => {
       if (round > 0)
         expect(store.retryRecoverableWorkerFailures(at)).toBe(1)
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextIssueTriageTask(`provider-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueWorkTask(`provider-${round}-${attempt}`, at, 10_000)
         if (task === null)
           throw new Error(`Expected provider recovery ${round}, attempt ${attempt}.`)
-        store.failWorkerTask({
+        store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -804,10 +804,10 @@ describe('recovery budget after a GitHub outage', () => {
 
     for (let attempt = 1; attempt <= 6; attempt += 1) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`provider-${attempt}`, at, 10_000)
       if (task === null)
         throw new Error(`Expected provider failure ${attempt}.`)
-      store.failWorkerTask({
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -843,15 +843,15 @@ describe('recovery budget after a GitHub outage', () => {
       source: 'poll',
       subject: issueItem({ number: 25, author: 'harlan-zw' }),
     })
-    const healthy = store.claimNextIssueTriageTask('healthy-provider', '2026-08-18T10:00:02.000Z', 10_000)
+    const healthy = store.claimNextIssueWorkTask('healthy-provider', '2026-08-18T10:00:02.000Z', 10_000)
     if (healthy === null)
-      throw new Error('Expected a Review Task for the healthy Agent provider.')
-    expect(store.completeWorkerTask({
+      throw new Error('Expected an Issue work Task for the healthy Agent provider.')
+    expect(store.completeTask({
       taskId: healthy.id,
       workerId: healthy.state.workerId,
       fence: healthy.state.fence,
       at: '2026-08-18T10:00:03.000Z',
-      evidence: JSON.stringify({ _tag: 'NEEDS_INFO' }),
+      evidence: 'completed',
     })).toBe(true)
 
     expect(store.listIncidents()).toHaveLength(1)
@@ -975,11 +975,11 @@ describe('stale task incidents', () => {
     const reason = 'The opencode session failed: Unexpected server error.'
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
+      const task = store.claimNextIssueWorkTask(`provider-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null)
         throw new Error(`Expected provider failure attempt ${attempt}.`)
       taskId = task.id
-      store.failWorkerTask({
+      store.failTask({
         taskId,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -996,7 +996,7 @@ describe('stale task incidents', () => {
       },
       kind: 'agent_provider',
       severity: 'error',
-      operation: 'issue_triage',
+      operation: 'issue_work',
       message: reason,
       recovery: { _tag: 'Exhausted' },
       at: '2026-08-18T00:00:04.000Z',
@@ -1020,11 +1020,11 @@ describe('stale task incidents', () => {
     })
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null)
         throw new Error(`Expected failure attempt ${attempt}.`)
       taskId = task.id
-      store.failWorkerTask({
+      store.failTask({
         taskId,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1063,11 +1063,11 @@ describe('stale task incidents', () => {
     })
     let taskId = ''
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null)
         throw new Error(`Expected failure attempt ${attempt}.`)
       taskId = task.id
-      store.failWorkerTask({
+      store.failTask({
         taskId,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1084,7 +1084,7 @@ describe('stale task incidents', () => {
       },
       kind: 'policy',
       severity: 'error',
-      operation: 'issue_triage',
+      operation: 'issue_work',
       message: 'An old failure.',
       recovery: { _tag: 'ActionRequired' },
       at: '2026-08-18T00:00:04.000Z',
@@ -1110,10 +1110,10 @@ describe('stale task incidents', () => {
       subject: issueItem({ number: 24, author: 'harlan-zw' }),
     })
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`worker-a-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-a-${attempt}`, `2026-08-18T00:00:0${attempt}.000Z`, 10_000)
       if (task === null)
         throw new Error(`Expected first failure attempt ${attempt}.`)
-      store.failWorkerTask({
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1123,10 +1123,10 @@ describe('stale task incidents', () => {
     }
     expect(store.retryRecoverableWorkerFailures('2026-08-18T00:00:05.000Z')).toBe(1)
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`worker-b-${attempt}`, `2026-08-18T01:00:0${attempt}.000Z`, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-b-${attempt}`, `2026-08-18T01:00:0${attempt}.000Z`, 10_000)
       if (task === null)
         throw new Error(`Expected second failure attempt ${attempt}.`)
-      store.failWorkerTask({
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1168,10 +1168,10 @@ describe('stale task incidents', () => {
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1211,10 +1211,10 @@ describe('stale task incidents', () => {
     })
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1243,10 +1243,10 @@ describe('stale task incidents', () => {
     for (let round = 0; round < 12; round += 1) {
       const at = new Date(Date.parse('2026-08-18T00:00:00.000Z') + round * 60 * 60_000).toISOString()
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const task = store.claimNextIssueTriageTask(`worker-${round}-${attempt}`, at, 10_000)
+        const task = store.claimNextIssueWorkTask(`worker-${round}-${attempt}`, at, 10_000)
         if (task === null)
           break
-        store.failWorkerTask({
+        store.failTask({
           taskId: task.id,
           workerId: task.state.workerId,
           fence: task.state.fence,
@@ -1278,10 +1278,10 @@ describe('stale task incidents', () => {
     const reason = 'The opencode session failed: Unexpected server error.'
     for (const attempt of [1, 2, 3]) {
       const at = `2026-08-18T00:00:0${attempt}.000Z`
-      const task = store.claimNextIssueTriageTask(`provider-${attempt}`, at, 10_000)
+      const task = store.claimNextIssueWorkTask(`provider-${attempt}`, at, 10_000)
       if (task === null)
-        throw new Error(`Expected triage attempt ${attempt}.`)
-      store.failWorkerTask({
+        throw new Error(`Expected issue work attempt ${attempt}.`)
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,
@@ -1382,9 +1382,9 @@ describe('explicit Incident resolution', () => {
       source: 'poll',
       subject: issueItem({ number: 24, author: 'harlan-zw' }),
     })
-    const task = store.claimNextIssueTriageTask('worker', at, 10000)
+    const task = store.claimNextIssueWorkTask('worker', at, 10000)
     if (task === null)
-      throw new Error('Expected triage Task.')
+      throw new Error('Expected issue work Task.')
     const incident = store.recordIncident({
       scope: {
         _tag: 'Task',
@@ -1394,7 +1394,7 @@ describe('explicit Incident resolution', () => {
       },
       kind: 'unknown',
       severity: 'error',
-      operation: 'issue_triage',
+      operation: 'issue_work',
       message: 'Retained failure',
       recovery: { _tag: 'ActionRequired' },
       at,
@@ -1429,10 +1429,10 @@ describe('resolved Incident recovery history', () => {
       subject: issueItem({ number: 24, author: 'harlan-zw' }),
     })
     for (const attempt of [1, 2, 3]) {
-      const task = store.claimNextIssueTriageTask(`worker-${attempt}`, at, 10000)
+      const task = store.claimNextIssueWorkTask(`worker-${attempt}`, at, 10000)
       if (task === null)
-        throw new Error('Expected triage Task.')
-      store.failWorkerTask({
+        throw new Error('Expected issue work Task.')
+      store.failTask({
         taskId: task.id,
         workerId: task.state.workerId,
         fence: task.state.fence,

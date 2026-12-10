@@ -14,7 +14,7 @@ import { createAuthenticatedClient } from './github-auth.ts'
 import { currentBaseSha } from './github-base.ts'
 import { FOLLOW_UP_ISSUE_LABEL, hasFollowUpIssueLabel } from './github-comment-format.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
-import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage-comment.ts'
+import { AUTOMATED_ISSUE_TRIAGE_MARKER } from './issue-triage.ts'
 import { publicBody, publicFields } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { isRoutineTrackingIssue } from './routine-report-controller.ts'
@@ -221,6 +221,39 @@ function issueContentDigest(input: {
   })).digest('hex')
 }
 
+export function issueHumanComments(
+  comments: readonly Pick<GitHubIssueComment, 'id' | 'user' | 'body' | 'updated_at'>[],
+  actorLogin: string,
+): Array<{ id: number, author: string, body: string, updatedAt: string }> {
+  const controllerLogin = actorLogin.toLowerCase()
+  return comments.flatMap(comment =>
+    comment.body === undefined || comment.body === null
+    || (comment.user?.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
+      ? []
+      : [
+          {
+            id: comment.id,
+            author: comment.user?.login ?? 'ghost',
+            body: comment.body,
+            updatedAt: comment.updated_at,
+          },
+        ])
+}
+
+export function issueContentDigestFromGitHub(
+  issue: Pick<GitHubIssue, 'title' | 'body' | 'labels'>,
+  comments: readonly Pick<GitHubIssueComment, 'id' | 'user' | 'body' | 'updated_at'>[],
+  actorLogin: string,
+  labels: readonly string[] = labelNames(issue.labels),
+): string {
+  return issueContentDigest({
+    title: issue.title,
+    body: issue.body ?? '',
+    comments: issueHumanComments(comments, actorLogin),
+    labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
+  })
+}
+
 function issueItem(
   repository: RepositoryMapping,
   issue: GitHubIssue,
@@ -237,23 +270,7 @@ function issueItem(
     closureDetail: comments.filter(comment => comment.user?.login.toLowerCase() !== controllerLogin
       && repository.writablePullRequestAuthors.includes(comment.user?.login ?? '')).at(-1)?.body ?? null,
     approvalLabels: approvalLabels(labels),
-    contentDigest: issueContentDigest({
-      title: issue.title,
-      body: issue.body ?? '',
-      comments: comments.flatMap(comment =>
-        comment.user?.login === undefined || comment.body === undefined || comment.body === null
-        || (comment.user.login.toLowerCase() === controllerLogin && comment.body.includes(AUTOMATED_ISSUE_TRIAGE_MARKER))
-          ? []
-          : [
-              {
-                id: comment.id,
-                author: comment.user.login,
-                body: comment.body,
-                updatedAt: comment.updated_at,
-              },
-            ]),
-      labels: labels.filter(label => !label.toLowerCase().startsWith('harlan-agent-')),
-    }),
+    contentDigest: issueContentDigestFromGitHub(issue, comments, actorLogin, labels),
     repository: repository.github,
     number: issue.number,
     state: issue.state === 'closed'
