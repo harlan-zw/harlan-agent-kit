@@ -28,20 +28,36 @@ If an animation only "looks cool" on a frequent control, delete it.
 
 ## Staggered Entrance Pattern
 
-Start from `scale: 0.95` + `opacity: 0` (never `scale: 0`), use `:in-view-options="{ once: true }"` for scroll reveals, and cap total stagger time at 500ms:
+Start from `scale: 0.95` + `opacity: 0` (never `scale: 0`), trigger one shared named variant on the parent with `:in-view-options="{ once: true }"` so children stagger together, wrap with `MotionConfig reduced-motion="user"`, and cap total stagger time at 500ms:
 
 ```vue
-<Motion :in-view="{ transition: { staggerChildren: 0.08 } }" :in-view-options="{ once: true }">
-  <Motion
-    v-for="item in items"
-    :key="item.id"
-    :initial="{ opacity: 0, y: 16, scale: 0.95 }"
-    :in-view="{ opacity: 1, y: 0, scale: 1 }"
-    :transition="{ duration: 0.4, ease: 'easeOut' }"
-  >
-    <ItemCard :item="item" />
-  </Motion>
-</Motion>
+<script setup lang="ts">
+const listVariants = {
+  hidden: {},
+  visible: {
+    transition: { staggerChildren: 0.08 }
+  },
+}
+const itemVariants = {
+  hidden: { opacity: 0, y: 16, scale: 0.95 },
+  visible: {
+    opacity: 1,
+    y: 0,
+    scale: 1,
+    transition: { duration: 0.4, ease: 'easeOut' }
+  },
+}
+</script>
+
+<template>
+  <MotionConfig reduced-motion="user">
+    <Motion initial="hidden" while-in-view="visible" :variants="listVariants" :in-view-options="{ once: true }">
+      <Motion v-for="item in items" :key="item.id" :variants="itemVariants">
+        <ItemCard :item="item" />
+      </Motion>
+    </Motion>
+  </MotionConfig>
+</template>
 ```
 
 ## Spring Timing Guide
@@ -98,7 +114,7 @@ Use exponential ease-out curves when CSS springs are unavailable:
 
 ## Reduced Motion
 
-`motion-v` respects `prefers-reduced-motion` automatically. Pair every hand-rolled CSS animation or transition with a `@media (prefers-reduced-motion: reduce)` crossfade fallback (see [craft-rules.md](../craft-rules.md)). Preserve functional indicators (progress bars, spinners, focus rings) without spatial motion.
+Wrap the app or section in `<MotionConfig reduced-motion="user">`; `motion-v` then suppresses spatial transforms automatically while opacity transitions still run. Pair every hand-rolled CSS animation or transition with a `@media (prefers-reduced-motion: reduce)` crossfade fallback (see [craft-rules.md](../craft-rules.md)). Preserve functional indicators (progress bars, spinners, focus rings) without spatial motion.
 
 ## Perceived & Runtime Performance
 
