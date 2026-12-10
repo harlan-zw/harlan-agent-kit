@@ -52,7 +52,6 @@ const agentControls = {
     value: { _tag: 'Resolved' as const },
   }),
   getOpenIssueStatus: () => null,
-  stopReviewForHead: () => ({ _tag: 'Stopped' as const }),
   getOpenPullRequestStatus: (_repository: string, _number: number) => null,
   getStats: (range: StatsRange, generatedAt: string) => statsSnapshot(range, generatedAt),
   listRoutines: () => [],
@@ -75,10 +74,6 @@ const agentControls = {
   listTrustedContributors: () => [],
   setTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
   removeTrustedContributor: () => ({ contributors: [], affectedRepositories: [] }),
-  recordAgentFeedback: () => ({
-    _tag: 'Rejected' as const,
-    reason: { _tag: 'ReviewRunNotFound' as const },
-  }),
   listWorkflowEvents: () => [],
   listAgentTurns: () => [],
   listPaybackTasks: () => [],
@@ -118,10 +113,6 @@ function createApp(snapshot = dashboardSnapshot(), desktop?: ReturnType<typeof c
       getDashboardSnapshot: () => snapshot,
       getOpenPullRequest: (repository, number) => snapshot.items.find(item => item.kind === 'pull_request' && item.repository === repository && item.number === number && item.state === 'open') as ReturnType<AgentAppOptions['store']['getOpenPullRequest']> ?? null,
       listReviewRuns: () => [],
-      requestReviewRerun: () => ({
-        _tag: 'Rejected',
-        reason: { _tag: 'ItemNotFound' },
-      }),
       ...overrides,
     },
   })
@@ -347,10 +338,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const path = `http://${allowedHost}/api/items/pull-request-status?repository=harlan-zw%2Fexample&number=24`
@@ -433,10 +420,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -517,10 +500,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -574,10 +553,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const connect = async () => {
@@ -665,10 +640,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/events`, {
@@ -735,10 +706,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => current,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const responses = await Promise.all([1, 2].map(() => app.request(`http://${allowedHost}/api/events`, {
@@ -784,10 +751,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
         selectAgent(selection, at) {
           switches.push({ selection, at })
           return selection
@@ -875,10 +838,6 @@ describe('dashboard HTTP app', () => {
           controls.push({ _tag: 'Pause', at })
           return { _tag: 'Paused', pausedAt: at }
         },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
         resumeAgents(at) {
           controls.push({ _tag: 'Resume', at })
           return { _tag: 'Running' }
@@ -1027,10 +986,6 @@ describe('dashboard HTTP app', () => {
             updatedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const headers = {
@@ -1120,10 +1075,6 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -1174,10 +1125,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -1231,10 +1178,6 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -1299,10 +1242,6 @@ describe('dashboard HTTP app', () => {
             requestedAt: input.at,
           }
         },
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -1561,10 +1500,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const allowed = await framed.request(`http://${allowedHost}/`, {
@@ -1631,10 +1566,6 @@ describe('dashboard HTTP app', () => {
           return statsSnapshot(range, generatedAt)
         },
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -1693,10 +1624,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
         listAgentTurns: (range) => {
           ranges.push(range)
           return [
@@ -1804,10 +1731,6 @@ describe('dashboard HTTP app', () => {
         getDashboardSnapshot: () => dashboardSnapshot(),
         getStats: (range, generatedAt) => statsSnapshot(range, generatedAt),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
         listWorkflowEvents(input) {
           requests.push(input)
           return []
@@ -1857,10 +1780,6 @@ describe('dashboard HTTP app', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/issues/approve`, {
@@ -1933,10 +1852,6 @@ describe('dashboard HTTP app', () => {
         },
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -2020,10 +1935,6 @@ describe('dashboard HTTP app', () => {
         },
         getDashboardSnapshot: () => snapshot,
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
 
@@ -2072,10 +1983,6 @@ describe('dashboard HTTP app', () => {
           return dashboardSnapshot()
         },
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const response = await app.request(`http://${allowedHost}/api/events`, {
@@ -2140,10 +2047,6 @@ describe('agent slot HTTP boundary', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const send = (body: unknown) => app.request(`http://${allowedHost}/api/agents/slots`, {
@@ -2290,10 +2193,6 @@ describe('authenticated incident resolution', () => {
         }),
         getDashboardSnapshot: () => dashboardSnapshot(),
         listReviewRuns: () => [],
-        requestReviewRerun: () => ({
-          _tag: 'Rejected',
-          reason: { _tag: 'ItemNotFound' },
-        }),
       },
     })
     const path = `http://${allowedHost}/api/incidents/resolve`

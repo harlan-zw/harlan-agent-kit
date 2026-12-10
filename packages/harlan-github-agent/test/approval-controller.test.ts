@@ -90,7 +90,6 @@ it.each([
   }
   expect(store.hasPullRequestApproval(mapping.github, subject.number, observed.revisionId, 'review')).toBe(true)
   expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(observed.revisionId)
-  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 
   for (const [index, change] of [
     { headSha: 'new-head' },
@@ -111,7 +110,6 @@ it.each([
     expect(await controller.reconcile(mapping, changedSubject, changed.revisionId, new AbortController().signal)).toEqual(ok(undefined))
     expect(store.hasPullRequestApproval(mapping.github, subject.number, changed.revisionId, 'review')).toBe(false)
     expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
-    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
   }
 
   const reapplied = { ...approvedSubject, baseRef: 'other-target' }
@@ -132,7 +130,6 @@ it.each([
   expect(await controller.reconcile(mapping, reapplied, fresh.revisionId, new AbortController().signal)).toEqual(ok(undefined))
   expect(store.hasPullRequestApproval(mapping.github, subject.number, fresh.revisionId, 'review')).toBe(true)
   expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(fresh.revisionId)
-  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 })
 
 it('preserves a conflict label binding across restart before reconciliation', () => {
@@ -169,7 +166,6 @@ it('preserves a conflict label binding across restart before reconciliation', ()
     expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
     expect(store.approvePullRequest({ ...request, source: 'direct' })).toMatchObject({ _tag: 'Approved' })
     expect(store.claimNextConflictTask('worker', at, 60_000)?.revisionId).toBe(changed.revisionId)
-    expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
   }
   finally {
     store.close()
@@ -243,7 +239,6 @@ it.each([
     reason: { _tag: 'ApprovalNotRequired' },
   })
   expect(store.claimNextConflictTask('worker', at, 60_000)).toBeNull()
-  expect(store.claimNextAdversarialReviewTask('reviewer', at, 60_000)).toBeNull()
 })
 
 describe('approval controller', () => {

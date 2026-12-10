@@ -148,16 +148,14 @@ describe('conflict worktree', () => {
     git(checkout, 'push', 'origin', 'main')
     const actualBaseSha = git(checkout, 'rev-parse', 'HEAD')
 
-    expect(store.requestReviewRerun({
-      repository: task.repository,
-      pullRequestNumber: task.pullRequestNumber,
-      revisionId: observed.revisionId,
-      requestId: 'toolchain-fixed',
-      source: 'dashboard',
-      requestedBy: 'dashboard',
-      at: '2026-08-13T01:00:03.000Z',
-    })).toEqual({ _tag: 'Queued', taskId: first.id })
-    const retry = store.claimNextConflictTask('fresh-agent', '2026-08-13T01:00:04.000Z', 60_000)!
+    const retry = {
+      ...first,
+      state: {
+        ...first.state,
+        workerId: 'fresh-agent',
+        fence: first.state.fence + 1,
+      },
+    }
     const fresh = await conflicted(manager, retry)
 
     expect(fresh.path).not.toBe(retained.path)
