@@ -27,11 +27,12 @@ const FIX_FORWARD_REF_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage
 const FIX_FORWARD_URL_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug|breakage)\s+(?:from|in|introduced\s+(?:by|in))|fix[- ]forward(?:\s+(?:for|of|from))?|follow[- ]up(?:\s+fix)?\s+(?:for|to|from)|regression\s+(?:from|in|after))\s+https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/i
 const FIX_FORWARD_SHA_PATTERN = /\b(?:fix(?:es|ed)?\s+(?:regression|bug)\s+(?:from|in)|regression\s+(?:from|in|after)|fix[- ]forward\s+(?:for|of))\s+(?:commit\s+)?([0-9a-f]{7,40})\b/i
 
-const AUTO_MERGE_LABELS = new Set([
-  'harlan-agent-auto-merge',
-  'pulld:auto-merge',
-  'auto-merge',
-  'automerge',
+const AUTO_MERGE_BOT_LOGINS = new Set([
+  'github-actions[bot]',
+  'harlan-github-agent[bot]',
+  'dependabot[bot]',
+  'renovate[bot]',
+  'im-brundlefly',
 ])
 
 const TRUSTED_PULLD_OVERVIEW_AUTHORS = new Set([
@@ -87,11 +88,16 @@ export interface PulldPullRequestSnapshot {
   createdAt: string | null
   closedAt?: string | null
   mergedAt: string | null
+  /** False when the source payload omitted or corrupted merge status so unmerged cannot be proven. */
+  mergeStatusKnown?: boolean
   updatedAt?: string | null
   mergeCommitSha?: string | null
+  headSha?: string | null
   labels?: readonly string[]
   /** True when GitHub's native `auto_merge` was set on the pull request. */
   githubAutoMerge?: boolean
+  /** Optional GitHub login of the actor who merged the pull request (`merged_by.login`). */
+  mergedBy?: string | null
   /** Optional Pulld overview comment body (`<!-- pulld:overview:pr-N -->`) when available. */
   pulldOverviewBody?: string | null
   /** Optional explicit auto-merge flag when already resolved. */
@@ -260,12 +266,14 @@ export function detectPullRequestFixForward(title: string, body?: string | null)
   return null
 }
 
-/** Detects whether a pull request merged via GitHub auto-merge, auto-merge labels, or Pulld overview auto-merge markers. */
-export function isPullRequestAutoMerged(pullRequest: Pick<PulldPullRequestSnapshot, 'autoMerged' | 'githubAutoMerge' | 'labels' | 'pulldOverviewBody'>): boolean {
-  if (pullRequest.autoMerged === true || pullRequest.githubAutoMerge === true)
+/** Detects whether a pull request carries recorded automated merge proof from GitHub or Pulld. */
+export function isPullRequestAutoMerged(pullRequest: Pick<PulldPullRequestSnapshot, 'autoMerged' | 'githubAutoMerge' | 'labels' | 'mergedBy' | 'pulldOverviewBody'>): boolean {
+  if (pullRequest.autoMerged !== undefined)
+    return pullRequest.autoMerged
+  if (pullRequest.githubAutoMerge === true)
     return true
-  if (pullRequest.labels?.some(label => AUTO_MERGE_LABELS.has(label.trim().toLowerCase())))
-    return true
+  if (typeof pullRequest.mergedBy === 'string' && pullRequest.mergedBy.trim() !== '')
+    return AUTO_MERGE_BOT_LOGINS.has(pullRequest.mergedBy.trim().toLowerCase())
   const overview = pullRequest.pulldOverviewBody
   if (typeof overview === 'string' && overview.includes(PULLD_OVERVIEW_MARKER) && PULLD_AUTO_MERGE_PATTERN.test(overview))
     return true
@@ -279,31 +287,105 @@ function inWindow(isoTimestamp: string | null | undefined, sinceMs: number, unti
   return Number.isFinite(parsed) && parsed >= sinceMs && parsed <= untilMs
 }
 
-function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): {
+interface PullRequestTargetIndex {
   byRepoNumber: Map<string, PulldPullRequestSnapshot>
-  byRepoSha: Map<string, PulldPullRequestSnapshot>
-} {
+  byRepoMergeSha: Map<string, PulldPullRequestSnapshot[]>
+  byRepoHeadSha: Map<string, PulldPullRequestSnapshot[]>
+}
+
+function pullRequestIdentityKey(pr: Pick<PulldPullRequestSnapshot, 'repository' | 'number'>): string {
+  return `${pr.repository.toLowerCase()}#${pr.number}`
+}
+
+function addIndexedSha(
+  index: Map<string, PulldPullRequestSnapshot[]>,
+  repoKey: string,
+  rawSha: string | null | undefined,
+  pr: PulldPullRequestSnapshot,
+): void {
+  if (typeof rawSha !== 'string')
+    return
+  const normalized = rawSha.trim().toLowerCase()
+  if (normalized.length < 7)
+    return
+  const shaKey = `${repoKey}@${normalized}`
+  const prKey = pullRequestIdentityKey(pr)
+  const existing = index.get(shaKey)
+  if (existing === undefined) {
+    index.set(shaKey, [pr])
+  }
+  else if (!existing.some(entry => pullRequestIdentityKey(entry) === prKey)) {
+    existing.push(pr)
+  }
+}
+
+function indexPullRequestShas(
+  index: Pick<PullRequestTargetIndex, 'byRepoMergeSha' | 'byRepoHeadSha'>,
+  pr: PulldPullRequestSnapshot,
+): void {
+  const repoKey = pr.repository.toLowerCase()
+  addIndexedSha(index.byRepoMergeSha, repoKey, pr.mergeCommitSha, pr)
+  addIndexedSha(index.byRepoHeadSha, repoKey, pr.headSha, pr)
+}
+
+function indexPullRequests(pullRequests: readonly PulldPullRequestSnapshot[]): PullRequestTargetIndex {
   const byRepoNumber = new Map<string, PulldPullRequestSnapshot>()
-  const byRepoSha = new Map<string, PulldPullRequestSnapshot>()
+  const byRepoMergeSha = new Map<string, PulldPullRequestSnapshot[]>()
+  const byRepoHeadSha = new Map<string, PulldPullRequestSnapshot[]>()
   for (const pr of pullRequests) {
-    const repoKey = pr.repository.toLowerCase()
-    const numberKey = `${repoKey}#${pr.number}`
+    const numberKey = pullRequestIdentityKey(pr)
     if (!byRepoNumber.has(numberKey))
       byRepoNumber.set(numberKey, pr)
-    if (typeof pr.mergeCommitSha === 'string' && pr.mergeCommitSha.trim().length >= 7) {
-      const shaKey = `${repoKey}@${pr.mergeCommitSha.trim().toLowerCase()}`
-      if (!byRepoSha.has(shaKey))
-        byRepoSha.set(shaKey, pr)
+    indexPullRequestShas({ byRepoMergeSha, byRepoHeadSha }, pr)
+  }
+  return { byRepoNumber, byRepoMergeSha, byRepoHeadSha }
+}
+
+function shaMatchesPrefix(candidateSha: string | null | undefined, targetSha: string): boolean {
+  if (typeof candidateSha !== 'string')
+    return false
+  const normalized = candidateSha.trim().toLowerCase()
+  return normalized.length >= 7 && (normalized.startsWith(targetSha) || targetSha.startsWith(normalized))
+}
+
+function findUniqueShaMatch(
+  shaMap: Map<string, PulldPullRequestSnapshot[]>,
+  repoKey: string,
+  targetSha: string,
+): { status: 'unique', pr: PulldPullRequestSnapshot } | { status: 'ambiguous' } | { status: 'none' } {
+  const normalized = targetSha.trim().toLowerCase()
+  if (normalized.length < 7)
+    return { status: 'none' }
+  const exactCandidates = shaMap.get(`${repoKey}@${normalized}`)
+  if (exactCandidates !== undefined) {
+    return exactCandidates.length === 1
+      ? { status: 'unique', pr: exactCandidates[0]! }
+      : { status: 'ambiguous' }
+  }
+  const repoPrefix = `${repoKey}@`
+  let matched: PulldPullRequestSnapshot | undefined
+  let matchedKey: string | undefined
+  for (const [key, candidates] of shaMap) {
+    if (!key.startsWith(repoPrefix))
+      continue
+    const indexedSha = key.slice(repoPrefix.length)
+    if (!indexedSha.startsWith(normalized) && !normalized.startsWith(indexedSha))
+      continue
+    for (const candidate of candidates) {
+      const candidateKey = pullRequestIdentityKey(candidate)
+      if (matchedKey !== undefined && matchedKey !== candidateKey)
+        return { status: 'ambiguous' }
+      matched = candidate
+      matchedKey = candidateKey
     }
   }
-  return { byRepoNumber, byRepoSha }
+  return matched === undefined
+    ? { status: 'none' }
+    : { status: 'unique', pr: matched }
 }
 
 function findIndexedTarget(
-  index: {
-    byRepoNumber: Map<string, PulldPullRequestSnapshot>
-    byRepoSha: Map<string, PulldPullRequestSnapshot>
-  },
+  index: PullRequestTargetIndex,
   defaultRepository: string,
   target: PullRequestRevertTarget | PullRequestFixForwardTarget,
 ): PulldPullRequestSnapshot | undefined {
@@ -314,16 +396,24 @@ function findIndexedTarget(
       return byNumber
   }
   if (target.targetSha !== undefined) {
-    const exact = index.byRepoSha.get(`${repoKey}@${target.targetSha}`)
-    if (exact !== undefined)
-      return exact
-    const prefix = `${repoKey}@${target.targetSha}`
-    for (const [key, candidate] of index.byRepoSha) {
-      if (key.startsWith(prefix))
-        return candidate
-    }
+    const mergeMatch = findUniqueShaMatch(index.byRepoMergeSha, repoKey, target.targetSha)
+    if (mergeMatch.status === 'unique')
+      return mergeMatch.pr
+    if (mergeMatch.status === 'ambiguous')
+      return undefined
+    const headMatch = findUniqueShaMatch(index.byRepoHeadSha, repoKey, target.targetSha)
+    if (headMatch.status === 'unique')
+      return headMatch.pr
   }
   return undefined
+}
+
+function hasKnownMergeStatus(target: PulldPullRequestSnapshot): boolean {
+  if (target.mergeStatusKnown === false)
+    return false
+  if (target.mergedAt === null)
+    return true
+  return Number.isFinite(Date.parse(target.mergedAt))
 }
 
 function isEarlierMergedTarget(pr: PulldPullRequestSnapshot, target: PulldPullRequestSnapshot | undefined): boolean {
@@ -372,20 +462,20 @@ export function aggregatePulldOutcomeTelemetry(input: {
   const funnelRecords: MergedPullRequestFunnelRecord[] = []
   const mergedIn30d: PulldPullRequestSnapshot[] = []
   const unresolvedRevertPrs: string[] = []
+  const unresolvedFixForwardPrs: string[] = []
 
   const recordCounts = (
     counts: OutcomeWindowCounts,
     pr: PulldPullRequestSnapshot,
-    revert: PullRequestRevertTarget | null,
-    target: PulldPullRequestSnapshot | undefined,
+    validRevertTarget: PulldPullRequestSnapshot | undefined,
     isFixForward: boolean,
   ): void => {
     counts.mergedCount += 1
     if (pr.humanCommitAfterReady === true)
       counts.humanCommitCount += 1
-    if (revert !== null) {
+    if (validRevertTarget !== undefined) {
       counts.revertCount += 1
-      if (target !== undefined && isPullRequestAutoMerged(target))
+      if (isPullRequestAutoMerged(validRevertTarget))
         counts.revertedAutoMergedCount += 1
     }
     else if (isFixForward) {
@@ -401,10 +491,13 @@ export function aggregatePulldOutcomeTelemetry(input: {
       mergedIn30d.push(pr)
       const in7d = inWindow(pr.mergedAt, since7dMs, untilMs)
       const revert = detectPullRequestRevert(pr.title, pr.body)
-      const target = revert === null
+      const rawRevertTarget = revert === null
         ? undefined
         : findIndexedTarget(targetIndex, pr.repository, revert)
-      if (revert !== null && target === undefined)
+      const validRevertTarget = revert !== null && isEarlierMergedTarget(pr, rawRevertTarget)
+        ? rawRevertTarget
+        : undefined
+      if (revert !== null && validRevertTarget === undefined)
         unresolvedRevertPrs.push(`${pr.repository}#${pr.number}`)
       const fixForward = revert === null
         ? detectPullRequestFixForward(pr.title, pr.body)
@@ -412,11 +505,13 @@ export function aggregatePulldOutcomeTelemetry(input: {
       const fixForwardTarget = fixForward === null
         ? undefined
         : findIndexedTarget(targetIndex, pr.repository, fixForward)
-      const isFixForward = isEarlierMergedTarget(pr, fixForwardTarget)
+      if (fixForward !== null && (fixForwardTarget === undefined || !hasKnownMergeStatus(fixForwardTarget)))
+        unresolvedFixForwardPrs.push(`${pr.repository}#${pr.number}`)
+      const isFixForward = fixForwardTarget !== undefined && hasKnownMergeStatus(fixForwardTarget) && isEarlierMergedTarget(pr, fixForwardTarget)
 
-      recordCounts(last30Days, pr, revert, target, isFixForward)
+      recordCounts(last30Days, pr, validRevertTarget, isFixForward)
       if (in7d)
-        recordCounts(last7Days, pr, revert, target, isFixForward)
+        recordCounts(last7Days, pr, validRevertTarget, isFixForward)
 
       funnelRecords.push({
         openedAt: pr.createdAt,
@@ -449,11 +544,14 @@ export function aggregatePulldOutcomeTelemetry(input: {
     reasons.push(input.reason.trim())
   if (unresolvedRevertPrs.length > 0)
     reasons.push(`Unresolved revert target attribution for ${unresolvedRevertPrs.join(', ')}.`)
+  if (unresolvedFixForwardPrs.length > 0)
+    reasons.push(`Unresolved fix-forward target attribution for ${unresolvedFixForwardPrs.join(', ')}.`)
   if (input.status === 'complete' && (!humanCommitsMeasured || !reviewHistoryMeasured))
     reasons.push('Pull request snapshot omits live review history or post-READY human follow-up commits.')
 
+  const attributionComplete = unresolvedRevertPrs.length === 0 && unresolvedFixForwardPrs.length === 0
   const effectiveStatus: PulldTelemetryStatus = input.status === 'complete'
-    && (unresolvedRevertPrs.length > 0 || !humanCommitsMeasured || !reviewHistoryMeasured || !mergeCoverageComplete)
+    && (!attributionComplete || !humanCommitsMeasured || !reviewHistoryMeasured || !mergeCoverageComplete)
     ? 'incomplete'
     : input.status
 
@@ -504,6 +602,35 @@ function parseGitHubPullRequestSnapshot(repository: string, raw: unknown): Pulld
     return null
   if (typeof record.title !== 'string')
     return null
+  const head = typeof record.head === 'object' && record.head !== null && !Array.isArray(record.head)
+    ? record.head as Record<string, unknown>
+    : null
+  const headSha = typeof head?.sha === 'string' && head.sha.trim() !== ''
+    ? head.sha.trim()
+    : null
+  const mergedByRecord = typeof record.merged_by === 'object' && record.merged_by !== null && !Array.isArray(record.merged_by)
+    ? record.merged_by as Record<string, unknown>
+    : null
+  const mergedBy = typeof mergedByRecord?.login === 'string' && mergedByRecord.login.trim() !== ''
+    ? mergedByRecord.login.trim()
+    : undefined
+  const mergedAtRaw = record.merged_at
+  let mergedAt: string | null = null
+  let mergeStatusKnown = false
+  if (typeof mergedAtRaw === 'string') {
+    if (Number.isFinite(Date.parse(mergedAtRaw)) && record.merged !== false) {
+      mergedAt = mergedAtRaw
+      mergeStatusKnown = true
+    }
+  }
+  else if (mergedAtRaw === null) {
+    if (record.merged !== true)
+      mergeStatusKnown = true
+  }
+  else if (mergedAtRaw === undefined) {
+    if (record.merged === false || record.state === 'open')
+      mergeStatusKnown = true
+  }
   return {
     repository,
     number: record.number,
@@ -517,17 +644,20 @@ function parseGitHubPullRequestSnapshot(repository: string, raw: unknown): Pulld
     closedAt: typeof record.closed_at === 'string'
       ? record.closed_at
       : null,
-    mergedAt: typeof record.merged_at === 'string'
-      ? record.merged_at
-      : null,
+    mergedAt,
+    mergeStatusKnown,
     updatedAt: typeof record.updated_at === 'string'
       ? record.updated_at
       : null,
     mergeCommitSha: typeof record.merge_commit_sha === 'string'
       ? record.merge_commit_sha
       : null,
+    headSha,
     labels: parseLabelNames(record.labels),
-    githubAutoMerge: record.auto_merge !== null && record.auto_merge !== undefined,
+    githubAutoMerge: typeof record.auto_merge === 'object' && record.auto_merge !== null && !Array.isArray(record.auto_merge),
+    ...(mergedBy === undefined
+      ? {}
+      : { mergedBy }),
   }
 }
 
@@ -1105,124 +1235,204 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: {
     await Promise.all(batch.map(pr => inspectMergedPullRequest(pr)))
   }
 
-  // Resolve revert targets independently of the 30-day list window (supporting out-of-window PR numbers,
-  // qualified repository references, and commit-SHA-only reverts) and verify Pulld overview markers.
+  // Resolve revert and fix-forward targets independently of the 30-day list window (supporting
+  // out-of-window PR numbers, qualified repository references, and commit-SHA-only references)
+  // and verify Pulld overview markers on revert targets.
   const targetIndex = indexPullRequests(uniqueCollected)
   const externalRevertTargets: PulldPullRequestSnapshot[] = []
+  const hydratedDetailKeys = new Set<string>()
   const registerExternalTarget = (target: PulldPullRequestSnapshot): void => {
     externalRevertTargets.push(target)
     const repoKey = target.repository.toLowerCase()
     targetIndex.byRepoNumber.set(`${repoKey}#${target.number}`, target)
-    if (typeof target.mergeCommitSha === 'string' && target.mergeCommitSha.trim().length >= 7)
-      targetIndex.byRepoSha.set(`${repoKey}@${target.mergeCommitSha.trim().toLowerCase()}`, target)
+    indexPullRequestShas(targetIndex, target)
   }
 
-  let revertLookups = 0
+  let targetLookups = 0
   let commentChecks = 0
-  let unresolvedReverts = 0
+  let unresolvedTargets = 0
+
+  const resolveExternalTarget = async (
+    pr: PulldPullRequestSnapshot,
+    kind: 'revert' | 'fix-forward',
+    ref: PullRequestRevertTarget | PullRequestFixForwardTarget,
+  ): Promise<PulldPullRequestSnapshot | undefined> => {
+    const existing = findIndexedTarget(targetIndex, pr.repository, ref)
+    if (existing !== undefined)
+      return existing
+
+    const targetRepo = ref.targetRepository ?? pr.repository
+    if (ref.targetPrNumber !== undefined) {
+      if (input.signal?.aborted || targetLookups >= maxRevertLookups) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: skipped lookup for ${kind} target ${targetRepo}#${ref.targetPrNumber} (aborted or lookup cap reached).`)
+        return undefined
+      }
+      targetLookups += 1
+      const response = await input.read(`/repos/${targetRepo}/pulls/${ref.targetPrNumber}`, targetRepo)
+      if (response._tag === 'Err') {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: failed to resolve ${kind} target ${targetRepo}#${ref.targetPrNumber}: ${safeReason(response.error)}`)
+        return undefined
+      }
+      const parsed = parseGitHubPullRequestSnapshot(targetRepo, response.value)
+      if (parsed === null || parsed.number !== ref.targetPrNumber || !hasKnownMergeStatus(parsed)) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: pull request payload for ${kind} target ${targetRepo}#${ref.targetPrNumber} lacks valid merge status.`)
+        return undefined
+      }
+      hydratedDetailKeys.add(pullRequestIdentityKey(parsed))
+      registerExternalTarget(parsed)
+      return parsed
+    }
+
+    if (ref.targetSha !== undefined) {
+      if (input.signal?.aborted || targetLookups >= maxRevertLookups) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: skipped commit lookup for ${kind} ${ref.targetSha} (aborted or lookup cap reached).`)
+        return undefined
+      }
+      targetLookups += 1
+      const response = await input.read(`/repos/${targetRepo}/commits/${ref.targetSha}/pulls?per_page=10`, targetRepo)
+      if (response._tag === 'Err' || !Array.isArray(response.value)) {
+        unresolvedTargets += 1
+        const detail = response._tag === 'Err'
+          ? safeReason(response.error)
+          : 'invalid pull request list'
+        reasons.push(`${pr.repository}#${pr.number}: failed to resolve ${kind} commit ${ref.targetSha} in ${targetRepo}: ${detail}`)
+        return undefined
+      }
+      const normalizedTargetSha = ref.targetSha.toLowerCase()
+      const uniqueCandidates = new Map<string, PulldPullRequestSnapshot>()
+      for (const row of response.value) {
+        const entry = parseGitHubPullRequestSnapshot(targetRepo, row)
+        if (entry === null || !isEarlierMergedTarget(pr, entry))
+          continue
+        const entryKey = pullRequestIdentityKey(entry)
+        if (!uniqueCandidates.has(entryKey))
+          uniqueCandidates.set(entryKey, entry)
+      }
+      const candidates = [
+        ...uniqueCandidates.values(),
+      ]
+      const mergeShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.mergeCommitSha, normalizedTargetSha))
+      const headShaMatches = candidates.filter(candidate => shaMatchesPrefix(candidate.headSha, normalizedTargetSha))
+      const matched = mergeShaMatches.length === 1
+        ? mergeShaMatches[0]
+        : mergeShaMatches.length > 1
+          ? undefined
+          : headShaMatches.length === 1
+            ? headShaMatches[0]
+            : headShaMatches.length > 1
+              ? undefined
+              : candidates.length === 1
+                ? candidates[0]
+                : undefined
+      if (matched === undefined) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: could not uniquely resolve ${kind} commit ${ref.targetSha} in ${targetRepo}.`)
+        return undefined
+      }
+      const target = shaMatchesPrefix(matched.mergeCommitSha, normalizedTargetSha)
+        || shaMatchesPrefix(matched.headSha, normalizedTargetSha)
+        ? matched
+        : { ...matched, mergeCommitSha: ref.targetSha }
+      registerExternalTarget(target)
+      return target
+    }
+
+    unresolvedTargets += 1
+    reasons.push(`${pr.repository}#${pr.number}: ${kind} carries no target pull request or commit reference.`)
+    return undefined
+  }
+
   for (const pr of mergedIn30d) {
     const revert = detectPullRequestRevert(pr.title, pr.body)
-    if (revert === null)
-      continue
-
-    const targetRepo = revert.targetRepository ?? pr.repository
-    let target = findIndexedTarget(targetIndex, pr.repository, revert)
-
-    if (target === undefined) {
-      if (revert.targetPrNumber !== undefined) {
-        if (input.signal?.aborted || revertLookups >= maxRevertLookups) {
-          unresolvedReverts += 1
-          reasons.push(`${pr.repository}#${pr.number}: skipped lookup for revert target ${targetRepo}#${revert.targetPrNumber} (aborted or lookup cap reached).`)
-          continue
-        }
-        revertLookups += 1
-        const response = await input.read(`/repos/${targetRepo}/pulls/${revert.targetPrNumber}`, targetRepo)
-        if (response._tag === 'Err') {
-          unresolvedReverts += 1
-          reasons.push(`${pr.repository}#${pr.number}: failed to resolve revert target ${targetRepo}#${revert.targetPrNumber}: ${safeReason(response.error)}`)
-          continue
-        }
-        const parsed = parseGitHubPullRequestSnapshot(targetRepo, response.value)
-        if (parsed === null) {
-          unresolvedReverts += 1
-          reasons.push(`${pr.repository}#${pr.number}: invalid pull request payload for revert target ${targetRepo}#${revert.targetPrNumber}.`)
-          continue
-        }
-        target = parsed
-        registerExternalTarget(target)
-      }
-      else if (revert.targetSha !== undefined) {
-        if (input.signal?.aborted || revertLookups >= maxRevertLookups) {
-          unresolvedReverts += 1
-          reasons.push(`${pr.repository}#${pr.number}: skipped commit lookup for revert ${revert.targetSha} (aborted or lookup cap reached).`)
-          continue
-        }
-        revertLookups += 1
-        const response = await input.read(`/repos/${targetRepo}/commits/${revert.targetSha}/pulls?per_page=10`, targetRepo)
-        if (response._tag === 'Err' || !Array.isArray(response.value)) {
-          unresolvedReverts += 1
-          const detail = response._tag === 'Err'
-            ? safeReason(response.error)
-            : 'invalid pull request list'
-          reasons.push(`${pr.repository}#${pr.number}: failed to resolve revert commit ${revert.targetSha} in ${targetRepo}: ${detail}`)
-          continue
-        }
-        const candidates = response.value
-          .map(row => parseGitHubPullRequestSnapshot(targetRepo, row))
-          .filter((entry): entry is PulldPullRequestSnapshot => entry !== null && entry.mergedAt !== null)
-        const exactShaMatch = candidates.filter(candidate => candidate.mergeCommitSha?.toLowerCase().startsWith(revert.targetSha!))
-        const matched = exactShaMatch.length === 1
-          ? exactShaMatch[0]
-          : candidates.length === 1
-            ? candidates[0]
-            : undefined
-        if (matched === undefined) {
-          unresolvedReverts += 1
-          reasons.push(`${pr.repository}#${pr.number}: could not uniquely resolve revert commit ${revert.targetSha} in ${targetRepo}.`)
-          continue
-        }
-        target = matched.mergeCommitSha?.toLowerCase().startsWith(revert.targetSha)
-          ? matched
-          : { ...matched, mergeCommitSha: revert.targetSha }
-        registerExternalTarget(target)
-      }
-      else {
-        unresolvedReverts += 1
-        reasons.push(`${pr.repository}#${pr.number}: revert carries no target pull request or commit reference.`)
+    if (revert !== null) {
+      const target = await resolveExternalTarget(pr, 'revert', revert)
+      if (target === undefined)
+        continue
+      if (!isEarlierMergedTarget(pr, target)) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: revert target ${target.repository}#${target.number} did not merge earlier.`)
         continue
       }
+      const targetKey = `${target.repository.toLowerCase()}#${target.number}`
+      if (target.githubAutoMerge !== true && target.mergedBy === undefined && !hydratedDetailKeys.has(targetKey)) {
+        if (input.signal?.aborted || targetLookups >= maxRevertLookups) {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: skipped merger detail lookup for revert target ${target.repository}#${target.number} (aborted or lookup cap reached).`)
+          continue
+        }
+        targetLookups += 1
+        const detailResponse = await input.read(`/repos/${target.repository}/pulls/${target.number}`, target.repository)
+        if (detailResponse._tag === 'Err') {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: failed to read merger details for revert target ${target.repository}#${target.number}: ${safeReason(detailResponse.error)}`)
+          continue
+        }
+        const detail = parseGitHubPullRequestSnapshot(target.repository, detailResponse.value)
+        if (detail === null || detail.number !== target.number) {
+          unresolvedTargets += 1
+          reasons.push(`${pr.repository}#${pr.number}: invalid pull request detail payload for revert target ${target.repository}#${target.number}.`)
+          continue
+        }
+        hydratedDetailKeys.add(targetKey)
+        if (detail.githubAutoMerge === true)
+          target.githubAutoMerge = true
+        if (detail.mergedBy !== undefined)
+          target.mergedBy = detail.mergedBy
+        if ((target.mergeCommitSha === null || target.mergeCommitSha === undefined) && typeof detail.mergeCommitSha === 'string')
+          target.mergeCommitSha = detail.mergeCommitSha
+        if ((target.headSha === null || target.headSha === undefined) && typeof detail.headSha === 'string')
+          target.headSha = detail.headSha
+      }
+      if (
+        isPullRequestAutoMerged(target)
+        || (typeof target.mergedBy === 'string' && target.mergedBy.trim() !== '')
+        || target.pulldOverviewBody !== undefined
+      ) {
+        continue
+      }
+      if (input.signal?.aborted || commentChecks >= maxRevertCommentChecks) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: skipped comment check for revert target ${target.repository}#${target.number} (aborted or comment cap reached).`)
+        continue
+      }
+      commentChecks += 1
+      const comments = await input.read(`/repos/${target.repository}/issues/${target.number}/comments?per_page=${DETAIL_PAGE_SIZE}`, target.repository)
+      if (comments._tag === 'Err' || !Array.isArray(comments.value)) {
+        unresolvedTargets += 1
+        const detail = comments._tag === 'Err'
+          ? safeReason(comments.error)
+          : 'invalid comment list'
+        reasons.push(`${pr.repository}#${pr.number}: failed to inspect comments on revert target ${target.repository}#${target.number}: ${detail}`)
+        continue
+      }
+      const overview = extractPulldOverviewComment(comments.value, target.number)
+      if (overview === null && comments.value.length >= DETAIL_PAGE_SIZE) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: comments truncated on revert target ${target.repository}#${target.number} before Pulld overview marker.`)
+        continue
+      }
+      target.pulldOverviewBody = overview?.body ?? null
+      continue
     }
 
-    if (isPullRequestAutoMerged(target) || target.pulldOverviewBody !== undefined)
-      continue
-    if (input.signal?.aborted || commentChecks >= maxRevertCommentChecks) {
-      unresolvedReverts += 1
-      reasons.push(`${pr.repository}#${pr.number}: skipped comment check for revert target ${target.repository}#${target.number} (aborted or comment cap reached).`)
-      continue
+    const fixForward = detectPullRequestFixForward(pr.title, pr.body)
+    if (fixForward !== null) {
+      const target = await resolveExternalTarget(pr, 'fix-forward', fixForward)
+      if (target !== undefined && !hasKnownMergeStatus(target)) {
+        unresolvedTargets += 1
+        reasons.push(`${pr.repository}#${pr.number}: fix-forward target ${target.repository}#${target.number} lacks valid merge status.`)
+      }
     }
-    commentChecks += 1
-    const comments = await input.read(`/repos/${target.repository}/issues/${target.number}/comments?per_page=${DETAIL_PAGE_SIZE}`, target.repository)
-    if (comments._tag === 'Err' || !Array.isArray(comments.value)) {
-      unresolvedReverts += 1
-      const detail = comments._tag === 'Err'
-        ? safeReason(comments.error)
-        : 'invalid comment list'
-      reasons.push(`${pr.repository}#${pr.number}: failed to inspect comments on revert target ${target.repository}#${target.number}: ${detail}`)
-      continue
-    }
-    const overview = extractPulldOverviewComment(comments.value, target.number)
-    if (overview === null && comments.value.length >= DETAIL_PAGE_SIZE) {
-      unresolvedReverts += 1
-      reasons.push(`${pr.repository}#${pr.number}: comments truncated on revert target ${target.repository}#${target.number} before Pulld overview marker.`)
-      continue
-    }
-    target.pulldOverviewBody = overview?.body ?? null
   }
 
   const listComplete = failedRepos === 0 && truncatedRepos === 0 && uniqueRepos.length <= maxRepositories
-  const revertAttributionComplete = unresolvedReverts === 0
+  const targetAttributionComplete = unresolvedTargets === 0
   const finalReviewHistoryComplete = listComplete && reviewHistoryComplete
-  const finalHumanCommitsComplete = listComplete && revertAttributionComplete && humanCommitsComplete
+  const finalHumanCommitsComplete = listComplete && targetAttributionComplete && humanCommitsComplete
   const status: PulldTelemetryStatus = finalReviewHistoryComplete && finalHumanCommitsComplete
     ? 'complete'
     : 'incomplete'

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { collectAgentRetroEvidence } from '../src/agent-retro.ts'
-import { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub } from '../src/pulld-outcome-telemetry.ts'
+import { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub, isPullRequestAutoMerged } from '../src/pulld-outcome-telemetry.ts'
 import { err, ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
@@ -669,6 +669,21 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               labels: [],
             },
           ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/18') {
+          return ok({
+            number: 18,
+            title: 'feat(github-agent): prior change',
+            body: 'Prior change.',
+            created_at: hoursAgo(40),
+            updated_at: hoursAgo(36),
+            closed_at: hoursAgo(36),
+            merged_at: hoursAgo(36),
+            merge_commit_sha: '3333333333333333',
+            auto_merge: null,
+            merged_by: null,
+            labels: [],
+          })
         }
         if (path.includes('/issues/18/comments')) {
           return ok([
@@ -1465,6 +1480,21 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
             },
           ])
         }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/6') {
+          return ok({
+            number: 6,
+            title: 'fix: commit-only revert target',
+            body: '',
+            created_at: daysAgo(42),
+            updated_at: daysAgo(41),
+            closed_at: daysAgo(41),
+            merged_at: daysAgo(41),
+            merge_commit_sha: 'deadbeef1234567890abcdef',
+            auto_merge: null,
+            merged_by: null,
+            labels: [],
+          })
+        }
         if (path === '/repos/harlan-zw/harlan-agent-kit/issues/6/comments?per_page=100') {
           return ok([
             {
@@ -1518,6 +1548,20 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
               labels: [],
             },
           ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/69') {
+          return ok({
+            number: 69,
+            title: 'feat: change',
+            body: '',
+            created_at: hoursAgo(20),
+            updated_at: hoursAgo(18),
+            closed_at: hoursAgo(18),
+            merged_at: hoursAgo(18),
+            auto_merge: null,
+            merged_by: null,
+            labels: [],
+          })
         }
         if (path.includes('/issues/69/comments'))
           return err('Forbidden reading comments')
@@ -1600,6 +1644,1175 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
       pulldTelemetry: 'incomplete',
       outcomeHealth: 'incomplete',
       dxFunnel: 'complete',
+    })
+  })
+
+  it('requires automated merge proof instead of opt-in auto-merge labels', async () => {
+    expect(isPullRequestAutoMerged({
+      labels: ['harlan-agent-auto-merge'],
+      githubAutoMerge: false,
+    })).toBe(false)
+    expect(isPullRequestAutoMerged({
+      labels: ['harlan-agent-auto-merge'],
+      githubAutoMerge: false,
+      mergedBy: 'harlan-zw',
+      pulldOverviewBody: '<!-- pulld:overview:pr-1 -->\n🟢 **Ready** · auto-merge',
+    })).toBe(false)
+    expect(isPullRequestAutoMerged({
+      githubAutoMerge: true,
+      mergedBy: 'harlan-zw',
+    })).toBe(true)
+    expect(isPullRequestAutoMerged({
+      githubAutoMerge: false,
+      mergedBy: 'harlan-github-agent[bot]',
+    })).toBe(true)
+    expect(isPullRequestAutoMerged({
+      githubAutoMerge: false,
+      mergedBy: 'unknown-bot[bot]',
+    })).toBe(false)
+
+    const labeledHumanMerge = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 201,
+          title: 'feat: labeled but manually merged',
+          body: '',
+          createdAt: hoursAgo(20),
+          mergedAt: hoursAgo(18),
+          labels: ['harlan-agent-auto-merge'],
+          githubAutoMerge: false,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(19),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 202,
+          title: 'Revert "feat: labeled but manually merged (#201)"',
+          body: 'Reverts #201',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(labeledHumanMerge.status).toBe('complete')
+    expect(labeledHumanMerge.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 1,
+      revertedAutoMergedCount: 0,
+    })
+
+    const liveMergedBy = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 210,
+              title: 'Revert "feat: human merged labeled PR (#5)"',
+              body: 'Reverts #5',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(9),
+              closed_at: hoursAgo(9),
+              merged_at: hoursAgo(9),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 211,
+              title: 'Revert "feat: bot merged PR (#6)"',
+              body: 'Reverts #6',
+              created_at: hoursAgo(8),
+              updated_at: hoursAgo(7),
+              closed_at: hoursAgo(7),
+              merged_at: hoursAgo(7),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/5') {
+          return ok({
+            number: 5,
+            title: 'feat: human merged labeled PR',
+            body: '',
+            created_at: daysAgo(45),
+            updated_at: daysAgo(44),
+            closed_at: daysAgo(44),
+            merged_at: daysAgo(44),
+            auto_merge: null,
+            merged_by: { login: 'harlan-zw', type: 'User' },
+            labels: [
+              { name: 'harlan-agent-auto-merge' },
+            ],
+          })
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/6') {
+          return ok({
+            number: 6,
+            title: 'feat: bot merged PR',
+            body: '',
+            created_at: daysAgo(42),
+            updated_at: daysAgo(41),
+            closed_at: daysAgo(41),
+            merged_at: daysAgo(41),
+            auto_merge: null,
+            merged_by: { login: 'harlan-github-agent[bot]', type: 'Bot' },
+            labels: [],
+          })
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(liveMergedBy.status).toBe('complete')
+    expect(liveMergedBy.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 2,
+      revertedAutoMergedCount: 1,
+    })
+  })
+
+  it('requires revert targets to have merged strictly earlier before attributing reverts', async () => {
+    const invalidTiming = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        // Merged AFTER revert #301.
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 300,
+          title: 'feat: later merge',
+          body: '',
+          createdAt: hoursAgo(20),
+          mergedAt: hoursAgo(6),
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(19),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 301,
+          title: 'Revert "feat: later merge (#300)"',
+          body: 'Reverts #300',
+          createdAt: hoursAgo(12),
+          mergedAt: hoursAgo(10),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(11),
+          humanCommitAfterReady: false,
+        },
+        // Merged at the EXACT SAME timestamp as revert #303.
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 302,
+          title: 'feat: same timestamp merge',
+          body: '',
+          createdAt: hoursAgo(16),
+          mergedAt: hoursAgo(8),
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(15),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 303,
+          title: 'Revert "feat: same timestamp merge (#302)"',
+          body: 'Reverts #302',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+        // Unmerged target.
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 304,
+          title: 'feat: closed unmerged',
+          body: '',
+          createdAt: hoursAgo(24),
+          closedAt: hoursAgo(22),
+          mergedAt: null,
+          githubAutoMerge: true,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 305,
+          title: 'Revert "feat: closed unmerged (#304)"',
+          body: 'Reverts #304',
+          createdAt: hoursAgo(6),
+          mergedAt: hoursAgo(4),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(5),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(invalidTiming.status).toBe('incomplete')
+    expect(invalidTiming.last7Days).toMatchObject({
+      mergedCount: 5,
+      revertCount: 0,
+      revertedAutoMergedCount: 0,
+    })
+    expect(invalidTiming.reason).toContain('harlan-zw/harlan-agent-kit#301')
+    expect(invalidTiming.reason).toContain('harlan-zw/harlan-agent-kit#303')
+    expect(invalidTiming.reason).toContain('harlan-zw/harlan-agent-kit#305')
+
+    const liveLaterTarget = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 310,
+              title: 'feat: merged after revert',
+              body: '',
+              created_at: hoursAgo(12),
+              updated_at: hoursAgo(4),
+              closed_at: hoursAgo(4),
+              merged_at: hoursAgo(4),
+              auto_merge: {
+                enabled_by: { login: 'harlan-zw' },
+              },
+              labels: [],
+            },
+            {
+              number: 311,
+              title: 'Revert "feat: merged after revert (#310)"',
+              body: 'Reverts #310',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(liveLaterTarget.status).toBe('incomplete')
+    expect(liveLaterTarget.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 0,
+      revertedAutoMergedCount: 0,
+    })
+  })
+
+  it('indexes both mergeCommitSha and headSha for SHA-only targets and resolves or flags out-of-window fix-forwards', async () => {
+    // 1. SHA-only revert and SHA-only fix-forward resolve via headSha as well as mergeCommitSha.
+    const shaIndexed = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 400,
+          title: 'feat: base via headSha',
+          body: '',
+          createdAt: hoursAgo(30),
+          mergedAt: hoursAgo(28),
+          mergeCommitSha: '111122223333444455556666',
+          headSha: 'feedface1234567890abcdef',
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(29),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 401,
+          title: 'Revert "feat: base via headSha"',
+          body: 'This reverts commit feedface1234.',
+          createdAt: hoursAgo(20),
+          mergedAt: hoursAgo(18),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(19),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 402,
+          title: 'feat: base for fix-forward',
+          body: '',
+          createdAt: hoursAgo(16),
+          mergedAt: hoursAgo(14),
+          mergeCommitSha: 'aaaa0000bbbb1111cccc2222',
+          headSha: 'cafebabe1234567890abcdef',
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(15),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 403,
+          title: 'fix: follow up via headSha',
+          body: 'Fixes regression from commit cafebabe1234.',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(shaIndexed.status).toBe('complete')
+    expect(shaIndexed.last7Days).toMatchObject({
+      mergedCount: 4,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+      fixForwardCount: 1,
+    })
+
+    // 2. Fix-forward referencing a target outside the scanned window marks attribution incomplete instead of claiming complete.
+    const unresolvedFixForward = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 410,
+          title: 'fix: repair old regression',
+          body: 'Fixes regression from #12.',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(unresolvedFixForward.status).toBe('incomplete')
+    expect(unresolvedFixForward.last7Days.fixForwardCount).toBe(0)
+    expect(unresolvedFixForward.reason).toContain('harlan-zw/harlan-agent-kit#410')
+
+    // 3. Live collector indexes head.sha and resolves out-of-window PR and SHA fix-forwards with bounded lookups.
+    const requestedPaths: string[] = []
+    const liveFixForward = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        requestedPaths.push(path)
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 420,
+              title: 'feat: recent with head sha',
+              body: '',
+              created_at: hoursAgo(20),
+              updated_at: hoursAgo(18),
+              closed_at: hoursAgo(18),
+              merged_at: hoursAgo(18),
+              merge_commit_sha: '999900001111222233334444',
+              head: { sha: 'abcd1234ef567890abcd1234' },
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 421,
+              title: 'fix: regression via in-window head sha',
+              body: 'Fixes regression from commit abcd1234ef56.',
+              created_at: hoursAgo(12),
+              updated_at: hoursAgo(10),
+              closed_at: hoursAgo(10),
+              merged_at: hoursAgo(10),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 422,
+              title: 'fix: regression from out-of-window PR',
+              body: 'Fixes regression from #4.',
+              created_at: hoursAgo(8),
+              updated_at: hoursAgo(6),
+              closed_at: hoursAgo(6),
+              merged_at: hoursAgo(6),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 423,
+              title: 'fix: regression from out-of-window commit',
+              body: 'Fixes regression from commit deadbeef9999.',
+              created_at: hoursAgo(6),
+              updated_at: hoursAgo(4),
+              closed_at: hoursAgo(4),
+              merged_at: hoursAgo(4),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/4') {
+          return ok({
+            number: 4,
+            title: 'feat: old merged change',
+            body: '',
+            created_at: daysAgo(46),
+            updated_at: daysAgo(45),
+            closed_at: daysAgo(45),
+            merged_at: daysAgo(45),
+            auto_merge: null,
+            labels: [],
+          })
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/deadbeef9999/pulls?per_page=10') {
+          return ok([
+            {
+              number: 3,
+              title: 'feat: old commit target',
+              body: '',
+              created_at: daysAgo(44),
+              updated_at: daysAgo(43),
+              closed_at: daysAgo(43),
+              merged_at: daysAgo(43),
+              head: { sha: 'deadbeef9999000011112222' },
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(requestedPaths).toContain('/repos/harlan-zw/harlan-agent-kit/pulls/4')
+    expect(requestedPaths).toContain('/repos/harlan-zw/harlan-agent-kit/commits/deadbeef9999/pulls?per_page=10')
+    expect(requestedPaths.some(path => path.includes('abcd1234ef56'))).toBe(false)
+    expect(liveFixForward.status).toBe('complete')
+    expect(liveFixForward.last7Days).toMatchObject({
+      mergedCount: 4,
+      fixForwardCount: 3,
+    })
+
+    // 4. Failed out-of-window fix-forward lookup degrades truthfully to incomplete.
+    const failedFixForwardLookup = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 430,
+              title: 'fix: regression from missing PR',
+              body: 'Fixes regression from #3.',
+              created_at: hoursAgo(8),
+              updated_at: hoursAgo(6),
+              closed_at: hoursAgo(6),
+              merged_at: hoursAgo(6),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/3')
+          return err('Not Found')
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(failedFixForwardLookup.status).toBe('incomplete')
+    expect(failedFixForwardLookup.last7Days.fixForwardCount).toBe(0)
+    expect(failedFixForwardLookup.reason).toContain('#3')
+  })
+
+  it('fetches single-PR merger details for in-window revert targets missing merged_by and degrades when lookup fails or hits cap', async () => {
+    // 1. In-window list PR omits merged_by, has auto_merge: null, and has no Pulld auto-merge marker;
+    // single-PR read reveals bot merger -> must count revertedAutoMergedCount: 1.
+    const requestedPaths: string[] = []
+    const botMergedInWindow = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        requestedPaths.push(path)
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 500,
+              title: 'feat: bot merged without auto_merge flag',
+              body: '',
+              created_at: hoursAgo(24),
+              updated_at: hoursAgo(20),
+              closed_at: hoursAgo(20),
+              merged_at: hoursAgo(20),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 501,
+              title: 'Revert "feat: bot merged without auto_merge flag (#500)"',
+              body: 'Reverts #500',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/500') {
+          return ok({
+            number: 500,
+            title: 'feat: bot merged without auto_merge flag',
+            body: '',
+            created_at: hoursAgo(24),
+            updated_at: hoursAgo(20),
+            closed_at: hoursAgo(20),
+            merged_at: hoursAgo(20),
+            auto_merge: null,
+            merged_by: { login: 'harlan-github-agent[bot]', type: 'Bot' },
+            labels: [],
+          })
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(requestedPaths).toContain('/repos/harlan-zw/harlan-agent-kit/pulls/500')
+    expect(botMergedInWindow.status).toBe('complete')
+    expect(botMergedInWindow.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+    })
+
+    // 2. In-window list PR has a Pulld overview mentioning auto-merge, but single-PR detail shows a human merged it
+    // with auto_merge: null -> must NOT count as auto-merged.
+    const humanMergedWithOverview = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 510,
+              title: 'feat: human merged despite overview marker',
+              body: '',
+              created_at: hoursAgo(24),
+              updated_at: hoursAgo(20),
+              closed_at: hoursAgo(20),
+              merged_at: hoursAgo(20),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 511,
+              title: 'Revert "feat: human merged despite overview marker (#510)"',
+              body: 'Reverts #510',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/510') {
+          return ok({
+            number: 510,
+            title: 'feat: human merged despite overview marker',
+            body: '',
+            created_at: hoursAgo(24),
+            updated_at: hoursAgo(20),
+            closed_at: hoursAgo(20),
+            merged_at: hoursAgo(20),
+            auto_merge: null,
+            merged_by: { login: 'harlan-zw', type: 'User' },
+            labels: [],
+          })
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/issues/510/comments?per_page=100') {
+          return ok([
+            {
+              user: { login: 'github-actions[bot]' },
+              created_at: hoursAgo(22),
+              body: '<!-- pulld:overview:pr-510 -->\n<!-- pulld:reviewed-sha:510aaaa -->\n🟢 **Ready** · auto-merge',
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/510/commits?per_page=100') {
+          return ok([
+            {
+              sha: '510aaaa',
+              author: { login: 'harlan-zw', type: 'User' },
+              commit: {
+                committer: {
+                  date: hoursAgo(23),
+                },
+              },
+            },
+          ])
+        }
+        if (path.includes('/commits/510aaaa/check-runs?')) {
+          return ok({
+            total_count: 1,
+            check_runs: [
+              {
+                name: 'pulld / review',
+                status: 'completed',
+                conclusion: 'success',
+                started_at: hoursAgo(22),
+                completed_at: hoursAgo(21.5),
+                output: { title: 'Ready · V80' },
+              },
+            ],
+          })
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(humanMergedWithOverview.status).toBe('complete')
+    expect(humanMergedWithOverview.last7Days).toMatchObject({
+      mergedCount: 2,
+      revertCount: 1,
+      revertedAutoMergedCount: 0,
+    })
+
+    // 3. Failed or capped single-PR merger detail read degrades truthfully to incomplete.
+    const failedDetailRead = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 520,
+              title: 'feat: detail read fails',
+              body: '',
+              created_at: hoursAgo(24),
+              updated_at: hoursAgo(20),
+              closed_at: hoursAgo(20),
+              merged_at: hoursAgo(20),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 521,
+              title: 'Revert "feat: detail read fails (#520)"',
+              body: 'Reverts #520',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/520')
+          return err('Internal Server Error')
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(failedDetailRead.status).toBe('incomplete')
+    expect(failedDetailRead.reason).toContain('520')
+
+    const cappedDetailRead = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      maxRevertLookups: 0,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 530,
+              title: 'feat: detail read capped',
+              body: '',
+              created_at: hoursAgo(24),
+              updated_at: hoursAgo(20),
+              closed_at: hoursAgo(20),
+              merged_at: hoursAgo(20),
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 531,
+              title: 'Revert "feat: detail read capped (#530)"',
+              body: 'Reverts #530',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(cappedDetailRead.status).toBe('incomplete')
+    expect(cappedDetailRead.reason).toContain('530')
+  })
+
+  it('prefers unique mergeCommitSha over headSha and rejects ambiguous headSha prefix matches', async () => {
+    // 1. PR #600 (listed first) has headSha matching PR #601's mergeCommitSha.
+    // A SHA-only revert of that SHA must attribute PR #601 (the merge commit owner), not PR #600.
+    const mergePrecedence = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 600,
+          title: 'feat: unrelated PR sharing headSha',
+          body: '',
+          createdAt: hoursAgo(30),
+          mergedAt: hoursAgo(28),
+          mergeCommitSha: '000011112222333344445555',
+          headSha: 'abc1234567890abcdef12345',
+          githubAutoMerge: false,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(29),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 601,
+          title: 'feat: auto-merged PR owning mergeCommitSha',
+          body: '',
+          createdAt: hoursAgo(26),
+          mergedAt: hoursAgo(24),
+          mergeCommitSha: 'abc1234567890abcdef12345',
+          headSha: '999988887777666655554444',
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(25),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 602,
+          title: 'Revert "feat: auto-merged PR owning mergeCommitSha"',
+          body: 'This reverts commit abc1234567890.',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(mergePrecedence.status).toBe('complete')
+    expect(mergePrecedence.last7Days).toMatchObject({
+      mergedCount: 3,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+    })
+
+    // 2. Two PRs with identical headSha must be treated as ambiguous rather than picking the first.
+    const ambiguousExactHead = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 610,
+          title: 'feat: first PR with shared headSha',
+          body: '',
+          createdAt: hoursAgo(30),
+          mergedAt: hoursAgo(28),
+          mergeCommitSha: '1111aaaa2222bbbb3333cccc',
+          headSha: 'def5678901234567890abcde',
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(29),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 611,
+          title: 'feat: second PR with identical headSha',
+          body: '',
+          createdAt: hoursAgo(26),
+          mergedAt: hoursAgo(24),
+          mergeCommitSha: '4444dddd5555eeee6666ffff',
+          headSha: 'def5678901234567890abcde',
+          githubAutoMerge: false,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(25),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 612,
+          title: 'Revert "feat: ambiguous headSha"',
+          body: 'This reverts commit def5678901234567890abcde.',
+          createdAt: hoursAgo(10),
+          mergedAt: hoursAgo(8),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(9),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(ambiguousExactHead.status).toBe('incomplete')
+    expect(ambiguousExactHead.last7Days).toMatchObject({
+      mergedCount: 3,
+      revertCount: 0,
+      revertedAutoMergedCount: 0,
+    })
+
+    // 3. Live commit-to-PR lookup prefers unique merge_commit_sha over head.sha and rejects ambiguous head.sha prefixes.
+    const liveMergePrecedence = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 620,
+              title: 'Revert "feat: out-of-window merge sha owner"',
+              body: 'This reverts commit face1234567.',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/face1234567/pulls?per_page=10') {
+          return ok([
+            {
+              number: 7,
+              title: 'feat: candidate with head sha only',
+              body: '',
+              created_at: daysAgo(50),
+              updated_at: daysAgo(49),
+              closed_at: daysAgo(49),
+              merged_at: daysAgo(49),
+              merge_commit_sha: '0000000000000000',
+              head: { sha: 'face1234567890abcdef' },
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 8,
+              title: 'feat: candidate owning merge_commit_sha',
+              body: '',
+              created_at: daysAgo(45),
+              updated_at: daysAgo(44),
+              closed_at: daysAgo(44),
+              merged_at: daysAgo(44),
+              merge_commit_sha: 'face1234567890abcdef',
+              head: { sha: '9999999999999999' },
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/8') {
+          return ok({
+            number: 8,
+            title: 'feat: candidate owning merge_commit_sha',
+            body: '',
+            created_at: daysAgo(45),
+            updated_at: daysAgo(44),
+            closed_at: daysAgo(44),
+            merged_at: daysAgo(44),
+            merge_commit_sha: 'face1234567890abcdef',
+            head: { sha: '9999999999999999' },
+            auto_merge: null,
+            merged_by: { login: 'harlan-github-agent[bot]', type: 'Bot' },
+            labels: [],
+          })
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(liveMergePrecedence.status).toBe('complete')
+    expect(liveMergePrecedence.last7Days).toMatchObject({
+      mergedCount: 1,
+      revertCount: 1,
+      revertedAutoMergedCount: 1,
+    })
+
+    const liveAmbiguousHead = await collectPulldOutcomeTelemetryFromGitHub({
+      repositories: ['harlan-zw/harlan-agent-kit'],
+      now: () => now,
+      read: async (path) => {
+        if (path.includes('/pulls?state=closed')) {
+          return ok([
+            {
+              number: 630,
+              title: 'Revert "feat: ambiguous out-of-window head sha"',
+              body: 'This reverts commit bead1234.',
+              created_at: hoursAgo(10),
+              updated_at: hoursAgo(8),
+              closed_at: hoursAgo(8),
+              merged_at: hoursAgo(8),
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path === '/repos/harlan-zw/harlan-agent-kit/commits/bead1234/pulls?per_page=10') {
+          return ok([
+            {
+              number: 9,
+              title: 'feat: first matching head prefix',
+              body: '',
+              created_at: daysAgo(50),
+              updated_at: daysAgo(49),
+              closed_at: daysAgo(49),
+              merged_at: daysAgo(49),
+              merge_commit_sha: '1111111111111111',
+              head: { sha: 'bead1234aaaa0000' },
+              auto_merge: null,
+              labels: [],
+            },
+            {
+              number: 10,
+              title: 'feat: second matching head prefix',
+              body: '',
+              created_at: daysAgo(45),
+              updated_at: daysAgo(44),
+              closed_at: daysAgo(44),
+              merged_at: daysAgo(44),
+              merge_commit_sha: '2222222222222222',
+              head: { sha: 'bead1234bbbb0000' },
+              auto_merge: null,
+              labels: [],
+            },
+          ])
+        }
+        if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+          return ok([])
+        return err(`Unexpected path: ${path}`)
+      },
+    })
+    expect(liveAmbiguousHead.status).toBe('incomplete')
+    expect(liveAmbiguousHead.last7Days).toMatchObject({
+      mergedCount: 1,
+      revertCount: 0,
+      revertedAutoMergedCount: 0,
+    })
+  })
+
+  it('marks coverage incomplete when a fix-forward target lacks known merge status', async () => {
+    const runFixForwardWithTargetPayload = async (targetPayload: Record<string, unknown>) =>
+      collectPulldOutcomeTelemetryFromGitHub({
+        repositories: ['harlan-zw/harlan-agent-kit'],
+        now: () => now,
+        read: async (path) => {
+          if (path.includes('/pulls?state=closed')) {
+            return ok([
+              {
+                number: 700,
+                title: 'fix: regression from #4',
+                body: 'Fixes regression from #4.',
+                created_at: hoursAgo(8),
+                updated_at: hoursAgo(6),
+                closed_at: hoursAgo(6),
+                merged_at: hoursAgo(6),
+                auto_merge: null,
+                labels: [],
+              },
+            ])
+          }
+          if (path === '/repos/harlan-zw/harlan-agent-kit/pulls/4')
+            return ok(targetPayload)
+          if (path.endsWith('/reviews?per_page=100') || path.endsWith('/comments?per_page=100') || path.endsWith('/commits?per_page=100'))
+            return ok([])
+          return err(`Unexpected path: ${path}`)
+        },
+      })
+
+    // Missing merged_at without explicit unmerged confirmation must degrade to incomplete (never Ok).
+    const missingMergedAt = await runFixForwardWithTargetPayload({
+      number: 4,
+      title: 'feat: payload omits merged_at',
+      body: '',
+      created_at: daysAgo(46),
+      updated_at: daysAgo(45),
+      closed_at: daysAgo(45),
+      auto_merge: null,
+      labels: [],
+    })
+    expect(missingMergedAt.status).toBe('incomplete')
+    expect(missingMergedAt.last7Days.fixForwardCount).toBe(0)
+    const missingStore = seedDatabase(() => {})
+    const missingEvidence = collectAgentRetroEvidence(missingStore, now, missingMergedAt)
+    missingStore.close()
+    expect(missingEvidence.outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+
+    // Unparseable merged_at and contradictory merged: true with merged_at: null must also mark incomplete.
+    const invalidMergedAt = await runFixForwardWithTargetPayload({
+      number: 4,
+      title: 'feat: invalid merged_at',
+      body: '',
+      created_at: daysAgo(46),
+      merged_at: 'not-a-timestamp',
+      auto_merge: null,
+      labels: [],
+    })
+    expect(invalidMergedAt.status).toBe('incomplete')
+
+    const contradictoryMerged = await runFixForwardWithTargetPayload({
+      number: 4,
+      title: 'feat: contradictory merged flag',
+      body: '',
+      created_at: daysAgo(46),
+      merged: true,
+      merged_at: null,
+      auto_merge: null,
+      labels: [],
+    })
+    expect(contradictoryMerged.status).toBe('incomplete')
+
+    // Explicitly unmerged target (merged: false, merged_at: null) has known merge status -> complete with 0 fix-forwards.
+    const explicitlyUnmerged = await runFixForwardWithTargetPayload({
+      number: 4,
+      title: 'feat: closed without merge',
+      body: '',
+      state: 'closed',
+      merged: false,
+      created_at: daysAgo(46),
+      closed_at: daysAgo(45),
+      merged_at: null,
+      auto_merge: null,
+      labels: [],
+    })
+    expect(explicitlyUnmerged.status).toBe('complete')
+    expect(explicitlyUnmerged.last7Days.fixForwardCount).toBe(0)
+
+    // Direct aggregation also rejects fix-forward targets with unknown/invalid merge status.
+    const aggregatedUnknown = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 701,
+          title: 'feat: unknown merge status',
+          body: '',
+          createdAt: daysAgo(20),
+          mergedAt: 'not-a-timestamp',
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 702,
+          title: 'fix: regression from #701',
+          body: 'Fixes regression from #701.',
+          createdAt: hoursAgo(8),
+          mergedAt: hoursAgo(6),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(7),
+          humanCommitAfterReady: false,
+        },
+      ],
+    })
+    expect(aggregatedUnknown.status).toBe('incomplete')
+    expect(aggregatedUnknown.last7Days.fixForwardCount).toBe(0)
+    expect(aggregatedUnknown.reason).toContain('harlan-zw/harlan-agent-kit#702')
+  })
+
+  it('deduplicates SHA index entries by PR identity so duplicate snapshots of one PR never erase a valid revert', () => {
+    const duplicateSnapshots = aggregatePulldOutcomeTelemetry({
+      now,
+      status: 'complete',
+      humanCommitsMeasured: true,
+      reviewHistoryMeasured: true,
+      pullRequests: [
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 710,
+          title: 'feat: auto-merged PR in main list',
+          body: '',
+          createdAt: hoursAgo(30),
+          mergedAt: hoursAgo(28),
+          mergeCommitSha: 'c0ffee1234567890abcdef12',
+          headSha: 'bada551234567890abcdef12',
+          githubAutoMerge: true,
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(29),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 711,
+          title: 'Revert "feat: auto-merged PR in main list"',
+          body: 'This reverts commit c0ffee1234567890abcdef12.',
+          createdAt: hoursAgo(12),
+          mergedAt: hoursAgo(10),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(11),
+          humanCommitAfterReady: false,
+        },
+        {
+          repository: 'harlan-zw/harlan-agent-kit',
+          number: 712,
+          title: 'Revert "feat: auto-merged PR via headSha"',
+          body: 'This reverts commit bada551234.',
+          createdAt: hoursAgo(8),
+          mergedAt: hoursAgo(6),
+          reviewRounds: 1,
+          firstReviewStartedAt: hoursAgo(7),
+          humanCommitAfterReady: false,
+        },
+      ],
+      externalRevertTargets: [
+        {
+          repository: 'Harlan-ZW/harlan-agent-kit',
+          number: 710,
+          title: 'feat: auto-merged PR duplicate snapshot',
+          body: '',
+          createdAt: hoursAgo(30),
+          mergedAt: hoursAgo(28),
+          mergeCommitSha: 'c0ffee1234567890abcdef12',
+          headSha: 'bada551234567890',
+          githubAutoMerge: true,
+        },
+      ],
+    })
+    expect(duplicateSnapshots.status).toBe('complete')
+    expect(duplicateSnapshots.last7Days).toMatchObject({
+      mergedCount: 3,
+      revertCount: 2,
+      revertedAutoMergedCount: 2,
     })
   })
 })
