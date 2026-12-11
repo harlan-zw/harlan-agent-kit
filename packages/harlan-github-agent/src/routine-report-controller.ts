@@ -45,6 +45,22 @@ export function routineRunMarker(runId: string): string {
   return `<!-- routine-run: ${runId} -->`
 }
 
+/**
+ * Historical per-run `daily-checkin` tracking issue body.
+ *
+ * Kept after retirement so open legacy check-in reports are still recognized as
+ * tracking issues instead of being classified as ordinary `routineFiled` work.
+ */
+function legacyDailyCheckinIssueBody(runId: string): string {
+  return `${routineRunMarker(runId)}
+One daily check-in. The report follows in a comment.
+
+Link existing issues for ongoing work. Update the title status when the findings change.
+Close this issue when its actions are resolved or tracked in linked issues.
+
+> Harlan Agent Kit wrote this automated report.`
+}
+
 /** Recognises a run log even when another controller filed it. */
 export function isRoutineTrackingIssue(input: {
   repository: string
@@ -53,6 +69,13 @@ export function isRoutineTrackingIssue(input: {
   body: string | null | undefined
   labels: readonly string[]
 }): boolean {
+  if (input.labels.includes('routine:daily-checkin')) {
+    if (input.body?.startsWith(`<!-- routine-log: ${input.repository}:daily-checkin -->\n`))
+      return true
+    const runId = input.body?.match(/^<!-- routine-run: (.+) -->\n/)?.[1]
+    if (runId?.startsWith(`${input.repository}:daily-checkin:`) && (input.body === legacyDailyCheckinIssueBody(runId) || input.body === githubAccountBody(legacyDailyCheckinIssueBody(runId), input.account)))
+      return true
+  }
   const prefix = 'routine:'
   return input.labels.some((label) => {
     if (!label.toLowerCase().startsWith(prefix))

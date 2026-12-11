@@ -246,6 +246,28 @@ describe('the tracking issue', () => {
       labels: ['routine:agent-retro'],
     })).toBe(true)
   })
+
+  it('keeps recognising retired daily-checkin tracking issues without matching candidate issues', () => {
+    const labels = ['routine:daily-checkin']
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: '[CLEAR] Daily check-in: harlan-zw/example',
+      body: '<!-- routine-log: harlan-zw/example:daily-checkin -->\nHarlan Agent Kit maintains this report automatically.',
+      labels,
+    })).toBe(true)
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: '[CLEAR] Daily check-in: 2026-08-27',
+      body: '<!-- routine-run: harlan-zw/example:daily-checkin:2026-08-27T07:00:00.000Z -->\nOne daily check-in. The report follows in a comment.\n\nLink existing issues for ongoing work. Update the title status when the findings change.\nClose this issue when its actions are resolved or tracked in linked issues.\n\n> Harlan Agent Kit wrote this automated report.',
+      labels,
+    })).toBe(true)
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: 'Fix broken health probe',
+      body: 'Candidate details.',
+      labels,
+    })).toBe(false)
+  })
 })
 
 describe('a run log entry', () => {
