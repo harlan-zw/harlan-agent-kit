@@ -370,36 +370,56 @@ handle_pr_write() {
     is_create=true
   fi
 
+  local argv=("$@")
   local has_body_inline=false
   local has_body_file=false
   local body_inline=''
   local body_file=''
+  local bf_idx=-1
+  local bf_kind=''
+  local bf_prefix=''
   local explicit_repo=''
   local url_repo=''
   local expect_val=''
   local after_dd=false
-  local arg rest ch
+  local seen_family=false
+  local seen_action=false
+  local arg rest ch consumed i
 
-  for arg in "${leading_repo_args[@]}"; do
-    if [ "$expect_val" = repo ]; then
-      explicit_repo=$arg
-      expect_val=''
+  for ((i=0; i<${#argv[@]}; i++)); do
+    arg="${argv[$i]}"
+    if [ "$seen_action" = false ]; then
+      if [ "$expect_val" = repo ]; then
+        explicit_repo=$arg
+        expect_val=''
+        continue
+      fi
+      case "$arg" in
+        -R|--repo)
+          expect_val=repo
+          continue
+          ;;
+        --repo=*)
+          explicit_repo=${arg#--repo=}
+          continue
+          ;;
+        -R=*)
+          explicit_repo=${arg#-R=}
+          continue
+          ;;
+        -R?*)
+          explicit_repo=${arg#-R}
+          continue
+          ;;
+      esac
+      if [ "$seen_family" = false ]; then
+        seen_family=true
+      else
+        seen_action=true
+      fi
       continue
     fi
-    case "$arg" in
-      -R|--repo) expect_val=repo ;;
-      --repo=*) explicit_repo=${arg#--repo=} ;;
-      -R=*) explicit_repo=${arg#-R=} ;;
-      -R?*) explicit_repo=${arg#-R} ;;
-    esac
-  done
-  if [ "$expect_val" = repo ]; then
-    printf '%s\n' 'agent-shim: -R/--repo requires a value.' >&2
-    exit 1
-  fi
-  expect_val=''
 
-  for arg in "${rest_args[@]}"; do
     if [ -n "$expect_val" ]; then
       case "$expect_val" in
         body)
@@ -409,6 +429,9 @@ handle_pr_write() {
         body_file)
           has_body_file=true
           body_file=$arg
+          bf_idx=$i
+          bf_kind=value
+          bf_prefix=''
           ;;
         repo)
           explicit_repo=$arg
@@ -443,6 +466,9 @@ handle_pr_write() {
       --body-file=*)
         has_body_file=true
         body_file=${arg#--body-file=}
+        bf_idx=$i
+        bf_kind=long_eq
+        bf_prefix=''
         ;;
       -R|--repo)
         expect_val=repo
@@ -460,9 +486,11 @@ handle_pr_write() {
         ;;
       -?*)
         rest=${arg#-}
+        consumed='-'
         while [ -n "$rest" ]; do
           ch=${rest:0:1}
           rest=${rest:1}
+          consumed="${consumed}${ch}"
           case "$ch" in
             h)
               exec "$real_gh" "$@"
@@ -481,7 +509,15 @@ handle_pr_write() {
             F)
               if [ -n "$rest" ]; then
                 has_body_file=true
-                body_file="${rest#=}"
+                if [[ "$rest" == =* ]]; then
+                  body_file="${rest#=}"
+                  bf_prefix="${consumed}="
+                else
+                  body_file=$rest
+                  bf_prefix=$consumed
+                fi
+                bf_idx=$i
+                bf_kind=short_inline
               else
                 expect_val=body_file
               fi
@@ -557,12 +593,12 @@ handle_pr_write() {
     printf 'agent-shim: PR body file cannot be read: %s\n' "$body_file" >&2
     exit 1
   elif [ -f "$body_file" ]; then
-    body_text=$(cat "$body_file")
+    body_text=$(cat -- "$body_file")
   elif [ -p "$body_file" ]; then
     fifo_tmp=$(mktemp)
     trap 'rm -f "${stdin_tmp:-}" "${fifo_tmp:-}"' EXIT
-    cat "$body_file" > "$fifo_tmp"
-    body_text=$(cat "$fifo_tmp")
+    cat -- "$body_file" > "$fifo_tmp"
+    body_text=$(cat -- "$fifo_tmp")
   else
     printf 'agent-shim: PR body file cannot be read: %s\n' "$body_file" >&2
     exit 1
@@ -684,67 +720,13 @@ handle_pr_write() {
   fi
 
   if [ -n "$fifo_tmp" ]; then
-    local rewritten=()
-    local replaced=false
-    local next_is_bf=false
-    local skip_next=false
-    local rw_after_dd=false
-    local a prefix
-    for a in "$@"; do
-      if [ "$next_is_bf" = true ]; then
-        rewritten+=("$fifo_tmp")
-        next_is_bf=false
-        replaced=true
-        continue
-      fi
-      if [ "$skip_next" = true ]; then
-        rewritten+=("$a")
-        skip_next=false
-        continue
-      fi
-      if [ "$replaced" = false ] && [ "$rw_after_dd" = false ]; then
-        case "$a" in
-          --)
-            rw_after_dd=true
-            ;;
-          -F|--body-file|-[defwh]*F)
-            rewritten+=("$a")
-            next_is_bf=true
-            continue
-            ;;
-          --body-file=*)
-            rewritten+=("--body-file=$fifo_tmp")
-            replaced=true
-            continue
-            ;;
-          -F=*)
-            rewritten+=("-F=$fifo_tmp")
-            replaced=true
-            continue
-            ;;
-          -F?*)
-            rewritten+=("-F$fifo_tmp")
-            replaced=true
-            continue
-            ;;
-          -[defwh]*F?*)
-            prefix="${a%%F*}F"
-            rewritten+=("${prefix}${fifo_tmp}")
-            replaced=true
-            continue
-            ;;
-          -R|--repo|-a|--assignee|--attach|-B|--base|-b|--body|-H|--head|-l|--label|\
-          -m|--milestone|-p|--project|--recover|-r|--reviewer|-T|--template|-t|--title|\
-          --add-assignee|--add-label|--add-project|--add-reviewer|\
-          --remove-assignee|--remove-label|--remove-project|--remove-reviewer)
-            skip_next=true
-            ;;
-        esac
-      fi
-      rewritten+=("$a")
-    done
+    case "$bf_kind" in
+      value) argv[$bf_idx]="$fifo_tmp" ;;
+      long_eq) argv[$bf_idx]="--body-file=$fifo_tmp" ;;
+      short_inline) argv[$bf_idx]="${bf_prefix}${fifo_tmp}" ;;
+    esac
     local status=0
-    "$real_gh" "${rewritten[@]}" || status=$?
+    "$real_gh" "${argv[@]}" || status=$?
     rm -f "$fifo_tmp"
     fifo_tmp=''
     exit "$status"

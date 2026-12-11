@@ -38,18 +38,23 @@ if [ -n "${REAL_GH_CAPTURE_STDIN:-}" ]; then
 fi
 if [ -n "${REAL_GH_CAPTURE_BODY_FILE:-}" ]; then
   prev=''
+  last_bf=''
   for a in "$@"; do
     if [ "$prev" = bf ]; then
-      cat "$a" > "$REAL_GH_CAPTURE_BODY_FILE"
-      break
+      last_bf=$a
+      prev=''
+      continue
     fi
     case "$a" in
       -F|--body-file) prev=bf ;;
-      --body-file=*) cat "${a#--body-file=}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
-      -F=*) cat "${a#-F=}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
-      -F?*) cat "${a#-F}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
+      --body-file=*) last_bf=${a#--body-file=} ;;
+      -F=*) last_bf=${a#-F=} ;;
+      -F?*) last_bf=${a#-F} ;;
     esac
   done
+  if [ -n "$last_bf" ]; then
+    cat -- "$last_bf" > "$REAL_GH_CAPTURE_BODY_FILE"
+  fi
 fi
 exit "${REAL_GH_EXIT:-0}"
 EOF
@@ -713,7 +718,7 @@ else
   pass 'pr create --body-file - blocks invalid stdin body'
 fi
 
-# Process substitution (FIFO) for --body-file preserves body for real gh.
+# Process substitution (FIFO) for --body-file preserves body and unrelated bundled flags.
 fifo_capture="$pr_work/fifo-capture.md"
 reset_logs
 if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_BODY_FILE="$fifo_capture" gh pr create --title "fix: x" --body-file <(printf '%s\n' "$valid_pr_body")) >/dev/null 2>&1 \
@@ -723,6 +728,41 @@ if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_BODY_FILE="$f
 else
   bad "pr create --body-file <(...) failed: real=$(cat "$real_gh_log")"
 fi
+
+rm -f "$fifo_capture"
+reset_logs
+if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_BODY_FILE="$fifo_capture" gh pr create -dtFix --body-file <(printf '%s\n' "$valid_pr_body")) >/dev/null 2>&1 \
+  && grep -Fq -- ' -dtFix ' "$real_gh_log" \
+  && cmp -s "$valid_body_file" "$fifo_capture"; then
+  pass 'pr create -dtFix --body-file <(...) preserves -dtFix and forwards FIFO body'
+else
+  bad "pr create -dtFix --body-file <(...) failed: real=$(cat "$real_gh_log")"
+fi
+
+rm -f "$fifo_capture"
+reset_logs
+if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_BODY_FILE="$fifo_capture" gh pr create --title "fix: x" -F "$bad_no_disclosure" -F <(printf '%s\n' "$valid_pr_body")) >/dev/null 2>&1 \
+  && grep -Fq -- "-F $bad_no_disclosure -F " "$real_gh_log" \
+  && cmp -s "$valid_body_file" "$fifo_capture"; then
+  pass 'repeated -F with trailing FIFO rewrites only the effective last argument'
+else
+  bad "repeated -F trailing FIFO failed: real=$(cat "$real_gh_log")"
+fi
+
+# Dash-prefixed body filenames are read as files, never treated as cat flags or stdin.
+dash_bad_file="$pr_work/-bad-pr.md"
+dash_valid_file="$pr_work/-valid-pr.md"
+cp "$bad_no_disclosure" "$dash_bad_file"
+cp "$valid_body_file" "$dash_valid_file"
+reset_logs
+if printf '%s\n' "$valid_pr_body" | (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 gh pr create --title "fix: x" --body-file -bad-pr.md) >/dev/null 2>&1; then
+  bad 'dash-prefixed invalid body file should not validate stdin'
+elif [ -s "$real_gh_log" ]; then
+  bad 'dash-prefixed invalid body file invoked real gh'
+else
+  pass 'dash-prefixed invalid body file fails instead of reading stdin'
+fi
+pr_allow_in "$pr_work" 'dash-prefixed valid body file' pr create --title "fix: x" --body-file -valid-pr.md
 
 # Exact replay of a drifted PR body (PR #323 shape).
 drifted_body=$(cat <<'EOF'
