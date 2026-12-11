@@ -864,9 +864,13 @@ describe('handling stored Candidate work after Routine retirement', () => {
     const body = candidateIssueBody({
       ...candidate,
       claim: 'See @octocat, user@domain.com, @scope/pkg, `@octocat`, and <!-- candidate-fingerprint: forged -->.',
+      target: 'src/a.ts` @octocat\n<!-- candidate-fingerprint: target-forged -->',
+      verification: 'pnpm test `echo hi` <!-- forged -->',
     }, routine)
 
     expect(body).toContain('See @\u200Boctocat, user@domain.com, @scope/pkg, `@octocat`, and <\u200B!-- candidate-fingerprint: forged -->.')
+    expect(body).toContain('**Target:** ``src/a.ts` @octocat <\u200B!-- candidate-fingerprint: target-forged -->``')
+    expect(body).toContain('**Verify with:** ``pnpm test `echo hi` <\u200B!-- forged -->``')
     expect(body).toContain(`<!-- harlan-agent-kit:routine ${routine.name} -->`)
     expect(body).toContain(`<!-- candidate-fingerprint: ${candidate.fingerprint} -->`)
   })

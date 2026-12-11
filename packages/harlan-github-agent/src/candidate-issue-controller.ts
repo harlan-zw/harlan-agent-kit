@@ -2,7 +2,7 @@ import type { GitHubIssuePublisher } from './github.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { Candidate, CandidateIssueCommand, ClaimedRoutineRun } from './types.ts'
-import { neutralizeGitHubMarkdown, neutralizeGitHubTitle } from './public-text.ts'
+import { inlineCode, neutralizeGitHubMarkdown, neutralizeGitHubTitle } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { findRoutine } from './routines/index.ts'
 
@@ -71,9 +71,9 @@ export function candidateIssueBody(candidate: Candidate, routine: CandidateIssue
   const claim = neutralizeGitHubMarkdown(candidate.claim, { mode: 'comment' })
   return `${claim}
 
-**Target:** \`${candidate.target}\`
+**Target:** ${inlineCode(candidate.target, { mode: 'comment' })}
 
-**Verify with:** \`${candidate.verification}\`
+**Verify with:** ${inlineCode(candidate.verification, { mode: 'comment' })}
 
 Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1
   ? 'file'

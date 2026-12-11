@@ -5,7 +5,7 @@ import type { JournalStore } from './store.ts'
 import type { Candidate, ClaimedRoutineReportCommand, GitHubAccount, ReportedCandidate, RoutineName, RoutineReportCommand, RoutineRun, RunLogEntry } from './types.ts'
 import { routineIssueLabel } from './candidate-issue-controller.ts'
 import { githubAccountBody } from './github-account.ts'
-import { neutralizeGitHubMarkdown } from './public-text.ts'
+import { inlineCode, neutralizeGitHubMarkdown } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { MAXIMUM_REPORT_DETAIL_LENGTH } from './routines/contract.ts'
 import { cleanLine } from './text.ts'
@@ -125,9 +125,9 @@ function candidateDetails(candidates: readonly Candidate[]): string {
     return ''
   return `\n\n${candidates.map(candidate => `${neutralizeGitHubMarkdown(candidate.claim, { mode: 'comment' })}
 
-**Target:** \`${candidate.target}\`
+**Target:** ${inlineCode(candidate.target, { mode: 'comment' })}
 
-**Verify with:** \`${candidate.verification}\`
+**Verify with:** ${inlineCode(candidate.verification, { mode: 'comment' })}
 
 Estimated to change ${candidate.estimatedChangedFiles} ${candidate.estimatedChangedFiles === 1
   ? 'file'

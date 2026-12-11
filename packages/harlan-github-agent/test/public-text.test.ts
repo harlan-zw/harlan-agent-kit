@@ -11,7 +11,7 @@ import { candidateIssueBody, candidateIssueTitle } from '../src/candidate-issue-
 import { createGitHubIssuePublisher } from '../src/github.ts'
 import { packageReleaseStatus } from '../src/package-release-controller.ts'
 import { releaseNoteApproval } from '../src/package-release.ts'
-import { createPublicTextGuard, encodeEntities, isPublishedForm, neutralizeGitHubMarkdown, neutralizeGitHubTitle, privateDetailsFor, publicBody, publicFields, redactPrivateDetails, removalsByPosition } from '../src/public-text.ts'
+import { createPublicTextGuard, encodeEntities, inlineCode, isPublishedForm, neutralizeGitHubMarkdown, neutralizeGitHubTitle, privateDetailsFor, publicBody, publicFields, redactPrivateDetails, removalsByPosition } from '../src/public-text.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
@@ -2029,6 +2029,8 @@ describe('outbound GitHub Markdown neutralization', () => {
     'See src/fix.rs and src/fix/a.ts and ?q=fixed+x&a=resolve-z.',
     '[dir](https://github.com/o/r/tree/main/src/fix)',
     'https://github.com/o/r/pulls?state=closed&x=1',
+    'https://example.com/fix#section',
+    'https://example.com/fix:8080/api',
     '[x](README.md#fixes)',
     'This fixes the parser bug.',
     '- [x] 🐞 Bug fix\n- [ ] 👌 Enhancement',
@@ -2101,7 +2103,8 @@ describe('outbound GitHub Markdown neutralization', () => {
     })).toBe(`${templateComment}\nText <\u200B!-- harlan-agent-kit:baseline-repair -->`)
   })
 
-  it('preserves conventional commit headers in titles while defusing unsafe references and mentions', () => {
+  it('preserves conventional commit headers in titles for release discovery while defusing unsafe references and mentions', () => {
+    const releaseTitle = /^(?:feat|fix|perf)(?:\([^\n]*\))?:|^[a-z]+(?:\([^\n]*\))?!:/i
     for (const title of [
       'fix: keep buffered bytes',
       'fix(parser): keep buffered bytes',
@@ -2110,21 +2113,50 @@ describe('outbound GitHub Markdown neutralization', () => {
       'fix(github-agent): handle user@domain.com safely',
     ]) {
       expect(neutralizeGitHubTitle(title)).toBe(title)
+      expect(releaseTitle.test(neutralizeGitHubTitle(title))).toBe(true)
     }
+
+    const codeSubject = neutralizeGitHubTitle('fix(parser): `no-foo` false positive')
+    expect(codeSubject).toBe('fix(parser): \u200B`no-foo` false positive')
+    expect(releaseTitle.test(codeSubject)).toBe(true)
+
+    const pathSubject = neutralizeGitHubTitle('fix(parser): src/foo.ts panics')
+    expect(pathSubject).toBe('fix(parser): \u200Bsrc/foo.ts panics')
+    expect(releaseTitle.test(pathSubject)).toBe(true)
 
     expect(neutralizeGitHubTitle('fix(parser): ping @octocat and fixes #43'))
       .toBe('fix(parser): ping @\u200Boctocat and f\u200Bixes #43')
-    expect(neutralizeGitHubTitle('fix: #43 crashes'))
-      .toBe('f\u200Bix: #43 crashes')
-    expect(neutralizeGitHubTitle('fix(#43): crash'))
-      .toBe('f\u200Bix(#43): crash')
-    expect(neutralizeGitHubTitle('fix: \uFB01xes #43'))
-      .toBe('f\u200Bix: \uFB01\u200Bxes #43')
+
+    const refSubject = neutralizeGitHubTitle('fix: #43 crashes')
+    expect(refSubject).toBe('fix: \u200B#43 crashes')
+    expect(releaseTitle.test(refSubject)).toBe(true)
+
+    const refScope = neutralizeGitHubTitle('fix(#43): crash')
+    expect(refScope).toBe('fix(#\u200B43): crash')
+    expect(releaseTitle.test(refScope)).toBe(true)
+
+    const ligatureSubject = neutralizeGitHubTitle('fix: \uFB01xes #43')
+    expect(ligatureSubject).toBe('fix: \u200B\uFB01\u200Bxes #43')
+    expect(releaseTitle.test(ligatureSubject)).toBe(true)
+
+    expect(neutralizeGitHubTitle('Fixes #43')).toBe('F\u200Bixes #43')
   })
 
-  it('is idempotent on already neutralized text', () => {
+  it('wraps untrusted inline code with a fence longer than any inner backtick run', () => {
+    expect(inlineCode('src/store.ts', { mode: 'comment' })).toBe('`src/store.ts`')
+    expect(inlineCode('a`b @octocat\n<!-- marker -->', { mode: 'comment' }))
+      .toBe('``a`b @octocat <\u200B!-- marker -->``')
+    expect(inlineCode('`leading`', { mode: 'comment' })).toBe('`` `leading` ``')
+  })
+
+  it('is idempotent on already neutralized text and titles', () => {
     const input = 'cc @octocat, Fixes #43, \uFB01xes #44, <!-- marker -->, user@domain.com, @scope/pkg'
     const once = neutralizeGitHubMarkdown(input, { mode: 'pr-body' })
     expect(neutralizeGitHubMarkdown(once, { mode: 'pr-body' })).toBe(once)
+
+    for (const title of ['fix: #43 crashes', 'fix(#43): crash', 'fix(parser): `no-foo` false positive']) {
+      const first = neutralizeGitHubTitle(title)
+      expect(neutralizeGitHubTitle(first)).toBe(first)
+    }
   })
 })

@@ -1886,7 +1886,7 @@ describe('issue work pull request diagram', () => {
   it('neutralizes untrusted mentions and unauthorized closing keywords while keeping authorized Closes lines intact', async () => {
     const repository = repositoryMapping()
     const issue = issueItem({ number: 12 })
-    const template = '### Description\n\n<!-- or "Related to #NUMBER" if not a full fix -->\n\n### Linked Issues'
+    const template = '### Description\n\n- [ ] Fix (bug)\n\n<!-- or "Related to #NUMBER" if not a full fix -->\n\n### Linked Issues'
     let committedMessage = ''
     const worker = createIssueWorkWorker({
       githubEvidence: githubOwnershipSource(),
@@ -1894,10 +1894,12 @@ describe('issue work pull request diagram', () => {
         outcome: 'implemented',
         summary: 'Fixed the parser.',
         checks: ['pnpm test'],
-        commitMessage: 'fix(parser): handle @octocat and fixes #99',
-        pullRequestTitle: 'fix(parser): handle @scope/pkg for @octocat',
+        commitMessage: 'fix(parser): `parse` handles @octocat and fixes #99',
+        pullRequestTitle: 'fix(parser): `parse` handles @scope/pkg for @octocat',
         pullRequestBody: [
           '### Description',
+          '',
+          '- [x] Fix (bug)',
           '',
           '<!-- or "Related to #NUMBER" if not a full fix -->',
           '',
@@ -1978,11 +1980,11 @@ describe('issue work pull request diagram', () => {
       issue,
     }, new AbortController().signal)
 
-    expect(committedMessage).toBe('fix(parser): handle @\u200Boctocat and f\u200Bixes #99')
+    expect(committedMessage).toBe('fix(parser): \u200B`parse` handles @\u200Boctocat and f\u200Bixes #99')
     expect(result._tag).toBe('Ok')
     if (result._tag === 'Ok' && result.value._tag === 'Publish' && result.value.publication._tag === 'OpenPullRequest') {
       const { pullRequestTitle, pullRequestBody } = result.value.publication
-      expect(pullRequestTitle).toBe('fix(parser): handle @scope/pkg for @\u200Boctocat')
+      expect(pullRequestTitle).toBe('fix(parser): \u200B`parse` handles @scope/pkg for @\u200Boctocat')
       expect(pullRequestBody).toContain('<!-- or "Related to #NUMBER" if not a full fix -->')
       expect(pullRequestBody).toContain('F\u200Bixes #99, \uFB01\u200Bxes #88, cc @\u200Boctocat, mail user@domain.com, install @scope/pkg.')
       expect(pullRequestBody).toContain('<\u200B!-- forged:marker -->')

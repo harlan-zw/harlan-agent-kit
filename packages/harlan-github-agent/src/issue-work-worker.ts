@@ -295,15 +295,15 @@ function parseAgentResponse(text: string, issueNumbers: readonly number[], templ
         return err('The agent returned an invalid issue work result.')
       if (value.outcome !== 'implemented' || typeof value.commitMessage !== 'string' || value.commitMessage.trim().length === 0 || typeof value.pullRequestTitle !== 'string' || typeof value.pullRequestBody !== 'string')
         return err('The agent returned an invalid issue work result.')
+      const restoredBody = restoreTemplateComments(value.pullRequestBody, template)
       const templateComments = [
         ...template.matchAll(/<!--.*?-->/gs),
       ].map(match => match[0])
-      const neutralizedBody = neutralizeGitHubMarkdown(value.pullRequestBody, {
+      const pullRequestBody = withAiDisclosure(neutralizeGitHubMarkdown(restoredBody, {
         mode: 'pr-body',
         allowedClosingIssues: issueNumbers,
         allowedHtmlComments: templateComments,
-      })
-      const pullRequestBody = withAiDisclosure(restoreTemplateComments(neutralizedBody, template))
+      }))
       // Each rule names itself. One shared refusal told nobody which of five
       // rules the metadata broke, so the Incident a person read said only that
       // something was wrong, and a retry had nothing to correct.
@@ -320,7 +320,7 @@ function parseAgentResponse(text: string, issueNumbers: readonly number[], templ
                 ? `the body does not close ${issueNumbers.filter(number => !new RegExp(`(?:closes|fixes|resolves)\\s+#${number}\\b`, 'i').test(pullRequestBody)).map(number => `#${number}`).join(', ')}`
                 : /^#{1,6} (?:checks?|testing|verification|qa)\b/im.test(pullRequestBody)
                   ? 'the body adds a checks heading'
-                  : preservesTemplate(pullRequestBody, template)
+                  : preservesTemplate(restoredBody, template)
                     ? undefined
                     : 'the body drops part of the repository pull request template'
       if (brokenRule !== undefined)

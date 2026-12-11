@@ -1522,6 +1522,9 @@ const LINE_BREAK = /[\n\r\u2028\u2029]/
 /** An issue or pull request reference inside a conventional-commit scope. */
 const SCOPE_REFERENCE = /#\d|gh-\d|www\.|:\/\/|\/(?:issues|pull)\//i
 
+/** Reference tokens inside a conventional-commit scope that should be defused while preserving the header type. */
+const SCOPE_REFERENCE_BREAK = /#(?=\d)|gh(?=-\d)|www(?=\.)|:(?=\/\/)|\/(?=(?:issues|pull)\/)/gi
+
 /** Conventional-commit `fix` header (`fix: ...`, `fix(scope): ...`, `fix(a,b)!: ...`). */
 const CONVENTIONAL_FIX = /^fix(?:\(([^()\s&<]*)\))?!?: /
 
@@ -1591,6 +1594,22 @@ function inRegions(regions: readonly Region[], offset: number): boolean {
       low = middle + 1
     else
       return true
+  }
+  return false
+}
+
+function strictlyInsideRegion(regions: readonly Region[], start: number, end: number): boolean {
+  let low = 0
+  let high = regions.length - 1
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const region = regions[middle]!
+    if (start < region.start)
+      high = middle - 1
+    else if (start >= region.end)
+      low = middle + 1
+    else
+      return end < region.end
   }
   return false
 }
@@ -1936,6 +1955,8 @@ export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHub
     }
     if (ASCII_WORD_CHAR.test(text[offset - 1] ?? ''))
       continue
+    if (strictlyInsideRegion(urls, offset, end))
+      continue
     if (IN_TOKEN.test(text.slice(end, end + 2)))
       continue
     if (endsUrlOrPathToken(text, offset, end, { ownTextAfter, comment }))
@@ -1975,25 +1996,87 @@ export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHub
 }
 
 /**
- * Neutralizes a pull request or issue title, keeping a safe leading
- * conventional-commit `fix(scope): ...` header intact while defusing
- * unintended `@mentions`, `<!--`, and unsafe closing references.
+ * Wraps `text` as a single-line inline code span that `text` cannot close,
+ * regardless of the backticks or line breaks it contains.
+ *
+ * Defuses `<!--` everywhere so untrusted values cannot forge markers. In
+ * `'pr-body'` mode, closing keywords are also defused because squash commit
+ * messages flatten inline code into plain text.
+ */
+export function inlineCode(text: string, options: Pick<NeutralizeGitHubMarkdownOptions, 'mode'> = {}): string {
+  const mode = options.mode ?? 'comment'
+  const line = text.replaceAll(/\r\n?|\n/g, ' ')
+  const defused = mode === 'comment'
+    ? line.replaceAll('<!--', `<${ZWSP}!--`)
+    : neutralizeGitHubMarkdown(line, { mode: 'pr-body', ownTextAfter: false })
+  const flat = defused || ' '
+  let longest = 0
+  for (const run of flat.matchAll(/`+/g)) {
+    if (run[0].length > longest)
+      longest = run[0].length
+  }
+  const ticks = '`'.repeat(longest + 1)
+  const pad = flat.startsWith('`') || flat.endsWith('`') || (flat.startsWith(' ') && flat.endsWith(' ') && flat.trim() !== '')
+    ? ' '
+    : ''
+  return `${ticks}${pad}${flat}${pad}${ticks}`
+}
+
+/**
+ * Neutralizes a pull request or issue title, keeping a leading
+ * conventional-commit `fix(scope): ...` header intact so release discovery and
+ * Conventional Commit parsers still recognize it while defusing unintended
+ * `@mentions`, `<!--`, and unsafe closing references in the scope or subject.
  */
 export function neutralizeGitHubTitle(title: string, options: Pick<NeutralizeGitHubMarkdownOptions, 'allowedMentions'> = {}): string {
-  const safe = neutralizeGitHubMarkdown(title, {
+  const singleLine = LINE_BREAK.test(title)
+    ? title.replaceAll(/[\n\r\u2028\u2029]/g, ' ')
+    : title
+  const header = CONVENTIONAL_FIX.exec(singleLine)
+  if (header === null) {
+    return neutralizeGitHubMarkdown(singleLine, {
+      mode: 'pr-body',
+      startsLine: true,
+      ownTextAfter: true,
+      ...(options.allowedMentions === undefined
+        ? {}
+        : { allowedMentions: options.allowedMentions }),
+    })
+  }
+  const rawScope = header[1]
+  const rawSubject = singleLine.slice(header[0].length)
+  const neutralizedSubject = neutralizeGitHubMarkdown(rawSubject, {
     mode: 'pr-body',
-    startsLine: true,
+    startsLine: false,
     ownTextAfter: true,
     ...(options.allowedMentions === undefined
       ? {}
       : { allowedMentions: options.allowedMentions }),
   })
-  if (LINE_BREAK.test(title) && safe.startsWith('fix') && !safe.startsWith(`f${ZWSP}ix`)) {
-    const header = CONVENTIONAL_FIX.exec(title)
-    if (header !== null)
-      return `f${ZWSP}ix${safe.slice(3)}`
+  const safeSubject = SAFE_DESCRIPTION.test(rawSubject) || neutralizedSubject.startsWith(ZWSP)
+    ? neutralizedSubject
+    : `${ZWSP}${neutralizedSubject}`
+  if (rawScope === undefined) {
+    const bang = header[0].includes('!')
+      ? '!'
+      : ''
+    return `fix${bang}: ${safeSubject}`
   }
-  return safe
+  const neutralizedScope = neutralizeGitHubMarkdown(rawScope, {
+    mode: 'pr-body',
+    startsLine: false,
+    ownTextAfter: true,
+    ...(options.allowedMentions === undefined
+      ? {}
+      : { allowedMentions: options.allowedMentions }),
+  })
+  const safeScope = SCOPE_REFERENCE.test(neutralizedScope)
+    ? neutralizedScope.replaceAll(SCOPE_REFERENCE_BREAK, match => `${match}${ZWSP}`)
+    : neutralizedScope
+  const bang = header[0].endsWith('!: ')
+    ? '!'
+    : ''
+  return `fix(${safeScope})${bang}: ${safeSubject}`
 }
 
 /**
