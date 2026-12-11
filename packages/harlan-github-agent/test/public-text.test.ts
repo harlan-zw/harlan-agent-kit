@@ -11,7 +11,7 @@ import { candidateIssueBody, candidateIssueTitle } from '../src/candidate-issue-
 import { createGitHubIssuePublisher } from '../src/github.ts'
 import { packageReleaseStatus } from '../src/package-release-controller.ts'
 import { releaseNoteApproval } from '../src/package-release.ts'
-import { createPublicTextGuard, encodeEntities, isPublishedForm, privateDetailsFor, publicBody, publicFields, redactPrivateDetails, removalsByPosition } from '../src/public-text.ts'
+import { createPublicTextGuard, encodeEntities, inlineCode, isPublishedForm, neutralizeGitHubMarkdown, neutralizeGitHubTitle, privateDetailsFor, publicBody, publicFields, redactPrivateDetails, removalsByPosition } from '../src/public-text.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 import { repositoryMapping } from './fixtures.ts'
@@ -1890,5 +1890,293 @@ describe('redaction time', () => {
     '<a href="https://notes.\tlocalhost/',
   ])('scales linearly on a private line followed by repeated %j', (unit) => {
     expectLinear(size => `~/notes/a ${unit.repeat(Math.ceil(size / unit.length))}`.slice(0, size))
+  })
+})
+
+describe('outbound GitHub Markdown neutralization', () => {
+  it.each([
+    ['cc @octocat', 'cc @\u200Boctocat'],
+    ['cc @harlan-zw and (@alice, @bob-2)', 'cc @\u200Bharlan-zw and (@\u200Balice, @\u200Bbob-2)'],
+    ['cc @oxc-project/core and @org/team', 'cc @\u200Boxc-project/core and @\u200Borg/team'],
+    ['**@octocat** and _@alice_', '**@\u200Boctocat** and _@\u200Balice_'],
+    ['@@octocat', '@@\u200Boctocat'],
+    ['@octocat/', '@\u200Boctocat/'],
+  ])('defuses unintended @mentions and team mentions in prose: %s', (input, expected) => {
+    expect(neutralizeGitHubMarkdown(input, { mode: 'comment' })).toBe(expected)
+    expect(neutralizeGitHubMarkdown(input, { mode: 'pr-body' })).toBe(expected)
+  })
+
+  it.each([
+    'Contact user@domain.com or first.last+tag@sub.example.co.uk.',
+    'Install `@scope/pkg` and `@nuxt/ui@4.0.0` and `@oxc-project/types`.',
+    'See https://example.com/@octocat and https://npmjs.com/package/@nuxt/ui.',
+    'Mail mailto:user@domain.com for details.',
+    'Read [profile](https://example.com/@octocat) and <https://example.com/@alice>.',
+    'Release nuxt-seo@6.1.0 is ready.',
+  ])('preserves emails, scoped packages in code/URLs, and URLs: %s', (input) => {
+    expect(neutralizeGitHubMarkdown(input, { mode: 'comment' })).toBe(input)
+    expect(neutralizeGitHubMarkdown(input, { mode: 'pr-body' })).toBe(input)
+  })
+
+  it('preserves scoped npm packages in prose only for trusted package scopes', () => {
+    expect(neutralizeGitHubMarkdown('Install @scope/pkg and @nuxt/ui@4.0.0, not @org/team.', {
+      mode: 'comment',
+      allowedPackageScopes: ['@scope', 'nuxt'],
+    })).toBe('Install @scope/pkg and @nuxt/ui@4.0.0, not @\u200Borg/team.')
+  })
+
+  it('defuses mentions right after a link or autolink ends', () => {
+    expect(neutralizeGitHubMarkdown('[link](https://example.com/a)@octocat', { mode: 'comment' }))
+      .toBe('[link](https://example.com/a)@\u200Boctocat')
+    expect(neutralizeGitHubMarkdown('<https://example.com/a>@octocat', { mode: 'comment' }))
+      .toBe('<https://example.com/a>@\u200Boctocat')
+  })
+
+  it('preserves explicitly allowed handles without allowing prefix matches', () => {
+    expect(neutralizeGitHubMarkdown('cc @harlan-zw, @Harlan-ZW, @harlan-zw-bot, and @octocat', {
+      mode: 'comment',
+      allowedMentions: ['harlan-zw'],
+    })).toBe('cc @harlan-zw, @Harlan-ZW, @\u200Bharlan-zw-bot, and @\u200Boctocat')
+    expect(neutralizeGitHubMarkdown('cc @pulld and @octocat', {
+      mode: 'comment',
+      allowedMentions: ['@pulld'],
+    })).toBe('cc @pulld and @\u200Boctocat')
+  })
+
+  it('preserves @mentions and closing keywords inside code spans and fenced code blocks in comments', () => {
+    const comment = [
+      'Run `@harlan-agent rerun` or `@octocat` and `Fixes #43`.',
+      '',
+      '```ts',
+      '/** @param x */',
+      '// Fixes #43',
+      '// Closes owner/repo#43',
+      'Promise.resolve()',
+      '```',
+      '',
+      'Outside code: @octocat and Fixes #43.',
+    ].join('\n')
+
+    expect(neutralizeGitHubMarkdown(comment, { mode: 'comment' })).toBe([
+      'Run `@harlan-agent rerun` or `@octocat` and `Fixes #43`.',
+      '',
+      '```ts',
+      '/** @param x */',
+      '// Fixes #43',
+      '// Closes owner/repo#43',
+      'Promise.resolve()',
+      '```',
+      '',
+      'Outside code: @\u200Boctocat and F\u200Bixes #43.',
+    ].join('\n'))
+  })
+
+  it('defuses closing keywords inside fenced code blocks and inline code in PR descriptions', () => {
+    const body = [
+      'Example `Fixes #43` in inline code.',
+      '',
+      '```md',
+      'Fixes #43',
+      'Closes owner/repo#43',
+      '\uFB01xes #43',
+      'Resolves https://github.com/harlan-zw/harlan-agent-kit/issues/43',
+      '```',
+    ].join('\n')
+
+    const out = neutralizeGitHubMarkdown(body, { mode: 'pr-body' })
+    expect(out).toBe([
+      'Example `F\u200Bixes #43` in inline code.',
+      '',
+      '```md',
+      'F\u200Bixes #43',
+      'C\u200Bloses owner/repo#43',
+      '\uFB01\u200Bxes #43',
+      'R\u200Besolves https://github.com/harlan-zw/harlan-agent-kit/issues/43',
+      '```',
+    ].join('\n'))
+    expect(out.replaceAll('\u200B', '')).toBe(body)
+  })
+
+  it.each([
+    'Close #43',
+    'Closes #43',
+    'Closed #43',
+    'Fix #43',
+    'Fixes #43',
+    'Fixed #43',
+    'Fixes: #43',
+    'Resolve #43',
+    'Resolves #43',
+    'Resolved #43',
+    '\uFB01x #43',
+    '\uFB01xes #43',
+    '\uFB01xed #43',
+    'Closes owner/repo#43',
+    'RESOLVES harlan-zw/harlan-agent-kit#43',
+    'Fixes GH-43',
+    'Resolves https://github.com/harlan-zw/harlan-agent-kit/issues/43',
+    'Fixes <https://github.com/harlan-zw/harlan-agent-kit/issues/43>',
+    'Fixes www.github.com/harlan-zw/harlan-agent-kit/issues/43',
+    'Fixes [#43](https://github.com/harlan-zw/harlan-agent-kit/issues/43)',
+    '**Fixes** #43',
+    '__Fixes__ #43',
+    'Fixes \\#43',
+    'Fixes &num;43',
+    'Fixes\n#43',
+    'fix#43',
+    '\u00E9fixes #43',
+  ])('defuses accidental closing keyword pattern: %s', (input) => {
+    const out = neutralizeGitHubMarkdown(input, { mode: 'pr-body' })
+    expect(out).not.toMatch(/(?:close[sd]?|(?:fi|\uFB01)x(?:e[sd])?|resolve[sd]?)/i)
+    expect(out.replaceAll('\u200B', '')).toBe(input)
+  })
+
+  it('keeps URL destinations intact while breaking a trailing issue reference', () => {
+    expect(neutralizeGitHubMarkdown('https://x.com/fix #43', { mode: 'pr-body' }))
+      .toBe('https://x.com/fix \u200B#43')
+    expect(neutralizeGitHubMarkdown('<https://x.com/fix> #43', { mode: 'pr-body' }))
+      .toBe('<https://x.com/fix> \u200B#43')
+    expect(neutralizeGitHubMarkdown('https://x.com/fix\n#43', { mode: 'pr-body' }))
+      .toBe('https://x.com/fix\n\u200B#43')
+  })
+
+  it.each([
+    'prefix #43 and fixture #43 and enclosed #43 and resolver #43',
+    'See src/fix.rs and src/fix/a.ts and ?q=fixed+x&a=resolve-z.',
+    '[dir](https://github.com/o/r/tree/main/src/fix)',
+    'https://github.com/o/r/pulls?state=closed&x=1',
+    'https://example.com/fix#section',
+    'https://example.com/fix:8080/api',
+    '[x](README.md#fixes)',
+    'This fixes the parser bug.',
+    '- [x] 🐞 Bug fix\n- [ ] 👌 Enhancement',
+    'Fixed.\n\n### Linked Issues',
+  ])('leaves safe words, URLs, paths, and ordinary prose intact: %s', (input) => {
+    expect(neutralizeGitHubMarkdown(input, { mode: 'pr-body' })).toBe(input)
+    expect(neutralizeGitHubMarkdown(input, { mode: 'comment' })).toBe(input)
+  })
+
+  it('defuses mentions and closing keywords when fake code spans or uncertain fences appear in comments', () => {
+    for (const input of [
+      '\\`@octocat fixes #43`',
+      '<span title="`">@octocat fixes #43`</span>',
+      '| `a | @octocat fixes #43 | b` |',
+      'Unterminated:\n```\n@octocat fixes #43',
+      'x\n~~~\n@octocat fixes #43\n~~~',
+      'x\n<pre>\n```\n</pre>\n@octocat fixes #43\n```',
+      '```ts ~/notes/secret.md\n@octocat fixes #43\n```',
+    ]) {
+      const out = neutralizeGitHubMarkdown(input, { mode: 'comment' })
+      expect(out, input).not.toMatch(/@octocat/)
+      expect(out, input).not.toMatch(/\bfixes #43/)
+    }
+
+    const redacted = redactPrivateDetails(neutralizeGitHubMarkdown('```ts ~/notes/secret.md\n@octocat\n```', { mode: 'comment' }), details)
+    expect(redacted.text).toBe(`${removed}\n@\u200Boctocat\n\`\`\``)
+  })
+
+  it('keeps authorized controller closing lines intact while defusing unauthorized ones', () => {
+    const body = [
+      '### Description',
+      '',
+      'Avoids panic when parsing empty input. Does not mean Fixes #99 or Closes other/repo#12 or \uFB01xes #12.',
+      '',
+      '```md',
+      'Fixes #12',
+      '```',
+      '',
+      '### Linked Issues',
+      '',
+      'Fixes #12',
+      'Closes #13.',
+      'Closes #123.',
+    ].join('\n')
+
+    const out = neutralizeGitHubMarkdown(body, {
+      mode: 'pr-body',
+      allowedClosingIssues: [12, 13],
+    })
+
+    expect(out).toBe([
+      '### Description',
+      '',
+      'Avoids panic when parsing empty input. Does not mean F\u200Bixes #99 or C\u200Bloses other/repo#12 or \uFB01\u200Bxes #12.',
+      '',
+      '```md',
+      'F\u200Bixes #12',
+      '```',
+      '',
+      '### Linked Issues',
+      '',
+      'Fixes #12',
+      'Closes #13.',
+      'C\u200Bloses #123.',
+    ].join('\n'))
+  })
+
+  it('defuses untrusted HTML comments while preserving allowed template comments verbatim', () => {
+    const templateComment = '<!-- or "Related to #NUMBER" if not a full fix -->'
+    const body = `${templateComment}\nText <!-- harlan-agent-kit:baseline-repair -->`
+    expect(neutralizeGitHubMarkdown(body, {
+      mode: 'pr-body',
+      allowedHtmlComments: [templateComment],
+    })).toBe(`${templateComment}\nText <\u200B!-- harlan-agent-kit:baseline-repair -->`)
+  })
+
+  it('preserves conventional commit headers in titles for release discovery while defusing unsafe references and mentions', () => {
+    const releaseTitle = /^(?:feat|fix|perf)(?:\([^\n]*\))?:|^[a-z]+(?:\([^\n]*\))?!:/i
+    for (const title of [
+      'fix: keep buffered bytes',
+      'fix(parser): keep buffered bytes',
+      'fix(@scope/pkg): keep buffered bytes',
+      'fix(a,b)!: drop legacy flag',
+      'fix(github-agent): handle user@domain.com safely',
+    ]) {
+      expect(neutralizeGitHubTitle(title)).toBe(title)
+      expect(releaseTitle.test(neutralizeGitHubTitle(title))).toBe(true)
+    }
+
+    const codeSubject = neutralizeGitHubTitle('fix(parser): `no-foo` false positive')
+    expect(codeSubject).toBe('fix(parser): \u200B`no-foo` false positive')
+    expect(releaseTitle.test(codeSubject)).toBe(true)
+
+    const pathSubject = neutralizeGitHubTitle('fix(parser): src/foo.ts panics')
+    expect(pathSubject).toBe('fix(parser): \u200Bsrc/foo.ts panics')
+    expect(releaseTitle.test(pathSubject)).toBe(true)
+
+    expect(neutralizeGitHubTitle('fix(parser): ping @octocat and fixes #43'))
+      .toBe('fix(parser): ping @\u200Boctocat and f\u200Bixes #43')
+
+    const refSubject = neutralizeGitHubTitle('fix: #43 crashes')
+    expect(refSubject).toBe('fix: \u200B#43 crashes')
+    expect(releaseTitle.test(refSubject)).toBe(true)
+
+    const refScope = neutralizeGitHubTitle('fix(#43): crash')
+    expect(refScope).toBe('fix(#\u200B43): crash')
+    expect(releaseTitle.test(refScope)).toBe(true)
+
+    const ligatureSubject = neutralizeGitHubTitle('fix: \uFB01xes #43')
+    expect(ligatureSubject).toBe('fix: \u200B\uFB01\u200Bxes #43')
+    expect(releaseTitle.test(ligatureSubject)).toBe(true)
+
+    expect(neutralizeGitHubTitle('Fixes #43')).toBe('F\u200Bixes #43')
+  })
+
+  it('wraps untrusted inline code with a fence longer than any inner backtick run', () => {
+    expect(inlineCode('src/store.ts', { mode: 'comment' })).toBe('`src/store.ts`')
+    expect(inlineCode('a`b @octocat\n<!-- marker -->', { mode: 'comment' }))
+      .toBe('``a`b @octocat <\u200B!-- marker -->``')
+    expect(inlineCode('`leading`', { mode: 'comment' })).toBe('`` `leading` ``')
+  })
+
+  it('is idempotent on already neutralized text and titles', () => {
+    const input = 'cc @octocat, @org/team, Fixes #43, \uFB01xes #44, https://x.com/fix #45, <!-- marker -->, user@domain.com, `@scope/pkg`'
+    const once = neutralizeGitHubMarkdown(input, { mode: 'pr-body' })
+    expect(neutralizeGitHubMarkdown(once, { mode: 'pr-body' })).toBe(once)
+
+    for (const title of ['fix: #43 crashes', 'fix(#43): crash', 'fix(parser): `no-foo` false positive']) {
+      const first = neutralizeGitHubTitle(title)
+      expect(neutralizeGitHubTitle(first)).toBe(first)
+    }
   })
 })

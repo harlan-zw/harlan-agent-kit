@@ -8,6 +8,7 @@ import type { RepositoryMapping } from './types.ts'
 import type { ItemAgent } from './worker-task-scheduler.ts'
 import type { AgentWorkspaceManager, PreparedWorkerWorkspace } from './worktree.ts'
 import { runAgentTurn } from './agent-turn.ts'
+import { neutralizeGitHubMarkdown } from './public-text.ts'
 import { err, ok } from './result.ts'
 
 /** A release introduction sits above the generated changelog, so it stays short. */
@@ -32,7 +33,7 @@ export function parseReleaseNoteResponse(value: unknown): Result<string, string>
     return err(`The release note draft exceeds ${MAXIMUM_RELEASE_NOTE_LENGTH} characters.`)
   if (canOpenHtmlOrFence(notes))
     return err('The release note draft contains an angle bracket or a code fence. Name tags in words, and use inline code without angle brackets.')
-  return ok(notes)
+  return ok(neutralizeGitHubMarkdown(notes, { mode: 'comment' }))
 }
 
 /**

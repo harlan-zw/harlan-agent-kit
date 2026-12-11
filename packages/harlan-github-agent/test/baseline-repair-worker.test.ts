@@ -673,4 +673,39 @@ describe('baseline repair metadata', () => {
       publication: expect.objectContaining({ pullRequestTitle: 'fix(types): regenerate runtime declarations' }),
     })))
   })
+
+  it('neutralizes untrusted mentions and closing keywords in baseline repair pull request metadata', async () => {
+    const { result } = await runWorker({
+      template: { _tag: 'Found', body: '### Description' },
+      events: turnEvents({
+        ...repaired,
+        pullRequestTitle: 'fix(@scope/pkg): handle @octocat',
+        pullRequestBody: 'Fixes #43 and cc @octocat and @org/team.\n\n```\nCloses owner/repo#9\n```',
+      }),
+    })
+
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({
+        pullRequestTitle: 'fix(@scope/pkg): handle @\u200Boctocat',
+        pullRequestBody: `${BASELINE_REPAIR_MARKER}\n### Description\n\nF\u200Bixes #43 and cc @\u200Boctocat and @\u200Borg/team.\n\n\`\`\`\nC\u200Bloses owner/repo#9\n\`\`\`\n\n${disclosure}`,
+      }),
+    })))
+  })
+
+  it('bounds neutralized baseline repair pull request titles to GitHubs 256 character limit', async () => {
+    const longTitle = `fix: ${'@a '.repeat(82)}end`
+    expect(longTitle.length).toBeLessThanOrEqual(256)
+    const { result } = await runWorker({
+      events: turnEvents({
+        ...repaired,
+        pullRequestTitle: longTitle,
+      }),
+    })
+
+    expect(result._tag).toBe('Ok')
+    if (result._tag === 'Ok' && result.value._tag === 'Publish' && result.value.publication._tag === 'OpenPullRequest')
+      expect(result.value.publication.pullRequestTitle.length).toBeLessThanOrEqual(256)
+    else
+      throw new Error('Expected OpenPullRequest publication.')
+  })
 })

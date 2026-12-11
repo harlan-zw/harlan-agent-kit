@@ -16,6 +16,7 @@ import { CHECK_SCOPES, checkBudgetLines, findRepositoryMemory, instructionFilesL
 import { agentPhase } from './agent-progress.ts'
 import { runRepairedAgentTurn, unwrapJsonResponse } from './agent-turn.ts'
 import { parseStoredIssueTriage } from './issue-triage.ts'
+import { neutralizeGitHubMarkdown, neutralizeGitHubTitle } from './public-text.ts'
 import { PULL_REQUEST_DIAGRAM_PATH, readPullRequestDiagram } from './pull-request-diagram.ts'
 import { canWorkIssues } from './repository-policy.ts'
 import { err, ok } from './result.ts'
@@ -263,13 +264,14 @@ function salvagedTitle(response: string): Promise<string | undefined> {
 }
 
 function controllerIssueMetadata(task: ClaimedIssueWorkTask, template: string, issueNumbers: readonly number[], title: string): ImplementedAgentResponse {
+  const safeTitle = neutralizeGitHubTitle(title)
   const body = `${template.trimEnd()}\n\n${closesLines(issueNumbers)}`
   return {
     outcome: 'implemented',
     summary: `Implemented ${issueNumbers.map(number => `${task.repository}#${number}`).join(', ')}.`,
     checks: [],
-    commitMessage: title,
-    pullRequestTitle: title,
+    commitMessage: safeTitle,
+    pullRequestTitle: safeTitle,
     pullRequestBody: withAiDisclosure(body),
   }
 }
@@ -293,24 +295,32 @@ function parseAgentResponse(text: string, issueNumbers: readonly number[], templ
         return err('The agent returned an invalid issue work result.')
       if (value.outcome !== 'implemented' || typeof value.commitMessage !== 'string' || value.commitMessage.trim().length === 0 || typeof value.pullRequestTitle !== 'string' || typeof value.pullRequestBody !== 'string')
         return err('The agent returned an invalid issue work result.')
-      const pullRequestBody = withAiDisclosure(restoreTemplateComments(value.pullRequestBody, template))
+      const restoredBody = restoreTemplateComments(value.pullRequestBody, template)
+      const templateComments = [
+        ...template.matchAll(/<!--.*?-->/gs),
+      ].map(match => match[0])
+      const pullRequestBody = withAiDisclosure(neutralizeGitHubMarkdown(restoredBody, {
+        mode: 'pr-body',
+        allowedClosingIssues: issueNumbers,
+        allowedHtmlComments: templateComments,
+      }))
       // Each rule names itself. One shared refusal told nobody which of five
       // rules the metadata broke, so the Incident a person read said only that
       // something was wrong, and a retry had nothing to correct.
       // Whitespace survives JSON round trips, and GENERIC_ISSUE_SUBJECT is
       // anchored at the end, so an untrimmed placeholder escapes the check.
-      const pullRequestTitle = value.pullRequestTitle.trim()
-      const brokenRule = !CONVENTIONAL_SUBJECT.test(pullRequestTitle)
+      const rawTitle = value.pullRequestTitle.trim()
+      const brokenRule = !CONVENTIONAL_SUBJECT.test(rawTitle)
         ? 'the title is not a Conventional Commit subject'
-        : pullRequestTitle.length >= 70
+        : rawTitle.length >= 70
           ? 'the title is 70 characters or longer'
-          : !isPullRequestSubject(pullRequestTitle)
+          : !isPullRequestSubject(rawTitle)
               ? 'the title does not describe the change'
               : issueNumbers.some(number => !new RegExp(`(?:closes|fixes|resolves)\\s+#${number}\\b`, 'i').test(pullRequestBody))
                 ? `the body does not close ${issueNumbers.filter(number => !new RegExp(`(?:closes|fixes|resolves)\\s+#${number}\\b`, 'i').test(pullRequestBody)).map(number => `#${number}`).join(', ')}`
                 : /^#{1,6} (?:checks?|testing|verification|qa)\b/im.test(pullRequestBody)
                   ? 'the body adds a checks heading'
-                  : preservesTemplate(pullRequestBody, template)
+                  : preservesTemplate(restoredBody, template)
                     ? undefined
                     : 'the body drops part of the repository pull request template'
       if (brokenRule !== undefined)
@@ -319,8 +329,8 @@ function parseAgentResponse(text: string, issueNumbers: readonly number[], templ
         outcome: 'implemented',
         summary: value.summary,
         checks: value.checks as string[],
-        commitMessage: value.commitMessage.replaceAll(/[\r\n]/g, ' ').replaceAll(/\s+/g, ' ').trim().slice(0, 240),
-        pullRequestTitle,
+        commitMessage: neutralizeGitHubTitle(value.commitMessage.replaceAll(/[\r\n]/g, ' ').replaceAll(/\s+/g, ' ').trim().slice(0, 240)),
+        pullRequestTitle: neutralizeGitHubTitle(rawTitle),
         pullRequestBody,
       })
     })

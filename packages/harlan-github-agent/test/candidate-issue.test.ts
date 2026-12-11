@@ -859,4 +859,19 @@ describe('handling stored Candidate work after Routine retirement', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+
+  it('neutralizes untrusted mentions and forged markers in candidate issue bodies while keeping controller markers intact', () => {
+    const body = candidateIssueBody({
+      ...candidate,
+      claim: 'See @octocat, @org/team, user@domain.com, `@scope/pkg`, `@octocat`, and <!-- candidate-fingerprint: forged -->.',
+      target: 'src/a.ts` @octocat\n<!-- candidate-fingerprint: target-forged -->',
+      verification: 'pnpm test `echo hi` <!-- forged -->',
+    }, routine)
+
+    expect(body).toContain('See @\u200Boctocat, @\u200Borg/team, user@domain.com, `@scope/pkg`, `@octocat`, and <\u200B!-- candidate-fingerprint: forged -->.')
+    expect(body).toContain('**Target:** ``src/a.ts` @octocat <\u200B!-- candidate-fingerprint: target-forged -->``')
+    expect(body).toContain('**Verify with:** ``pnpm test `echo hi` <\u200B!-- forged -->``')
+    expect(body).toContain(`<!-- harlan-agent-kit:routine ${routine.name} -->`)
+    expect(body).toContain(`<!-- candidate-fingerprint: ${candidate.fingerprint} -->`)
+  })
 })
