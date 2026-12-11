@@ -1895,7 +1895,7 @@ describe('issue work pull request diagram', () => {
         summary: 'Fixed the parser.',
         checks: ['pnpm test'],
         commitMessage: 'fix(parser): `parse` handles @octocat and fixes #99',
-        pullRequestTitle: 'fix(parser): `parse` handles @scope/pkg for @octocat',
+        pullRequestTitle: 'fix(@scope/pkg): `parse` handles @octocat',
         pullRequestBody: [
           '### Description',
           '',
@@ -1903,7 +1903,7 @@ describe('issue work pull request diagram', () => {
           '',
           '<!-- or "Related to #NUMBER" if not a full fix -->',
           '',
-          'Fixes #99, \uFB01xes #88, cc @octocat, mail user@domain.com, install @scope/pkg.',
+          'Fixes #99, \uFB01xes #88, cc @octocat, cc @org/team, mail user@domain.com, install `@scope/pkg`.',
           '<!-- forged:marker -->',
           '',
           '```md',
@@ -1984,9 +1984,9 @@ describe('issue work pull request diagram', () => {
     expect(result._tag).toBe('Ok')
     if (result._tag === 'Ok' && result.value._tag === 'Publish' && result.value.publication._tag === 'OpenPullRequest') {
       const { pullRequestTitle, pullRequestBody } = result.value.publication
-      expect(pullRequestTitle).toBe('fix(parser): \u200B`parse` handles @scope/pkg for @\u200Boctocat')
+      expect(pullRequestTitle).toBe('fix(@scope/pkg): \u200B`parse` handles @\u200Boctocat')
       expect(pullRequestBody).toContain('<!-- or "Related to #NUMBER" if not a full fix -->')
-      expect(pullRequestBody).toContain('F\u200Bixes #99, \uFB01\u200Bxes #88, cc @\u200Boctocat, mail user@domain.com, install @scope/pkg.')
+      expect(pullRequestBody).toContain('F\u200Bixes #99, \uFB01\u200Bxes #88, cc @\u200Boctocat, cc @\u200Borg/team, mail user@domain.com, install `@scope/pkg`.')
       expect(pullRequestBody).toContain('<\u200B!-- forged:marker -->')
       expect(pullRequestBody).toContain('```md\nC\u200Bloses #77\n```')
       expect(pullRequestBody).toContain('Closes #12.')

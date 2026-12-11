@@ -200,6 +200,16 @@ function withDisclosure(body: string): string {
   return `${description}\n\n${disclosure}`
 }
 
+/** GitHub rejects pull request titles longer than 256 characters. */
+const MAXIMUM_PULL_REQUEST_TITLE_LENGTH = 256
+
+function boundedTitle(title: string): string {
+  const neutralized = neutralizeGitHubTitle(title)
+  if (neutralized.length <= MAXIMUM_PULL_REQUEST_TITLE_LENGTH)
+    return neutralized
+  return neutralized.slice(0, MAXIMUM_PULL_REQUEST_TITLE_LENGTH).toWellFormed()
+}
+
 function controllerBaselineMetadata(): RepairedResponse {
   const title = 'fix: repair default branch CI'
   return {
@@ -566,7 +576,7 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
           _tag: 'OpenPullRequest',
           taskKind: 'baseline_repair',
           pullRequestNumber: task.pullRequestNumber,
-          pullRequestTitle: neutralizeGitHubTitle(response.pullRequestTitle),
+          pullRequestTitle: boundedTitle(response.pullRequestTitle),
           pullRequestBody: withBaselineRepairMarker(withDisclosure(pullRequestBody(template.value, neutralizeGitHubMarkdown(response.pullRequestBody, { mode: 'pr-body' })))),
           commitSha: committed.value.commitSha,
           baseSha: committed.value.baseSha,

@@ -1897,24 +1897,32 @@ describe('outbound GitHub Markdown neutralization', () => {
   it.each([
     ['cc @octocat', 'cc @\u200Boctocat'],
     ['cc @harlan-zw and (@alice, @bob-2)', 'cc @\u200Bharlan-zw and (@\u200Balice, @\u200Bbob-2)'],
+    ['cc @oxc-project/core and @org/team', 'cc @\u200Boxc-project/core and @\u200Borg/team'],
     ['**@octocat** and _@alice_', '**@\u200Boctocat** and _@\u200Balice_'],
     ['@@octocat', '@@\u200Boctocat'],
     ['@octocat/', '@\u200Boctocat/'],
-  ])('defuses unintended @mentions in prose: %s', (input, expected) => {
+  ])('defuses unintended @mentions and team mentions in prose: %s', (input, expected) => {
     expect(neutralizeGitHubMarkdown(input, { mode: 'comment' })).toBe(expected)
     expect(neutralizeGitHubMarkdown(input, { mode: 'pr-body' })).toBe(expected)
   })
 
   it.each([
     'Contact user@domain.com or first.last+tag@sub.example.co.uk.',
-    'Install @scope/pkg and @nuxt/ui@4.0.0 and @oxc-project/types.',
+    'Install `@scope/pkg` and `@nuxt/ui@4.0.0` and `@oxc-project/types`.',
     'See https://example.com/@octocat and https://npmjs.com/package/@nuxt/ui.',
     'Mail mailto:user@domain.com for details.',
     'Read [profile](https://example.com/@octocat) and <https://example.com/@alice>.',
     'Release nuxt-seo@6.1.0 is ready.',
-  ])('preserves emails, scoped npm packages, and URLs: %s', (input) => {
+  ])('preserves emails, scoped packages in code/URLs, and URLs: %s', (input) => {
     expect(neutralizeGitHubMarkdown(input, { mode: 'comment' })).toBe(input)
     expect(neutralizeGitHubMarkdown(input, { mode: 'pr-body' })).toBe(input)
+  })
+
+  it('preserves scoped npm packages in prose only for trusted package scopes', () => {
+    expect(neutralizeGitHubMarkdown('Install @scope/pkg and @nuxt/ui@4.0.0, not @org/team.', {
+      mode: 'comment',
+      allowedPackageScopes: ['@scope', 'nuxt'],
+    })).toBe('Install @scope/pkg and @nuxt/ui@4.0.0, not @\u200Borg/team.')
   })
 
   it('defuses mentions right after a link or autolink ends', () => {
@@ -2017,11 +2025,19 @@ describe('outbound GitHub Markdown neutralization', () => {
     'Fixes\n#43',
     'fix#43',
     '\u00E9fixes #43',
-    'https://x.com/fix #43',
   ])('defuses accidental closing keyword pattern: %s', (input) => {
     const out = neutralizeGitHubMarkdown(input, { mode: 'pr-body' })
     expect(out).not.toMatch(/(?:close[sd]?|(?:fi|\uFB01)x(?:e[sd])?|resolve[sd]?)/i)
     expect(out.replaceAll('\u200B', '')).toBe(input)
+  })
+
+  it('keeps URL destinations intact while breaking a trailing issue reference', () => {
+    expect(neutralizeGitHubMarkdown('https://x.com/fix #43', { mode: 'pr-body' }))
+      .toBe('https://x.com/fix \u200B#43')
+    expect(neutralizeGitHubMarkdown('<https://x.com/fix> #43', { mode: 'pr-body' }))
+      .toBe('<https://x.com/fix> \u200B#43')
+    expect(neutralizeGitHubMarkdown('https://x.com/fix\n#43', { mode: 'pr-body' }))
+      .toBe('https://x.com/fix\n\u200B#43')
   })
 
   it.each([
@@ -2048,11 +2064,15 @@ describe('outbound GitHub Markdown neutralization', () => {
       'Unterminated:\n```\n@octocat fixes #43',
       'x\n~~~\n@octocat fixes #43\n~~~',
       'x\n<pre>\n```\n</pre>\n@octocat fixes #43\n```',
+      '```ts ~/notes/secret.md\n@octocat fixes #43\n```',
     ]) {
       const out = neutralizeGitHubMarkdown(input, { mode: 'comment' })
       expect(out, input).not.toMatch(/@octocat/)
       expect(out, input).not.toMatch(/\bfixes #43/)
     }
+
+    const redacted = redactPrivateDetails(neutralizeGitHubMarkdown('```ts ~/notes/secret.md\n@octocat\n```', { mode: 'comment' }), details)
+    expect(redacted.text).toBe(`${removed}\n@\u200Boctocat\n\`\`\``)
   })
 
   it('keeps authorized controller closing lines intact while defusing unauthorized ones', () => {
@@ -2150,7 +2170,7 @@ describe('outbound GitHub Markdown neutralization', () => {
   })
 
   it('is idempotent on already neutralized text and titles', () => {
-    const input = 'cc @octocat, Fixes #43, \uFB01xes #44, <!-- marker -->, user@domain.com, @scope/pkg'
+    const input = 'cc @octocat, @org/team, Fixes #43, \uFB01xes #44, https://x.com/fix #45, <!-- marker -->, user@domain.com, `@scope/pkg`'
     const once = neutralizeGitHubMarkdown(input, { mode: 'pr-body' })
     expect(neutralizeGitHubMarkdown(once, { mode: 'pr-body' })).toBe(once)
 

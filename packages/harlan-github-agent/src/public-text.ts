@@ -1538,10 +1538,13 @@ const MARKDOWN_BLOCK_CONTINUATION_BREAK = /^ {0,3}(?:#{1,6}[ \t]|(?:[-*+]|\d{1,9
 const LINK_REF_DEFINITION = /^ {0,3}\[[^\]]+\]:/
 
 /** Lowercase scoped npm package syntax (`@scope/pkg`, `@nuxt/ui`, `@oxc-project/types`). */
-const SCOPED_NPM_PACKAGE = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*/
+const SCOPED_NPM_PACKAGE = /^([a-z0-9][a-z0-9._-]*)\/[a-z0-9][a-z0-9._-]*/
 
 /** A GitHub user or team handle immediately after `@`. */
 const GITHUB_MENTION_HANDLE = /^([A-Z0-9-]+(?:\/[A-Z0-9-]+)?)(?![A-Z0-9/-])/i
+
+/** Trusted backtick fence opener: column-0 fence with only an optional simple language token (never paths or hosts). */
+const SAFE_FENCE_OPENER = /^(`{3,})[ \t]*(?:[\w+-]+[ \t]*)?$/
 
 /** Start of a URL whose `@` characters must remain intact. */
 const URL_START = /[a-z][a-z\d+.-]{0,15}:\/\/|mailto:|(?<![\w./-])\/\//gi
@@ -1576,13 +1579,15 @@ export interface NeutralizeGitHubMarkdownOptions {
   ownTextAfter?: boolean
   /** GitHub handles (with or without leading `@`, matched case-insensitively) kept live. */
   allowedMentions?: readonly string[]
+  /** Trusted npm package scopes (with or without leading `@`) whose `@scope/pkg` names stay intact in prose. */
+  allowedPackageScopes?: readonly string[]
   /** Same-repository issue numbers explicitly authorized to close in `'pr-body'` mode. */
   allowedClosingIssues?: readonly number[]
   /** Exact trusted HTML comments (such as from a pull request template) kept intact. */
   allowedHtmlComments?: readonly string[]
 }
 
-function inRegions(regions: readonly Region[], offset: number): boolean {
+function findRegion(regions: readonly Region[], offset: number): Region | undefined {
   let low = 0
   let high = regions.length - 1
   while (low <= high) {
@@ -1593,25 +1598,13 @@ function inRegions(regions: readonly Region[], offset: number): boolean {
     else if (offset >= region.end)
       low = middle + 1
     else
-      return true
+      return region
   }
-  return false
+  return undefined
 }
 
-function strictlyInsideRegion(regions: readonly Region[], start: number, end: number): boolean {
-  let low = 0
-  let high = regions.length - 1
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2)
-    const region = regions[middle]!
-    if (start < region.start)
-      high = middle - 1
-    else if (start >= region.end)
-      low = middle + 1
-    else
-      return end < region.end
-  }
-  return false
+function inRegions(regions: readonly Region[], offset: number): boolean {
+  return findRegion(regions, offset) !== undefined
 }
 
 function mergeRegions(regions: Region[]): Region[] {
@@ -1677,6 +1670,14 @@ function isClosingBacktickFence(line: string, minTicks: number): boolean {
   return index === line.length
 }
 
+function opensMultilineHtmlBlock(line: string): boolean {
+  const content = withoutContainers(line)
+  if (!NEUTRALIZE_HTML_BLOCK_START.test(content))
+    return false
+  // A line holding only closed HTML comments cannot swallow a fence on a later line.
+  return !isMarkerLine(content)
+}
+
 /**
  * Column-0 backtick fenced code blocks, or null when fence structure is uncertain
  * (bare `\r`, tilde or indented fences, HTML blocks, or an unclosed fence).
@@ -1701,11 +1702,11 @@ function safeFencedBlocks(text: string, startsLine: boolean): Region[] | null {
     }
     else {
       const opener = index > 0 || startsLine
-        ? /^(`{3,})[^`]*$/.exec(line)
+        ? SAFE_FENCE_OPENER.exec(line)
         : null
       if (opener !== null)
         open = { start: offset, ticks: opener[1]!.length }
-      else if (/`{3}|~{3}/.test(line) || NEUTRALIZE_HTML_BLOCK_START.test(withoutContainers(line)))
+      else if (/`{3}|~{3}/.test(line) || opensMultilineHtmlBlock(line))
         return null
     }
     offset = end + 1
@@ -1901,6 +1902,7 @@ export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHub
   const startsLine = options.startsLine ?? true
   const ownTextAfter = options.ownTextAfter ?? true
   const allowedMentions = new Set((options.allowedMentions ?? []).map(handle => handle.replace(/^@/, '').toLowerCase()))
+  const allowedPackageScopes = new Set((options.allowedPackageScopes ?? []).map(scope => scope.replace(/^@/, '').toLowerCase()))
   const allowedClosingIssues = new Set(options.allowedClosingIssues ?? [])
   const allowedHtmlComments = options.allowedHtmlComments ?? []
 
@@ -1955,8 +1957,24 @@ export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHub
     }
     if (ASCII_WORD_CHAR.test(text[offset - 1] ?? ''))
       continue
-    if (strictlyInsideRegion(urls, offset, end))
+    const containingUrl = findRegion(urls, offset)
+    if (containingUrl !== undefined) {
+      // Never mutate characters inside a URL destination. If the keyword ends
+      // the URL and an unsafe token follows (e.g. `https://x.com/fix #43`),
+      // insert ZWSP after the URL boundary instead of inside the URL.
+      if (end < containingUrl.end)
+        continue
+      if (endsUrlOrPathToken(text, offset, end, { ownTextAfter, comment }))
+        continue
+      if (isSafeClosingFollower(text, offset, end, ownTextAfter))
+        continue
+      const afterUrl = text.slice(containingUrl.end)
+      const separator = /^>?:?(?:[ \t]*\r?\n)?[ \t]*/.exec(afterUrl)?.[0] ?? ''
+      const breakAt = containingUrl.end + separator.length
+      if (breakAt < text.length && text[breakAt] !== ZWSP)
+        insertions.push(breakAt)
       continue
+    }
     if (IN_TOKEN.test(text.slice(end, end + 2)))
       continue
     if (endsUrlOrPathToken(text, offset, end, { ownTextAfter, comment }))
@@ -1982,8 +2000,11 @@ export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHub
     if (ASCII_WORD_CHAR.test(text[offset - 1] ?? ''))
       continue
     const afterAt = text.slice(offset + 1)
-    if (SCOPED_NPM_PACKAGE.test(afterAt))
-      continue
+    if (allowedPackageScopes.size > 0) {
+      const scoped = SCOPED_NPM_PACKAGE.exec(afterAt)
+      if (scoped !== null && allowedPackageScopes.has(scoped[1]!))
+        continue
+    }
     if (allowedMentions.size > 0) {
       const handle = GITHUB_MENTION_HANDLE.exec(afterAt)?.[1]
       if (handle !== undefined && allowedMentions.has(handle.toLowerCase()))
@@ -2062,10 +2083,21 @@ export function neutralizeGitHubTitle(title: string, options: Pick<NeutralizeGit
       : ''
     return `fix${bang}: ${safeSubject}`
   }
+  // A conventional-commit scope in a title (e.g. `fix(@scope/pkg): ...`) does
+  // not trigger GitHub team notifications, so valid lowercase scoped package
+  // names stay intact inside `(scope)` while bare `@user` handles are defused.
+  const titleScopePackages = rawScope.startsWith('@')
+    ? SCOPED_NPM_PACKAGE.exec(rawScope.slice(1))?.[1]
+    : undefined
   const neutralizedScope = neutralizeGitHubMarkdown(rawScope, {
     mode: 'pr-body',
     startsLine: false,
     ownTextAfter: true,
+    ...(titleScopePackages === undefined
+      ? {}
+      : {
+          allowedPackageScopes: [titleScopePackages],
+        }),
     ...(options.allowedMentions === undefined
       ? {}
       : { allowedMentions: options.allowedMentions }),

@@ -55,7 +55,7 @@ export function candidateIssueTitle(candidate: Pick<Candidate, 'title' | 'claim'
   const title = written.length > 0
     ? written
     : candidate.claim.replace(/\s+/g, ' ').trim()
-  return neutralizeGitHubTitle(title).slice(0, maximumTitleLength)
+  return neutralizeGitHubTitle(title).slice(0, maximumTitleLength).toWellFormed()
 }
 
 /**
