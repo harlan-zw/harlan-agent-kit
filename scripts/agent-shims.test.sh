@@ -242,13 +242,14 @@ else
   pass 'himalaya blocks draft save regardless of allowZohoDrafts config'
 fi
 
-# Explicit HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits mail writes.
+# Agent-controlled env variables cannot bypass read-only email enforcement.
 reset_logs
-run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_ALLOW_MAIL_WRITE=1 himalaya message delete 42
-if grep -qxF 'message delete 42' "$real_himalaya_log"; then
-  pass 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits write'
+if run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_ALLOW_MAIL_WRITE=1 himalaya message delete 42 >/dev/null 2>&1; then
+  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 should not bypass read-only enforcement in agent sessions'
+elif [ -s "$real_himalaya_log" ]; then
+  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 invoked real himalaya in an agent session'
 else
-  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 did not permit write'
+  pass 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 cannot bypass read-only enforcement in agent sessions'
 fi
 
 # 4. Agent session gh public read routing.

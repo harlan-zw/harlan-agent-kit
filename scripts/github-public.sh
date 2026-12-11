@@ -42,6 +42,83 @@ for arg in "$@"; do
   esac
 done
 
+# Enforce >= 60s polling interval on CI watches across direct agent-gh and Worker gh calls.
+is_watch=false
+if [ "${1:-}" = run ] && [ "${2:-}" = watch ]; then
+  is_watch=true
+elif [ "${1:-}" = pr ] && [ "${2:-}" = checks ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      --) break ;;
+      --watch|--watch=true) is_watch=true; break ;;
+    esac
+  done
+fi
+if [ "$is_watch" = true ]; then
+  watch_args=()
+  found_interval=false
+  pending_flag=''
+  after_dd=false
+  for arg in "$@"; do
+    if [ "$after_dd" = true ]; then
+      watch_args+=("$arg")
+      continue
+    fi
+    if [ -n "$pending_flag" ]; then
+      [[ "$arg" =~ ^[0-9]{1,9}$ ]] || fail 'CI watching requires a numeric --interval of at least 60 seconds.'
+      if (( 10#$arg < 60 )); then
+        watch_args+=("$pending_flag" 60)
+      else
+        watch_args+=("$pending_flag" "$arg")
+      fi
+      pending_flag=''
+      found_interval=true
+      continue
+    fi
+    case "$arg" in
+      --)
+        if [ "$found_interval" = false ]; then
+          watch_args+=(--interval 60)
+          found_interval=true
+        fi
+        after_dd=true
+        watch_args+=("$arg")
+        ;;
+      --interval|-i)
+        pending_flag=$arg
+        ;;
+      --interval=*)
+        val=${arg#--interval=}
+        [[ "$val" =~ ^[0-9]{1,9}$ ]] || fail 'CI watching requires a numeric --interval of at least 60 seconds.'
+        if (( 10#$val < 60 )); then
+          watch_args+=(--interval=60)
+        else
+          watch_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      -i?*)
+        val=${arg#-i}
+        [[ "$val" =~ ^[0-9]{1,9}$ ]] || fail 'CI watching requires a numeric --interval of at least 60 seconds.'
+        if (( 10#$val < 60 )); then
+          watch_args+=(-i60)
+        else
+          watch_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      *)
+        watch_args+=("$arg")
+        ;;
+    esac
+  done
+  [ -z "$pending_flag" ] || fail 'CI watching requires a numeric --interval of at least 60 seconds.'
+  if [ "$found_interval" = false ]; then
+    watch_args+=(--interval 60)
+  fi
+  set -- "${watch_args[@]}"
+fi
+
 is_shim_file() {
   [ -f "$1" ] || return 1
   local line1='' line2=''

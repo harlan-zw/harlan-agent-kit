@@ -57,6 +57,8 @@ Install a local checkout instead when you are changing the plugin:
 /plugin install /path/to/harlan-agent-kit
 ```
 
+Run `pnpm sync:context` on every managed host to install the agent PATH shims (`~/.local/bin/gh`, `~/.local/bin/himalaya`) that enforce public GitHub read routing, 60-second CI watch polling, and read-only email access across agent sessions.
+
 ### Codex
 
 Codex installs the nested plugin directory, [`harlan-agent-kit/`](./harlan-agent-kit), from this checkout's marketplace.

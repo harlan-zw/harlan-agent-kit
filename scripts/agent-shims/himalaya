@@ -3,8 +3,8 @@
 # Agent-scoped PATH shim for himalaya.
 # Personal shells pass straight through to the real binary.
 # Agent sessions enforce a strict read-only subcommand allowlist (requiring
-# --preview on `message read` so messages are not marked seen) unless
-# HARLAN_AGENT_ALLOW_MAIL_WRITE=1 is explicitly set.
+# --preview on `message read` so messages are not marked seen). Mail writes run
+# only from Harlan's personal non-agent shell.
 set -euo pipefail
 
 is_shim_file() {
@@ -79,7 +79,7 @@ real_bin=$(resolve_real_binary himalaya) || {
   exit 127
 }
 
-if ! is_agent_session || [ "${HARLAN_AGENT_ALLOW_MAIL_WRITE:-}" = "1" ]; then
+if ! is_agent_session; then
   exec "$real_bin" "$@"
 fi
 
@@ -167,7 +167,7 @@ case "$normalized_first $second" in
     if [ "$has_preview" = true ]; then
       exec "$real_bin" "$@"
     fi
-    printf '%s\n' 'Email access is read only in agent sessions. Blocked `himalaya message read` without `--preview` (which sets the Seen flag). Pass `--preview` (or `-p`), or set HARLAN_AGENT_ALLOW_MAIL_WRITE=1 only with explicit approval.' >&2
+    printf '%s\n' 'Email access is read only in agent sessions. Blocked `himalaya message read` without `--preview` (which sets the Seen flag). Pass `--preview` (or `-p`), or ask Harlan to run mail writes in his own shell.' >&2
     exit 1
     ;;
   'envelope list'|'envelope thread'|'envelope watch'|\
@@ -183,5 +183,5 @@ case "$normalized_first $second" in
 esac
 
 action="$first${second:+ $second}"
-printf 'Email access is read only in agent sessions. Blocked `himalaya %s`. Set HARLAN_AGENT_ALLOW_MAIL_WRITE=1 only with explicit approval.\n' "$action" >&2
+printf 'Email access is read only in agent sessions. Blocked `himalaya %s`. Ask Harlan to run mail writes in his own shell.\n' "$action" >&2
 exit 1

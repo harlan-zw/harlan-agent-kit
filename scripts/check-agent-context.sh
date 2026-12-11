@@ -79,6 +79,12 @@ for installed in "$TARGET_HOME/.local/share/harlan-agent-kit/github-bin/gh" "$TA
     || bad "The public GitHub CLI differs. Run pnpm sync:context."
   [ -x "$installed" ] || bad "The public GitHub CLI is not executable. Run pnpm sync:context."
 done
+for shim_name in gh himalaya; do
+  installed="$TARGET_HOME/.local/bin/$shim_name"
+  cmp -s "$REPO_ROOT/scripts/agent-shims/$shim_name" "$installed" \
+    || bad "The $shim_name PATH shim differs. Run pnpm sync:context."
+  [ -x "$installed" ] || bad "The $shim_name PATH shim is not executable. Run pnpm sync:context."
+done
 cmp -s "$REPO_ROOT/scripts/agent-tools.ts" "$TARGET_HOME/.local/share/harlan-agent-kit/agent-tools.ts" \
   || bad "The Agent tool sync differs. Run pnpm sync:context."
 cmp -s "$REPO_ROOT/scripts/agent-plugins.ts" "$TARGET_HOME/.local/share/harlan-agent-kit/agent-plugins.ts" \
