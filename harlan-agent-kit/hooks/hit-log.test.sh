@@ -89,12 +89,10 @@ expect_surface() {
 expect_hit 'wt-only deny' wt-only.sh "$(command_input 'git worktree add ../x TOKEN=s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'pnpm-only rewrite' pnpm-only.sh "$(command_input 'npm install s3cr3t-value')" rewrite opencode HARLAN_AGENT_HOOK_SURFACE=opencode
 expect_hit 'npx rewrite' pnpm-only.sh "$(command_input 'npx eslint .')" rewrite claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'pr-skill-only deny' pr-skill-only.sh "$(command_input 'gh pr create --title x --body s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
 
 # An allowed call logs nothing.
 expect_silent 'wt list' wt-only.sh 'wt list --format=json'
 expect_silent 'pnpm install' pnpm-only.sh 'pnpm install'
-expect_silent 'pr skill create' pr-skill-only.sh 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body "> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source)."'
 
 # Surface inference. The opencode plugin names itself. Claude Code sets
 # CLAUDE_PROJECT_DIR on every Hook. Codex user Hooks inherit only the Codex
@@ -125,7 +123,7 @@ run_hook wt-only.sh "$(call_input call-1)" "$state" PLUGIN_ROOT=/plugin >/dev/nu
 expect_lines 'one call, two runs' 1 "$state"
 run_hook wt-only.sh "$(call_input call-2)" "$state" >/dev/null
 expect_lines 'a second call' 2 "$state"
-run_hook pr-skill-only.sh "$(jq -nc '{session_id:"session-1",tool_use_id:"call-2",tool_input:{command:"gh pr create --fill"}}')" "$state" >/dev/null
+run_hook pnpm-only.sh "$(jq -nc '{session_id:"session-1",tool_use_id:"call-2",tool_input:{command:"npm install"}}')" "$state" >/dev/null
 expect_lines 'another Hook on the same call' 3 "$state"
 state="$work/state-parallel"
 for _ in 1 2 3 4; do run_hook wt-only.sh "$(call_input call-3)" "$state" >/dev/null & done
@@ -148,7 +146,7 @@ printf '%s' "$deny_input" | env -i PATH="$PATH" HOME="$work/home" CLAUDE_PROJECT
 # A failed write changes nothing. A regular file blocks the directory, even for root.
 blocked="$work/blocked-state"
 : > "$blocked"
-for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install" "pr-skill-only.sh|gh pr create --fill"; do
+for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install"; do
   hook=${case%%|*}
   command=${case#*|}
   writable="$work/state-$RANDOM-$RANDOM"

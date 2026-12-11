@@ -19,12 +19,6 @@
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-skill-only.sh",
-            "timeout": 10,
-            "statusMessage": "Checking pull request command"
-          },
-          {
-            "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/cf-d1-routing.sh",
             "timeout": 10,
             "statusMessage": "Checking D1 query tool"

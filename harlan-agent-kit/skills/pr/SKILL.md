@@ -150,7 +150,7 @@ git push -u origin HEAD
 Update an existing pull request:
 
 ```bash
-HARLAN_AGENT_PR_SKILL=1 gh pr edit NUMBER --title "TITLE" --body "$(cat <<'EOF'
+gh pr edit NUMBER --title "TITLE" --body "$(cat <<'EOF'
 BODY
 EOF
 )"
@@ -159,7 +159,7 @@ EOF
 Create a new pull request:
 
 ```bash
-HARLAN_AGENT_PR_SKILL=1 gh pr create --title "TITLE" --body "$(cat <<'EOF'
+gh pr create --title "TITLE" --body "$(cat <<'EOF'
 BODY
 EOF
 )"

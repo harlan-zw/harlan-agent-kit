@@ -33,6 +33,24 @@ agent_gh_log="$log_dir/agent-gh.log"
 cat > "$real_bin/gh" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$REAL_GH_LOG"
+if [ -n "${REAL_GH_CAPTURE_STDIN:-}" ]; then
+  cat > "$REAL_GH_CAPTURE_STDIN"
+fi
+if [ -n "${REAL_GH_CAPTURE_BODY_FILE:-}" ]; then
+  prev=''
+  for a in "$@"; do
+    if [ "$prev" = bf ]; then
+      cat "$a" > "$REAL_GH_CAPTURE_BODY_FILE"
+      break
+    fi
+    case "$a" in
+      -F|--body-file) prev=bf ;;
+      --body-file=*) cat "${a#--body-file=}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
+      -F=*) cat "${a#-F=}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
+      -F?*) cat "${a#-F}" > "$REAL_GH_CAPTURE_BODY_FILE"; break ;;
+    esac
+  done
+fi
 exit "${REAL_GH_EXIT:-0}"
 EOF
 
@@ -266,7 +284,7 @@ gh_routes_public() {
 gh_uses_real() {
   reset_logs
   run_clean HARLAN_AGENT_SHIM=1 gh "$@"
-  if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] && [ ! -s "$agent_gh_log" ]; then
+  if [ -s "$real_gh_log" ] && [ ! -s "$agent_gh_log" ]; then
     pass "gh passes to real gh: $*"
   else
     bad "gh should use real gh ($*): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
@@ -334,9 +352,13 @@ else
 fi
 
 # Mutating and personal commands pass straight to real gh.
-gh_uses_real pr create --title x --body y
+pr_disclosure='> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
+valid_pr_body=$(printf '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes the issue.\n\n%s' "$pr_disclosure")
+
+gh_uses_real pr create --title x --body "$valid_pr_body"
 gh_uses_real pr merge 1 --squash
 gh_uses_real pr edit 1 --title y
+gh_uses_real pr edit 1 --add-label ready
 gh_uses_real pr comment 1 --body hi
 gh_uses_real issue create --title x
 gh_uses_real release create v1.0.0
@@ -553,6 +575,253 @@ if [ "$status" = 127 ] && [ ! -s "$real_himalaya_log" ]; then
   pass 'missing real binary exits 127 without recursion'
 else
   bad "missing real binary test failed: status=$status"
+fi
+
+# 6. Agent session PR body invariants on gh pr create / new / edit.
+pr_work="$work/pr-guard"
+mkdir -p "$pr_work"
+valid_body_file="$pr_work/valid-pr.md"
+printf '%s\n' "$valid_pr_body" > "$valid_body_file"
+
+bad_no_disclosure="$pr_work/no-disclosure.md"
+printf '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes the issue.\n\n*Drafted with Antigravity AI assistance.*\n' > "$bad_no_disclosure"
+
+bad_verification="$pr_work/with-verification.md"
+printf '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes the issue.\n\n## Verification\n\n- tests passed\n\n%s\n' "$pr_disclosure" > "$bad_verification"
+
+pr_allow_in() {
+  local dir=$1 label=$2
+  shift 2
+  reset_logs
+  if (cd "$dir" && run_clean HARLAN_AGENT_SHIM=1 gh "$@") >/dev/null 2>&1 \
+    && [ -s "$real_gh_log" ] \
+    && [ ! -s "$agent_gh_log" ]; then
+    pass "pr body allows: $label"
+  else
+    bad "pr body should allow ($label): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  fi
+}
+
+pr_block_in() {
+  local dir=$1 label=$2 expect_substr=$3
+  shift 3
+  local err=''
+  reset_logs
+  if err=$(cd "$dir" && run_clean HARLAN_AGENT_SHIM=1 gh "$@" 2>&1); then
+    bad "pr body should block ($label)"
+  elif [ -s "$real_gh_log" ] || [ -s "$agent_gh_log" ]; then
+    bad "pr body invoked gh while blocking ($label): real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+  elif [ -n "$expect_substr" ] && [[ "$err" != *"$expect_substr"* ]]; then
+    bad "pr body block stderr missing '$expect_substr' ($label): $err"
+  else
+    pass "pr body blocks: $label"
+  fi
+}
+
+# Personal shells bypass PR body validation completely.
+reset_logs
+(cd "$pr_work" && run_clean gh pr create --fill)
+(cd "$pr_work" && run_clean gh pr edit 42 --body "wrong")
+if [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 2 ]; then
+  pass 'personal shell bypasses PR body validation'
+else
+  bad "personal shell PR body bypass failed: $(cat "$real_gh_log")"
+fi
+
+# Help flags pass straight through in agent sessions.
+pr_allow_in "$pr_work" 'pr create --help' pr create --help
+pr_allow_in "$pr_work" 'pr create -h' pr create -h
+pr_allow_in "$pr_work" 'pr edit --help' pr edit --help
+pr_allow_in "$pr_work" 'pr create bundled -dh' pr create -dh
+
+# Missing body on create / new fails closed with PR skill guidance.
+expected_missing_body='Pass --body or --body-file formatted with the Harlan Agent Kit PR skill (`pr`) instead of --fill or an empty body.'
+pr_block_in "$pr_work" 'create --fill' "$expected_missing_body" pr create --fill
+pr_block_in "$pr_work" 'create --fill-first' "$expected_missing_body" pr create --fill-first
+pr_block_in "$pr_work" 'create --draft without body' "$expected_missing_body" pr create --draft --title "feat: missing body"
+pr_block_in "$pr_work" 'create --title without body' "$expected_missing_body" pr create --title "feat: missing body"
+pr_block_in "$pr_work" 'new alias --fill' "$expected_missing_body" pr new --fill
+
+# Flag edge cases fail closed.
+pr_block_in "$pr_work" 'missing --body value' '--body requires a value' pr create --title "fix: x" --body
+pr_block_in "$pr_work" 'missing --body-file value' '--body-file requires a path' pr create --title "fix: x" --body-file
+pr_block_in "$pr_work" 'both --body and --body-file' 'not both' pr create --title "fix: x" --body "$valid_pr_body" --body-file "$valid_body_file"
+pr_block_in "$pr_work" 'unreadable --body-file' 'PR body file cannot be read' pr edit 42 --body-file "$pr_work/does-not-exist.md"
+pr_block_in "$pr_work" 'unreadable -F' 'PR body file cannot be read' pr edit 42 -F "$pr_work/does-not-exist.md"
+
+# Inline --body and -b forms, plus bundled short flags.
+pr_allow_in "$pr_work" 'create --body valid' pr create --title "fix: example" --body "$valid_pr_body"
+pr_allow_in "$pr_work" 'create --body= valid' pr create --title "fix: example" "--body=$valid_pr_body"
+pr_allow_in "$pr_work" 'create -b valid' pr create --title "fix: example" -b "$valid_pr_body"
+pr_allow_in "$pr_work" 'create bundled -db valid' pr create --title "fix: example" -db "$valid_pr_body"
+pr_allow_in "$pr_work" 'new alias --body valid' pr new --title "fix: example" --body "$valid_pr_body"
+pr_allow_in "$pr_work" 'edit --body valid' pr edit 42 --body "$valid_pr_body"
+pr_allow_in "$pr_work" 'edit without body flag' pr edit 42 --add-label ready
+pr_block_in "$pr_work" 'create --body missing disclosure' 'AI disclosure' pr create --title "fix: example" --body "wrong"
+pr_block_in "$pr_work" 'create bundled -db invalid' 'AI disclosure' pr create --title "fix: example" -db "wrong"
+pr_block_in "$pr_work" 'edit --body missing disclosure' 'AI disclosure' pr edit 42 --body "wrong"
+
+# --body-file and -F forms (absolute, relative, directory with spaces, bundled -dF).
+pr_allow_in "$pr_work" 'create --body-file relative' pr create --title "fix: example" --body-file valid-pr.md
+pr_allow_in "$pr_work" 'create --body-file= absolute' pr create --title "fix: example" "--body-file=$valid_body_file"
+pr_allow_in "$pr_work" 'edit -F absolute' pr edit 42 -F "$valid_body_file"
+pr_allow_in "$pr_work" 'create bundled -dF valid' pr create --title "fix: example" -dF "$valid_body_file"
+quoted_dir="$pr_work/nested dir name"
+mkdir -p "$quoted_dir"
+printf '%s\n' "$valid_pr_body" > "$quoted_dir/named-body.md"
+pr_allow_in "$quoted_dir" 'create --body-file in spaced dir' pr create --title "fix: example" --body-file named-body.md
+pr_block_in "$pr_work" 'create --body-file missing disclosure' 'AI disclosure' pr create --title "fix: example" --body-file "$bad_no_disclosure"
+pr_block_in "$pr_work" 'edit -F missing disclosure' 'AI disclosure' pr edit 42 -F "$bad_no_disclosure"
+pr_block_in "$pr_work" 'create --body-file verification heading' 'Verification' pr create --title "fix: example" --body-file "$bad_verification"
+
+# Works with HARLAN_AGENT_PR_SKILL=1 and HARLAN_AGENT_GITHUB_PRIVATE set.
+reset_logs
+if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_PR_SKILL=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/repo gh pr create --title "fix: x" --body "$valid_pr_body") >/dev/null 2>&1 \
+  && [ -s "$real_gh_log" ] && [ ! -s "$agent_gh_log" ]; then
+  pass 'pr create valid passes with HARLAN_AGENT_PR_SKILL and HARLAN_AGENT_GITHUB_PRIVATE'
+else
+  bad 'pr create valid failed with HARLAN_AGENT_PR_SKILL and HARLAN_AGENT_GITHUB_PRIVATE'
+fi
+
+# Stdin (--body-file - / -F -): buffers once and delivers exact stdin to real gh.
+stdin_capture="$pr_work/stdin-capture.md"
+reset_logs
+if printf '%s\n' "$valid_pr_body" | (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_STDIN="$stdin_capture" gh pr create --title "fix: x" --body-file -) >/dev/null 2>&1 \
+  && [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] \
+  && cmp -s "$valid_body_file" "$stdin_capture"; then
+  pass 'pr create --body-file - buffers and forwards exact stdin to real gh'
+else
+  bad "pr create --body-file - failed: real=$(cat "$real_gh_log") captured=$(cat "$stdin_capture" 2>/dev/null || true)"
+fi
+
+rm -f "$stdin_capture"
+reset_logs
+if printf '%s\n' "$valid_pr_body" | (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_STDIN="$stdin_capture" gh pr edit 42 -F -) >/dev/null 2>&1 \
+  && [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] \
+  && cmp -s "$valid_body_file" "$stdin_capture"; then
+  pass 'pr edit -F - buffers and forwards exact stdin to real gh'
+else
+  bad "pr edit -F - failed: real=$(cat "$real_gh_log")"
+fi
+
+reset_logs
+if printf '## Summary\n\nNo disclosure.\n' | (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 gh pr create --title "fix: x" --body-file -) >/dev/null 2>&1; then
+  bad 'pr create --body-file - with invalid body should fail'
+elif [ -s "$real_gh_log" ]; then
+  bad 'pr create --body-file - invoked real gh on invalid body'
+else
+  pass 'pr create --body-file - blocks invalid stdin body'
+fi
+
+# Process substitution (FIFO) for --body-file preserves body for real gh.
+fifo_capture="$pr_work/fifo-capture.md"
+reset_logs
+if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 REAL_GH_CAPTURE_BODY_FILE="$fifo_capture" gh pr create --title "fix: x" --body-file <(printf '%s\n' "$valid_pr_body")) >/dev/null 2>&1 \
+  && [ "$(wc -l < "$real_gh_log" | tr -d ' ')" = 1 ] \
+  && cmp -s "$valid_body_file" "$fifo_capture"; then
+  pass 'pr create --body-file <(...) forwards exact body to real gh'
+else
+  bad "pr create --body-file <(...) failed: real=$(cat "$real_gh_log")"
+fi
+
+# Exact replay of a drifted PR body (PR #323 shape).
+drifted_body=$(cat <<'EOF'
+## Why
+
+Reason here.
+
+## Summary
+
+- Change here.
+
+## Verification
+
+- `pnpm test`: passed
+
+---
+*Drafted with Antigravity AI assistance.*
+EOF
+)
+pr_block_in "$pr_work" 'drifted PR #323 shape' 'AI disclosure' pr create --title "feat(analysis): add fuzzy folding" --body "$drifted_body"
+
+# Forbidden verification/testing/QA headings even with exact disclosure.
+for heading in '## Verification' '### Verification' '## Test Plan' '### test plan' '## Testing' '## QA'; do
+  heading_body=$(printf '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nFixes x.\n\n%s\n\n- ran tests\n\n%s\n' "$heading" "$pr_disclosure")
+  pr_block_in "$pr_work" "forbidden heading ($heading)" 'Verification' pr create --title "fix: x" --body "$heading_body"
+done
+
+# Fenced code blocks quoting a forbidden heading pass (both backticks and tildes).
+fenced_body=$(printf '### ❓ Type of change\n\n- [x] 🐞 Bug fix\n\n### 📚 Description\n\nBlocks headings like:\n\n```markdown\n## Verification\n```\n\n~~~markdown\n## QA\n~~~\n\n%s\n' "$pr_disclosure")
+pr_allow_in "$pr_work" 'fenced forbidden heading example' pr create --title "fix: x" --body "$fenced_body"
+
+# Template enforcement in harlan-zw repositories (inherited org template).
+harlan_repo="$pr_work/harlan-repo"
+git init -q "$harlan_repo"
+git -C "$harlan_repo" remote add origin https://github.com/harlan-zw/gscdump.git
+summary_with_disclosure=$(printf '## Summary\n\nSomething.\n\n%s\n' "$pr_disclosure")
+pr_block_in "$harlan_repo" 'harlan-zw repo missing template headings' '### ❓ Type of change' pr create --title "fix: x" --body "$summary_with_disclosure"
+pr_allow_in "$harlan_repo" 'harlan-zw repo with template headings' pr create --title "fix: x" --body "$valid_pr_body"
+
+# Multiple failures reported together in a single denial.
+multi_bad_body=$(cat <<'EOF'
+## Summary
+
+Missing template headings and disclosure.
+
+## Verification
+
+- ran tests
+EOF
+)
+reset_logs
+multi_err=$(cd "$harlan_repo" && run_clean HARLAN_AGENT_SHIM=1 gh pr create --title "fix: x" --body "$multi_bad_body" 2>&1 || true)
+multi_ok=true
+for expected_part in 'AI disclosure' 'Verification' '### ❓ Type of change' 'PR skill'; do
+  if [[ "$multi_err" != *"$expected_part"* ]]; then
+    bad "multi-failure stderr missing '$expected_part': $multi_err"
+    multi_ok=false
+  fi
+done
+if [ "$multi_ok" = true ] && [ ! -s "$real_gh_log" ]; then
+  pass 'multi-failure PR body reports all failures together'
+fi
+
+# Custom local template overrides the org template headings.
+custom_repo="$pr_work/custom-repo"
+git init -q "$custom_repo"
+git -C "$custom_repo" remote add origin https://github.com/harlan-zw/custom.git
+mkdir -p "$custom_repo/.github"
+printf '## Summary\n\nDescribe the change.\n' > "$custom_repo/.github/PULL_REQUEST_TEMPLATE.md"
+pr_allow_in "$custom_repo" 'custom local template overrides org template' pr create --title "fix: x" --body "$summary_with_disclosure"
+
+# External repo without harlan-zw template allows custom headings when disclosure is present.
+ext_repo="$pr_work/ext-repo"
+git init -q "$ext_repo"
+git -C "$ext_repo" remote add origin https://github.com/other/repo.git
+pr_allow_in "$ext_repo" 'external repo without template' pr create --title "fix: x" --body "$summary_with_disclosure"
+
+# External repo with a local template matching harlan-zw headings enforces them.
+ext_templated="$pr_work/ext-templated"
+git init -q "$ext_templated"
+git -C "$ext_templated" remote add origin https://github.com/nuxt/example.git
+mkdir -p "$ext_templated/.github"
+printf '### ❓ Type of change\n\n### 📚 Description\n' > "$ext_templated/.github/pull_request_template.md"
+pr_block_in "$ext_templated" 'external repo with harlan template missing headings' '### ❓ Type of change' pr create --title "fix: x" --body "$summary_with_disclosure"
+pr_allow_in "$ext_templated" 'external repo with harlan template valid body' pr create --title "fix: x" --body "$valid_pr_body"
+
+# Explicit -R / leading -R / positional URL / GH_REPO overrides local repo detection.
+pr_block_in "$pr_work" 'explicit -R harlan-zw enforces template outside repo' '### ❓ Type of change' pr create -R harlan-zw/gscdump --title "fix: x" --body "$summary_with_disclosure"
+pr_block_in "$pr_work" 'leading -R harlan-zw enforces template outside repo' '### ❓ Type of change' -R harlan-zw/gscdump pr create --title "fix: x" --body "$summary_with_disclosure"
+pr_block_in "$pr_work" 'positional harlan-zw PR URL enforces template' '### ❓ Type of change' pr edit https://github.com/harlan-zw/gscdump/pull/42 --body "$summary_with_disclosure"
+pr_block_in "$custom_repo" 'explicit -R harlan-zw/gscdump ignores custom-repo local template' '### ❓ Type of change' pr create -R harlan-zw/gscdump --title "fix: x" --body "$summary_with_disclosure"
+pr_allow_in "$harlan_repo" 'explicit -R other/repo overrides local harlan-zw origin' pr create -R other/repo --title "fix: x" --body "$summary_with_disclosure"
+reset_logs
+if (cd "$pr_work" && run_clean HARLAN_AGENT_SHIM=1 GH_REPO=harlan-zw/gscdump gh pr create --title "fix: x" --body "$summary_with_disclosure") >/dev/null 2>&1; then
+  bad 'GH_REPO=harlan-zw/gscdump should enforce template'
+elif [ -s "$real_gh_log" ]; then
+  bad 'GH_REPO=harlan-zw/gscdump invoked real gh'
+else
+  pass 'GH_REPO=harlan-zw/gscdump enforces template'
 fi
 
 [ "$fail" -eq 0 ] || exit 1
