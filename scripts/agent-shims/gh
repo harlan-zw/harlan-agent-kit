@@ -4,7 +4,8 @@
 # Personal shells pass straight through to the real binary.
 # Agent sessions transparently route public reads to agent-gh (never falling back
 # to personal credentials on failure or missing wrapper), validate private repo
-# exceptions, and enforce >= 60s polling on CI watches.
+# exceptions, enforce >= 60s polling on CI watches, and validate PR bodies on
+# gh pr create/new/edit.
 set -euo pipefail
 
 # Pure bash shim check: zero external commands.
@@ -351,8 +352,399 @@ else
   esac
 fi
 
+normalize_github_repo_slug() {
+  local raw=$1
+  raw="${raw%.git}"
+  raw="${raw%/}"
+  if [[ "$raw" =~ (^|[@/])github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[2],,}"
+  elif [[ "$raw" =~ ^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1],,}"
+  fi
+  return 0
+}
+
+handle_pr_write() {
+  local is_create=false
+  if [ "$action" = create ] || [ "$action" = new ]; then
+    is_create=true
+  fi
+
+  local argv=("$@")
+  local has_body_inline=false
+  local has_body_file=false
+  local body_inline=''
+  local body_file=''
+  local bf_idx=-1
+  local bf_kind=''
+  local bf_prefix=''
+  local explicit_repo=''
+  local url_repo=''
+  local expect_val=''
+  local after_dd=false
+  local seen_family=false
+  local seen_action=false
+  local arg rest ch consumed i
+
+  for ((i=0; i<${#argv[@]}; i++)); do
+    arg="${argv[$i]}"
+    if [ "$seen_action" = false ]; then
+      if [ "$expect_val" = repo ]; then
+        explicit_repo=$arg
+        expect_val=''
+        continue
+      fi
+      case "$arg" in
+        -R|--repo)
+          expect_val=repo
+          continue
+          ;;
+        --repo=*)
+          explicit_repo=${arg#--repo=}
+          continue
+          ;;
+        -R=*)
+          explicit_repo=${arg#-R=}
+          continue
+          ;;
+        -R?*)
+          explicit_repo=${arg#-R}
+          continue
+          ;;
+      esac
+      if [ "$seen_family" = false ]; then
+        seen_family=true
+      else
+        seen_action=true
+      fi
+      continue
+    fi
+
+    if [ -n "$expect_val" ]; then
+      case "$expect_val" in
+        body)
+          has_body_inline=true
+          body_inline=$arg
+          ;;
+        body_file)
+          has_body_file=true
+          body_file=$arg
+          bf_idx=$i
+          bf_kind=value
+          bf_prefix=''
+          ;;
+        repo)
+          explicit_repo=$arg
+          ;;
+      esac
+      expect_val=''
+      continue
+    fi
+    if [ "$after_dd" = true ]; then
+      if [ -z "$url_repo" ] && [[ "$arg" =~ ^https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(/|$) ]]; then
+        url_repo="${BASH_REMATCH[1]}"
+      fi
+      continue
+    fi
+    case "$arg" in
+      --)
+        after_dd=true
+        ;;
+      -h|--help|--help=true)
+        exec "$real_gh" "$@"
+        ;;
+      -b|--body)
+        expect_val=body
+        ;;
+      --body=*)
+        has_body_inline=true
+        body_inline=${arg#--body=}
+        ;;
+      -F|--body-file)
+        expect_val=body_file
+        ;;
+      --body-file=*)
+        has_body_file=true
+        body_file=${arg#--body-file=}
+        bf_idx=$i
+        bf_kind=long_eq
+        bf_prefix=''
+        ;;
+      -R|--repo)
+        expect_val=repo
+        ;;
+      --repo=*)
+        explicit_repo=${arg#--repo=}
+        ;;
+      -a|--assignee|--attach|-B|--base|-H|--head|-l|--label|-m|--milestone|\
+      -p|--project|--recover|-r|--reviewer|-T|--template|-t|--title|\
+      --add-assignee|--add-label|--add-project|--add-reviewer|\
+      --remove-assignee|--remove-label|--remove-project|--remove-reviewer)
+        expect_val=other
+        ;;
+      --*)
+        ;;
+      -?*)
+        rest=${arg#-}
+        consumed='-'
+        while [ -n "$rest" ]; do
+          ch=${rest:0:1}
+          rest=${rest:1}
+          consumed="${consumed}${ch}"
+          case "$ch" in
+            h)
+              exec "$real_gh" "$@"
+              ;;
+            d|e|f|w)
+              ;;
+            b)
+              if [ -n "$rest" ]; then
+                has_body_inline=true
+                body_inline="${rest#=}"
+              else
+                expect_val=body
+              fi
+              break
+              ;;
+            F)
+              if [ -n "$rest" ]; then
+                has_body_file=true
+                if [[ "$rest" == =* ]]; then
+                  body_file="${rest#=}"
+                  bf_prefix="${consumed}="
+                else
+                  body_file=$rest
+                  bf_prefix=$consumed
+                fi
+                bf_idx=$i
+                bf_kind=short_inline
+              else
+                expect_val=body_file
+              fi
+              break
+              ;;
+            R)
+              if [ -n "$rest" ]; then
+                explicit_repo="${rest#=}"
+              else
+                expect_val=repo
+              fi
+              break
+              ;;
+            a|B|H|l|m|p|r|T|t)
+              if [ -z "$rest" ]; then
+                expect_val=other
+              fi
+              break
+              ;;
+            *)
+              break
+              ;;
+          esac
+        done
+        ;;
+      *)
+        if [ -z "$url_repo" ] && [[ "$arg" =~ ^https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(/|$) ]]; then
+          url_repo="${BASH_REMATCH[1]}"
+        fi
+        ;;
+    esac
+  done
+
+  case "$expect_val" in
+    body)
+      printf '%s\n' 'agent-shim: --body requires a value.' >&2
+      exit 1
+      ;;
+    body_file)
+      printf '%s\n' 'agent-shim: --body-file requires a path.' >&2
+      exit 1
+      ;;
+    repo)
+      printf '%s\n' 'agent-shim: -R/--repo requires a value.' >&2
+      exit 1
+      ;;
+  esac
+
+  if [ "$has_body_inline" = true ] && [ "$has_body_file" = true ]; then
+    printf '%s\n' 'agent-shim: pass either --body or --body-file, not both.' >&2
+    exit 1
+  fi
+
+  if [ "$has_body_inline" = false ] && [ "$has_body_file" = false ]; then
+    if [ "$is_create" = true ]; then
+      printf '%s\n' 'agent-shim: Pass --body or --body-file formatted with the Harlan Agent Kit PR skill (`pr`) instead of --fill or an empty body.' >&2
+      exit 1
+    fi
+    exec "$real_gh" "$@"
+  fi
+
+  local body_text=''
+  local stdin_tmp=''
+  local fifo_tmp=''
+  if [ "$has_body_inline" = true ]; then
+    body_text=$body_inline
+  elif [ "$body_file" = "-" ] || [ "$body_file" = "/dev/stdin" ]; then
+    stdin_tmp=$(mktemp)
+    trap 'rm -f "${stdin_tmp:-}" "${fifo_tmp:-}"' EXIT
+    cat > "$stdin_tmp"
+    body_text=$(cat "$stdin_tmp")
+  elif [ -z "$body_file" ] || [ -d "$body_file" ] || [ ! -r "$body_file" ]; then
+    printf 'agent-shim: PR body file cannot be read: %s\n' "$body_file" >&2
+    exit 1
+  elif [ -f "$body_file" ]; then
+    body_text=$(cat -- "$body_file")
+  elif [ -p "$body_file" ]; then
+    fifo_tmp=$(mktemp)
+    trap 'rm -f "${stdin_tmp:-}" "${fifo_tmp:-}"' EXIT
+    cat -- "$body_file" > "$fifo_tmp"
+    body_text=$(cat -- "$fifo_tmp")
+  else
+    printf 'agent-shim: PR body file cannot be read: %s\n' "$body_file" >&2
+    exit 1
+  fi
+
+  # Strip fenced code blocks before checking headings and disclosure.
+  local body_no_fences
+  body_no_fences=$(awk '
+    !in_fence && /^[[:space:]]*(`{3,}|~{3,})/ {
+      line = $0; sub(/^[[:space:]]*/, "", line)
+      match(line, /^(`+|~+)/)
+      fence_char = substr(line, 1, 1)
+      fence_len = RLENGTH
+      in_fence = 1
+      next
+    }
+    in_fence {
+      line = $0; sub(/^[[:space:]]*/, "", line)
+      if (match(line, /^(`+|~+)[[:space:]]*$/) && substr(line, 1, 1) == fence_char) {
+        len = 0
+        while (substr(line, len + 1, 1) == fence_char) len++
+        if (len >= fence_len) in_fence = 0
+      }
+      next
+    }
+    { print }
+  ' <<< "$body_text")
+
+  local failures=()
+  local disclosure='> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).'
+  if ! grep -Fq -- "$disclosure" <<< "$body_no_fences"; then
+    failures+=('missing the required AI disclosure line')
+  fi
+
+  if grep -Eiq '^[[:space:]]*#{1,6}[[:space:]]+(verification|test[[:space:]]+plan|testing|qa)[[:space:]]*:?[[:space:]]*$' <<< "$body_no_fences"; then
+    failures+=('contains a forbidden Verification, Testing, or QA heading (post verification as a PR comment instead)')
+  fi
+
+  # Enforce the harlan-zw PR template headings when the target repository uses that template.
+  local require_harlan_template=false
+  if [ -z "$explicit_repo" ] && [ -n "$url_repo" ]; then
+    explicit_repo=$url_repo
+  fi
+  if [ -z "$explicit_repo" ] && [ -n "${GH_REPO:-}" ]; then
+    explicit_repo="${GH_REPO}"
+  fi
+
+  local explicit_slug=''
+  if [ -n "$explicit_repo" ]; then
+    explicit_slug=$(normalize_github_repo_slug "$explicit_repo")
+  fi
+
+  local repo_root=''
+  local origin_url=''
+  local origin_slug=''
+  if command -v git >/dev/null 2>&1; then
+    repo_root=$(git rev-parse --show-toplevel 2>/dev/null || true)
+    if [ -n "$repo_root" ]; then
+      origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)
+      if [ -n "$origin_url" ]; then
+        origin_slug=$(normalize_github_repo_slug "$origin_url")
+      fi
+    fi
+  fi
+
+  local use_local_template=false
+  if [ -n "$repo_root" ]; then
+    if [ -z "$explicit_repo" ] || { [ -n "$explicit_slug" ] && [ "$explicit_slug" = "$origin_slug" ]; }; then
+      use_local_template=true
+    fi
+  fi
+
+  local local_template=''
+  if [ "$use_local_template" = true ]; then
+    local candidate
+    for candidate in \
+      "$repo_root/.github/PULL_REQUEST_TEMPLATE.md" \
+      "$repo_root/.github/pull_request_template.md" \
+      "$repo_root/docs/PULL_REQUEST_TEMPLATE.md" \
+      "$repo_root/docs/pull_request_template.md"; do
+      if [ -f "$candidate" ]; then
+        local_template=$candidate
+        break
+      fi
+    done
+  fi
+
+  if [ -n "$local_template" ]; then
+    if grep -Fq '### ❓ Type of change' "$local_template" && grep -Fq '### 📚 Description' "$local_template"; then
+      require_harlan_template=true
+    fi
+  else
+    local target_slug=''
+    if [ -n "$explicit_repo" ]; then
+      target_slug=$explicit_slug
+    else
+      target_slug=$origin_slug
+    fi
+    if [[ "$target_slug" == harlan-zw/* ]]; then
+      require_harlan_template=true
+    fi
+  fi
+
+  if [ "$require_harlan_template" = true ]; then
+    if ! grep -Fq '### ❓ Type of change' <<< "$body_no_fences" \
+      || ! grep -Fq '### 📚 Description' <<< "$body_no_fences"; then
+      failures+=('missing required repository template headings (`### ❓ Type of change` and `### 📚 Description`)')
+    fi
+  fi
+
+  if [ "${#failures[@]}" -gt 0 ]; then
+    local joined="${failures[0]}"
+    local idx
+    for ((idx=1; idx<${#failures[@]}; idx++)); do
+      joined="${joined}; ${failures[$idx]}"
+    done
+    printf 'agent-shim: PR body failed checks: %s. Follow the Harlan Agent Kit PR skill (`pr`).\n' "$joined" >&2
+    exit 1
+  fi
+
+  if [ -n "$fifo_tmp" ]; then
+    case "$bf_kind" in
+      value) argv[$bf_idx]="$fifo_tmp" ;;
+      long_eq) argv[$bf_idx]="--body-file=$fifo_tmp" ;;
+      short_inline) argv[$bf_idx]="${bf_prefix}${fifo_tmp}" ;;
+    esac
+    local status=0
+    "$real_gh" "${argv[@]}" || status=$?
+    rm -f "$fifo_tmp"
+    fifo_tmp=''
+    exit "$status"
+  fi
+
+  if [ -n "$stdin_tmp" ]; then
+    exec < "$stdin_tmp"
+    rm -f "$stdin_tmp"
+    stdin_tmp=''
+  fi
+  exec "$real_gh" "$@"
+}
+
 # Non-read commands (writes, auth status, api user, explicit REST POST/PATCH/PUT/DELETE) pass to real gh.
 if [ "$is_governed_read" = false ]; then
+  if [ "$family" = pr ] && { [ "$action" = create ] || [ "$action" = new ] || [ "$action" = edit ]; }; then
+    handle_pr_write "$@"
+  fi
   exec "$real_gh" "$@"
 fi
 

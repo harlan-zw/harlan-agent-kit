@@ -57,7 +57,7 @@ Install a local checkout instead when you are changing the plugin:
 /plugin install /path/to/harlan-agent-kit
 ```
 
-Run `pnpm sync:context` on every managed host to install the agent PATH shims (`~/.local/bin/gh`, `~/.local/bin/himalaya`) that enforce public GitHub read routing, 60-second CI watch polling, and read-only email access across agent sessions.
+Run `pnpm sync:context` on every managed host to install the agent PATH shims (`~/.local/bin/gh`, `~/.local/bin/himalaya`) that enforce public GitHub read routing, 60-second CI watch polling, pull request body invariants, and read-only email access across agent sessions.
 
 ### Codex
 
@@ -154,7 +154,6 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | PreToolUse (Bash) | [`wt-only.sh`](./harlan-agent-kit/hooks/wt-only.sh) | Keep every worktree owned by `wt` |
 | WorktreeCreate | [`wt-worktree-create.sh`](./harlan-agent-kit/hooks/wt-worktree-create.sh) | Create Claude Code worktrees with `wt`, from the caller's HEAD |
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |
-| PreToolUse (Bash) | [`pr-skill-only.sh`](./harlan-agent-kit/hooks/pr-skill-only.sh) | Validate pull request body template, AI disclosure, and forbidden headings |
 | PreToolUse (Bash) | [`cf-d1-routing.sh`](./harlan-agent-kit/hooks/cf-d1-routing.sh) | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
 | PostToolUse (Write, Edit) | [`eslint.sh`](./harlan-agent-kit/hooks/eslint.sh) | Autofix lint on the file that changed |
 

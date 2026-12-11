@@ -19,7 +19,7 @@ For media with GitHub URLs, edit the intended comment by its ID.
 Use this first-post example only when the pull request has no Agent verification comment:
 
 ```bash
-HARLAN_AGENT_PR_SKILL=1 gh pr comment NUMBER \
+gh pr comment NUMBER \
   --body "🤖 Harlan Agent Kit captured the running app. The account selector stays visible at 320px." \
   --attach './.playwright/after.png#The account selector at 320px'
 ```
@@ -45,7 +45,7 @@ If reviewers need both views to make the merge decision, label them `Before` and
 This first-post example uses both views:
 
 ```bash
-HARLAN_AGENT_PR_SKILL=1 gh pr comment NUMBER \
+gh pr comment NUMBER \
   --body "$(cat <<'EOF'
 🤖 Harlan Agent Kit captured the running app at 320px to verify the account selector stays visible.
 

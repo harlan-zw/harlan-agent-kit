@@ -172,9 +172,9 @@ describe('hook-hits CLI', () => {
 
   it('reads another log with --file', () => {
     const log = join(work, 'other.jsonl')
-    writeFileSync(log, `${line('2026-11-18T00:00:00Z', 'pr-skill-only.sh', 'opencode')}\n`)
+    writeFileSync(log, `${line('2026-11-18T00:00:00Z', 'cf-d1-routing.sh', 'opencode')}\n`)
     const result = run(['--file', log])
-    expect(result.stdout).toMatch(/2026-W47 +pr-skill-only\.sh +opencode +1/)
+    expect(result.stdout).toMatch(/2026-W47 +cf-d1-routing\.sh +opencode +1/)
     expect(result.stderr).toBe('')
   })
 

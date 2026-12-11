@@ -208,14 +208,13 @@ jobs:
       - name: Hook hit summary
         run: pnpm test:hook-hits
 
-      # These enforce the worktree, pull request, and D1 routing rules. `pnpm test`
+      # These enforce the worktree and D1 routing rules. `pnpm test`
       # does not run them.
       - name: Plugin hooks
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/plugin-hook-state
         run: |
           pnpm test:wt-only
-          pnpm test:pr-skill-only
           pnpm test:cf-d1-routing
           pnpm test:hit-log
           pnpm test:wt-worktree
