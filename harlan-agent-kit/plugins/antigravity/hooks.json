@@ -29,16 +29,6 @@
             "timeout": 35
           }
         ]
-      },
-      {
-        "matcher": "run_command",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node --experimental-strip-types ./scripts/antigravity-hook.ts",
-            "timeout": 10
-          }
-        ]
       }
     ]
   }

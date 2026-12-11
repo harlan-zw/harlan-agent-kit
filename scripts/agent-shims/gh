@@ -4,7 +4,7 @@
 # Personal shells pass straight through to the real binary.
 # Agent sessions transparently route public reads to agent-gh (never falling back
 # to personal credentials on failure or missing wrapper), validate private repo
-# exceptions, and enforce >= 60s polling on private CI watches.
+# exceptions, and enforce >= 60s polling on CI watches.
 set -euo pipefail
 
 # Pure bash shim check: zero external commands.
@@ -356,6 +356,100 @@ if [ "$is_governed_read" = false ]; then
   exec "$real_gh" "$@"
 fi
 
+is_ci_watch() {
+  if [ "$family" = run ] && [ "$action" = watch ]; then
+    return 0
+  fi
+  if [ "$family" = pr ] && [ "$action" = checks ]; then
+    local arg
+    for arg in "$@"; do
+      case "$arg" in
+        --) break ;;
+        --watch|--watch=true) return 0 ;;
+      esac
+    done
+  fi
+  return 1
+}
+
+watch_args=()
+enforce_watch_interval() {
+  watch_args=()
+  local found_interval=false
+  local pending_flag=''
+  local after_dd=false
+  local arg val
+  for arg in "$@"; do
+    if [ "$after_dd" = true ]; then
+      watch_args+=("$arg")
+      continue
+    fi
+    if [ -n "$pending_flag" ]; then
+      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
+        printf '%s\n' 'agent-shim: CI watching requires a numeric --interval of at least 60 seconds.' >&2
+        exit 1
+      fi
+      if (( 10#$arg < 60 )); then
+        watch_args+=("$pending_flag" 60)
+      else
+        watch_args+=("$pending_flag" "$arg")
+      fi
+      pending_flag=''
+      found_interval=true
+      continue
+    fi
+    case "$arg" in
+      --)
+        if [ "$found_interval" = false ]; then
+          watch_args+=(--interval 60)
+          found_interval=true
+        fi
+        after_dd=true
+        watch_args+=("$arg")
+        ;;
+      --interval|-i)
+        pending_flag=$arg
+        ;;
+      --interval=*)
+        val=${arg#--interval=}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          watch_args+=(--interval=60)
+        else
+          watch_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      -i?*)
+        val=${arg#-i}
+        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
+          printf '%s\n' 'agent-shim: CI watching requires a numeric --interval of at least 60 seconds.' >&2
+          exit 1
+        fi
+        if (( 10#$val < 60 )); then
+          watch_args+=(-i60)
+        else
+          watch_args+=("$arg")
+        fi
+        found_interval=true
+        ;;
+      *)
+        watch_args+=("$arg")
+        ;;
+    esac
+  done
+  if [ -n "$pending_flag" ]; then
+    printf '%s\n' 'agent-shim: CI watching requires a numeric --interval of at least 60 seconds.' >&2
+    exit 1
+  fi
+  if [ "$found_interval" = false ]; then
+    watch_args+=(--interval 60)
+  fi
+}
+
 # Private repository exception: require every repository selector to match and bound CI watches to >= 60s.
 if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
   private_repo="${HARLAN_AGENT_GITHUB_PRIVATE}"
@@ -563,95 +657,12 @@ if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
     exit 1
   fi
 
-  is_private_watch=false
-  if [ "$family" = run ] && [ "$action" = watch ]; then
-    is_private_watch=true
-  elif [ "$family" = pr ] && [ "$action" = checks ]; then
-    for arg in "$@"; do
-      case "$arg" in
-        --watch|--watch=true) is_private_watch=true; break ;;
-      esac
-    done
-  fi
-
-  if [ "$is_private_watch" = false ]; then
+  if ! is_ci_watch "$@"; then
     GH_HOST=github.com exec "$real_gh" "$@"
   fi
 
-  new_args=()
-  found_interval=false
-  pending_flag=''
-  after_dd=false
-  for arg in "$@"; do
-    if [ "$after_dd" = true ]; then
-      new_args+=("$arg")
-      continue
-    fi
-    if [ -n "$pending_flag" ]; then
-      if [[ ! "$arg" =~ ^[0-9]{1,9}$ ]]; then
-        printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-        exit 1
-      fi
-      if (( 10#$arg < 60 )); then
-        new_args+=("$pending_flag" 60)
-      else
-        new_args+=("$pending_flag" "$arg")
-      fi
-      pending_flag=''
-      found_interval=true
-      continue
-    fi
-    case "$arg" in
-      --)
-        if [ "$found_interval" = false ]; then
-          new_args+=(--interval 60)
-          found_interval=true
-        fi
-        after_dd=true
-        new_args+=("$arg")
-        ;;
-      --interval|-i)
-        pending_flag=$arg
-        ;;
-      --interval=*)
-        val=${arg#--interval=}
-        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
-          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-          exit 1
-        fi
-        if (( 10#$val < 60 )); then
-          new_args+=(--interval=60)
-        else
-          new_args+=("$arg")
-        fi
-        found_interval=true
-        ;;
-      -i?*)
-        val=${arg#-i}
-        if [[ ! "$val" =~ ^[0-9]{1,9}$ ]]; then
-          printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-          exit 1
-        fi
-        if (( 10#$val < 60 )); then
-          new_args+=(-i60)
-        else
-          new_args+=("$arg")
-        fi
-        found_interval=true
-        ;;
-      *)
-        new_args+=("$arg")
-        ;;
-    esac
-  done
-  if [ -n "$pending_flag" ]; then
-    printf '%s\n' 'agent-shim: private CI watching requires a numeric --interval of at least 60 seconds.' >&2
-    exit 1
-  fi
-  if [ "$found_interval" = false ]; then
-    new_args+=(--interval 60)
-  fi
-  GH_HOST=github.com exec "$real_gh" "${new_args[@]}"
+  enforce_watch_interval "$@"
+  GH_HOST=github.com exec "$real_gh" "${watch_args[@]}"
 fi
 
 # Public read without private exception: reject unsupported API read options instead
@@ -667,9 +678,16 @@ agent_gh=$(resolve_agent_gh) || {
 }
 
 if [ "$family" = api ]; then
-  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" api "$api_endpoint" "${api_other_args[@]}"
+  public_args=(api "$api_endpoint" "${api_other_args[@]}")
 elif [ "${#leading_repo_args[@]}" -gt 0 ]; then
-  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}"
+  public_args=("$family" "$action" "${leading_repo_args[@]}" "${rest_args[@]}")
 else
-  HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "$@"
+  public_args=("$@")
 fi
+
+if is_ci_watch "${public_args[@]}"; then
+  enforce_watch_interval "${public_args[@]}"
+  public_args=("${watch_args[@]}")
+fi
+
+HARLAN_AGENT_GH_SHIM_ROUTED=1 exec "$agent_gh" "${public_args[@]}"

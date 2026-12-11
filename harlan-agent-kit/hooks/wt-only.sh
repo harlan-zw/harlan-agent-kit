@@ -8,9 +8,8 @@
 #
 # Read-only `git worktree list` stays allowed.
 #
-# A call counts only at a command position, matching pr-skill-only.sh and
-# himalaya-read-only.sh. Prose that names a command or the banned path is not a
-# call, so heredoc bodies and quoted spans are dropped before the match. An
+# A call counts only at a command position, matching pr-skill-only.sh. Prose
+# that names a command or the banned path is not a call, so heredoc bodies and quoted spans are dropped before the match. An
 # inline environment assignment before the binary is not matched, which is the
 # known gap in this shape. A quoted real path is not matched either.
 source "$(dirname "$0")/check-config.sh"

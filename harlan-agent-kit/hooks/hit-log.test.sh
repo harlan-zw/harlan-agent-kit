@@ -7,7 +7,6 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# No git repository here, so merged-branch-guard.sh exits early unless a case builds one.
 cd "$work" || exit 1
 
 bad() { printf 'FAIL  %s\n' "$1"; fail=1; }
@@ -90,26 +89,11 @@ expect_surface() {
 expect_hit 'wt-only deny' wt-only.sh "$(command_input 'git worktree add ../x TOKEN=s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'pnpm-only rewrite' pnpm-only.sh "$(command_input 'npm install s3cr3t-value')" rewrite opencode HARLAN_AGENT_HOOK_SURFACE=opencode
 expect_hit 'npx rewrite' pnpm-only.sh "$(command_input 'npx eslint .')" rewrite claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'himalaya deny' himalaya-read-only.sh "$(command_input 'himalaya message delete 1')" deny claude CLAUDE_PROJECT_DIR=/project
 expect_hit 'pr-skill-only deny' pr-skill-only.sh "$(command_input 'gh pr create --title x --body s3cr3t-value')" deny claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'github read rewrite' github-read-routing.sh "$(command_input 'gh pr view 1 --repo owner/public')" rewrite claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'github read deny' github-read-routing.sh "$(command_input '/usr/bin/gh pr view 1 --repo owner/public')" deny claude CLAUDE_PROJECT_DIR=/project
-expect_hit 'github watch deny' github-read-routing.sh "$(command_input 'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh run watch 1 --repo owner/private')" deny codex PLUGIN_ROOT=/plugin
-
-# merged-branch-guard.sh denies from its session cache, so no GitHub call runs.
-repo="$work/merged-repo"
-git init -q -b feat/merged "$repo"
-session="hit-log-test-$RANDOM-$RANDOM"
-printf 'feat/merged\n' > "/tmp/claude-merged-branch-$session"
-merged_input=$(jq -nc --arg s "$session" '{session_id:$s,tool_input:{command:"git commit -m x"}}')
-(cd "$repo" || exit 1; expect_hit 'merged branch deny' merged-branch-guard.sh "$merged_input" deny claude CLAUDE_PROJECT_DIR=/project; exit "$fail") || fail=1
-rm -f "/tmp/claude-merged-branch-$session"
 
 # An allowed call logs nothing.
 expect_silent 'wt list' wt-only.sh 'wt list --format=json'
 expect_silent 'pnpm install' pnpm-only.sh 'pnpm install'
-expect_silent 'himalaya read' himalaya-read-only.sh 'himalaya envelope list'
-expect_silent 'agent-gh read' github-read-routing.sh 'agent-gh pr view 1 --repo owner/public'
 expect_silent 'pr skill create' pr-skill-only.sh 'HARLAN_AGENT_PR_SKILL=1 gh pr create --title "fix: x" --body "> 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source)."'
 
 # Surface inference. The opencode plugin names itself. Claude Code sets
@@ -164,7 +148,7 @@ printf '%s' "$deny_input" | env -i PATH="$PATH" HOME="$work/home" CLAUDE_PROJECT
 # A failed write changes nothing. A regular file blocks the directory, even for root.
 blocked="$work/blocked-state"
 : > "$blocked"
-for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install" "github-read-routing.sh|gh api repos/owner/public"; do
+for case in "wt-only.sh|git worktree add ../x" "pnpm-only.sh|npm install" "pr-skill-only.sh|gh pr create --fill"; do
   hook=${case%%|*}
   command=${case#*|}
   writable="$work/state-$RANDOM-$RANDOM"

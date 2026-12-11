@@ -82,13 +82,13 @@ describe('summariseHits', () => {
       line('2026-11-18T00:00:00Z', 'pnpm-only.sh', 'claude', 'rewrite'),
       line('2026-11-18T00:00:00Z', 'pnpm-only.sh', 'claude', 'rewrite'),
       line('2026-11-23T00:00:00Z', 'wt-only.sh', 'claude'),
-      line('2026-11-10T00:00:00Z', 'github-read-routing.sh', 'opencode'),
+      line('2026-11-10T00:00:00Z', 'cf-d1-routing.sh', 'opencode'),
       line('2026-11-10T00:00:00Z', 'wt-only.sh', 'antigravity'),
     ].join('\n'))
     expect(summariseHits(hits)).toEqual([
       {
         week: '2026-W46',
-        hook: 'github-read-routing.sh',
+        hook: 'cf-d1-routing.sh',
         surface: 'opencode',
         hits: 1,
       },

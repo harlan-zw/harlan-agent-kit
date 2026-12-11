@@ -34,7 +34,7 @@ function manifestWithoutScripts(): string {
   return join(root, 'hooks')
 }
 
-/** A directory with no git repository, so merged-branch-guard.sh exits early. */
+/** An isolated working directory for running hooks. */
 const workingDirectory = mkdtempSync(join(tmpdir(), 'harlan-hooks-'))
 
 /** Hook decisions append to the hit log. Test runs write here, never to the real one. */
@@ -114,63 +114,6 @@ function projectWithRecordingEslint(): { directory: string, log: string } {
 }
 
 describe('tool.execute.before', () => {
-  it.each([
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh run watch 123 --repo owner/private',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh -R owner/private run watch 123 -i 3',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr checks 1 --watch --repo owner/private',
-  ])('blocks rapid private CI watches: %s', async (command) => {
-    await expect(runShellHook(command)).rejects.toThrow(/60/)
-  })
-
-  it.each([
-    ['gh api repos/owner/public/issues', 'agent-gh api repos/owner/public/issues'],
-    ['gh api "repos/owner/public/issues"', 'agent-gh api "repos/owner/public/issues"'],
-    ['gh pr view 1 --repo owner/public', 'agent-gh pr view 1 --repo owner/public'],
-    ['gh pr list --repo owner/public --json number --jq \'.[] | .number\'', 'agent-gh pr list --repo owner/public --json number --jq \'.[] | .number\''],
-    ['gh run watch 123 --repo owner/public --interval 60', 'agent-gh run watch 123 --repo owner/public --interval 60'],
-  ])('rewrites simple public GitHub reads to agent-gh: %s', async (command, expected) => {
-    await expect(runShellHook(command)).resolves.toBe(expected)
-  })
-
-  it.each([
-    '"/usr/bin/gh" api repos/owner/public/issues',
-    'bash -c \'gh api repos/owner/public/issues\'',
-    'for number in 1 2; do gh pr view "$number" --repo owner/public; done',
-    '/usr/bin/gh api repos/owner/public/issues',
-    'env FOO=1 timeout 30 gh run list --repo owner/public',
-    'env -u GH_TOKEN /usr/bin/gh api repos/owner/public/issues',
-    'gh pr view 1 --repo owner/private HARLAN_AGENT_GITHUB_PRIVATE=owner/private',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private; gh api repos/owner/public/issues',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/public',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private --repo owner/public',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/public -f api repos/owner/private/issues',
-    'gh api graphql -f query=query',
-    'g\\\nh api repos/owner/public/issues',
-    'gh pr view 1 --repo owner/public | head -5',
-    'gh pr view 1 --repo owner/public > /tmp/pr.txt',
-  ])('routes complex GitHub reads through the public CLI: %s', async (command) => {
-    await expect(runShellHook(command)).rejects.toThrow(/agent-gh/)
-  })
-
-  it.each([
-    'agent-gh api repos/owner/public/issues',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo owner/private',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api repos/owner/private/actions/runs',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh api /repos/owner/private/actions/runs',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo=owner/private',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr view 1 --repo "owner/private"',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh -R owner/private run watch 123 --interval 60',
-    'HARLAN_AGENT_GITHUB_PRIVATE=owner/private gh pr checks 1 --watch --repo owner/private --interval 60',
-    'gh api user --jq .login',
-    'gh auth status',
-    'gh api repos/owner/public/issues/1 -X PATCH --input body.json',
-    'printf "gh api repos/owner/public/issues"',
-    'printf "example; gh api repos/owner/public/issues"',
-    'cat <<\'EOF\'\ngh api repos/owner/public/issues\nEOF',
-  ])('preserves deliberate GitHub access and command examples: %s', async (command) => {
-    await expect(runShellHook(command)).resolves.toBe(command)
-  })
-
   it('rewrites npm to pnpm', async () => {
     await expect(runShellHook('npm install --frozen-lockfile')).resolves.toBe('pnpm install --frozen-lockfile')
   })
@@ -201,10 +144,6 @@ describe('tool.execute.before', () => {
     const args = { command: 'npm install' }
     await plugin['tool.execute.before']({ tool: 'read' }, { args })
     expect(args.command).toBe('npm install')
-  })
-
-  it('denies a himalaya call that changes mail', async () => {
-    await expect(runShellHook('himalaya message delete 12')).rejects.toThrow(/read only/)
   })
 
   // opencode inherits the variables of the shell that started it, so it names itself.
@@ -308,16 +247,35 @@ describe('tool.execute.after', () => {
     rmSync(project.directory, { recursive: true, force: true })
   })
 
-  it('appends a command-not-found suggestion to the shell output', async () => {
-    const command = `harlan-missing-${randomUUID()}`
-    const plugin = await loadPlugin(workingDirectory)
-    const output = { title: 'bash', output: `bash: ${command}: command not found`, metadata: {} }
+  it('appends additionalContext from a PostToolUseFailure Bash hook to the shell output', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'harlan-hooks-post-'))
+    mkdirSync(join(root, 'hooks'))
+    mkdirSync(join(root, '.claude-plugin'))
+    const hook = join(root, 'hooks', 'hint.sh')
+    writeFileSync(hook, `#!/usr/bin/env bash\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PostToolUseFailure","additionalContext":"custom shell hint"}}'\n`)
+    chmodSync(hook, 0o755)
+    writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({
+      hooks: {
+        PostToolUseFailure: [
+          {
+            matcher: 'Bash',
+            hooks: [
+              // eslint-disable-next-line no-template-curly-in-string -- the manifest stores this placeholder literally
+              { type: 'command', command: '${CLAUDE_PLUGIN_ROOT}/hooks/hint.sh', timeout: 5 },
+            ],
+          },
+        ],
+      },
+    }))
+    const plugin = await loadPlugin(workingDirectory, join(root, 'hooks'))
+    const output = { title: 'bash', output: 'command failed', metadata: {} }
     await plugin['tool.execute.after']({
       tool: 'bash',
       sessionID: randomUUID(),
-      args: { command },
+      args: { command: 'demo' },
     }, output)
-    expect(output.output).toContain(`\`${command}\` is not installed`)
+    expect(output.output).toContain('custom shell hint')
+    rmSync(root, { recursive: true, force: true })
   })
 
   it('leaves shell output without a known failure alone', async () => {

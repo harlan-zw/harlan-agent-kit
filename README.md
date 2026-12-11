@@ -152,13 +152,9 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | PreToolUse (Bash) | [`wt-only.sh`](./harlan-agent-kit/hooks/wt-only.sh) | Keep every worktree owned by `wt` |
 | WorktreeCreate | [`wt-worktree-create.sh`](./harlan-agent-kit/hooks/wt-worktree-create.sh) | Create Claude Code worktrees with `wt`, from the caller's HEAD |
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |
-| PreToolUse (Bash) | [`himalaya-read-only.sh`](./harlan-agent-kit/hooks/himalaya-read-only.sh) | Keep every agent's email access read only |
 | PreToolUse (Bash) | [`pr-skill-only.sh`](./harlan-agent-kit/hooks/pr-skill-only.sh) | Validate pull request body template, AI disclosure, and forbidden headings |
-| PreToolUse (Bash) | [`github-read-routing.sh`](./harlan-agent-kit/hooks/github-read-routing.sh) | Rewrite simple public GitHub reads to `agent-gh`, block complex public reads, and limit private CI polling |
 | PreToolUse (Bash) | [`cf-d1-routing.sh`](./harlan-agent-kit/hooks/cf-d1-routing.sh) | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
-| PreToolUse (Bash) | [`merged-branch-guard.sh`](./harlan-agent-kit/hooks/merged-branch-guard.sh) | Block commits on an already merged branch |
 | PostToolUse (Write, Edit) | [`eslint.sh`](./harlan-agent-kit/hooks/eslint.sh) | Autofix lint on the file that changed |
-| PostToolUseFailure (Bash) | [`command-not-found.sh`](./harlan-agent-kit/hooks/command-not-found.sh) | Recover from a missing shell command |
 
 Two more scripts run outside the hook events:
 [`check.sh`](./harlan-agent-kit/hooks/check.sh) runs the configured project
@@ -169,7 +165,7 @@ Turn a hook off for one project with `.claude/hooks.json`:
 
 ```json
 {
-  "disabled": ["eslint", "merged-branch-guard"]
+  "disabled": ["eslint", "cf-d1-routing"]
 }
 ```
 

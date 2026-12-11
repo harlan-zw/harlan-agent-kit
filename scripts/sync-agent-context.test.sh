@@ -191,8 +191,8 @@ cmp "$repo_root/harlan-agent-kit/plugins/opencode/harlan-hooks.ts" "$test_home/.
 # Codex runs the guards as user hooks, so each command must be an installed, executable script.
 codex_hooks="$test_home/.codex/hooks.json"
 mapfile -t codex_commands < <(jq -r '.hooks[][].hooks[].command' "$codex_hooks")
-if [ "${#codex_commands[@]}" -lt 7 ]; then
-  printf '%s\n' 'The Codex hook file lists fewer than 7 guards.' >&2
+if [ "${#codex_commands[@]}" -lt 4 ]; then
+  printf '%s\n' 'The Codex hook file lists fewer than 4 guards.' >&2
   exit 1
 fi
 for command in "${codex_commands[@]}"; do
