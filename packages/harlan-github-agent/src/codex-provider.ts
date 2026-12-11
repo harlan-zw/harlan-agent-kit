@@ -186,7 +186,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
         const client = factory({
           ...(sandbox === undefined
             ? {
-                env: definedEntries(workspaceEnvironment(process.env, request.workspace, request.taskId)),
+                env: definedEntries(workspaceEnvironment(process.env, request.workspace)),
               }
             : {
                 codexPathOverride: sandbox.adapterPath,

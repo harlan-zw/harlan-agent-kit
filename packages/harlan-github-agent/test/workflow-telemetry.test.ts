@@ -23,7 +23,7 @@ describe('workflow telemetry', () => {
       specSha: 'spec-1',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',

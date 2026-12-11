@@ -18,7 +18,6 @@ import { createAgentTransport } from './agent-transport.ts'
 import { materializeAgentMedia } from './github-media.ts'
 import { createOpencodeSession, opencodeDeliveryKey, readOpencodeMessages, recoverOpencodeResult } from './opencode-result.ts'
 import { err, ok } from './result.ts'
-import { dailyCheckinDirectory } from './workspace-environment.ts'
 
 /** Tools that write files, so activity shows a file change instead of a command. */
 const fileTools = new Set(['edit', 'write', 'apply_patch'])
@@ -162,12 +161,8 @@ export function spawnOpencodeServer(readOnly?: boolean, memoryPerAgentGiB?: numb
         output = `${output}${chunk}`.slice(-maximumErrorCharacters)
         const url = opencodeServerUrl(output)
         if (url !== undefined) {
-          const stateDirectory = dailyCheckinDirectory({ XDG_STATE_HOME: sandbox.workerStateHome }, taskId)
-          const session = stateDirectory === undefined
-            ? {}
-            : { stateDirectory }
           settle(ok({
-            ...opencodeServer(transport.url, password, workspace, child, session),
+            ...opencodeServer(transport.url, password, workspace, child),
             transportDirectory,
             ...(sandbox.skillCatalogPath === undefined
               ? {}
@@ -209,7 +204,7 @@ export function spawnOpencodeServer(readOnly?: boolean, memoryPerAgentGiB?: numb
   }
 }
 
-function opencodeServer(url: string, password: string, workspace: string, child: OpencodeProcess, session: { stateDirectory?: string }): OpencodeServer {
+function opencodeServer(url: string, password: string, workspace: string, child: OpencodeProcess): OpencodeServer {
   const authorization = `Basic ${Buffer.from(`${serverUsername}:${password}`).toString('base64')}`
   return {
     url,
@@ -219,7 +214,6 @@ function opencodeServer(url: string, password: string, workspace: string, child:
       password,
       workspace,
       signal,
-      ...session,
     }),
     readMessages: (sessionId, signal) => readOpencodeMessages({
       url,

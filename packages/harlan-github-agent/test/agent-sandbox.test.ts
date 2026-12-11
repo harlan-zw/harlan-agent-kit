@@ -262,10 +262,7 @@ if (process.argv[2] === 'serve') {
       request.on('data', chunk => body += chunk)
       request.on('end', () => {
         const allowed = JSON.parse(body).permissions.filter(rule => rule.effect === 'allow')
-        const expected = [{ action: 'external_directory', resource: process.env.DAILY_CHECKIN_DIR + '/*', effect: 'allow' }]
-        if (JSON.stringify(allowed) !== JSON.stringify(expected)) { response.writeHead(400); response.end('{}'); return }
-        mkdirSync(process.env.DAILY_CHECKIN_DIR, { recursive: true })
-        writeFileSync(process.env.DAILY_CHECKIN_DIR + '/session-proof.txt', 'assigned permission')
+        if (allowed.length !== 0) { response.writeHead(400); response.end('{}'); return }
         response.end(JSON.stringify({ data: { id: 'ses_fixture' } }))
       })
       return
@@ -584,45 +581,9 @@ if (process.argv[2] === 'serve') {
     finally {
       await sameTask.release()
     }
-    await mkdir(join(home, '.config/harlan-checkin'), { recursive: true, mode: 0o700 })
-    await writeFile(join(home, '.config/harlan-checkin/site.env'), 'CHECKIN_TOKEN=private-site-token\nSENTRY_AUTH_TOKEN=private-sentry-token\nGH_TOKEN=refused\n', { mode: 0o600 })
-    await writeFile(join(home, '.config/harlan-checkin/other.env'), 'OTHER_SITE_TOKEN=private-other-token\n', { mode: 0o600 })
-    const daily = await prepareAgentSandbox({
-      workspace,
-      environment: { HOME: home },
-      profilePath: profile,
-      provider: 'codex',
-      taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z',
-    })
-    try {
-      const proof = await execute(daily.binary, [
-        ...daily.args,
-        '/usr/bin/bash',
-        '-c',
-        `
-        test "$CHECKIN_TOKEN" = private-site-token || exit 40
-        test "$SENTRY_AUTH_TOKEN" = private-sentry-token || exit 41
-        test "$CI" = true || exit 42
-        test -z "$GH_TOKEN$OTHER_SITE_TOKEN" || exit 43
-        test ! -e '${join(home, '.config/harlan-checkin/site.env')}' || exit 44
-        echo scoped-checkin
-      `,
-      ], { env: daily.environment })
-      expect(proof.stdout.trim()).toBe('scoped-checkin')
-    }
-    finally {
-      await daily.release()
-    }
-    await expect(prepareAgentSandbox({
-      workspace,
-      environment: { HOME: home },
-      profilePath: profile,
-      provider: 'codex',
-      taskId: 'other/site:daily-checkin:2026-10-08T00:00:00.000Z',
-    })).rejects.toThrow('repository')
     const request = {
       instructionPaths,
-      taskId: 'owner/site:daily-checkin:2026-10-08T00:00:00.000Z',
+      taskId: 'owner/site:agent-retro:2026-10-08T00:00:00.000Z',
       model: 'fixture',
       outputSchema: {},
       prompt: 'Return protected.'.repeat(16_000),
@@ -666,7 +627,6 @@ if (process.argv[2] === 'serve') {
         expect(events.filter(event => event._tag === 'Failed')).toEqual([])
       }
       expect(await readFile(join(workspace, 'codex-mutation.txt'), 'utf8')).toBe('isolated mutation')
-      expect(await readFile(join(worker, '.local/state/daily-checkin/owner/site/session-proof.txt'), 'utf8')).toBe('assigned permission')
     }
     finally {
       process.env.HOME = originalHome

@@ -31,9 +31,9 @@ describe('which triggers one machine answers', () => {
   const routineSnapshot = dashboardSnapshot({
     routines: [
       {
-        id: 'harlan-zw/example:daily-checkin',
+        id: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 7 * * *'],
         timeZone: 'Australia/Melbourne',
         mode: 'report',
@@ -47,9 +47,9 @@ describe('which triggers one machine answers', () => {
     routineRuns: [
       {
         id: 'routine-run-1',
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         scheduledFor: '2026-08-28T21:00:00.000Z',
         specSha: 'abc123',
         mode: 'report',
@@ -103,7 +103,7 @@ describe('which triggers one machine answers', () => {
   it('keeps Routine history on a Routine dashboard', () => {
     const visible = dashboardSnapshotForTriggers(routineSnapshot, ['routine'])
 
-    expect(visible.routines.map(routine => routine.id)).toEqual(['harlan-zw/example:daily-checkin'])
+    expect(visible.routines.map(routine => routine.id)).toEqual(['harlan-zw/example:agent-retro'])
     expect(visible.routineRuns.map(run => run.id)).toEqual(['routine-run-1'])
   })
 

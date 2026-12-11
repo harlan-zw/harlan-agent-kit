@@ -1,11 +1,9 @@
 import { agentRetro } from './agent-retro.ts'
-import { dailyCheckin } from './daily-checkin.ts'
 import { trialReport } from './trial-report.ts'
 
 // Only compiled definitions grant Routine authority. YAML selects a name from this table.
 const routines = {
   'agent-retro': agentRetro,
-  'daily-checkin': dailyCheckin,
   'trial-report': trialReport,
 }
 

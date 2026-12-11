@@ -282,7 +282,7 @@ describe('journal Stats evidence', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -292,7 +292,7 @@ describe('journal Stats evidence', () => {
       at: '2026-08-13T00:00:00.000Z',
     })
     store.skipRoutineRun({
-      routineId: 'harlan-zw/example:daily-checkin',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-08-13T07:00:00.000Z',
       specSha: 'abc123',
       reason: 'Outside the catch-up window.',

@@ -155,7 +155,7 @@ export default defineEventHandler((event): PaybackReport => {
         verdict: { _tag: 'Keep' },
       },
       {
-        work: { _tag: 'Routine', name: 'daily-checkin' },
+        work: { _tag: 'Routine', name: 'agent-retro' },
         agentTurns: 34,
         failedTurns: 0,
         turnsWithoutUsage: 0,

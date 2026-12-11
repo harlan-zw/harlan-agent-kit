@@ -116,9 +116,9 @@ const prompts = {
     writesTests: false,
   },
   routineScan: {
-    build: () => getRoutine('daily-checkin').scanPrompt({
+    build: () => getRoutine('agent-retro').scanPrompt({
       mode: 'propose',
-      name: 'daily-checkin',
+      name: 'agent-retro',
       priorCandidates: [],
       repository: 'harlan-zw/example',
     }),

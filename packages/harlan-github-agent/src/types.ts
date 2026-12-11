@@ -984,8 +984,6 @@ export type RunLogEntry
     fingerprints: string[]
     verdict: RoutineVerdict | null
   }
-  /** The controller writes this list from its own Review records. */
-  | { _tag: 'ReadyDigest', total: number, list: string }
   | { _tag: 'Failed', reason: string }
 
 /** What the controller did with the issue one Candidate asked for. */

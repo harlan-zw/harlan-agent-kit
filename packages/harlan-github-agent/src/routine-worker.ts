@@ -17,8 +17,6 @@ import { agentPhase } from './agent-progress.ts'
 import { collectAgentRetroEvidence } from './agent-retro.ts'
 import { runAgentTurn } from './agent-turn.ts'
 import { candidateIssueCommands } from './candidate-issue-controller.ts'
-import { answersSchedule, checkinChange, readDeployEvidence } from './checkin-change.ts'
-import { writeCheckinGitHubEvidence } from './checkin-github-evidence.ts'
 import { githubAccountInstructions } from './github-account.ts'
 import { unavailablePulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
 import { err, ok } from './result.ts'
@@ -34,12 +32,11 @@ export interface RoutineScanWorkerOptions {
   githubEvidence?: Pick<RoutineGitHubEvidenceSource, 'collect'> & Partial<Pick<RoutineGitHubEvidenceSource, 'collectPulldOutcomes'>>
   trackedRepositories?: readonly RepositoryMapping[]
   collectPulldTelemetry?: (signal: AbortSignal) => Promise<PulldOutcomeTelemetry>
-  writeCheckinEvidence?: typeof writeCheckinGitHubEvidence
   logger: { error: (message: string) => void, info: (message: string) => void }
   maximumChangedFiles?: number
   now: () => Date
   runtime: AgentRuntimeSource
-  store: Pick<JournalStore, 'agentSessionTotal' | 'listCandidates' | 'listRoutineRuns' | 'listRoutines' | 'recordAgentTurn' | 'recordCandidates' | 'recordPollObservation' | 'reconcileRoutineCandidates' | 'stageCandidateIssues' | 'stageRoutineReport' | 'updateRoutineRunProgress'>
+  store: Pick<JournalStore, 'agentSessionTotal' | 'listCandidates' | 'recordAgentTurn' | 'recordCandidates' | 'recordPollObservation' | 'reconcileRoutineCandidates' | 'stageCandidateIssues' | 'stageRoutineReport' | 'updateRoutineRunProgress'>
   workspaces: Pick<AgentWorkspaceManager, 'prepareRoutine'>
 }
 
@@ -100,42 +97,11 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
       }
 
       // Trial evidence comes from the Journal, so it spends no GitHub read.
-      // Titles alone cannot pass the open-work duplicate check, so repair-proposing Routines get bodies.
-      const ownershipScope = task.name === 'daily-checkin'
       const githubEvidence = task.name === 'trial-report'
         ? null
         : options.githubEvidence === undefined
           ? { _tag: 'Unavailable' as const, reason: 'The controller has no GitHub metadata source.' }
-          : await options.githubEvidence.collect(task.repositoryMapping, signal, false, task.name === 'daily-checkin'
-              ? task.repositoryMapping.defaultBranch
-              : undefined, ownershipScope ? 'ownership' : 'metadata')
-      const routine = options.store.listRoutines(task.repository).find(candidate => candidate.id === task.routineId)
-      if (task.name === 'daily-checkin' && githubEvidence !== null && routine?.when === 'changed' && answersSchedule(routine, task.scheduledFor)) {
-        const change = checkinChange({
-          repository: task.repository,
-          headSha: task.specSha,
-          baseline: options.store.listRoutineRuns(task.routineId).find(run => run.id !== task.id && run.state._tag === 'Completed') ?? null,
-          deploys: readDeployEvidence(task.repositoryMapping, 'workflowRuns' in githubEvidence
-            ? githubEvidence.workflowRuns
-            : githubEvidence),
-        })
-        if (change._tag === 'Unchanged') {
-          // No report: the daily issue keeps the last real check-in, which still holds.
-          options.store.updateRoutineRunProgress({
-            taskId: task.id,
-            workerId: task.state.workerId,
-            fence: task.state.fence,
-            progress: agentPhase('Reporting', 'Unchanged since the last check-in'),
-            at: options.now().toISOString(),
-          })
-          options.logger.info(change.evidence)
-          return ok({
-            evidence: change.evidence,
-            usage: { _tag: 'Unavailable' },
-          })
-        }
-        options.logger.info(`${task.repository}: daily-checkin runs. ${change.reason}`)
-      }
+          : await options.githubEvidence.collect(task.repositoryMapping, signal, false, undefined, 'metadata')
 
       const workspace = await options.workspaces.prepareRoutine(task, signal)
       if (workspace._tag === 'Err')
@@ -154,18 +120,6 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
       if (ready._tag === 'Err')
         return ready
 
-      if (task.name === 'daily-checkin') {
-        await (options.writeCheckinEvidence ?? writeCheckinGitHubEvidence)({
-          workspace: workspace.value.path,
-          repository: task.repository,
-          branch: task.repositoryMapping.defaultBranch,
-          checkout: {
-            sha: workspace.value.defaultBranchSha,
-            observedAt: options.now().toISOString(),
-          },
-          evidence: githubEvidence!,
-        })
-      }
       let pulldTelemetry: PulldOutcomeTelemetry | undefined
       if (task.name === 'agent-retro') {
         const collector = options.collectPulldTelemetry

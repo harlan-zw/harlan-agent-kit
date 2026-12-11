@@ -7,7 +7,6 @@ import { constants } from 'node:fs'
 import { chmod, lstat, mkdir, open, readdir, realpath, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { dailyCheckinDirectory } from './workspace-environment.ts'
 
 const execute = promisify(execFile)
 const workerHome = '/home/agent'
@@ -179,16 +178,6 @@ export async function homeOverlaySupport(controllerHome: string): Promise<HomeOv
   return support
 }
 
-/** Routine records that later runs of the same Routine read. */
-function routineStatePaths(taskId: string | undefined): string[] {
-  const checkin = dailyCheckinDirectory({ XDG_STATE_HOME: `${workerHome}/.local/state` }, taskId)
-  return checkin === undefined
-    ? []
-    : [
-        checkin.slice(workerHome.length + 1),
-      ]
-}
-
 async function entry(path: string): Promise<Stats | null> {
   return lstat(path).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT')
@@ -292,7 +281,6 @@ export interface HomeLayer {
 export async function prepareHomeLayer(input: {
   controllerHome: string
   sharedHome: string
-  taskId?: string
   /** The kit Codex Skills and guards, from a trusted read-only mount. */
   codexKit?: CodexKit
   /** Worker-specific AGENTS.md from the controller, overriding the shared home copy. */
@@ -315,10 +303,7 @@ export async function prepareHomeLayer(input: {
   try {
     await Promise.all(['upper', 'work', 'codex'].map(name => mkdir(join(layer, name), { mode: 0o700 })))
     const persisted: Array<{ path: string, source: string }> = []
-    for (const path of [
-      ...PERSISTED_HOME_PATHS,
-      ...routineStatePaths(input.taskId),
-    ]) {
+    for (const path of PERSISTED_HOME_PATHS) {
       const source = await privateDirectory(input.sharedHome, path.split('/'))
       if (source !== join(input.sharedHome, path))
         throw new Error(`The Agent worker home must keep ${path} inside itself.`)

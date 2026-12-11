@@ -22,7 +22,7 @@ describe('routine history retention', () => {
             enabled: true,
           },
           {
-            name: 'daily-checkin',
+            name: 'trial-report',
             crons: ['0 7 * * *'],
             timeZone: 'UTC',
             mode: 'propose',
@@ -39,7 +39,7 @@ describe('routine history retention', () => {
       for (let day = 1; day <= 51; day++) {
         const at = new Date(Date.parse('2026-10-01T00:00:00.000Z') + day * 86_400_000).toISOString()
         store.openRoutineRun({
-          routineId: 'harlan-zw/example:daily-checkin',
+          routineId: 'harlan-zw/example:trial-report',
           scheduledFor: at,
           specSha: 'a',
           at,

@@ -701,7 +701,7 @@ it.each([
     specSha: 'spec',
     entries: [
       {
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 0 * * *'],
         timeZone: 'UTC',
         mode: 'report',
@@ -732,7 +732,7 @@ it('hands the next free permit to an overdue Routine before Issue work, then all
     specSha: 'spec',
     entries: [
       {
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 0 * * *'],
         timeZone: 'UTC',
         mode: 'report',
