@@ -230,13 +230,26 @@ himalaya_block send
 himalaya_block -a harlanzw message delete 42
 himalaya_block message -f INBOX delete 42
 
-# Explicit HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits mail writes.
+# A global email.json setting never grants a draft-save exception.
+mkdir -p "$work/mail-config/harlan-agent-kit"
+printf '%s\n' '{"allowZohoDrafts":true}' > "$work/mail-config/harlan-agent-kit/email.json"
 reset_logs
-run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_ALLOW_MAIL_WRITE=1 himalaya message delete 42
-if grep -qxF 'message delete 42' "$real_himalaya_log"; then
-  pass 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 permits write'
+if run_clean HARLAN_AGENT_SHIM=1 XDG_CONFIG_HOME="$work/mail-config" himalaya message save -a harlanzw -f Drafts >/dev/null 2>&1; then
+  bad 'himalaya should block draft save even with allowZohoDrafts=true'
+elif [ -s "$real_himalaya_log" ]; then
+  bad 'himalaya invoked real binary while blocking draft save'
 else
-  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 did not permit write'
+  pass 'himalaya blocks draft save regardless of allowZohoDrafts config'
+fi
+
+# Agent-controlled env variables cannot bypass read-only email enforcement.
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_ALLOW_MAIL_WRITE=1 himalaya message delete 42 >/dev/null 2>&1; then
+  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 should not bypass read-only enforcement in agent sessions'
+elif [ -s "$real_himalaya_log" ]; then
+  bad 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 invoked real himalaya in an agent session'
+else
+  pass 'HARLAN_AGENT_ALLOW_MAIL_WRITE=1 cannot bypass read-only enforcement in agent sessions'
 fi
 
 # 4. Agent session gh public read routing.
@@ -445,6 +458,50 @@ elif [ -s "$real_gh_log" ]; then
   bad 'invalid private watch interval called real gh'
 else
   pass 'invalid private watch interval refused'
+fi
+
+# Public CI watches enforce the same >= 60s polling interval before routing to agent-gh.
+check_public_watch() {
+  local label=$1 expected=$2
+  shift 2
+  reset_logs
+  run_clean HARLAN_AGENT_SHIM=1 gh "$@"
+  if grep -qxF "$expected" "$agent_gh_log" && [ ! -s "$real_gh_log" ]; then
+    pass "public watch: $label"
+  else
+    bad "public watch ($label): expected '$expected', got agent='$(cat "$agent_gh_log")' real='$(cat "$real_gh_log")'"
+  fi
+}
+
+check_public_watch 'missing interval injects 60' 'run watch 123 --repo owner/public --interval 60' run watch 123 --repo owner/public
+check_public_watch 'leading -R with missing interval injects 60' 'run watch -R owner/public 123 --interval 60' -R owner/public run watch 123
+check_public_watch 'low --interval upgrades to 60' 'run watch 123 --interval 60 --repo owner/public' run watch 123 --interval 5 --repo owner/public
+check_public_watch 'low --interval= upgrades to 60' 'run watch 123 --interval=60 --repo owner/public' run watch 123 --interval=10 --repo owner/public
+check_public_watch 'low -i upgrades to 60' 'run watch 123 -i 60 --repo owner/public' run watch 123 -i 3 --repo owner/public
+check_public_watch 'low -iN upgrades to 60' 'run watch 123 -i60 --repo owner/public' run watch 123 -i15 --repo owner/public
+check_public_watch 'repeated low interval also upgrades to 60' 'run watch 123 --interval 60 --interval 60 --repo owner/public' run watch 123 --interval 60 --interval 3 --repo owner/public
+check_public_watch 'interval 60 passes cleanly' 'run watch 123 --interval 60 --repo owner/public' run watch 123 --interval 60 --repo owner/public
+check_public_watch 'interval >= 60 preserved' 'run watch 123 --interval 120 --repo owner/public' run watch 123 --interval 120 --repo owner/public
+check_public_watch 'pr checks --watch injects 60' 'pr checks 1 --watch --repo owner/public --interval 60' pr checks 1 --watch --repo owner/public
+check_public_watch 'pr checks --watch --interval 60 passes cleanly' 'pr checks 1 --watch --interval 60 --repo owner/public' pr checks 1 --watch --interval 60 --repo owner/public
+check_public_watch 'pr checks without --watch untouched' 'pr checks 1 --repo owner/public' pr checks 1 --repo owner/public
+
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 gh run watch 123 --interval nope --repo owner/public >/dev/null 2>&1; then
+  bad 'invalid public watch interval should fail'
+elif [ -s "$agent_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'invalid public watch interval invoked gh'
+else
+  pass 'invalid public watch interval refused'
+fi
+
+reset_logs
+if run_clean HARLAN_AGENT_SHIM=1 gh run watch 123 --repo owner/public --interval >/dev/null 2>&1; then
+  bad 'missing public watch interval value should fail'
+elif [ -s "$agent_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'missing public watch interval value invoked gh'
+else
+  pass 'missing public watch interval value refused'
 fi
 
 # 5. End-to-end integration with real scripts/github-public.sh, recursion safety, and no config-dir bypass.

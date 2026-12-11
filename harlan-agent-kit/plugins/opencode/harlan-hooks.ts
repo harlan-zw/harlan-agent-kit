@@ -4,8 +4,8 @@
 // a Claude Code plugin, so none of the rules in `.claude-plugin/plugin.json`
 // reach them. This plugin runs the same bash scripts over the same stdin and
 // stdout contract, so one implementation serves both providers. PreToolUse
-// Bash hooks get their decisions from the hook stdout; `command-not-found.sh`
-// gets its `additionalContext` appended to the shell tool output.
+// Bash hooks get their decisions from the hook stdout; PostToolUse Bash hooks
+// get their `additionalContext` appended to the shell tool output.
 //
 // `.claude-plugin/plugin.json` is the only place a hook is registered. This
 // plugin reads its chains, their order, and their timeouts from that manifest,
@@ -71,7 +71,7 @@ interface HarlanHookOptions {
   workingDirectory: string
   /** The hook chains the manifest registered. */
   chains: HookChains
-  /** Session id, so `merged-branch-guard.sh` can cache its GitHub lookup. */
+  /** Session id forwarded to hook scripts via `CLAUDE_SESSION_ID`. */
   sessionId?: string
 }
 
@@ -468,6 +468,8 @@ export default {
         return
       const args = (event.input ?? {}) as Record<string, unknown>
       if (shellTools.has(event.tool)) {
+        if (options.chains.shellPost.length === 0)
+          return
         const command = typeof args.command === 'string'
           ? args.command
           : ''

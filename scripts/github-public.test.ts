@@ -72,7 +72,7 @@ describe('public GitHub CLI access', () => {
     expect(readFileSync(f.recorded, 'utf8')).toContain('--method\nGET\n')
   })
 
-  it('watches CI using the agent credential and preserves the exit status', () => {
+  it('watches CI using the agent credential with >= 60s interval and preserves the exit status', () => {
     const f = fixture()
     const args = [
       'run',
@@ -83,7 +83,41 @@ describe('public GitHub CLI access', () => {
       '--exit-status',
     ]
     expect(f.run(args, { RESULT: '1' }).status).toBe(1)
-    expect(readFileSync(f.recorded, 'utf8')).toBe(`${args.join('\n')}\n`)
+    expect(readFileSync(f.recorded, 'utf8')).toBe(`${[...args, '--interval', '60'].join('\n')}\n`)
+  })
+
+  it('clamps low CI watch intervals to 60s and rejects non-numeric intervals', () => {
+    const f = fixture()
+    expect(f.run([
+      'run',
+      'watch',
+      '123',
+      '--interval',
+      '5',
+      '--repo',
+      'owner/repo',
+    ]).status).toBe(0)
+    expect(readFileSync(f.recorded, 'utf8')).toBe('run\nwatch\n123\n--interval\n60\n--repo\nowner/repo\n')
+
+    expect(f.run([
+      'pr',
+      'checks',
+      '1',
+      '--watch',
+      '--repo',
+      'owner/repo',
+    ]).status).toBe(0)
+    expect(readFileSync(f.recorded, 'utf8')).toBe('pr\nchecks\n1\n--watch\n--repo\nowner/repo\n--interval\n60\n')
+
+    expect(f.run([
+      'run',
+      'watch',
+      '123',
+      '--interval',
+      'nope',
+      '--repo',
+      'owner/repo',
+    ]).status).toBe(1)
   })
 
   it.each([

@@ -178,8 +178,8 @@ jobs:
       - name: Git hook
         run: pnpm test:commit-hook
 
-      - name: Himalaya read only
-        run: pnpm test:himalaya
+      - name: Agent PATH shims
+        run: pnpm test:shims
 
       - name: Browser identities
         run: pnpm test:browser
@@ -208,7 +208,7 @@ jobs:
       - name: Hook hit summary
         run: pnpm test:hook-hits
 
-      # These enforce the worktree, pull request, and hook output rules. `pnpm test`
+      # These enforce the worktree, pull request, and D1 routing rules. `pnpm test`
       # does not run them.
       - name: Plugin hooks
         env:
@@ -217,7 +217,6 @@ jobs:
           pnpm test:wt-only
           pnpm test:pr-skill-only
           pnpm test:cf-d1-routing
-          pnpm test:hook-output
           pnpm test:hit-log
           pnpm test:wt-worktree
           pnpm test:worktree-claim

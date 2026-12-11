@@ -20,7 +20,7 @@ The sweep prevents silent comments. It does not require implementing every sugge
 
 ## 1. List every item
 
-`agent-gh` cannot read thread resolution state (`pr view --json` omits review threads, REST review comments lack `isResolved`, and `agent-gh` refuses raw GraphQL). The `github-read-routing` Hook allows `gh api graphql` only with `-X POST`. Use Harlan's `gh` credentials only for the pull request you deliver; use `agent-gh` for every other public read.
+`agent-gh` cannot read thread resolution state (`pr view --json` omits review threads, REST review comments lack `isResolved`, and `agent-gh` refuses raw GraphQL). Use Harlan's `gh` credentials only for the pull request you deliver; use `agent-gh` for every other public read.
 
 ```bash
 query='query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {

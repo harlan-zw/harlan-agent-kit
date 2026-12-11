@@ -31,24 +31,11 @@
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/himalaya-read-only.sh"
-          },
-          {
-            "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/pr-skill-only.sh"
           },
           {
             "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/github-read-routing.sh"
-          },
-          {
-            "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/cf-d1-routing.sh"
-          },
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/merged-branch-guard.sh",
-            "timeout": 10
           }
         ]
       }
@@ -61,18 +48,6 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/eslint.sh",
             "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUseFailure": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/command-not-found.sh",
-            "timeout": 5
           }
         ]
       }
