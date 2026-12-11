@@ -2,6 +2,7 @@ import type { GitHubIssuePublisher } from './github.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { Candidate, CandidateIssueCommand, ClaimedRoutineRun } from './types.ts'
+import { neutralizeGitHubMarkdown, neutralizeGitHubTitle } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { findRoutine } from './routines/index.ts'
 
@@ -54,7 +55,7 @@ export function candidateIssueTitle(candidate: Pick<Candidate, 'title' | 'claim'
   const title = written.length > 0
     ? written
     : candidate.claim.replace(/\s+/g, ' ').trim()
-  return title.slice(0, maximumTitleLength)
+  return neutralizeGitHubTitle(title).slice(0, maximumTitleLength)
 }
 
 /**
@@ -67,7 +68,8 @@ export function candidateIssueTitle(candidate: Pick<Candidate, 'title' | 'claim'
  */
 export function candidateIssueBody(candidate: Candidate, routine: CandidateIssueContext): string {
   const issueFingerprint = findRoutine(routine.name)?.issueFingerprint(candidate.fingerprint) ?? candidate.fingerprint
-  return `${candidate.claim}
+  const claim = neutralizeGitHubMarkdown(candidate.claim, { mode: 'comment' })
+  return `${claim}
 
 **Target:** \`${candidate.target}\`
 

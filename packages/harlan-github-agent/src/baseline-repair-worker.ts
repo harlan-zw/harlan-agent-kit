@@ -16,6 +16,7 @@ import { agentPhase } from './agent-progress.ts'
 import { runRepairedAgentTurn } from './agent-turn.ts'
 import { baselineChecksPassed, withBaselineRepairMarker } from './baseline-repair-state.ts'
 import { classifyCheckFailureWithResidual } from './failure.ts'
+import { neutralizeGitHubMarkdown, neutralizeGitHubTitle } from './public-text.ts'
 import { canRepairBaseline } from './repository-policy.ts'
 import { err, ok } from './result.ts'
 import { cleanLine } from './text.ts'
@@ -555,7 +556,7 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
         return ok({ _tag: 'Superseded', reason: `Default branch CI no longer fails at ${task.pullRequest.baseSha}.` })
       if (failedChecks(frozen.value.baseChecks).length === 0)
         return err('Default branch CI has not finished for this Baseline repair.')
-      const committed = await options.worktrees.commit(task, prepared.value, verified.value, response.commitMessage, signal)
+      const committed = await options.worktrees.commit(task, prepared.value, verified.value, neutralizeGitHubTitle(response.commitMessage), signal)
       if (committed._tag === 'Err')
         return committed
       return ok({
@@ -565,8 +566,8 @@ export function createBaselineRepairWorker(options: BaselineRepairWorkerOptions)
           _tag: 'OpenPullRequest',
           taskKind: 'baseline_repair',
           pullRequestNumber: task.pullRequestNumber,
-          pullRequestTitle: response.pullRequestTitle,
-          pullRequestBody: withBaselineRepairMarker(withDisclosure(pullRequestBody(template.value, response.pullRequestBody))),
+          pullRequestTitle: neutralizeGitHubTitle(response.pullRequestTitle),
+          pullRequestBody: withBaselineRepairMarker(withDisclosure(pullRequestBody(template.value, neutralizeGitHubMarkdown(response.pullRequestBody, { mode: 'pr-body' })))),
           commitSha: committed.value.commitSha,
           baseSha: committed.value.baseSha,
           // A Baseline repair fixes the default branch, so it never stacks.

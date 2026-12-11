@@ -5,6 +5,7 @@ import type { JournalStore } from './store.ts'
 import type { Candidate, ClaimedRoutineReportCommand, GitHubAccount, ReportedCandidate, RoutineName, RoutineReportCommand, RoutineRun, RunLogEntry } from './types.ts'
 import { routineIssueLabel } from './candidate-issue-controller.ts'
 import { githubAccountBody } from './github-account.ts'
+import { neutralizeGitHubMarkdown } from './public-text.ts'
 import { err, ok } from './result.ts'
 import { MAXIMUM_REPORT_DETAIL_LENGTH } from './routines/contract.ts'
 import { cleanLine } from './text.ts'
@@ -122,7 +123,7 @@ export type RoutineRunReport
 function candidateDetails(candidates: readonly Candidate[]): string {
   if (candidates.length === 0)
     return ''
-  return `\n\n${candidates.map(candidate => `${candidate.claim}
+  return `\n\n${candidates.map(candidate => `${neutralizeGitHubMarkdown(candidate.claim, { mode: 'comment' })}
 
 **Target:** \`${candidate.target}\`
 
@@ -139,7 +140,7 @@ export function routineReportBody(run: Pick<RoutineRun, 'scheduledFor'>, report:
     : report.evidence
   // GitHub caps a comment at 65536 characters, and the Candidates follow.
   const detail = report._tag === 'Scanned' && report.detail !== undefined && report.detail !== ''
-    ? `\n\n${report.detail.slice(0, MAXIMUM_REPORT_DETAIL_LENGTH)}`
+    ? `\n\n${neutralizeGitHubMarkdown(report.detail.slice(0, MAXIMUM_REPORT_DETAIL_LENGTH), { mode: 'comment' })}`
     : ''
   return `**${run.scheduledFor}** — ${headline}${detail}${candidateDetails(candidates)}`
 }

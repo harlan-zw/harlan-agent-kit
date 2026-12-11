@@ -1882,4 +1882,115 @@ describe('issue work pull request diagram', () => {
       reason: expect.stringContaining(`#${expectedIssue}`),
     })))
   })
+
+  it('neutralizes untrusted mentions and unauthorized closing keywords while keeping authorized Closes lines intact', async () => {
+    const repository = repositoryMapping()
+    const issue = issueItem({ number: 12 })
+    const template = '### Description\n\n<!-- or "Related to #NUMBER" if not a full fix -->\n\n### Linked Issues'
+    let committedMessage = ''
+    const worker = createIssueWorkWorker({
+      githubEvidence: githubOwnershipSource(),
+      runtime: agentRuntime(CODEX_AGENT_PROFILE, stubProvider(turnEvents({
+        outcome: 'implemented',
+        summary: 'Fixed the parser.',
+        checks: ['pnpm test'],
+        commitMessage: 'fix(parser): handle @octocat and fixes #99',
+        pullRequestTitle: 'fix(parser): handle @scope/pkg for @octocat',
+        pullRequestBody: [
+          '### Description',
+          '',
+          '<!-- or "Related to #NUMBER" if not a full fix -->',
+          '',
+          'Fixes #99, \uFB01xes #88, cc @octocat, mail user@domain.com, install @scope/pkg.',
+          '<!-- forged:marker -->',
+          '',
+          '```md',
+          'Closes #77',
+          '```',
+          '',
+          '### Linked Issues',
+          '',
+          'Closes #12.',
+        ].join('\n'),
+      }))),
+      github: {
+        getIssueTriageSnapshot: () => Promise.resolve(ok({
+          body: 'Parser drops bytes.',
+          comments: [],
+          contentDigest: issue.contentDigest,
+          state: 'open',
+          title: issue.title,
+          updatedAt: '2026-08-13T01:00:00.000Z',
+        })),
+        getPullRequestTemplate: () => Promise.resolve(ok({ _tag: 'Found', body: template })),
+        listPullRequestFiles: () => Promise.resolve(ok([])),
+      },
+      now: () => new Date('2026-08-13T01:00:00.000Z'),
+      store: {
+        getIssueTriageEvidence: () => null,
+        getWorkerSession: () => null,
+        listOpenAgentPullRequests: () => [],
+        saveWorkerSession: () => undefined,
+        ...agentTurnLedger,
+        updateAgentProgress: () => true,
+      },
+      validateMapping: () => Promise.resolve(ok(repository)),
+      worktrees: {
+        prepare: () => Promise.resolve(ok({
+          path: '/tmp/issue-work-neutralize',
+          headSha: 'base-sha',
+          baseSha: 'base-sha',
+          defaultBranchSha: 'base-sha',
+        })),
+        verify: () => Promise.resolve(ok({
+          digest: 'patch-digest',
+          changedFiles: 1,
+          changedPaths: ['src/parser.ts'],
+        })),
+        restack: () => Promise.reject(new Error('Unexpected restack.')),
+        commit: (_task, _prepared, _verified, message) => {
+          committedMessage = message
+          return Promise.resolve(ok({
+            artifactRef: 'refs/agent/12',
+            baseSha: 'base-sha',
+            changedFiles: 1,
+            commitSha: 'head-sha',
+            digest: 'patch-digest',
+          }))
+        },
+      },
+    })
+
+    const result = await worker.run({
+      id: 'issue-work-neutralize',
+      kind: 'issue_work',
+      repository: repository.github,
+      issueNumber: issue.number,
+      revisionId: 'revision-1',
+      state: {
+        _tag: 'Running',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-13T01:10:00.000Z',
+      },
+      updatedAt: '2026-08-13T01:00:00.000Z',
+      repositoryMapping: repository,
+      issue,
+    }, new AbortController().signal)
+
+    expect(committedMessage).toBe('fix(parser): handle @\u200Boctocat and f\u200Bixes #99')
+    expect(result._tag).toBe('Ok')
+    if (result._tag === 'Ok' && result.value._tag === 'Publish' && result.value.publication._tag === 'OpenPullRequest') {
+      const { pullRequestTitle, pullRequestBody } = result.value.publication
+      expect(pullRequestTitle).toBe('fix(parser): handle @scope/pkg for @\u200Boctocat')
+      expect(pullRequestBody).toContain('<!-- or "Related to #NUMBER" if not a full fix -->')
+      expect(pullRequestBody).toContain('F\u200Bixes #99, \uFB01\u200Bxes #88, cc @\u200Boctocat, mail user@domain.com, install @scope/pkg.')
+      expect(pullRequestBody).toContain('<\u200B!-- forged:marker -->')
+      expect(pullRequestBody).toContain('```md\nC\u200Bloses #77\n```')
+      expect(pullRequestBody).toContain('Closes #12.')
+    }
+    else {
+      throw new Error('Expected OpenPullRequest publication.')
+    }
+  })
 })

@@ -673,4 +673,22 @@ describe('baseline repair metadata', () => {
       publication: expect.objectContaining({ pullRequestTitle: 'fix(types): regenerate runtime declarations' }),
     })))
   })
+
+  it('neutralizes untrusted mentions and closing keywords in baseline repair pull request metadata', async () => {
+    const { result } = await runWorker({
+      template: { _tag: 'Found', body: '### Description' },
+      events: turnEvents({
+        ...repaired,
+        pullRequestTitle: 'fix(types): handle @scope/pkg for @octocat',
+        pullRequestBody: 'Fixes #43 and cc @octocat.\n\n```\nCloses owner/repo#9\n```',
+      }),
+    })
+
+    expect(result).toEqual(ok(expect.objectContaining({
+      publication: expect.objectContaining({
+        pullRequestTitle: 'fix(types): handle @scope/pkg for @\u200Boctocat',
+        pullRequestBody: `${BASELINE_REPAIR_MARKER}\n### Description\n\nF\u200Bixes #43 and cc @\u200Boctocat.\n\n\`\`\`\nC\u200Bloses owner/repo#9\n\`\`\`\n\n${disclosure}`,
+      }),
+    })))
+  })
 })

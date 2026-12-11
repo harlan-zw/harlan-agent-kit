@@ -1494,6 +1494,508 @@ export function publicBody(guard: PublicTextGuard, target: PublicTextTarget, sou
 
 export const PRIVATE_DETAIL_OPERATION = 'public_text'
 
+/** A zero-width space breaks GitHub's mention, closing-keyword, and comment patterns without changing rendered text. */
+const ZWSP = '\u200B'
+
+/**
+ * GitHub's closing keywords as whole words, including the `ﬁ` ligature which
+ * Unicode case folding does not map to `fi`.
+ */
+const CLOSING_KEYWORD = /(?:close[sd]?|(?:fi|\uFB01)x(?:e[sd])?|resolve[sd]?)(?![\p{L}\p{N}])/giu
+const ASCII_WORD_CHAR = /[A-Z0-9]/i
+
+/** Characters that continue a closing keyword inside a URL, domain, path, or identifier token. */
+const IN_TOKEN = /^[./?=+%_-][A-Z0-9]/i
+/** Characters that may precede a closing keyword at the end of a URL path, query value, or anchor. */
+const TOKEN_BEFORE_END = /[/?=#.]/
+
+/**
+ * Plain ASCII prose that may follow a closing keyword without forming a GitHub
+ * issue reference (`crash`, `the`, `no-foo`, `don't`, `Panic:`). Excludes `#7`,
+ * `GH-7`, `owner/repo#7`, URLs, HTML, Markdown links, entities, and escapes.
+ */
+const SAFE_DESCRIPTION = /^(?!GH-\d)[A-Z0-9-]+(?:'[A-Z0-9-]+)*[,.;:]?(?:\s|$)/i
+
+/** A line break, which could start a link reference definition on the next line of a title. */
+const LINE_BREAK = /[\n\r\u2028\u2029]/
+
+/** An issue or pull request reference inside a conventional-commit scope. */
+const SCOPE_REFERENCE = /#\d|gh-\d|www\.|:\/\/|\/(?:issues|pull)\//i
+
+/** Conventional-commit `fix` header (`fix: ...`, `fix(scope): ...`, `fix(a,b)!: ...`). */
+const CONVENTIONAL_FIX = /^fix(?:\(([^()\s&<]*)\))?!?: /
+
+/** A line's content after container markers may open an HTML block, where a fence line is raw HTML rather than code. */
+const NEUTRALIZE_HTML_BLOCK_START = /^<[a-z/!?]/i
+
+/** A block boundary on the line after a closing keyword that ends any paragraph continuation. */
+const MARKDOWN_BLOCK_CONTINUATION_BREAK = /^ {0,3}(?:#{1,6}[ \t]|(?:[-*+]|\d{1,9}[.)])[ \t]|>|`{3,}|~{3,}|(?:[-*_][ \t]*){3,}(?:\r?\n|$))/
+
+/** A block-level Markdown link reference definition (`[label]: destination`). */
+const LINK_REF_DEFINITION = /^ {0,3}\[[^\]]+\]:/
+
+/** Lowercase scoped npm package syntax (`@scope/pkg`, `@nuxt/ui`, `@oxc-project/types`). */
+const SCOPED_NPM_PACKAGE = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*/
+
+/** A GitHub user or team handle immediately after `@`. */
+const GITHUB_MENTION_HANDLE = /^([A-Z0-9-]+(?:\/[A-Z0-9-]+)?)(?![A-Z0-9/-])/i
+
+/** Start of a URL whose `@` characters must remain intact. */
+const URL_START = /[a-z][a-z\d+.-]{0,15}:\/\/|mailto:|(?<![\w./-])\/\//gi
+
+/** Allowed same-repo closing reference after a closing keyword (`#12`, `: #12`). */
+const SAME_REPO_CLOSING_REF = /^:?[ \t]+#(\d+)(?![0-9/])/
+
+export type GitHubMarkdownMode = 'comment' | 'pr-body'
+
+export interface NeutralizeGitHubMarkdownOptions {
+  /**
+   * `'comment'` (default) is for issue bodies, comments, reviews, and releases:
+   * reliably delimited code spans and fenced code blocks preserve both
+   * `@mentions` and closing keywords.
+   *
+   * `'pr-body'` is for pull request descriptions: GitHub flattens pull request
+   * bodies into squash commit messages where code blocks become plain text, so
+   * closing keywords are defused inside fenced code blocks and inline code too.
+   */
+  mode?: GitHubMarkdownMode
+  /**
+   * Whether `text` begins at column 0 of a line with nothing before it.
+   * Defaults to `true`. Set to `false` when placing `text` after a list marker
+   * or label on the same line.
+   */
+  startsLine?: boolean
+  /**
+   * Whether no untrusted text will be concatenated directly after `text` on the
+   * same line. Defaults to `true`. Set to `false` when interpolating into a
+   * table cell or before another untrusted fragment.
+   */
+  ownTextAfter?: boolean
+  /** GitHub handles (with or without leading `@`, matched case-insensitively) kept live. */
+  allowedMentions?: readonly string[]
+  /** Same-repository issue numbers explicitly authorized to close in `'pr-body'` mode. */
+  allowedClosingIssues?: readonly number[]
+  /** Exact trusted HTML comments (such as from a pull request template) kept intact. */
+  allowedHtmlComments?: readonly string[]
+}
+
+function inRegions(regions: readonly Region[], offset: number): boolean {
+  let low = 0
+  let high = regions.length - 1
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    const region = regions[middle]!
+    if (offset < region.start)
+      high = middle - 1
+    else if (offset >= region.end)
+      low = middle + 1
+    else
+      return true
+  }
+  return false
+}
+
+function mergeRegions(regions: Region[]): Region[] {
+  if (regions.length <= 1)
+    return regions
+  regions.sort((left, right) => left.start - right.start || left.end - right.end)
+  const merged: Region[] = [regions[0]!]
+  for (let index = 1; index < regions.length; index++) {
+    const current = regions[index]!
+    const previous = merged.at(-1)!
+    if (current.start <= previous.end)
+      previous.end = Math.max(previous.end, current.end)
+    else
+      merged.push(current)
+  }
+  return merged
+}
+
+function urlSpans(text: string): Region[] {
+  const spans: Region[] = []
+  let scannedUntil = 0
+  for (const match of text.matchAll(URL_START)) {
+    const start = match.index ?? 0
+    if (start < scannedUntil)
+      continue
+    let index = start + match[0].length
+    let parenDepth = 0
+    while (index < text.length) {
+      const char = text[index]!
+      if (char <= ' ' || char === '<' || char === '>' || char === '"' || char === '\'' || char === '`')
+        break
+      if (char === '(') {
+        parenDepth++
+      }
+      else if (char === ')') {
+        if (parenDepth === 0)
+          break
+        parenDepth--
+      }
+      index++
+    }
+    if (index > start + match[0].length) {
+      spans.push({ start, end: index })
+      scannedUntil = index
+    }
+  }
+  return spans
+}
+
+function isClosingBacktickFence(line: string, minTicks: number): boolean {
+  let index = 0
+  while (index < line.length && index < 3 && line[index] === ' ')
+    index++
+  let ticks = 0
+  while (index < line.length && line[index] === '`') {
+    ticks++
+    index++
+  }
+  if (ticks < minTicks)
+    return false
+  while (index < line.length && (line[index] === ' ' || line[index] === '\t'))
+    index++
+  return index === line.length
+}
+
+/**
+ * Column-0 backtick fenced code blocks, or null when fence structure is uncertain
+ * (bare `\r`, tilde or indented fences, HTML blocks, or an unclosed fence).
+ */
+function safeFencedBlocks(text: string, startsLine: boolean): Region[] | null {
+  if (/\r(?!\n)/.test(text))
+    return null
+  const blocks: Region[] = []
+  let open: { start: number, ticks: number } | null = null
+  let offset = 0
+  const lines = text.split('\n')
+  for (const [index, raw] of lines.entries()) {
+    const line = raw.endsWith('\r')
+      ? raw.slice(0, -1)
+      : raw
+    const end = offset + raw.length
+    if (open !== null) {
+      if (isClosingBacktickFence(line, open.ticks)) {
+        blocks.push({ start: open.start, end })
+        open = null
+      }
+    }
+    else {
+      const opener = index > 0 || startsLine
+        ? /^(`{3,})[^`]*$/.exec(line)
+        : null
+      if (opener !== null)
+        open = { start: offset, ticks: opener[1]!.length }
+      else if (/`{3}|~{3}/.test(line) || NEUTRALIZE_HTML_BLOCK_START.test(withoutContainers(line)))
+        return null
+    }
+    offset = end + 1
+  }
+  return open === null
+    ? blocks
+    : null
+}
+
+function lineSkippedRegions(line: string, lineStart: number, urls: readonly Region[]): Region[] {
+  const skipped: Region[] = []
+  const lineEnd = lineStart + line.length
+  for (const url of urls) {
+    if (url.end <= lineStart)
+      continue
+    if (url.start >= lineEnd)
+      break
+    skipped.push(url)
+  }
+  for (const tag of line.matchAll(HTML_TAG)) {
+    const start = lineStart + (tag.index ?? 0)
+    skipped.push({ start, end: start + tag[0].length })
+  }
+  const parenStack: Array<{ index: number, link: boolean }> = []
+  for (let index = 0; index < line.length; index++) {
+    if (line[index] === '(') {
+      parenStack.push({ index, link: index > 0 && line[index - 1] === ']' })
+    }
+    else if (line[index] === ')' && parenStack.length > 0) {
+      const opened = parenStack.pop()!
+      if (opened.link)
+        skipped.push({ start: lineStart + opened.index, end: lineStart + index + 1 })
+    }
+  }
+  return mergeRegions(skipped)
+}
+
+/**
+ * Single-line inline code spans that GitHub reliably renders as code.
+ *
+ * Skips backticks inside URLs, HTML tags, Markdown link destinations, and link
+ * reference definitions, ignores backslash-escaped openers, and refuses spans
+ * holding `|` (which GFM tables split across cells).
+ */
+function safeInlineCodeSpans(text: string, fenced: readonly Region[], urls: readonly Region[]): Region[] {
+  const spans: Region[] = []
+  let lineStart = 0
+  while (lineStart < text.length) {
+    const newline = text.indexOf('\n', lineStart)
+    const lineEnd = newline === -1
+      ? text.length
+      : newline
+    const rawLine = text.slice(lineStart, lineEnd)
+    const line = rawLine.endsWith('\r')
+      ? rawLine.slice(0, -1)
+      : rawLine
+    if (!inRegions(fenced, lineStart) && !LINK_REF_DEFINITION.test(line) && line.includes('`')) {
+      const skipped = lineSkippedRegions(line, lineStart, urls)
+      const runs: Array<{ start: number, end: number, length: number, escaped: boolean }> = []
+      for (let index = 0; index < line.length;) {
+        if (line[index] !== '`') {
+          index++
+          continue
+        }
+        const start = lineStart + index
+        let end = index
+        while (end < line.length && line[end] === '`')
+          end++
+        if (!inRegions(skipped, start)) {
+          let backslashes = 0
+          for (let cursor = index - 1; cursor >= 0 && line[cursor] === '\\'; cursor--)
+            backslashes++
+          runs.push({
+            start,
+            end: lineStart + end,
+            length: end - index,
+            escaped: backslashes % 2 === 1,
+          })
+        }
+        index = end
+      }
+      const nextSame = Array.from<number>({ length: runs.length }).fill(-1)
+      const nearest = new Map<number, number>()
+      for (let index = runs.length - 1; index >= 0; index--) {
+        const run = runs[index]!
+        nextSame[index] = nearest.get(run.length) ?? -1
+        nearest.set(run.length, index)
+      }
+      for (let index = 0; index < runs.length;) {
+        const open = runs[index]!
+        const closeIndex = nextSame[index] ?? -1
+        if (open.escaped || closeIndex === -1) {
+          index++
+          continue
+        }
+        const close = runs[closeIndex]!
+        if (!text.slice(open.end, close.start).includes('|'))
+          spans.push({ start: open.start, end: close.end })
+        index = closeIndex + 1
+      }
+    }
+    lineStart = lineEnd + 1
+  }
+  return spans
+}
+
+function endsUrlOrPathToken(text: string, start: number, end: number, keep: { ownTextAfter: boolean, comment: boolean }): boolean {
+  if (!TOKEN_BEFORE_END.test(text[start - 1] ?? ''))
+    return false
+  const ownTextAfter = keep.ownTextAfter || keep.comment
+  const after = text.slice(end)
+  if (after === '')
+    return ownTextAfter
+  if (keep.comment && after.startsWith('`'))
+    return true
+  if (after.startsWith(')') || /^&[\w-]+=/.test(after))
+    return true
+  if (!after.startsWith('>'))
+    return false
+  const rest = after.slice(1)
+  return (rest === '' && ownTextAfter)
+    || /^[A-Z0-9).,;?'"/-]/i.test(rest)
+    || (/^[ \t]/.test(rest) && SAFE_DESCRIPTION.test(rest.trimStart()))
+}
+
+function isSafeClosingFollower(text: string, offset: number, end: number, ownTextAfter: boolean): boolean {
+  const after = text.slice(end)
+  if (after === '')
+    return ownTextAfter
+  if (/^:?[ \t]+/.test(after)) {
+    const rest = after.replace(/^:?[ \t]+/, '')
+    return SAFE_DESCRIPTION.test(rest)
+  }
+  if (/^[.,;!?)]/.test(after)) {
+    const rest = after.slice(1)
+    return (rest === '' && ownTextAfter) || /^[ \t\r\n]/.test(rest)
+  }
+  if (/^[ \t]*\r?\n/.test(after)) {
+    const next = after.replace(/^[ \t]*\r?\n/, '')
+    if (next === '')
+      return ownTextAfter
+    return /^[ \t]*\r?\n/.test(next)
+      || MARKDOWN_BLOCK_CONTINUATION_BREAK.test(next)
+      || SAFE_DESCRIPTION.test(next.replace(/^[ \t]+/, ''))
+  }
+  if (text.slice(offset, end) === 'fix') {
+    const header = CONVENTIONAL_FIX.exec(text.slice(offset))
+    if (header !== null && !SCOPE_REFERENCE.test(header[1] ?? '') && SAFE_DESCRIPTION.test(text.slice(offset + header[0].length))) {
+      const lineStart = text.lastIndexOf('\n', offset - 1) + 1
+      const prefix = text.slice(lineStart, offset)
+      if (prefix === '' || /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+$/.test(prefix))
+        return true
+    }
+  }
+  return false
+}
+
+function insertZeroWidthSpaces(text: string, offsets: number[]): string {
+  if (offsets.length === 0)
+    return text
+  offsets.sort((left, right) => left - right)
+  let result = ''
+  let from = 0
+  for (const at of offsets) {
+    if (at <= from && from > 0)
+      continue
+    result += `${text.slice(from, at)}${ZWSP}`
+    from = at
+  }
+  return result + text.slice(from)
+}
+
+/**
+ * Makes untrusted agent-authored GitHub Markdown safe to publish.
+ *
+ * - Inserts a zero-width space after `@` on unintended `@mentions` while
+ *   preserving emails, scoped npm packages (`@scope/pkg`), URLs, explicitly
+ *   allowed handles, and reliably delimited code spans and fenced blocks.
+ * - Inserts a zero-width space inside accidental GitHub auto-closing keywords
+ *   (`close/closes/closed`, `fix/fixes/fixed`, `resolve/resolves/resolved`, and
+ *   the `ﬁ` ligature) when they could close an issue — including inside fenced
+ *   code blocks and inline code in `'pr-body'` mode, because GitHub flattens
+ *   pull request bodies into squash commit messages.
+ * - Keeps authorized same-repo closing references in `allowedClosingIssues`
+ *   outside code, conventional-commit `fix(scope): ...` headers, URLs/paths,
+ *   and ordinary prose intact.
+ * - Defuses untrusted `<!--` openers except exact matches in
+ *   `allowedHtmlComments`.
+ */
+export function neutralizeGitHubMarkdown(text: string, options: NeutralizeGitHubMarkdownOptions = {}): string {
+  const mode = options.mode ?? 'comment'
+  const comment = mode === 'comment'
+  const startsLine = options.startsLine ?? true
+  const ownTextAfter = options.ownTextAfter ?? true
+  const allowedMentions = new Set((options.allowedMentions ?? []).map(handle => handle.replace(/^@/, '').toLowerCase()))
+  const allowedClosingIssues = new Set(options.allowedClosingIssues ?? [])
+  const allowedHtmlComments = options.allowedHtmlComments ?? []
+
+  const urls = urlSpans(text)
+  const fenced = safeFencedBlocks(text, startsLine)
+  const safeCode = fenced === null
+    ? []
+    : mergeRegions([
+        ...fenced,
+        ...safeInlineCodeSpans(text, fenced, urls),
+      ])
+  const codeForAuthorizedClosing = allowedClosingIssues.size === 0
+    ? []
+    : fenced !== null
+      ? safeCode
+      : layoutOf(text).code
+
+  const allowedCommentRegions: Region[] = []
+  const insertions: number[] = []
+
+  // 1. Defuse untrusted HTML comments so agent text cannot forge markers,
+  //    and record trusted template comment regions so their contents stay verbatim.
+  let commentFrom = 0
+  for (;;) {
+    const open = text.indexOf('<!--', commentFrom)
+    if (open === -1)
+      break
+    const matched = allowedHtmlComments.find(marker => marker.length > 0 && text.startsWith(marker, open))
+    if (matched !== undefined) {
+      allowedCommentRegions.push({ start: open, end: open + matched.length })
+      commentFrom = open + matched.length
+    }
+    else {
+      insertions.push(open + 1)
+      commentFrom = open + 4
+    }
+  }
+  const trustedComments = mergeRegions(allowedCommentRegions)
+
+  // 2. Defuse accidental closing keywords.
+  for (const match of text.matchAll(CLOSING_KEYWORD)) {
+    const keyword = match[0]
+    const offset = match.index ?? 0
+    const end = offset + keyword.length
+    if (inRegions(trustedComments, offset))
+      continue
+    if (comment && inRegions(safeCode, offset))
+      continue
+    if (keyword.includes('\uFB01')) {
+      insertions.push(offset + 1)
+      continue
+    }
+    if (ASCII_WORD_CHAR.test(text[offset - 1] ?? ''))
+      continue
+    if (IN_TOKEN.test(text.slice(end, end + 2)))
+      continue
+    if (endsUrlOrPathToken(text, offset, end, { ownTextAfter, comment }))
+      continue
+    if (allowedClosingIssues.size > 0 && !inRegions(codeForAuthorizedClosing, offset)) {
+      const prev = text[offset - 1] ?? ''
+      if (offset === 0 || /[\s([\-*]/.test(prev)) {
+        const ref = SAME_REPO_CLOSING_REF.exec(text.slice(end))
+        if (ref !== null && allowedClosingIssues.has(Number(ref[1])))
+          continue
+      }
+    }
+    if (isSafeClosingFollower(text, offset, end, ownTextAfter))
+      continue
+    insertions.push(offset + 1)
+  }
+
+  // 3. Defuse unintended @mentions.
+  for (const match of text.matchAll(/@(?=[A-Z0-9])/gi)) {
+    const offset = match.index ?? 0
+    if (inRegions(trustedComments, offset) || inRegions(urls, offset) || inRegions(safeCode, offset))
+      continue
+    if (ASCII_WORD_CHAR.test(text[offset - 1] ?? ''))
+      continue
+    const afterAt = text.slice(offset + 1)
+    if (SCOPED_NPM_PACKAGE.test(afterAt))
+      continue
+    if (allowedMentions.size > 0) {
+      const handle = GITHUB_MENTION_HANDLE.exec(afterAt)?.[1]
+      if (handle !== undefined && allowedMentions.has(handle.toLowerCase()))
+        continue
+    }
+    insertions.push(offset + 1)
+  }
+
+  return insertZeroWidthSpaces(text, insertions)
+}
+
+/**
+ * Neutralizes a pull request or issue title, keeping a safe leading
+ * conventional-commit `fix(scope): ...` header intact while defusing
+ * unintended `@mentions`, `<!--`, and unsafe closing references.
+ */
+export function neutralizeGitHubTitle(title: string, options: Pick<NeutralizeGitHubMarkdownOptions, 'allowedMentions'> = {}): string {
+  const safe = neutralizeGitHubMarkdown(title, {
+    mode: 'pr-body',
+    startsLine: true,
+    ownTextAfter: true,
+    ...(options.allowedMentions === undefined
+      ? {}
+      : { allowedMentions: options.allowedMentions }),
+  })
+  if (LINE_BREAK.test(title) && safe.startsWith('fix') && !safe.startsWith(`f${ZWSP}ix`)) {
+    const header = CONVENTIONAL_FIX.exec(title)
+    if (header !== null)
+      return `f${ZWSP}ix${safe.slice(3)}`
+  }
+  return safe
+}
+
 /**
  * One stable sentence per item and writer, so a sticky comment that keeps the
  * leak raises the occurrence count on one Incident instead of adding rows.
