@@ -12,7 +12,6 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createAgentEgress } from './agent-egress.ts'
 import { AGENT_SKILL_CATALOG_PATH, loadAgentSkillCatalog } from './agent-skill-catalog.ts'
-import { checkinEnvironment } from './checkin-environment.ts'
 import { opencodeTaskKey, prepareOpencodeTaskDirectory } from './opencode-storage.ts'
 import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
 import { resolveCodexKit } from './worker-codex-kit.ts'
@@ -475,9 +474,6 @@ export async function prepareAgentSandbox(input: {
       homeLayer = await prepareHomeLayer({
         controllerHome,
         sharedHome: isolatedHome,
-        ...(input.taskId === undefined
-          ? {}
-          : { taskId: input.taskId }),
         ...(codexKit === undefined
           ? {}
           : { codexKit }),
@@ -753,9 +749,6 @@ export async function prepareAgentSandbox(input: {
     const match = /^(?:https:\/\/github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?$/.exec(origin)
     if (origin !== '' && match === null)
       throw new Error('The Agent worker origin must use a GitHub URL without credentials.')
-    const checkinValues = input.reviewHome === undefined
-      ? await checkinEnvironment({ controllerHome, repository: match?.[1], taskId: input.taskId })
-      : {}
     await writeFile(gitConfig, `[core]\n repositoryformatversion = 0\n bare = false\n hooksPath = /home/agent/.config/git/hooks\n${match
       ? `[remote "origin"]\n url = https://github.com/${match[1]}.git\n fetch = +refs/heads/*:refs/remotes/origin/*\n`
       : ''}`, { mode: 0o600 })
@@ -804,9 +797,8 @@ export async function prepareAgentSandbox(input: {
     // Review tools use only controller configuration. Repository loader variables can restore execution.
     const environment = {
       ...(input.reviewHome === undefined
-        ? workspaceEnvironment(baseEnvironment, workspace, input.taskId)
+        ? workspaceEnvironment(baseEnvironment, workspace)
         : baseEnvironment),
-      ...checkinValues,
       // Bind mounts prevent hardlinks to HOME. Keep pnpm's copy fallback outside the repository.
       PNPM_CONFIG_STORE_DIR: `${workerHome}/.local/share/pnpm/store`,
       // Nested workspace and test pools share the service's process cap.

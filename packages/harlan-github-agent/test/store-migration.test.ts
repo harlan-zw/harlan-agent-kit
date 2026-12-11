@@ -221,7 +221,7 @@ it('upgrades version 96 Routines so a spec can set when', () => {
   const path = join(directory, 'state.sqlite')
   const at = '2026-11-17T01:00:00.000Z'
   const entry = {
-    name: 'daily-checkin' as const,
+    name: 'agent-retro' as const,
     crons: ['40 8 * * *'],
     timeZone: 'UTC',
     mode: 'propose' as const,
@@ -241,7 +241,7 @@ it('upgrades version 96 Routines so a spec can set when', () => {
   const migrated = openJournalStore(path)
   try {
     expect(migrated.listRoutines('harlan-zw/example')).toMatchObject([
-      { name: 'daily-checkin', specSha: 'head' },
+      { name: 'agent-retro', specSha: 'head' },
     ])
     expect(migrated.syncRoutines({
       repository: 'harlan-zw/example',
@@ -252,7 +252,7 @@ it('upgrades version 96 Routines so a spec can set when', () => {
       at,
     }))
       .toMatchObject([
-        { name: 'daily-checkin', when: 'changed' },
+        { name: 'agent-retro', when: 'changed' },
       ])
   }
   finally {
@@ -1095,7 +1095,7 @@ describe('candidate title migration', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -1105,14 +1105,14 @@ describe('candidate title migration', () => {
       at: '2026-09-05T00:00:00.000Z',
     })
     seeded.openRoutineRun({
-      routineId: 'harlan-zw/example:daily-checkin',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-09-05T07:00:00.000Z',
       specSha: 'abc123',
       at: '2026-09-05T07:00:05.000Z',
     })
     seeded.recordCandidates({
-      routineId: 'harlan-zw/example:daily-checkin',
-      runId: 'harlan-zw/example:daily-checkin:2026-09-05T07:00:00.000Z',
+      routineId: 'harlan-zw/example:agent-retro',
+      runId: 'harlan-zw/example:agent-retro:2026-09-05T07:00:00.000Z',
       candidates: [
         {
           fingerprint: 'server/utils/cache.ts#cached',
@@ -1136,7 +1136,7 @@ describe('candidate title migration', () => {
 
     const store = openJournalStore(path, true, CODEX_AGENT_PROFILE)
     try {
-      const [candidate] = store.listCandidates('harlan-zw/example:daily-checkin')
+      const [candidate] = store.listCandidates('harlan-zw/example:agent-retro')
       expect(candidate?.title).toBe('The deploy gate cannot run the published binary.')
     }
     finally {

@@ -63,7 +63,7 @@ function task(taskId: string, overrides: Partial<PaybackTaskFact> = {}): Payback
 function routineRun(runId: string, overrides: Partial<PaybackRoutineRunFact> = {}): PaybackRoutineRunFact {
   return {
     runId,
-    work: { _tag: 'Routine', name: 'daily-checkin' },
+    work: { _tag: 'Routine', name: 'agent-retro' },
     mode: 'propose',
     state: 'Completed',
     candidates: { merged: 0, open: 0, closed: 0 },
@@ -282,7 +282,7 @@ describe('buildPayback', () => {
         },
       ],
       [
-        { _tag: 'Routine', name: 'daily-checkin' },
+        { _tag: 'Routine', name: 'agent-retro' },
         {
           useful: 1,
           wasted: 0,

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { candidateIssueCommands, createCandidateIssueController } from '../src/candidate-issue-controller.ts'
 import { ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
-import { collectTrialReportEvidence, suggestVerdict } from '../src/trial-report.ts'
+import { collectTrialReportEvidence, readCheckinTrial, suggestVerdict } from '../src/trial-report.ts'
 import { TRIALS } from '../src/trials.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
@@ -76,143 +76,130 @@ function unchangedRun(repository: string): string {
   return `daily-checkin on ${repository} | unchanged since run earlier | head abc123 | no deploy workflow configured, so head SHA only | no Agent turn | 0 issues requested`
 }
 
-/** Opens, claims, and settles one daily-checkin run through the real scheduler. */
-function settleCheckin(store: Store, repository: string, scheduledFor: string, outcome: { evidence: string, input?: number } | 'failed'): void {
+/** Writes one historical daily-checkin run row into SQLite, as an upgraded Journal holds after retirement. */
+function recordHistoricalCheckin(database: DatabaseSync, repository: string, scheduledFor: string, outcome: { evidence: string, input?: number } | 'failed'): void {
   const routineId = `${repository}:daily-checkin`
   const opened = new Date(Date.parse(scheduledFor) + 60_000).toISOString()
-  store.openRoutineRun({
+  const usage = outcome === 'failed' || outcome.input === undefined
+    ? JSON.stringify({ _tag: 'Unavailable' })
+    : JSON.stringify({
+        _tag: 'Available',
+        input: outcome.input,
+        cachedInput: 0,
+        cacheWrite: 0,
+        output: 1,
+        reasoning: 0,
+      })
+  database.prepare(`
+    INSERT INTO routine_runs (
+      id, routine_id, scheduled_for, spec_sha, mode, state_tag,
+      worker_id, lease_expires_at, fence, attempts, evidence, reason, usage, created_at, updated_at
+    ) VALUES (?, ?, ?, 'abc123', 'propose', ?, NULL, NULL, 1, ?, ?, ?, ?, ?, ?)
+  `).run(
+    `${routineId}:${scheduledFor}`,
     routineId,
     scheduledFor,
-    specSha: 'abc123',
-    at: opened,
-  })
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const run = store.claimNextRoutineRun('worker-1', opened, 60 * 60_000)
-    if (run === null)
-      throw new Error(`Expected the ${repository} run at ${scheduledFor}.`)
-    if (outcome !== 'failed') {
-      store.completeRoutineRun({
-        taskId: run.id,
-        workerId: run.state.workerId,
-        fence: run.state.fence,
-        at: opened,
-        evidence: outcome.evidence,
-        usage: outcome.input === undefined
-          ? { _tag: 'Unavailable' }
-          : {
-              _tag: 'Available',
-              input: outcome.input,
-              cachedInput: 0,
-              cacheWrite: 0,
-              output: 1,
-              reasoning: 0,
-            },
-      })
-      return
-    }
-    if (store.failRoutineRun({
-      taskId: run.id,
-      workerId: run.state.workerId,
-      fence: run.state.fence,
-      at: opened,
-      reason: 'The provider failed.',
-    }) === 'Failed') {
-      return
-    }
-  }
+    outcome === 'failed'
+      ? 'Failed'
+      : 'Completed',
+    outcome === 'failed'
+      ? 3
+      : 1,
+    outcome === 'failed'
+      ? null
+      : outcome.evidence,
+    outcome === 'failed'
+      ? 'The provider failed.'
+      : null,
+    usage,
+    opened,
+    opened,
+  )
 }
 
 describe('daily-checkin when changed trial', () => {
   function seed(): Store {
-    const store = createStore(['harlan-zw/changed', 'harlan-zw/every', 'harlan-zw/other'])
-    const entry = {
-      name: 'daily-checkin' as const,
-      crons: ['0 7 * * *'],
-      timeZone: 'Australia/Melbourne',
-      mode: 'propose' as const,
-      enabled: true,
+    const directory = mkdtempSync(join(tmpdir(), 'harlan-trial-checkin-'))
+    directories.push(directory)
+    const path = join(directory, 'state.sqlite')
+    const store = openJournalStore(path)
+    stores.push(store)
+    const repositories = ['harlan-zw/changed', 'harlan-zw/every', 'harlan-zw/other']
+    store.syncRepositories(repositories.map(github => repositoryMapping({ github })), '2026-11-01T00:00:00.000Z')
+    const database = new DatabaseSync(path)
+    try {
+      const insertRoutine = database.prepare(`
+        INSERT INTO routines (id, repository, name, crons, time_zone, mode, enabled, run_when, spec_sha, last_run_at, retired_at, updated_at)
+        VALUES (?, ?, 'daily-checkin', '["0 7 * * *"]', 'Australia/Melbourne', 'propose', 1, ?, 'abc123', NULL, '2026-12-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+      `)
+      insertRoutine.run('harlan-zw/changed:daily-checkin', 'harlan-zw/changed', 'changed')
+      insertRoutine.run('harlan-zw/every:daily-checkin', 'harlan-zw/every', null)
+      insertRoutine.run('harlan-zw/other:daily-checkin', 'harlan-zw/other', null)
+      // Fourteen days before the trial.
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-03T23:59:00.000Z', {
+        evidence: agentRun('harlan-zw/changed', 5),
+        input: 100,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-10T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/changed', 1),
+        input: 100,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-17T23:59:00.000Z', {
+        evidence: agentRun('harlan-zw/changed', 0),
+        input: 100,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-10T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 0),
+        input: 100,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-11T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 0),
+        input: 100,
+      })
+      // The trial so far. The first run lands on the start instant.
+      recordHistoricalCheckin(database, 'harlan-zw/changed', start, {
+        evidence: agentRun('harlan-zw/changed', 1),
+        input: 200,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-21T00:00:00.000Z', {
+        evidence: unchangedRun('harlan-zw/changed'),
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-26T00:00:00.000Z', {
+        evidence: unchangedRun('harlan-zw/changed'),
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/changed', '2026-11-27T00:00:00.000Z', {
+        evidence: unchangedRun('harlan-zw/changed'),
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-20T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 0),
+        input: 300,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-21T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 0),
+        input: 300,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-26T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 1),
+        input: 300,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-27T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 0),
+        input: 300,
+      })
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-11-28T00:00:00.000Z', 'failed')
+      recordHistoricalCheckin(database, 'harlan-zw/other', '2026-11-20T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/other', 0),
+        input: 300,
+      })
+      // The report instant itself belongs to next week.
+      recordHistoricalCheckin(database, 'harlan-zw/every', '2026-12-02T00:00:00.000Z', {
+        evidence: agentRun('harlan-zw/every', 9),
+        input: 300,
+      })
     }
-    store.syncRoutines({
-      repository: 'harlan-zw/changed',
-      specSha: 'abc123',
-      entries: [
-        { ...entry, when: 'changed' },
-      ],
-      at: '2026-11-01T00:00:00.000Z',
-    })
-    store.syncRoutines({
-      repository: 'harlan-zw/every',
-      specSha: 'abc123',
-      entries: [entry],
-      at: '2026-11-01T00:00:00.000Z',
-    })
-    store.syncRoutines({
-      repository: 'harlan-zw/other',
-      specSha: 'abc123',
-      entries: [entry],
-      at: '2026-11-01T00:00:00.000Z',
-    })
-    // Fourteen days before the trial.
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-03T23:59:00.000Z', {
-      evidence: agentRun('harlan-zw/changed', 5),
-      input: 100,
-    })
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-10T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/changed', 1),
-      input: 100,
-    })
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-17T23:59:00.000Z', {
-      evidence: agentRun('harlan-zw/changed', 0),
-      input: 100,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-10T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 0),
-      input: 100,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-11T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 0),
-      input: 100,
-    })
-    // The trial so far. The first run lands on the start instant.
-    settleCheckin(store, 'harlan-zw/changed', start, {
-      evidence: agentRun('harlan-zw/changed', 1),
-      input: 200,
-    })
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-21T00:00:00.000Z', {
-      evidence: unchangedRun('harlan-zw/changed'),
-    })
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-26T00:00:00.000Z', {
-      evidence: unchangedRun('harlan-zw/changed'),
-    })
-    settleCheckin(store, 'harlan-zw/changed', '2026-11-27T00:00:00.000Z', {
-      evidence: unchangedRun('harlan-zw/changed'),
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-20T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 0),
-      input: 300,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-21T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 0),
-      input: 300,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-26T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 1),
-      input: 300,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-27T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 0),
-      input: 300,
-    })
-    settleCheckin(store, 'harlan-zw/every', '2026-11-28T00:00:00.000Z', 'failed')
-    settleCheckin(store, 'harlan-zw/other', '2026-11-20T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/other', 0),
-      input: 300,
-    })
-    // The report instant itself belongs to next week.
-    settleCheckin(store, 'harlan-zw/every', '2026-12-02T00:00:00.000Z', {
-      evidence: agentRun('harlan-zw/every', 9),
-      input: 300,
-    })
+    finally {
+      database.close()
+    }
     return store
   }
 
@@ -261,7 +248,10 @@ describe('daily-checkin when changed trial', () => {
     expect(reading.metrics.beforeTrial.whenChanged).toMatchObject({ agentRuns: 2, issuesRequested: 1, agentRunsPerSiteWeek: 1 })
     expect(reading.metrics.beforeTrial.everyRun).toMatchObject({ agentRuns: 2, issuesRequested: 0, agentRunsPerSiteWeek: 1 })
     expect(reading.metrics.otherRepositories).toEqual(['harlan-zw/other'])
-    expect(reading.metrics.scheduleMismatches).toEqual([])
+    expect(reading.metrics.scheduleMismatches).toEqual([
+      { repository: 'harlan-zw/changed', expected: 'WhenChanged', actual: 'NotScheduled' },
+      { repository: 'harlan-zw/every', expected: 'EveryRun', actual: 'NotScheduled' },
+    ])
 
     expect(reading.keep.map(rule => rule._tag)).toEqual(['Met', 'Met'])
     expect(reading.kill).toEqual([
@@ -279,39 +269,28 @@ describe('daily-checkin when changed trial', () => {
   })
 
   it('names a site whose schedule does not match its group', () => {
-    const store = createStore(['harlan-zw/changed', 'harlan-zw/every'])
-    const entry = {
-      name: 'daily-checkin' as const,
-      crons: ['0 7 * * 1'],
-      timeZone: 'UTC',
-      mode: 'propose' as const,
-      enabled: true,
-    }
-    store.syncRoutines({
-      repository: 'harlan-zw/changed',
-      specSha: 'abc123',
-      entries: [entry],
-      at: '2026-11-01T00:00:00.000Z',
-    })
-    store.syncRoutines({
-      repository: 'harlan-zw/every',
-      specSha: 'abc123',
-      entries: [
-        { ...entry, when: 'changed' },
+    const span = { from: start, to: '2026-11-25T00:00:00.000Z', days: 7 }
+    const reading = readCheckinTrial({
+      measure: checkinTrial._tag === 'Measured' && checkinTrial.measure._tag === 'CheckinWhenChanged'
+        ? checkinTrial.measure
+        : (() => { throw new Error('Expected check-in measure.') })(),
+      runs: [],
+      schedules: [
+        { repository: 'harlan-zw/changed' },
+        { repository: 'harlan-zw/every', when: 'changed' },
       ],
-      at: '2026-11-01T00:00:00.000Z',
+      windows: {
+        lastSevenDays: span,
+        toDate: span,
+        beforeTrial: { from: '2026-11-04T00:00:00.000Z', to: start, days: 14 },
+      },
     })
-
-    const [reading] = collectTrialReportEvidence(store, new Date('2026-11-25T00:00:00.000Z'), [checkinTrial]).trials
-    if (reading?._tag !== 'Measured' || reading.metrics?._tag !== 'CheckinWhenChanged')
-      throw new Error('Expected a measured check-in trial.')
 
     expect(reading.metrics.scheduleMismatches).toEqual([
       { repository: 'harlan-zw/changed', expected: 'WhenChanged', actual: 'EveryRun' },
       { repository: 'harlan-zw/every', expected: 'EveryRun', actual: 'WhenChanged' },
     ])
     expect(reading.keep.map(rule => rule._tag)).toEqual(['NotYetMeasurable', 'NotYetMeasurable'])
-    expect(reading.markdown).toContain('harlan-zw/changed')
   })
 })
 

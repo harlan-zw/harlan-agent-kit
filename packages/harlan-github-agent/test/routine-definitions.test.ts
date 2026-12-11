@@ -14,18 +14,18 @@ const verdict = { severity: 'GREEN' as const, coverage: 'complete' as const }
 
 describe('built-in Routine contracts', () => {
   it('rejects malformed candidates before the ledger sees them', () => {
-    expect(getRoutine('daily-checkin').parseResponse({
+    expect(getRoutine('agent-retro').parseResponse({
       report: 'Checked production.',
       verdict,
       candidates: [
         { ...candidate, estimatedChangedFiles: -1 },
       ],
     })._tag).toBe('Err')
-    expect(getRoutine('daily-checkin').parseResponse(null)._tag).toBe('Err')
+    expect(getRoutine('agent-retro').parseResponse(null)._tag).toBe('Err')
   })
 
   it('uses the claim when a Candidate title is unusable', () => {
-    expect(getRoutine('daily-checkin').parseResponse({
+    expect(getRoutine('agent-retro').parseResponse({
       report: 'Checked production.',
       verdict,
       candidates: [
@@ -43,13 +43,13 @@ describe('built-in Routine contracts', () => {
   })
 
   it('keeps each candidate fingerprint as its issue identity', () => {
-    expect(getRoutine('daily-checkin').issueFingerprint('src/one.ts')).toBe('src/one.ts')
+    expect(getRoutine('agent-retro').issueFingerprint('src/one.ts')).toBe('src/one.ts')
   })
 })
 
 describe('candidate fingerprint canonicalisation', () => {
   const parse = (fingerprint: string): string => {
-    const result = getRoutine('daily-checkin').parseResponse({
+    const result = getRoutine('agent-retro').parseResponse({
       report: 'Checked production.',
       verdict,
       candidates: [
@@ -102,7 +102,7 @@ describe('candidate fingerprint canonicalisation', () => {
   })
 
   it('refuses a fingerprint that canonicalises to nothing', () => {
-    expect(getRoutine('daily-checkin').parseResponse({
+    expect(getRoutine('agent-retro').parseResponse({
       report: 'Checked production.',
       candidates: [
         { ...candidate, fingerprint: ' ## ' },

@@ -730,7 +730,7 @@ describe('createOpencodeProvider', () => {
       },
     })
 
-    await collect(provider.runTurn(request({ workspace, taskId: 'owner/site:daily-checkin:2026-09-15T07:00:00.000Z' })))
+    await collect(provider.runTurn(request({ workspace, taskId: 'owner/site:agent-retro:2026-09-15T07:00:00.000Z' })))
 
     expect(launchedEnvironment).toEqual({
       PATH: '/bin',

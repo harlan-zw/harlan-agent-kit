@@ -30,6 +30,7 @@ const RETIRED_ROUTINE_NAMES = new Set([
   'agent-feedback',
   'ci-review',
   'd1-query-review',
+  'daily-checkin',
   'dependency-updates',
   'perf-review',
   'pr-triage',
@@ -118,27 +119,14 @@ function parseEntry(value: unknown, index: number): Result<RoutineSpecEntry | nu
   if (typeof enabled !== 'boolean')
     return err(`${name}: set enabled to true or false.`)
 
-  if (value.when === undefined) {
-    return ok({
-      name,
-      crons: crons.value,
-      timeZone,
-      mode,
-      enabled,
-    })
-  }
-  // Only the check-in compares the site with its last Completed run.
-  if (name !== 'daily-checkin')
-    return err(`${name}: remove \`when\`. Only daily-checkin runs when the site changed.`)
-  if (value.when !== 'changed')
-    return err(`${name}: set when to changed, or remove it.`)
+  if (value.when !== undefined)
+    return err(`${name}: remove \`when\`. No active Routine accepts \`when\`.`)
   return ok({
     name,
     crons: crons.value,
     timeZone,
     mode,
     enabled,
-    when: 'changed',
   })
 }
 

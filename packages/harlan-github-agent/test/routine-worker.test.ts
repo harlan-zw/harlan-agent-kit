@@ -1,13 +1,10 @@
 import type { AgentRuntimeSource } from '../src/agent-profile.ts'
 import type { AgentEvent, AgentTurnRequest } from '../src/agent-provider.ts'
-import type { writeCheckinGitHubEvidence } from '../src/checkin-github-evidence.ts'
 import type { GitHubIssuePublisher } from '../src/github.ts'
 import type { RoutineScanInput } from '../src/routines/contract.ts'
 import type { ClaimedRoutineRun } from '../src/types.ts'
-import type { RoutineGitHubEvidence, RoutineGitHubEvidenceSource } from '../src/worker-github-evidence.ts'
 import { describe, expect, it } from 'vitest'
 import { createAgentActivityLog } from '../src/agent-activity.ts'
-import { createAgentPermitPool } from '../src/agent-permit-pool.ts'
 import { CODEX_AGENT_PROFILE, createAgentRuntimeSource } from '../src/agent-profile.ts'
 import { ok } from '../src/result.ts'
 import { createRoutineReportController } from '../src/routine-report-controller.ts'
@@ -15,7 +12,6 @@ import { createRoutineScanWorker } from '../src/routine-worker.ts'
 import { getRoutine } from '../src/routines/index.ts'
 import { openJournalStore } from '../src/store.ts'
 import { collectRoutineGitHubEvidence } from '../src/worker-github-evidence.ts'
-import { createWorkerTaskScheduler } from '../src/worker-task-scheduler.ts'
 import { issueItem, repositoryMapping } from './fixtures.ts'
 
 const routineScanPrompt = (input: RoutineScanInput) => getRoutine(input.name).scanPrompt(input)
@@ -69,7 +65,6 @@ function workerFor(
   provider: ReturnType<typeof scanning>,
   maximumChangedFiles?: number,
   activityLog?: ReturnType<typeof createAgentActivityLog>,
-  writtenEvidence?: Array<Parameters<typeof writeCheckinGitHubEvidence>[0]>,
   runtime?: AgentRuntimeSource,
 ) {
   return createRoutineScanWorker({
@@ -77,7 +72,6 @@ function workerFor(
       getIssue: async (_repository, number) => ok(issueItem({ number })),
     },
     serviceEvidence: store,
-    writeCheckinEvidence: async (input) => { writtenEvidence?.push(input) },
     githubEvidence: {
       collect: async () => ({
         observedAt: now().toISOString(),
@@ -120,7 +114,7 @@ function workerFor(
   })
 }
 
-function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRun['name'] = 'daily-checkin', repository = 'harlan-zw/example'): void {
+function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRun['name'] = 'agent-retro', repository = 'harlan-zw/harlan-agent-kit'): void {
   store.syncRepositories([
     repositoryMapping({ github: repository }),
   ], '2026-08-27T00:00:00.000Z')
@@ -148,42 +142,29 @@ function seed(store: ReturnType<typeof openJournalStore>, name: ClaimedRoutineRu
 
 const candidate = {
   urgency: 'urgent',
-  fingerprint: 'src/store.ts#openRoutineRun',
+  fingerprint: 'packages/harlan-github-agent/src/store.ts#openRoutineRun',
   title: 'Fixture title',
-  target: 'src/store.ts',
+  target: 'packages/harlan-github-agent/src/store.ts',
   claim: 'This helper is never called.',
   verification: 'pnpm test',
   estimatedChangedFiles: 1,
 }
 
-const verdict = { severity: 'GREEN' as const, coverage: 'complete' as const }
+const verdict = { severity: 'GREEN' as const, coverage: 'incomplete' as const }
 
 describe('building the scan prompt', () => {
-  it.each([
-    'daily-checkin',
-    'agent-retro',
-  ] as const)('requests the appropriate private evidence for %s', async (name) => {
+  it('requests metadata private evidence for agent-retro', async () => {
     const store = openJournalStore(':memory:')
-    const repository = name === 'agent-retro'
-      ? 'harlan-zw/harlan-agent-kit'
-      : 'harlan-zw/example'
+    const repository = 'harlan-zw/harlan-agent-kit'
     try {
-      seed(store, name, repository)
+      seed(store, 'agent-retro', repository)
       const capture = { prompts: [] as string[] }
       const scopes: Array<string | undefined> = []
-      const answers = {
-        'daily-checkin': {
-          report: 'No findings.',
-          candidates: [],
-          verdict,
-        },
-        'agent-retro': {
-          report: 'No findings.',
-          candidates: [],
-          verdict,
-        },
-      }
-      const provider = scanning(answers[name], capture)
+      const provider = scanning({
+        report: 'No findings.',
+        candidates: [],
+        verdict,
+      }, capture)
       const worker = createRoutineScanWorker({
         github: {
           getIssue: async (_repository, number) => ok(issueItem({ number })),
@@ -204,7 +185,6 @@ describe('building the scan prompt', () => {
             defaultBranchSha: 'abc123',
           }),
         },
-        writeCheckinEvidence: async () => undefined,
         githubEvidence: {
           collect: async (_mapping, _signal, _jobs, _branch, evidenceScope) => {
             scopes.push(evidenceScope)
@@ -225,12 +205,8 @@ describe('building the scan prompt', () => {
       })
       const result = await worker.run(claimStoredRun(store), new AbortController().signal)
       expect(result._tag).toBe('Ok')
-      expect(scopes).toEqual([
-        name === 'agent-retro'
-          ? 'metadata'
-          : 'ownership',
-      ])
-      expect(capture.prompts[0]?.includes('The shared stylesheet already has an owner.')).toBe(name !== 'agent-retro')
+      expect(scopes).toEqual(['metadata'])
+      expect(capture.prompts[0]?.includes('The shared stylesheet already has an owner.')).toBe(false)
     }
     finally {
       store.close()
@@ -240,7 +216,7 @@ describe('building the scan prompt', () => {
   it('executes only the selected scan on Codex while the Service stays on OpenCode', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'daily-checkin')
+      seed(store, 'agent-retro')
       const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[] }
       const provider = scanning({ report: 'No findings.', verdict, candidates: [] }, capture)
       const runtime = createAgentRuntimeSource({
@@ -266,7 +242,7 @@ describe('building the scan prompt', () => {
         ...claimStoredRun(store),
         agentSelection: { provider: 'codex' as const, model: 'gpt-6.1-sol' as const, reasoningEffort: 'medium' as const },
       }
-      const result = await workerFor(store, provider, undefined, undefined, undefined, runtime).run(task, new AbortController().signal)
+      const result = await workerFor(store, provider, undefined, undefined, runtime).run(task, new AbortController().signal)
 
       expect(result._tag).toBe('Ok')
       expect(capture.requests[0]).toMatchObject({ model: 'gpt-6.1-sol', reasoningEffort: 'medium' })
@@ -280,10 +256,10 @@ describe('building the scan prompt', () => {
   it('labels a Candidate the ledger already holds as already known', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'daily-checkin')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const priorRun = store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/harlan-agent-kit:agent-retro',
         scheduledFor: '2026-08-26T07:00:00.000Z',
         specSha: 'abc123',
         at: '2026-08-26T07:00:05.000Z',
@@ -294,7 +270,7 @@ describe('building the scan prompt', () => {
       if (prior.id !== priorRun.id)
         throw new Error('Expected the prior Routine run to claim first.')
       store.recordCandidates({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/harlan-agent-kit:agent-retro',
         runId: priorRun.id,
         candidates: [candidate],
         at: '2026-08-26T07:05:00.000Z',
@@ -306,7 +282,7 @@ describe('building the scan prompt', () => {
         at: '2026-08-26T07:06:00.000Z',
         evidence: 'prior run',
       })
-      const fresh = { ...candidate, fingerprint: 'scripts/alerts.log#count', title: 'Alert count grew by one' }
+      const fresh = { ...candidate, fingerprint: 'packages/harlan-github-agent/src/alerts.ts#count', title: 'Alert count grew by one' }
       const task = claimStoredRun(store)
       const capture = { prompts: [] as string[] }
       const result = await workerFor(store, scanning({
@@ -323,7 +299,7 @@ describe('building the scan prompt', () => {
       expect(capture.prompts[0]).toContain('Controller cannot read Actions')
       expect(result.value.evidence).toContain('1 already known')
       expect(result.value.evidence).toContain('1 new')
-      const known = store.listCandidates('harlan-zw/example:daily-checkin').find(entry => entry.fingerprint === candidate.fingerprint)
+      const known = store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro').find(entry => entry.fingerprint === candidate.fingerprint)
       expect(known?.runId).toBe(priorRun.id)
     }
     finally {
@@ -334,8 +310,8 @@ describe('building the scan prompt', () => {
   it('counts a retried run\'s own Candidates as new, and each fingerprint once', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'daily-checkin')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const task = claimStoredRun(store)
       // The first attempt recorded this Candidate, then the process stopped.
       store.recordCandidates({
@@ -377,19 +353,6 @@ describe('building the scan prompt', () => {
     }
   })
 
-  it('routes a check-in through the shared skill and durable report directory', () => {
-    const prompt = routineScanPrompt({
-      mode: 'propose',
-      name: 'daily-checkin',
-      priorCandidates: [],
-      repository: 'skilld-dev/skilld.dev',
-    })
-
-    expect(prompt).toContain('harlan-agent-kit:daily-checkin')
-    expect(prompt).toContain('Preserve DAILY_CHECKIN_DIR and keep evidence, reports, and the ledger there.')
-    expect(prompt).not.toContain('This turn is read only')
-  })
-
   it('says the turn is read only', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
@@ -404,7 +367,7 @@ describe('building the scan prompt', () => {
   it('carries every prior rejection and its reason', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'daily-checkin',
+      name: 'agent-retro',
       priorCandidates: [
         {
           id: 'c1',
@@ -421,7 +384,7 @@ describe('building the scan prompt', () => {
           updatedAt: '',
         },
       ],
-      repository: 'harlan-zw/example',
+      repository: 'harlan-zw/harlan-agent-kit',
     })
 
     expect(prompt).toContain('src/old.ts: This file is generated.')
@@ -430,7 +393,7 @@ describe('building the scan prompt', () => {
   it('carries an open proposal into the next scan', () => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'daily-checkin',
+      name: 'agent-retro',
       priorCandidates: [
         {
           id: 'c1',
@@ -447,7 +410,7 @@ describe('building the scan prompt', () => {
           updatedAt: '',
         },
       ],
-      repository: 'harlan-zw/example',
+      repository: 'harlan-zw/harlan-agent-kit',
     })
 
     expect(prompt).toContain('src/open.ts')
@@ -461,7 +424,7 @@ describe('building the scan prompt', () => {
   ])('preserves a $_tag Candidate for deployment and regression checks', (result) => {
     const prompt = routineScanPrompt({
       mode: 'propose',
-      name: 'daily-checkin',
+      name: 'agent-retro',
       priorCandidates: [
         {
           id: 'c1',
@@ -478,7 +441,7 @@ describe('building the scan prompt', () => {
           updatedAt: '',
         },
       ],
-      repository: 'harlan-zw/example',
+      repository: 'harlan-zw/harlan-agent-kit',
     })
 
     expect(prompt).toContain('src/closed.ts')
@@ -489,9 +452,9 @@ describe('building the scan prompt', () => {
   it('tells a report routine that nothing it proposes gets built', () => {
     const prompt = routineScanPrompt({
       mode: 'report',
-      name: 'daily-checkin',
+      name: 'agent-retro',
       priorCandidates: [],
-      repository: 'harlan-zw/example',
+      repository: 'harlan-zw/harlan-agent-kit',
     })
 
     expect(prompt).toContain('reports only')
@@ -519,17 +482,17 @@ describe('running one scan', () => {
     },
   )
 
-  it('refuses a daily check-in that states no verdict', async () => {
+  it('refuses an agent-retro run that states no verdict', async () => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'daily-checkin')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const result = await workerFor(store, scanning({
         report: 'GREEN. Everything passed.',
         candidates: [candidate],
       }))
         .run(claimStoredRun(store), new AbortController().signal)
-      expect(result).toEqual({ _tag: 'Err', error: 'The daily check-in Routine answered without its verdict.' })
+      expect(result).toEqual({ _tag: 'Err', error: 'The Agent retro Routine needs a severity and coverage verdict.' })
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
     }
     finally {
@@ -537,47 +500,18 @@ describe('running one scan', () => {
     }
   })
 
-  it('hands scoped private evidence to the collector before starting a daily turn', async () => {
-    const store = openJournalStore(':memory:')
-    const written: Array<Parameters<typeof writeCheckinGitHubEvidence>[0]> = []
-    try {
-      seed(store, 'daily-checkin')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
-      await workerFor(store, scanning({
-        report: 'Controller read is unavailable.',
-        candidates: [],
-        verdict: { severity: 'AMBER', coverage: 'incomplete' },
-      }), undefined, undefined, written)
-        .run(claimStoredRun(store), new AbortController().signal)
-      expect(written).toMatchObject([
-        {
-          workspace: '/tmp/routine',
-          repository: 'harlan-zw/example',
-          branch: 'main',
-          evidence: {
-            observedAt: now().toISOString(),
-            workflowRuns: { _tag: 'Unavailable', reason: 'Controller cannot read Actions' },
-          },
-        },
-      ])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it.each([undefined, '', '  '])('refuses a daily check-in without its report: %s', async (report) => {
+  it.each([undefined, '', '  '])('refuses an agent-retro run without its report: %s', async (report) => {
     const store = openJournalStore(':memory:')
     try {
-      seed(store, 'daily-checkin')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const result = await workerFor(store, scanning({
         report,
         candidates: [candidate],
-        verdict: { severity: 'GREEN', coverage: 'complete' },
+        verdict: { severity: 'GREEN', coverage: 'incomplete' },
       }))
         .run(claimStoredRun(store), new AbortController().signal)
-      expect(result).toEqual({ _tag: 'Err', error: 'The daily check-in Routine answered without its report.' })
+      expect(result).toEqual({ _tag: 'Err', error: 'The Agent retro Routine needs a report within 20,000 characters.' })
       expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
       expect(store.claimNextCandidateIssue('controller-1', now().toISOString(), 60_000)).toBeNull()
     }
@@ -650,7 +584,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:daily-checkin')).toMatchObject([
+      expect(store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro')).toMatchObject([
         { fingerprint: candidate.fingerprint },
       ])
       expect(store.getDashboardSnapshot(now().toISOString()).routineRuns[0]).toMatchObject({
@@ -668,9 +602,9 @@ describe('running one scan', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const task = claimStoredRun(store)
-      const oversized = { ...candidate, fingerprint: 'src/big.ts#rewrite', estimatedChangedFiles: 40 }
+      const oversized = { ...candidate, fingerprint: 'packages/harlan-github-agent/src/big.ts#rewrite', estimatedChangedFiles: 40 }
       const result = await workerFor(store, scanning({
         report: 'One defect found.',
         verdict,
@@ -710,38 +644,16 @@ describe('running one scan', () => {
     }
   })
 
-  it('carries a check-in report into the run log', async () => {
+  it('carries a routine report into the run log', async () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([
-        repositoryMapping(),
-      ], '2026-08-27T00:00:00.000Z')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
-      store.syncRoutines({
-        repository: 'harlan-zw/example',
-        specSha: 'abc123',
-        entries: [
-          {
-            name: 'daily-checkin',
-            crons: ['0 7 * * *'],
-            timeZone: 'UTC',
-            mode: 'propose',
-            enabled: true,
-          },
-        ],
-        at: '2026-08-27T00:00:00.000Z',
-      })
-      store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
-        scheduledFor: '2026-08-27T07:00:00.000Z',
-        specSha: 'abc123',
-        at: '2026-08-27T07:00:05.000Z',
-      })
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const task = claimStoredRun(store)
       const worker = workerFor(store, scanning({
         report: 'AMBER. One probe failed.\n\n## Broken\n\n- d1 unreachable',
         candidates: [candidate],
-        verdict: { severity: 'AMBER', coverage: 'complete' },
+        verdict: { severity: 'AMBER', coverage: 'incomplete' },
       }))
 
       const result = await worker.run(task, new AbortController().signal)
@@ -777,7 +689,7 @@ describe('running one scan', () => {
         verification: candidate.verification,
         estimatedChangedFiles: candidate.estimatedChangedFiles,
       }
-      const numbered = { ...candidate, fingerprint: 'src/answer.ts#main', title: 42 }
+      const numbered = { ...candidate, fingerprint: 'packages/harlan-github-agent/src/answer.ts#main', title: 42 }
 
       const result = await workerFor(store, scanning({
         report: 'Two findings.',
@@ -787,7 +699,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:daily-checkin')).toMatchObject([
+      expect(store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro')).toMatchObject([
         { fingerprint: untitled.fingerprint, title: untitled.claim },
         { fingerprint: numbered.fingerprint, title: numbered.claim },
       ])
@@ -806,11 +718,11 @@ describe('running one scan', () => {
         verdict,
         candidates: [
           candidate,
-          { ...candidate, fingerprint: 'src/big.ts', estimatedChangedFiles: 40 },
+          { ...candidate, fingerprint: 'packages/harlan-github-agent/src/big.ts', estimatedChangedFiles: 40 },
         ],
       })).run(claimStoredRun(store), new AbortController().signal)
 
-      expect(store.listCandidates('harlan-zw/example:daily-checkin').map(entry => entry.fingerprint))
+      expect(store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro').map(entry => entry.fingerprint))
         .toEqual([candidate.fingerprint])
     }
     finally {
@@ -838,7 +750,7 @@ describe('running one scan', () => {
       })
 
       store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/harlan-agent-kit:agent-retro',
         scheduledFor: '2026-08-28T07:00:00.000Z',
         specSha: 'abc123',
         at: '2026-08-28T07:00:05.000Z',
@@ -850,7 +762,7 @@ describe('running one scan', () => {
       )
 
       expect(second).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:daily-checkin')).toHaveLength(1)
+      expect(store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro')).toHaveLength(1)
     }
     finally {
       store.close()
@@ -933,7 +845,7 @@ describe('running one scan', () => {
           evidence: `Day ${day} scan recorded.`,
         })
         store.openRoutineRun({
-          routineId: 'harlan-zw/example:daily-checkin',
+          routineId: 'harlan-zw/harlan-agent-kit:agent-retro',
           scheduledFor: `2026-08-27T${hour}:30:00.000Z`,
           specSha: 'abc123',
           at: `2026-08-27T${hour}:30:05.000Z`,
@@ -945,7 +857,7 @@ describe('running one scan', () => {
         .run(claimStoredRun(store, '2026-08-27T18:35:00.000Z'), new AbortController().signal)
 
       expect(result).toMatchObject({ _tag: 'Ok' })
-      expect(store.listCandidates('harlan-zw/example:daily-checkin')).toHaveLength(100)
+      expect(store.listCandidates('harlan-zw/harlan-agent-kit:agent-retro')).toHaveLength(100)
       // Ten runs of ten multi-Kilobyte Candidates build a history far larger
       // than one turn may read. The prompt stays a fixed size whatever the
       // ledger holds, and the window keeps the newest Candidates.
@@ -978,33 +890,11 @@ describe('running one scan', () => {
     }
   })
 
-  it('opens a blocked dated issue for a daily run that failed every attempt', async () => {
+  it('reports a failed run on its run log issue when every attempt fails', async () => {
     const store = openJournalStore(':memory:')
     try {
-      store.syncRepositories([
-        repositoryMapping(),
-      ], '2026-08-27T00:00:00.000Z')
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
-      store.syncRoutines({
-        repository: 'harlan-zw/example',
-        specSha: 'abc123',
-        entries: [
-          {
-            name: 'daily-checkin',
-            crons: ['0 7 * * *'],
-            timeZone: 'UTC',
-            mode: 'propose',
-            enabled: true,
-          },
-        ],
-        at: '2026-08-27T00:00:00.000Z',
-      })
-      store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
-        scheduledFor: '2026-08-27T07:00:00.000Z',
-        specSha: 'abc123',
-        at: '2026-08-27T07:00:05.000Z',
-      })
+      seed(store, 'agent-retro')
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const task = claimStoredRun(store)
       const provider = {
         name: 'codex' as const,
@@ -1037,7 +927,7 @@ describe('running one scan', () => {
       const github: GitHubIssuePublisher = {
         createIssue: async (input) => {
           calls.issues.push(input.title)
-          return ok({ number: 42, url: 'https://github.com/harlan-zw/example/issues/42' })
+          return ok({ number: 42, url: 'https://github.com/harlan-zw/harlan-agent-kit/issues/42' })
         },
         createComment: async (input) => {
           calls.comments.push(input.body)
@@ -1061,8 +951,8 @@ describe('running one scan', () => {
       })
         .publishPending(new AbortController().signal)
 
-      expect(calls.issues).toEqual(['[BLOCKED] Daily check-in: harlan-zw/example'])
-      expect(calls.comments[0]).toContain('Failed. The scan agent answered with something other than JSON.')
+      expect(calls.issues).toEqual(['agent-retro: run log for harlan-zw/harlan-agent-kit'])
+      expect(calls.comments[0]).toContain('The scan agent answered with something other than JSON.')
     }
     finally {
       store.close()
@@ -1094,7 +984,7 @@ describe('claiming a Routine run', () => {
       const second = store.claimNextRoutineRun('worker-2', '2026-08-27T07:05:01.000Z', 60_000)
 
       expect(first).toMatchObject({
-        name: 'daily-checkin',
+        name: 'agent-retro',
         state: { _tag: 'Running', workerId: 'worker-1' },
       })
       expect(second).toBeNull()
@@ -1148,7 +1038,7 @@ describe('claiming a Routine run', () => {
     const store = openJournalStore(':memory:')
     try {
       seed(store)
-      store.setRepositoryWritesEnabled('harlan-zw/example', true)
+      store.setRepositoryWritesEnabled('harlan-zw/harlan-agent-kit', true)
       const claimed = claimStoredRun(store)
       const outcome = store.failRoutineRun({
         taskId: claimed.id,
@@ -1208,11 +1098,11 @@ describe('claiming a Routine run', () => {
     try {
       seed(store)
       store.syncRoutines({
-        repository: 'harlan-zw/example',
+        repository: 'harlan-zw/harlan-agent-kit',
         specSha: 'abc123',
         entries: [
           {
-            name: 'daily-checkin',
+            name: 'agent-retro',
             crons: ['0 7 * * *'],
             timeZone: 'UTC',
             mode: 'propose',
@@ -1368,444 +1258,6 @@ describe('trial report scan', () => {
 
   it('refuses an answer without a report', () => {
     expect(getRoutine('trial-report').parseResponse({ report: '', verdict: null, candidates: [] })._tag).toBe('Err')
-  })
-})
-
-describe('running a daily check-in only when the site changed', () => {
-  const routineId = 'harlan-zw/example:daily-checkin'
-  const yesterday = '2026-08-26T07:00:00.000Z'
-  const today = '2026-08-27T07:00:00.000Z'
-  const deployProd = {
-    _tag: 'Enabled' as const,
-    productionUrl: 'https://example.com',
-    requiredWorkflows: ['deploy-prod.yml'],
-    smokePaths: ['/'],
-  }
-
-  function sync(store: ReturnType<typeof openJournalStore>, specSha: string, when: 'changed' | null = 'changed'): void {
-    store.syncRoutines({
-      repository: 'harlan-zw/example',
-      specSha,
-      entries: [
-        {
-          name: 'daily-checkin',
-          crons: ['0 7 * * *'],
-          timeZone: 'UTC',
-          mode: 'propose',
-          enabled: true,
-          ...(when === null
-            ? {}
-            : { when }),
-        },
-      ],
-      at: '2026-08-25T00:00:00.000Z',
-    })
-  }
-
-  function storeFor(input: { when?: 'changed' | null, takeOwnership?: typeof deployProd } = {}) {
-    const store = openJournalStore(':memory:')
-    store.syncRepositories([
-      repositoryMapping(input.takeOwnership === undefined
-        ? {}
-        : { takeOwnership: input.takeOwnership }),
-    ], '2026-08-25T00:00:00.000Z')
-    store.setRepositoryWritesEnabled('harlan-zw/example', true)
-    sync(store, 'abc123', input.when === undefined
-      ? 'changed'
-      : input.when)
-    return store
-  }
-
-  function open(store: ReturnType<typeof openJournalStore>, scheduledFor: string, specSha: string): string {
-    const run = store.openRoutineRun({
-      routineId,
-      scheduledFor,
-      specSha,
-      at: new Date(Date.parse(scheduledFor) + 5_000).toISOString(),
-    })
-    if (run === null)
-      throw new Error('Expected a queued Routine run.')
-    return run.id
-  }
-
-  function settle(store: ReturnType<typeof openJournalStore>, scheduledFor: string, specSha: string, state: 'Completed' | 'Failed'): void {
-    open(store, scheduledFor, specSha)
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const at = new Date(Date.parse(scheduledFor) + (attempt + 1) * 60_000).toISOString()
-      const claim = claimStoredRun(store, at)
-      const lease = {
-        taskId: claim.id,
-        workerId: claim.state.workerId,
-        fence: claim.state.fence,
-        at,
-      }
-      if (state === 'Completed') {
-        store.completeRoutineRun({ ...lease, evidence: 'daily-checkin on harlan-zw/example | 0 issues requested' })
-        return
-      }
-      if (store.failRoutineRun({ ...lease, reason: 'The provider stopped.' }) === 'Failed')
-        return
-    }
-  }
-
-  const withRuns = (workflowRuns: RoutineGitHubEvidence['workflowRuns']): RoutineGitHubEvidenceSource['collect'] => async () => ({
-    observedAt: now().toISOString(),
-    issues: { _tag: 'Available', entries: [], truncated: false },
-    pullRequests: { _tag: 'Available', entries: [], truncated: false },
-    workflowRuns,
-    deployments: { _tag: 'Available', entries: [], truncated: false },
-    deploymentStatuses: [],
-    jobLogs: { _tag: 'NotRequested' },
-    ownership: { _tag: 'NotRequested' },
-  })
-
-  function checkinWorker(store: ReturnType<typeof openJournalStore>, collect: RoutineGitHubEvidenceSource['collect'], capture: { prompts: string[], requests: AgentTurnRequest[], prepared: number }) {
-    return createRoutineScanWorker({
-      github: {
-        getIssue: async (_repository, number) => ok(issueItem({ number })),
-      },
-      writeCheckinEvidence: async () => undefined,
-      githubEvidence: { collect },
-      logger: {
-        error: () => undefined,
-        info: () => undefined,
-      },
-      now,
-      runtime: () => ({
-        profile: CODEX_AGENT_PROFILE,
-        provider: scanning({
-          report: 'GREEN. Production matches yesterday.',
-          candidates: [],
-          verdict: { severity: 'GREEN', coverage: 'complete' },
-        }, capture),
-      }),
-      store,
-      workspaces: {
-        prepareRoutine: async () => {
-          capture.prepared += 1
-          return ok({
-            path: '/tmp/routine',
-            baseSha: 'abc123',
-            headSha: 'abc123',
-            defaultBranchSha: 'abc123',
-          })
-        },
-      },
-    })
-  }
-
-  async function check(store: ReturnType<typeof openJournalStore>, collect = withRuns({ _tag: 'Unavailable', reason: 'Controller cannot read Actions' })) {
-    const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[], prepared: 0 }
-    const result = await checkinWorker(store, collect, capture).run(claimStoredRun(store), new AbortController().signal)
-    return { result, turns: capture.requests.length, prepared: capture.prepared }
-  }
-
-  it('completes without an Agent turn or report when nothing moved', async () => {
-    const store = storeFor()
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      open(store, today, 'abc123')
-
-      expect(await check(store)).toEqual({
-        result: {
-          _tag: 'Ok',
-          value: {
-            evidence: `daily-checkin on harlan-zw/example | unchanged since run ${routineId}:${yesterday} | head abc123 | no deploy workflow configured, so head SHA only | no Agent turn | 0 issues requested`,
-            usage: { _tag: 'Unavailable' },
-          },
-        },
-        turns: 0,
-        prepared: 0,
-      })
-      expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)).toBeNull()
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('runs when the default branch moved since the last completed run', async () => {
-    const store = storeFor()
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      sync(store, 'def456')
-      open(store, today, 'def456')
-
-      expect(await check(store)).toMatchObject({
-        result: { _tag: 'Ok' },
-        turns: 1,
-        prepared: 1,
-      })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('compares with the last completed run, not a newer failed one', async () => {
-    const store = storeFor()
-    try {
-      settle(store, '2026-08-25T07:00:00.000Z', 'abc123', 'Completed')
-      sync(store, 'def456')
-      settle(store, yesterday, 'def456', 'Failed')
-      open(store, today, 'def456')
-
-      expect(await check(store)).toMatchObject({
-        result: { _tag: 'Ok' },
-        turns: 1,
-      })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('runs when no completed run exists to compare with', async () => {
-    const store = storeFor()
-    try {
-      open(store, today, 'abc123')
-
-      expect(await check(store)).toMatchObject({
-        result: { _tag: 'Ok' },
-        turns: 1,
-      })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('runs every scheduled instant when the Routine does not set when', async () => {
-    const store = storeFor({ when: null })
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      open(store, today, 'abc123')
-
-      expect(await check(store)).toMatchObject({
-        result: { _tag: 'Ok' },
-        turns: 1,
-      })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('runs a manual check-in even when nothing moved', async () => {
-    const store = storeFor()
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      open(store, '2026-08-27T07:03:00.000Z', 'abc123')
-
-      expect(await check(store)).toMatchObject({
-        result: { _tag: 'Ok' },
-        turns: 1,
-      })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  const deployRun = (createdAt: string) => ({
-    id: 9,
-    name: 'Deploy to Prod',
-    path: '.github/workflows/deploy-prod.yml',
-    head_sha: 'abc123',
-    head_branch: 'main',
-    status: 'completed',
-    conclusion: 'success',
-    html_url: 'https://github.com/harlan-zw/example/actions/runs/9',
-    created_at: createdAt,
-    updated_at: createdAt,
-  })
-  const codeRun = {
-    ...deployRun('2026-08-26T12:00:00Z'),
-    id: 8,
-    name: 'Code',
-    path: '.github/workflows/code.yml',
-  }
-
-  it.each([
-    {
-      case: 'a deploy after the last completed run',
-      runs: {
-        _tag: 'Available',
-        entries: [
-          codeRun,
-          deployRun('2026-08-26T12:00:00Z'),
-        ],
-        truncated: false,
-      },
-      turns: 1,
-    },
-    {
-      case: 'a deploy evidence read failure',
-      runs: { _tag: 'Unavailable', reason: 'GitHub answered 502.' },
-      turns: 1,
-    },
-    {
-      case: 'a truncated run list without the deploy workflow',
-      runs: {
-        _tag: 'Available',
-        entries: [codeRun],
-        truncated: true,
-      },
-      turns: 1,
-    },
-    {
-      case: 'a deploy before the last completed run',
-      runs: {
-        _tag: 'Available',
-        entries: [
-          codeRun,
-          deployRun('2026-08-25T12:00:00Z'),
-        ],
-        truncated: false,
-      },
-      turns: 0,
-    },
-    {
-      case: 'a deploy workflow that never ran on the default branch',
-      runs: {
-        _tag: 'Available',
-        entries: [codeRun],
-        truncated: false,
-      },
-      turns: 0,
-    },
-  ] satisfies Array<{ case: string, runs: RoutineGitHubEvidence['workflowRuns'], turns: number }>)('reads $case from the required deploy workflow', async ({ runs, turns }) => {
-    const store = storeFor({ takeOwnership: deployProd })
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      open(store, today, 'abc123')
-
-      const checked = await check(store, withRuns(runs))
-      expect(checked.turns).toBe(turns)
-      if (turns === 0) {
-        expect(checked.result).toMatchObject({
-          _tag: 'Ok',
-          value: {
-            evidence: expect.stringContaining('| head abc123 | no deploy-prod.yml run since 2026-08-26T07:00:05.000Z |'),
-          },
-        })
-      }
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('finds a docs redeploy that left the default branch head where it was', async () => {
-    const store = storeFor({ takeOwnership: deployProd })
-    try {
-      settle(store, yesterday, 'abc123', 'Completed')
-      open(store, today, 'abc123')
-      const runs = [
-        deployRun('2026-08-26T12:00:00Z'),
-      ]
-      const read = async (path: string) => path.endsWith('/actions/workflows?per_page=100')
-        ? ok({
-            total_count: 1,
-            workflows: [
-              {
-                id: 5,
-                state: 'active',
-                name: 'Deploy to Prod',
-                path: '.github/workflows/deploy-prod.yml',
-              },
-            ],
-          })
-        : ok(path.includes('/actions/workflows/5/runs?')
-            ? { workflow_runs: runs }
-            : [])
-
-      expect(await check(store, async (_mapping, _signal, _jobs, workflowBranch) => collectRoutineGitHubEvidence({
-        repository: 'harlan-zw/example',
-        now,
-        read,
-        ...(workflowBranch === undefined
-          ? {}
-          : { workflowBranch }),
-      })))
-        .toMatchObject({
-          result: { _tag: 'Ok' },
-          turns: 1,
-        })
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('keeps comparing through stored unchanged runs until a deploy lands', async () => {
-    const store = storeFor({ takeOwnership: deployProd })
-    try {
-      let runs: RoutineGitHubEvidence['workflowRuns'] = {
-        _tag: 'Available',
-        entries: [
-          deployRun('2026-08-23T12:00:00Z'),
-        ],
-        truncated: false,
-      }
-      const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[], prepared: 0 }
-      const scheduler = createWorkerTaskScheduler({
-        claim: store.claimNextRoutineRun,
-        complete: store.completeRoutineRun,
-        fail: store.failRoutineRun,
-        heartbeat: store.heartbeatRoutineRun,
-        intervalMilliseconds: 60_000,
-        leaseMilliseconds: 60_000,
-        now,
-        onError: (error) => { throw error },
-        permits: createAgentPermitPool(1),
-        worker: checkinWorker(store, async (...input) => withRuns(runs)(...input), capture),
-        workerId: 'worker-1',
-      })
-      for (const day of ['2026-08-24', '2026-08-25', '2026-08-26']) {
-        open(store, `${day}T07:00:00.000Z`, 'abc123')
-        await scheduler.runNow()
-      }
-      const [first, second] = [`${routineId}:2026-08-24T07:00:00.000Z`, `${routineId}:2026-08-25T07:00:00.000Z`]
-
-      expect(store.listRoutineRuns(routineId).map(run => ({ state: run.state, usage: run.usage }))).toEqual([
-        {
-          state: {
-            _tag: 'Completed',
-            evidence: expect.stringContaining(`| unchanged since run ${second} |`),
-          },
-          usage: { _tag: 'Unavailable' },
-        },
-        {
-          state: {
-            _tag: 'Completed',
-            evidence: expect.stringContaining(`| unchanged since run ${first} |`),
-          },
-          usage: { _tag: 'Unavailable' },
-        },
-        {
-          state: { _tag: 'Completed', evidence: 'daily-checkin on harlan-zw/example | 0 found | 0 new | 0 already known | 0 outside allowed scope | 0 over 5 files | 0 issues requested' },
-          usage: expect.anything(),
-        },
-      ])
-      expect(capture.requests).toHaveLength(1)
-      expect(store.claimNextRoutineReport('controller-1', now().toISOString(), 60_000)?.runId).toBe(first)
-
-      runs = {
-        _tag: 'Available',
-        entries: [
-          deployRun('2026-08-26T12:00:00Z'),
-        ],
-        truncated: false,
-      }
-      open(store, today, 'abc123')
-      await scheduler.runNow()
-      expect(capture.requests).toHaveLength(2)
-      await scheduler.stop()
-    }
-    finally {
-      store.close()
-    }
   })
 })
 

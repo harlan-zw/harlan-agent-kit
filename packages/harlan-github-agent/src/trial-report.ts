@@ -724,7 +724,7 @@ function readMeasuredTrial(store: TrialReportSource, trial: MeasuredTrial, now: 
           routineName: 'daily-checkin',
           range: { from: beforeTrial.from, to: toDate.to },
         }),
-        schedules: store.listRoutines().filter(routine => routine.name === 'daily-checkin'),
+        schedules: store.listRoutines().filter(routine => (routine.name as string) === 'daily-checkin'),
         windows: { lastSevenDays, toDate, beforeTrial },
       })
       return finish(read.metrics, read.keep, read.kill)

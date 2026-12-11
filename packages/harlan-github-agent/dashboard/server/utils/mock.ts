@@ -378,9 +378,9 @@ function fixture(): DashboardSnapshot {
     ],
     routines: [
       {
-        id: `${nuxtSeo}:daily-checkin`,
+        id: `${nuxtSeo}:agent-retro`,
         repository: nuxtSeo,
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 9 * * 1-5'],
         timeZone: 'Australia/Sydney',
         mode: 'report',
@@ -394,9 +394,9 @@ function fixture(): DashboardSnapshot {
     routineRuns: [
       {
         id: 'run-1',
-        routineId: `${nuxtSeo}:daily-checkin`,
+        routineId: `${nuxtSeo}:agent-retro`,
         repository: nuxtSeo,
-        name: 'daily-checkin',
+        name: 'agent-retro',
         scheduledFor: minutesAgo(600),
         specSha: hex('7'),
         mode: 'report',
@@ -633,9 +633,9 @@ function scenario(base: DashboardSnapshot): DashboardSnapshot {
       const template = base.routineRuns[0]!
       const other = {
         ...routine,
-        id: 'unjs/unhead:daily-checkin',
+        id: 'unjs/unhead:trial-report',
         repository: 'unjs/unhead',
-        name: 'daily-checkin' as const,
+        name: 'trial-report' as const,
         trackingIssueNumber: 200,
       }
       const report = `<!-- routine-run:internal-marker -->

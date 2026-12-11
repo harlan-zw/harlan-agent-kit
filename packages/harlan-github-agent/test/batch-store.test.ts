@@ -7,7 +7,7 @@ import { openJournalStore } from '../src/store.ts'
 import { issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 const at = (minute: number): string => `2026-09-04T01:${String(minute).padStart(2, '0')}:00.000Z`
-const routineId = 'harlan-zw/example:daily-checkin'
+const routineId = 'harlan-zw/example:agent-retro'
 const runId = `${routineId}:2026-09-04T01:00:00.000Z`
 
 const publisher: GitHubIssuePublisher = {
@@ -35,7 +35,7 @@ async function seedReadyRoutineIssues(store: ReturnType<typeof openJournalStore>
     specSha: 'abc123',
     entries: [
       {
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 1 * * *'],
         timeZone: 'UTC',
         mode: 'propose',

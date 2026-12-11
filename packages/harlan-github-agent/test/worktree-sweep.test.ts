@@ -222,7 +222,7 @@ describe('active task leases', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'report',

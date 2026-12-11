@@ -221,8 +221,8 @@ describe('harlan GitHub Agent control client', () => {
   it('opens a Routine run through the service', async () => {
     const requests: Request[] = []
     const run = {
-      id: 'harlan-zw/example:daily-checkin:2026-09-03T04:10:00.000Z',
-      routineId: 'harlan-zw/example:daily-checkin',
+      id: 'harlan-zw/example:agent-retro:2026-09-03T04:10:00.000Z',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-09-03T04:10:00.000Z',
       state: { _tag: 'Queued' },
     }
@@ -233,11 +233,11 @@ describe('harlan GitHub Agent control client', () => {
     expect(created._tag).toBe('Ok')
     if (created._tag === 'Err')
       return
-    const result = await created.value.runRoutine('harlan-zw/example:daily-checkin')
+    const result = await created.value.runRoutine('harlan-zw/example:agent-retro')
 
     expect(result).toEqual({ _tag: 'Ok', value: run })
     expect(requests[0]?.url).toBe(`${baseUrl}/api/routines/run`)
-    expect(await requests[0]?.json()).toEqual({ routineId: 'harlan-zw/example:daily-checkin' })
+    expect(await requests[0]?.json()).toEqual({ routineId: 'harlan-zw/example:agent-retro' })
   })
 })
 

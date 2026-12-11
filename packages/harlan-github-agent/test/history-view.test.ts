@@ -199,10 +199,10 @@ describe('historyRangeFromQuery', () => {
   it('opens older Routine results for the selected repository and Routine', () => {
     const snapshot = dashboardSnapshot()
     snapshot.routineRuns = [
-      routineRun({ id: 'wanted', repository: 'harlan-zw/nuxt-seo', name: 'daily-checkin' }),
-      routineRun({ id: 'other', repository: 'unjs/unhead', name: 'daily-checkin' }),
+      routineRun({ id: 'wanted', repository: 'harlan-zw/nuxt-seo', name: 'agent-retro' }),
+      routineRun({ id: 'other', repository: 'unjs/unhead', name: 'agent-retro' }),
     ]
-    const range = historyRangeFromQuery({ work: 'routine_scan', repository: 'harlan-zw/nuxt-seo', routine: 'daily-checkin' })
+    const range = historyRangeFromQuery({ work: 'routine_scan', repository: 'harlan-zw/nuxt-seo', routine: 'agent-retro' })
     expect(historyRows(snapshot, 'all', range).map(row => row.key)).toEqual(['wanted'])
   })
   it('reads nothing as every record', () => {

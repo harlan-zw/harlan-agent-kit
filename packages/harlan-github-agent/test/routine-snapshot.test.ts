@@ -15,7 +15,7 @@ it('retains a settled result outside recent runs while a new scan is queued', ()
     store.syncRoutines({
       repository: 'harlan-zw/example',
       specSha: 'abc',
-      entries: (['agent-retro', 'daily-checkin'] as const).map(name => ({
+      entries: (['agent-retro', 'trial-report'] as const).map(name => ({
         name,
         crons: ['0 7 * * *'],
         timeZone: 'UTC',
@@ -43,7 +43,7 @@ it('retains a settled result outside recent runs while a new scan is queued', ()
     for (let index = 1; index <= 51; index += 1) {
       const later = new Date(Date.parse(at) + index * 60_000).toISOString()
       store.skipRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:trial-report',
         specSha: 'abc',
         scheduledFor: later,
         at: later,

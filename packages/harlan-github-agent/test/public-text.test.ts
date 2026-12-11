@@ -810,7 +810,7 @@ describe('the publish boundary', () => {
     const input = {
       repository: repositoryMapping(),
       title: candidateIssueTitle(candidate),
-      body: candidateIssueBody(candidate, { repository: 'harlan-zw/example', name: 'daily-checkin', scheduledFor: '2026-11-22T06:00:00.000Z' }),
+      body: candidateIssueBody(candidate, { repository: 'harlan-zw/example', name: 'agent-retro', scheduledFor: '2026-11-22T06:00:00.000Z' }),
     }
 
     const result = operation === 'create'

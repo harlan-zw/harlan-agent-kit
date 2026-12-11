@@ -66,34 +66,10 @@ export type Trial
 
 export const TRIALS: readonly Trial[] = [
   {
-    _tag: 'Measured',
+    _tag: 'Parked',
     id: 'daily-checkin-when-changed',
     title: '1. `daily-checkin` with `when: changed`',
-    start: { _tag: 'On', at: '2026-11-18T00:00:00+11:00' },
-    weeks: 4,
-    metric: 'Issues requested and Agent runs per site per week, for each group of sites.',
-    keepRule: 'Sites with `when: changed` request at least as many issues per site per week, with at least 50% fewer Agent runs per site per week.',
-    killRule: 'A site with `when: changed` misses a production problem.',
-    before: '140 runs, 244M input tokens, and 1 issue requested across 10 sites in the 14 days to 17 November.',
-    onMiss: { _tag: 'Kill' },
-    measure: {
-      _tag: 'CheckinWhenChanged',
-      whenChangedRepositories: [
-        'harlan-zw/nuxtseo.com',
-        'harlan-zw/zhead.dev',
-        'harlan-zw/requestindexing.com',
-        'harlan-zw/unhead.unjs.io',
-        'harlan-zw/mdream.dev',
-      ],
-      everyRunRepositories: [
-        'harlan-zw/gscdump.com',
-        'harlan-zw/harlanzw.com',
-        'harlan-zw/skilld.dev',
-        'harlan-zw/unlighthouse.dev',
-        'harlan-zw/scripts.nuxt.com',
-      ],
-      priorDays: 14,
-    },
+    reason: 'Parked. `daily-checkin` retired and moved to Pulld across all site repositories.',
   },
   {
     _tag: 'Parked',

@@ -118,7 +118,7 @@ describe('payback rows', () => {
         },
       }),
       kind({
-        work: { _tag: 'Routine', name: 'daily-checkin' },
+        work: { _tag: 'Routine', name: 'trial-report' },
         outcomes: {
           useful: 20,
           wasted: 16,
@@ -143,9 +143,9 @@ describe('payback rows', () => {
         '19 of 103 runs',
       ],
       [
-        'routine:daily-checkin',
+        'routine:trial-report',
         'routine_scan',
-        'daily-checkin',
+        'trial-report',
         '20 of 129 runs',
       ],
     ])

@@ -201,14 +201,14 @@ describe('routines on the Timeline', () => {
       at: '2026-10-10T00:00:00.000Z',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
           enabled: true,
         },
         {
-          name: 'agent-retro',
+          name: 'trial-report',
           crons: ['0 8 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -217,7 +217,7 @@ describe('routines on the Timeline', () => {
       ],
     })
     store.openRoutineRun({
-      routineId: 'harlan-zw/example:daily-checkin',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-10-12T07:00:00.000Z',
       specSha: 'a',
       at: '2026-10-12T07:00:00.000Z',
@@ -230,10 +230,10 @@ describe('routines on the Timeline', () => {
       workerId: 'worker-1',
       fence: run.state.fence,
       at: '2026-10-12T07:09:00.000Z',
-      evidence: 'daily-checkin on harlan-zw/example | 0 found | 0 new',
+      evidence: 'agent-retro on harlan-zw/example | 0 found | 0 new',
     })
     store.skipRoutineRun({
-      routineId: 'harlan-zw/example:daily-checkin',
+      routineId: 'harlan-zw/example:agent-retro',
       scheduledFor: '2026-10-11T07:00:00.000Z',
       specSha: 'a',
       reason: 'This run was due more than 6 hours ago, so it was skipped.',
@@ -244,17 +244,17 @@ describe('routines on the Timeline', () => {
 
     expect(history.routineRuns).toEqual([
       {
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         scheduledFor: '2026-10-11T07:00:00.000Z',
         endedAt: null,
         result: 'Skipped',
       },
       {
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         scheduledFor: '2026-10-12T07:00:00.000Z',
         endedAt: '2026-10-12T07:09:00.000Z',
         result: 'Clear',
@@ -262,15 +262,15 @@ describe('routines on the Timeline', () => {
     ])
     expect(history.upcoming).toEqual([
       {
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         at: '2026-10-14T07:00:00.000Z',
       },
       {
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         repository: 'harlan-zw/example',
-        name: 'daily-checkin',
+        name: 'agent-retro',
         at: '2026-10-15T07:00:00.000Z',
       },
     ])
@@ -387,7 +387,7 @@ describe('deliveries on the Timeline', () => {
 
 describe('the cap a finished run shows', () => {
   it('reads a Routine run the way the Routines page labels it', () => {
-    const completed = { end: 'Completed' as const, evidence: 'daily-checkin | 0 found', proposedCandidates: 0 }
+    const completed = { end: 'Completed' as const, evidence: 'agent-retro | 0 found', proposedCandidates: 0 }
     expect(routineResult({
       ...completed,
       verdict: { severity: 'GREEN', coverage: 'complete' },

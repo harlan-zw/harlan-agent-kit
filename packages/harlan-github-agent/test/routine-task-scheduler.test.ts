@@ -30,7 +30,7 @@ describe('routine task scheduler admission', () => {
       at,
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * 1'],
           timeZone: 'UTC',
           mode: 'report',
@@ -73,9 +73,9 @@ describe('routine task scheduler admission', () => {
       await scheduler.runNow()
       const allowed = state === 'allowed'
       expect(executed).toEqual(allowed
-        ? ['daily-checkin']
+        ? ['agent-retro']
         : [])
-      expect(store.listRoutineRuns('harlan-zw/example:daily-checkin')[0]?.state._tag).toBe(allowed ? 'Completed' : 'Queued')
+      expect(store.listRoutineRuns('harlan-zw/example:agent-retro')[0]?.state._tag).toBe(allowed ? 'Completed' : 'Queued')
     }
     finally {
       await scheduler.stop()

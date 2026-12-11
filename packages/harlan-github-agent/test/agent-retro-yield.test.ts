@@ -15,7 +15,7 @@ afterEach(() => {
 })
 
 const site = 'harlan-zw/nuxtseo.com'
-const routineId = `${site}:daily-checkin`
+const routineId = `${site}:agent-retro`
 const now = new Date('2026-11-23T00:00:00.000Z')
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString()
 const week = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5]
@@ -51,7 +51,7 @@ function checkinStore(mode: RoutineMode = 'propose'): Store {
     specSha: 'abc123',
     entries: [
       {
-        name: 'daily-checkin',
+        name: 'agent-retro',
         crons: ['0 7 * * *'],
         timeZone: 'Australia/Melbourne',
         mode,
@@ -92,12 +92,12 @@ function checkin(store: Store, scheduledFor: string, outcome: { verdict?: Checki
     commands: candidateIssueCommands(fresh, run),
     at: scheduledFor,
   })
-  const evidence = `daily-checkin on ${site} | ${found.length} found | ${fresh.length} new | 0 already known | 0 outside allowed scope | 0 over 5 files | ${requested} issues requested`
+  const evidence = `agent-retro on ${site} | ${found.length} found | ${fresh.length} new | 0 already known | 0 outside allowed scope | 0 over 5 files | ${requested} issues requested`
   store.stageRoutineReport({
     command: routineReportCommand({
       repository: site,
       routineId,
-      routineName: 'daily-checkin',
+      routineName: 'agent-retro',
       run,
       report: {
         _tag: 'Scanned',
@@ -142,7 +142,7 @@ describe('agent retro Routine yield', () => {
 
     expect(decodeYield(collectAgentRetroEvidence(store, now))).toEqual([
       {
-        routine: 'daily-checkin',
+        routine: 'agent-retro',
         mode: 'propose',
         repositories: 1,
         runs: 7,

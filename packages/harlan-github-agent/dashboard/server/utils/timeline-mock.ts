@@ -68,16 +68,16 @@ interface RoutineSpec { id: string, repository: string, name: string, hour: numb
 
 const routineSpecs: RoutineSpec[] = [
   {
-    id: 'nuxtseo-daily',
+    id: 'nuxtseo-retro',
     repository: 'harlan-zw/nuxtseo.com',
-    name: 'daily-checkin',
+    name: 'agent-retro',
     hour: 6,
     minute: 0,
   },
   {
-    id: 'gscdump-daily',
+    id: 'gscdump-trial',
     repository: 'harlan-zw/gscdump.com',
-    name: 'daily-checkin',
+    name: 'trial-report',
     hour: 6,
     minute: 30,
   },
@@ -115,7 +115,6 @@ const routineSpecs: RoutineSpec[] = [
   // A daily Routine for most hours, as 111 Routines across 61 repositories give in practice.
   ...[
     'sentry-checkin',
-    'daily-checkin',
     'agent-retro',
     'trial-report',
   ].flatMap((name, index) =>

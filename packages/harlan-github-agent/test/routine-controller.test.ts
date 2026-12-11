@@ -9,7 +9,7 @@ import { repositoryMapping } from './fixtures.ts'
 const specText = `
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 7 * * *"
@@ -40,7 +40,7 @@ describe('syncing one repository Routine spec', () => {
       expect(outcome).toMatchObject({ _tag: 'Synced' })
       expect(store.listRoutines()).toMatchObject([
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           specSha: 'abc123',
           crons: ['0 7 * * *'],
         },
@@ -75,12 +75,12 @@ describe('syncing one repository Routine spec', () => {
         github: githubReturning(ok({
           _tag: 'Present',
           specSha: 'abc123',
-          text: 'version: 1\nroutines:\n  - name: daily-checkin\n    on:\n      schedule:\n        - cron: "0 5 * * *"\n    timezone: Australia/Sydney\n    mode: propose\n    enabled: true\n',
+          text: 'version: 1\nroutines:\n  - name: agent-retro\n    on:\n      schedule:\n        - cron: "0 5 * * *"\n    timezone: Australia/Sydney\n    mode: propose\n    enabled: true\n',
         })),
         now: at(),
         store,
       })
-      expect(store.listRoutines().map(routine => routine.name)).toEqual(['daily-checkin'])
+      expect(store.listRoutines().map(routine => routine.name)).toEqual(['agent-retro'])
 
       const outcome = await syncRepositoryRoutines(repositoryMapping(), {
         github: githubReturning(ok({ _tag: 'Absent', specSha: 'def456' })),
@@ -90,7 +90,7 @@ describe('syncing one repository Routine spec', () => {
 
       expect(outcome).toEqual({
         _tag: 'Absent',
-        retired: ['daily-checkin'],
+        retired: ['agent-retro'],
       })
       expect(store.listRoutines()).toEqual([])
     }
@@ -106,7 +106,7 @@ describe('syncing one repository Routine spec', () => {
         github: githubReturning(ok({
           _tag: 'Present',
           specSha: 'abc123',
-          text: 'version: 1\nroutines:\n  - name: daily-checkin\n    command: rm -rf /\n    on:\n      schedule:\n        - cron: "0 9 * * *"\n',
+          text: 'version: 1\nroutines:\n  - name: agent-retro\n    command: rm -rf /\n    on:\n      schedule:\n        - cron: "0 9 * * *"\n',
         })),
         now: at(),
         store,
@@ -127,13 +127,13 @@ describe('syncing one repository Routine spec', () => {
         github: githubReturning(ok({
           _tag: 'Present',
           specSha: 'abc123',
-          text: 'version: 1\nroutines:\n  - name: daily-checkin\n    on:\n      schedule:\n        - cron: "0 99 * * *"\n',
+          text: 'version: 1\nroutines:\n  - name: agent-retro\n    on:\n      schedule:\n        - cron: "0 99 * * *"\n',
         })),
         now: at(),
         store,
       })
 
-      expect(outcome).toMatchObject({ _tag: 'Refused', reason: 'daily-checkin: Write a hour from 0 to 23.' })
+      expect(outcome).toMatchObject({ _tag: 'Refused', reason: 'agent-retro: Write a hour from 0 to 23.' })
       expect(store.listRoutines()).toEqual([])
     }
     finally {
@@ -181,7 +181,7 @@ describe('syncing one repository Routine spec', () => {
         store,
       })
       const run = store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         scheduledFor: '2026-08-27T07:00:00.000Z',
         specSha: 'report-sha',
         at: '2026-08-27T07:00:05.000Z',
@@ -245,7 +245,7 @@ describe('planning the Routine runs that are due', () => {
       })
 
       expect(plan.opened).toMatchObject([
-        { name: 'daily-checkin', scheduledFor: '2026-08-27T07:00:00.000Z' },
+        { name: 'agent-retro', scheduledFor: '2026-08-27T07:00:00.000Z' },
       ])
       expect(plan.skipped).toEqual([])
     }
@@ -334,7 +334,7 @@ describe('planning the Routine runs that are due', () => {
       await seed(store, `
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     timezone: UTC
     on:
       schedule:
@@ -361,7 +361,7 @@ routines:
       await seed(store, `
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     enabled: false
     timezone: UTC
     on:
@@ -381,7 +381,7 @@ routines:
   })
 })
 
-const sydneySpec = 'version: 1\nroutines:\n  - name: daily-checkin\n    on:\n      schedule:\n        - cron: "0 5 * * *"\n    timezone: Australia/Sydney\n    mode: propose\n    enabled: true\n'
+const sydneySpec = 'version: 1\nroutines:\n  - name: agent-retro\n    on:\n      schedule:\n        - cron: "0 5 * * *"\n    timezone: Australia/Sydney\n    mode: propose\n    enabled: true\n'
 
 describe('moving a Routine spec', () => {
   it('keeps the last run across retire and revive, so a missed instant is still reported', async () => {
@@ -457,7 +457,7 @@ describe('routines of a repository with no Repository mapping', () => {
       expect(plan.unmapped).toEqual([
         {
           repository: 'harlan-zw/example',
-          names: ['daily-checkin'],
+          names: ['agent-retro'],
         },
       ])
     }
@@ -483,7 +483,7 @@ describe('routines of a repository with no Repository mapping', () => {
       expect(plan.unmapped).toEqual([
         {
           repository: 'harlan-zw/example',
-          names: ['daily-checkin'],
+          names: ['agent-retro'],
         },
       ])
     }
@@ -510,13 +510,13 @@ describe('routines of a repository with no Repository mapping', () => {
         retired: [
           {
             repository: 'harlan-zw/example',
-            names: ['daily-checkin'],
+            names: ['agent-retro'],
           },
         ],
         deferred: [],
       })
       expect(store.listRoutines()).toEqual([])
-      const runs = store.listRoutineRuns('harlan-zw/example:daily-checkin')
+      const runs = store.listRoutineRuns('harlan-zw/example:agent-retro')
       expect(runs.map(run => run.state)).toEqual([
         {
           _tag: 'Superseded',
@@ -546,12 +546,12 @@ describe('routines of a repository with no Repository mapping', () => {
         deferred: [
           {
             repository: 'harlan-zw/example',
-            names: ['daily-checkin'],
+            names: ['agent-retro'],
           },
         ],
       })
-      expect(store.listRoutines().map(routine => routine.name)).toEqual(['daily-checkin'])
-      const runs = store.listRoutineRuns('harlan-zw/example:daily-checkin')
+      expect(store.listRoutines().map(routine => routine.name)).toEqual(['agent-retro'])
+      const runs = store.listRoutineRuns('harlan-zw/example:agent-retro')
       expect(runs.map(run => run.state._tag)).toEqual(['Queued'])
     }
     finally {
@@ -574,7 +574,7 @@ describe('routines of a repository with no Repository mapping', () => {
       })
 
       expect(outcome).toEqual({ retired: [], deferred: [] })
-      expect(store.listRoutines().map(routine => routine.name)).toEqual(['daily-checkin'])
+      expect(store.listRoutines().map(routine => routine.name)).toEqual(['agent-retro'])
     }
     finally {
       store.close()

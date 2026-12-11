@@ -123,7 +123,7 @@ import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
 import { createRepositoryHandoffStore } from './repository-handoff-store.ts'
 import { canRepairBaseline, canRepairPullRequestHead, canWorkIssues, conflictWriteBoundary, requiresConflictOnlyApproval } from './repository-policy.ts'
-import { foldCandidatesIntoDailyHeading, parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
+import { parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
 import { createRoutineYieldStore } from './routine-yield-store.ts'
 import { isRoutineName, ROUTINE_NAMES } from './routines/index.ts'
 import { buildStats } from './stats.ts'
@@ -10801,22 +10801,9 @@ export function openJournalStore(
           at: now,
         })
       }
-      // A late retry updates the shared issue with the latest settled report.
-      // Each command retains its original archive and publication receipt.
-      const content = row.routine_name === 'daily-checkin'
-        ? database.prepare(`SELECT report.run_id, report.body, report.verdict_json
-            FROM routine_report_commands report JOIN routine_runs run ON run.id = report.run_id
-            WHERE report.routine_id = ? AND run.state_tag NOT IN ('Queued', 'Running')
-            ORDER BY run.scheduled_for DESC LIMIT 1`).get(row.routine_id) as unknown as { run_id: string, body: string, verdict_json: string | null }
-        : row
-      const candidates = (database.prepare('SELECT * FROM candidates WHERE run_id = ? ORDER BY created_at').all(content.run_id) as unknown as CandidateRow[])
+      const candidates = (database.prepare('SELECT * FROM candidates WHERE run_id = ? ORDER BY created_at').all(row.run_id) as unknown as CandidateRow[])
         .map(readCandidate)
-      // The report only claims once its run has settled, so a crash between
-      // staging and settling cannot publish a morning the retry is about to
-      // rewrite. The retry records its Candidates and settles first; the fold
-      // below then carries them into the heading, the issue title derived
-      // from it, and the proposal block the comment lists.
-      const body = foldCandidatesIntoDailyHeading(content.body, candidates)
+      const body = row.body
       // Issues filed after staging are read here, so the run log names the
       // issue that now owns each Candidate, new or known.
       const entry = parseRunLogEntry(row.entry_json)
@@ -10832,9 +10819,9 @@ export function openJournalStore(
         runId: row.run_id,
         repository: row.repository,
         routineName: row.routine_name as ClaimedRoutineReportCommand['routineName'],
-        verdict: content.verdict_json === null
+        verdict: row.verdict_json === null
           ? null
-          : JSON.parse(content.verdict_json),
+          : JSON.parse(row.verdict_json),
         repositoryMapping: JSON.parse(row.policy_json) as RepositoryMapping,
         body,
         scheduledFor: row.scheduled_for,

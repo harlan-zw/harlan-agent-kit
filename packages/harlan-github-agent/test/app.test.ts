@@ -933,9 +933,9 @@ describe('dashboard HTTP app', () => {
   it('opens a Routine run for the current minute on request', async () => {
     const opened: unknown[] = []
     const routine = {
-      id: 'harlan-zw/example:daily-checkin',
+      id: 'harlan-zw/example:agent-retro',
       repository: 'harlan-zw/example',
-      name: 'daily-checkin' as const,
+      name: 'agent-retro' as const,
       crons: ['0 7 * * *'],
       timeZone: 'UTC',
       mode: 'propose' as const,

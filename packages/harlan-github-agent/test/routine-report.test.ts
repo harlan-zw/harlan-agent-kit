@@ -246,6 +246,28 @@ describe('the tracking issue', () => {
       labels: ['routine:agent-retro'],
     })).toBe(true)
   })
+
+  it('keeps recognising retired daily-checkin tracking issues without matching candidate issues', () => {
+    const labels = ['routine:daily-checkin']
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: '[CLEAR] Daily check-in: harlan-zw/example',
+      body: '<!-- routine-log: harlan-zw/example:daily-checkin -->\nHarlan Agent Kit maintains this report automatically.',
+      labels,
+    })).toBe(true)
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: '[CLEAR] Daily check-in: 2026-08-27',
+      body: '<!-- routine-run: harlan-zw/example:daily-checkin:2026-08-27T07:00:00.000Z -->\nOne daily check-in. The report follows in a comment.\n\nLink existing issues for ongoing work. Update the title status when the findings change.\nClose this issue when its actions are resolved or tracked in linked issues.\n\n> Harlan Agent Kit wrote this automated report.',
+      labels,
+    })).toBe(true)
+    expect(isRoutineTrackingIssue({
+      repository: 'harlan-zw/example',
+      title: 'Fix broken health probe',
+      body: 'Candidate details.',
+      labels,
+    })).toBe(false)
+  })
 })
 
 describe('a run log entry', () => {
@@ -509,12 +531,6 @@ describe('stored run log entries', () => {
         detail: 'Two found.',
         verdict: { severity: 'AMBER', coverage: 'complete' },
       }),
-      {
-        _tag: 'ReadyDigest',
-        evidence: 'ready-digest | 0',
-        total: 0,
-        list: 'No pull request is READY with passing CI.',
-      },
       { _tag: 'Failed', reason: 'Collection failed.' },
     ]
     for (const report of reports) {
@@ -532,6 +548,7 @@ describe('stored run log entries', () => {
   it('refuses a stored shape this version does not know', () => {
     expect(parseRunLogEntry(null)).toBeNull()
     expect(parseRunLogEntry('{"_tag":"Skipped","reason":"late"}')).toBeNull()
+    expect(parseRunLogEntry('{"_tag":"ReadyDigest","total":0,"list":"none"}')).toBeNull()
     expect(parseRunLogEntry('{"_tag":"Scanned","found":-1}')).toBeNull()
   })
 })
@@ -1169,281 +1186,6 @@ describe('publishing the run log', () => {
   })
 })
 
-describe('daily check-in issues', () => {
-  it.each([
-    [
-      { severity: 'GREEN', coverage: 'complete' },
-      'CLEAR',
-    ],
-    [
-      { severity: 'AMBER', coverage: 'complete' },
-      'ACTION NEEDED',
-    ],
-    [
-      { severity: 'RED', coverage: 'complete' },
-      'ACTION NEEDED',
-    ],
-    [
-      { severity: 'GREEN', coverage: 'incomplete' },
-      'BLOCKED',
-    ],
-    [
-      { severity: 'RED', coverage: 'incomplete' },
-      'BLOCKED',
-    ],
-  ] as const)('publishes %o with status %s', async (verdict, status) => {
-    const detail = `# Daily check-in: example.com\n\n${verdict.severity}. Coverage ${verdict.coverage}.`
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store, 'daily-checkin')
-      const dailyId = 'harlan-zw/example:daily-checkin'
-      const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({
-        github: publisher(calls),
-        now,
-        store,
-        workerId: 'reporter',
-      })
-      for (const scheduledFor of ['2026-08-27T07:00:00.000Z', '2026-08-27T08:00:00.000Z', '2026-08-28T07:00:00.000Z']) {
-        store.openRoutineRun({
-          routineId: dailyId,
-          scheduledFor,
-          specSha: 'abc123',
-          at: scheduledFor,
-        })
-        store.stageRoutineReport({
-          command: routineReportCommand({
-            repository: 'harlan-zw/example',
-            routineId: dailyId,
-            routineName: 'daily-checkin',
-            run: { id: `${dailyId}:${scheduledFor}`, scheduledFor },
-            report: scanned('0 new Candidates', { detail, verdict }),
-          }),
-          at: now().toISOString(),
-        })
-        settleRun(store, `${dailyId}:${scheduledFor}`)
-        await controller.publishPending(new AbortController().signal)
-      }
-      expect(calls.issues).toEqual([`[${status}] Daily check-in: harlan-zw/example`])
-      expect(calls.comments).toHaveLength(1)
-      expect(calls.updates).toHaveLength(3)
-      expect(calls.updates?.at(-1)?.body).toContain('2026-08-28')
-      expect(calls.updates?.at(-1)?.body).toContain(detail)
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it.each([
-    ['a heading before the verdict', '# Daily Check-in: unhead.unjs.io\n\nVerdict: GREEN. Both external checks pass.'],
-    ['a verdict line that denies incomplete coverage', 'Verdict: GREEN. All three required checks passed. No incomplete coverage.'],
-  ])('reads CLEAR from the stated verdict when the report prose has %s', async (_case, detail) => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store, 'daily-checkin')
-      const dailyId = 'harlan-zw/example:daily-checkin'
-      const scheduledFor = '2026-08-27T07:00:00.000Z'
-      const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({
-        github: publisher(calls),
-        now,
-        store,
-        workerId: 'reporter',
-      })
-      store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: dailyId,
-          routineName: 'daily-checkin',
-          run: { id: `${dailyId}:${scheduledFor}`, scheduledFor },
-          report: scanned('0 new Candidates', {
-            detail,
-            verdict: { severity: 'GREEN', coverage: 'complete' },
-          }),
-        }),
-        at: now().toISOString(),
-      })
-      settleRun(store, `${dailyId}:${scheduledFor}`)
-      await controller.publishPending(new AbortController().signal)
-
-      expect(calls.issues).toEqual(['[CLEAR] Daily check-in: harlan-zw/example'])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('blocks the daily issue when the run states no verdict', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store, 'daily-checkin')
-      const dailyId = 'harlan-zw/example:daily-checkin'
-      const scheduledFor = '2026-08-27T07:00:00.000Z'
-      const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({
-        github: publisher(calls),
-        now,
-        store,
-        workerId: 'reporter',
-      })
-      store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: dailyId,
-          routineName: 'daily-checkin',
-          run: { id: `${dailyId}:${scheduledFor}`, scheduledFor },
-          report: scanned('0 new Candidates', { detail: 'GREEN. Everything passed.' }),
-        }),
-        at: now().toISOString(),
-      })
-      settleRun(store, `${dailyId}:${scheduledFor}`)
-      await controller.publishPending(new AbortController().signal)
-
-      expect(calls.issues).toEqual(['[BLOCKED] Daily check-in: harlan-zw/example'])
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('titles the daily issue with the same status its comment heading carries', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store, 'daily-checkin')
-      const dailyId = 'harlan-zw/example:daily-checkin'
-      const dailyRun = `${dailyId}:2026-08-27T07:00:00.000Z`
-      store.recordCandidates({
-        routineId: dailyId,
-        runId: dailyRun,
-        candidates: [
-          {
-            fingerprint: 'scripts/check.ts#probe',
-            title: 'Fixture title',
-            target: 'scripts/check.ts',
-            claim: 'The probe reports the wrong status.',
-            verification: 'pnpm vitest run test/routine-report.test.ts',
-            estimatedChangedFiles: 1,
-          },
-        ],
-        at: now().toISOString(),
-      })
-      store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: dailyId,
-          routineName: 'daily-checkin',
-          run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('1 found', {
-            detail: 'GREEN. All checks passed.',
-            verdict: { severity: 'GREEN', coverage: 'complete' },
-          }),
-        }),
-        at: now().toISOString(),
-      })
-      settleRun(store, dailyRun)
-      const calls: Calls = { issues: [], comments: [] }
-      await createRoutineReportController({
-        github: publisher(calls),
-        now,
-        store,
-        workerId: 'reporter',
-      })
-        .publishPending(new AbortController().signal)
-
-      const heading = calls.updates?.at(-1)?.body.match(/^# \[([^\]]+)\] Daily check-in/m)?.[1] ?? ''
-      expect(heading).toBe('ACTION NEEDED')
-      expect(calls.issues[0]).toBe(`[${heading}] Daily check-in: harlan-zw/example`)
-    }
-    finally {
-      store.close()
-    }
-  })
-
-  it('reads ACTION NEEDED once a retried run with Candidates settles its earlier CLEAR stage', async () => {
-    const store = openJournalStore(':memory:')
-    try {
-      seed(store, 'daily-checkin')
-      const dailyId = 'harlan-zw/example:daily-checkin'
-      const dailyRun = `${dailyId}:2026-08-27T07:00:00.000Z`
-      // Attempt one scans a clear morning, stages its report, and crashes
-      // before the run settles. The publication pass runs meanwhile.
-      store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: dailyId,
-          routineName: 'daily-checkin',
-          run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('0 found', {
-            detail: 'GREEN. All checks passed.',
-            verdict: { severity: 'GREEN', coverage: 'complete' },
-          }),
-        }),
-        at: now().toISOString(),
-      })
-      const calls: Calls = { issues: [], comments: [] }
-      const controller = createRoutineReportController({
-        github: publisher(calls),
-        now,
-        store,
-        workerId: 'reporter',
-      })
-      await controller.publishPending(new AbortController().signal)
-      expect(calls.issues).toEqual([])
-
-      // The retry updates the pending report owned by the same run.
-      store.recordCandidates({
-        routineId: dailyId,
-        runId: dailyRun,
-        candidates: [
-          {
-            fingerprint: 'scripts/check.ts#probe',
-            title: 'Fixture title',
-            target: 'scripts/check.ts',
-            claim: 'The probe reports the wrong status.',
-            verification: 'pnpm vitest run test/routine-report.test.ts',
-            estimatedChangedFiles: 1,
-          },
-        ],
-        at: now().toISOString(),
-      })
-      expect(store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: dailyId,
-          routineName: 'daily-checkin',
-          run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-          report: scanned('1 found', {
-            detail: 'GREEN. All checks passed.',
-            verdict: { severity: 'GREEN', coverage: 'complete' },
-          }),
-        }),
-        at: now().toISOString(),
-      })).toBe(true)
-      const task = store.claimNextRoutineRun('scanner', now().toISOString(), 45 * 60_000)
-      if (task === null)
-        throw new Error('Expected a queued Routine run.')
-      expect(store.completeRoutineRun({
-        taskId: task.id,
-        workerId: task.state.workerId,
-        fence: task.state.fence,
-        at: now().toISOString(),
-        evidence: '1 found',
-      })).toBe(true)
-
-      await controller.publishPending(new AbortController().signal)
-
-      const heading = calls.updates?.at(-1)?.body.match(/^# \[([^\]]+)\] Daily check-in/m)?.[1] ?? ''
-      expect(heading).toBe('ACTION NEEDED')
-      expect(calls.issues[0]).toBe(`[${heading}] Daily check-in: harlan-zw/example`)
-      expect(calls.updates?.at(-1)?.body).toContain('The probe reports the wrong status.')
-    }
-    finally {
-      store.close()
-    }
-  })
-})
-
 it('reports terminal CI failure after a staged scan crashed', () => {
   const store = openJournalStore(':memory:')
   try {
@@ -1451,90 +1193,6 @@ it('reports terminal CI failure after a staged scan crashed', () => {
     stage(store, scanned('Earlier scan looked clear.'))
     failRun(store, runId, 'Collection failed on every retry.')
     expect(store.claimNextRoutineReport('reporter', now().toISOString(), 60_000)?.body).toContain('Failed. Collection failed on every retry.')
-  }
-  finally { store.close() }
-})
-
-it('reuses the persistent issue after GitHub loses its create response', async () => {
-  const store = openJournalStore(':memory:')
-  try {
-    seed(store, 'daily-checkin')
-    const id = 'harlan-zw/example:daily-checkin'
-    const dailyRun = `${id}:2026-08-27T07:00:00.000Z`
-    store.stageRoutineReport({
-      command: routineReportCommand({
-        repository: 'harlan-zw/example',
-        routineId: id,
-        routineName: 'daily-checkin',
-        run: { id: dailyRun, scheduledFor: '2026-08-27T07:00:00.000Z' },
-        report: scanned('Quiet.', {
-          verdict: { severity: 'GREEN', coverage: 'complete' },
-        }),
-      }),
-      at: now().toISOString(),
-    })
-    settleRun(store, dailyRun)
-    const calls: Calls = { issues: [], comments: [] }
-    const github = publisher(calls)
-    const create = github.createIssue
-    github.createIssue = async (input) => {
-      await create(input)
-      return {
-        _tag: 'Err',
-        error: { repository: 'harlan-zw/example', message: 'Response lost.' },
-      }
-    }
-    const controller = createRoutineReportController({
-      github,
-      now,
-      store,
-      workerId: 'reporter',
-    })
-    expect((await controller.publishPending(new AbortController().signal, 1))[0]?._tag).toBe('Err')
-    expect((await controller.publishPending(new AbortController().signal, 1))[0]?._tag).toBe('Ok')
-    expect(calls.issues).toHaveLength(1)
-    expect(calls.comments).toHaveLength(1)
-    expect(isRoutineTrackingIssue({
-      repository: 'harlan-zw/example',
-      title: calls.issues[0]!,
-      body: calls.updates?.at(-1)?.body,
-      labels: ['routine:daily-checkin'],
-    })).toBe(true)
-  }
-  finally { store.close() }
-})
-
-it('publishes the latest settled daily report when an older report retries', async () => {
-  const store = openJournalStore(':memory:')
-  try {
-    seed(store, 'daily-checkin')
-    const id = 'harlan-zw/example:daily-checkin'
-    for (const date of ['2026-08-27', '2026-08-28']) {
-      const scheduledFor = `${date}T07:00:00.000Z`
-      store.openRoutineRun({
-        routineId: id,
-        scheduledFor,
-        specSha: 'abc123',
-        at: scheduledFor,
-      })
-      store.stageRoutineReport({
-        command: routineReportCommand({
-          repository: 'harlan-zw/example',
-          routineId: id,
-          routineName: 'daily-checkin',
-          run: { id: `${id}:${scheduledFor}`, scheduledFor },
-          report: scanned(date, {
-            verdict: { severity: 'GREEN', coverage: 'complete' },
-          }),
-        }),
-        at: scheduledFor,
-      })
-      settleRun(store, `${id}:${scheduledFor}`)
-    }
-    const report = store.claimNextRoutineReport('reporter', now().toISOString(), 60_000)
-    expect(report?.runId).toContain('2026-08-27')
-    expect(report?.body).toContain('2026-08-28')
-    expect(store.claimNextRoutineReport('another-reporter', now().toISOString(), 60_000)).toBeNull()
   }
   finally { store.close() }
 })

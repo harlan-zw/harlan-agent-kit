@@ -134,7 +134,7 @@ describe('routineRows', () => {
   it('sorts soonest first and sends disabled Routines to the end', () => {
     const later = routine({
       id: 'b',
-      name: 'daily-checkin',
+      name: 'trial-report',
       crons: ['0 9 * * *'],
     })
     const disabled = routine({ id: 'c', name: 'trial-report', enabled: false })
@@ -218,14 +218,14 @@ describe('routineRunDetail', () => {
 
 it('shows blocked coverage even when the scan completed successfully', () => {
   const blocked = run({
-    name: 'daily-checkin',
+    name: 'trial-report',
     report: {
       body: 'Deployment identity is unavailable.',
       verdict: { severity: 'AMBER', coverage: 'incomplete' },
     },
   })
   const [row] = routineRows([
-    routine({ name: 'daily-checkin' }),
+    routine({ name: 'trial-report' }),
   ], [blocked], new Date('2026-08-28T06:00:00.000Z'))
   expect([row!.label, row!.tone]).toEqual(['Blocked', 'warning'])
   expect(row!.detail).toBe('Coverage incomplete.')

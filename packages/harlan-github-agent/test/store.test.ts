@@ -177,7 +177,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -200,7 +200,7 @@ describe('journal store', () => {
     const snapshot = store.getDashboardSnapshot('2026-08-28T21:00:01.000Z')
 
     expect(snapshot.routines).toEqual([
-      expect.objectContaining({ id: routine.id, name: 'daily-checkin' }),
+      expect.objectContaining({ id: routine.id, name: 'agent-retro' }),
     ])
     expect(snapshot.routineRuns).toEqual([
       expect.objectContaining({
@@ -220,7 +220,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -260,7 +260,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -370,7 +370,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Melbourne',
           mode: 'report',
@@ -2835,7 +2835,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'report',
@@ -2874,7 +2874,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'propose',
@@ -2924,7 +2924,7 @@ describe('journal store', () => {
       specSha: 'abc123',
       entries: [
         {
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 9 * * *'],
           timeZone: 'UTC',
           mode: 'propose',

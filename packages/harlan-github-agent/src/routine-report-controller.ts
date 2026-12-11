@@ -45,6 +45,22 @@ export function routineRunMarker(runId: string): string {
   return `<!-- routine-run: ${runId} -->`
 }
 
+/**
+ * Historical per-run `daily-checkin` tracking issue body.
+ *
+ * Kept after retirement so open legacy check-in reports are still recognized as
+ * tracking issues instead of being classified as ordinary `routineFiled` work.
+ */
+function legacyDailyCheckinIssueBody(runId: string): string {
+  return `${routineRunMarker(runId)}
+One daily check-in. The report follows in a comment.
+
+Link existing issues for ongoing work. Update the title status when the findings change.
+Close this issue when its actions are resolved or tracked in linked issues.
+
+> Harlan Agent Kit wrote this automated report.`
+}
+
 /** Recognises a run log even when another controller filed it. */
 export function isRoutineTrackingIssue(input: {
   repository: string
@@ -57,7 +73,7 @@ export function isRoutineTrackingIssue(input: {
     if (input.body?.startsWith(`<!-- routine-log: ${input.repository}:daily-checkin -->\n`))
       return true
     const runId = input.body?.match(/^<!-- routine-run: (.+) -->\n/)?.[1]
-    if (runId?.startsWith(`${input.repository}:daily-checkin:`) && (input.body === dailyCheckinIssueBody(runId) || input.body === githubAccountBody(dailyCheckinIssueBody(runId), input.account)))
+    if (runId?.startsWith(`${input.repository}:daily-checkin:`) && (input.body === legacyDailyCheckinIssueBody(runId) || input.body === githubAccountBody(legacyDailyCheckinIssueBody(runId), input.account)))
       return true
   }
   const prefix = 'routine:'
@@ -73,58 +89,6 @@ export function isRoutineTrackingIssue(input: {
       ]
         .some(body => input.body === body || input.body === githubAccountBody(body, input.account))
   })
-}
-
-/**
- * One status for both the issue title and the comment heading.
- *
- * The run's stated verdict decides it. Reading the status back out of the
- * report prose does not work: a report that opens with a Markdown heading
- * carries no verdict on its first line, and a verdict ending "no incomplete
- * coverage" matches a keyword scan for incomplete. Both shipped on 2026-09-15
- * and every one of the eight daily titles read BLOCKED, GREEN mornings
- * included. A run that states no verdict is BLOCKED, because an unstated
- * status is exactly what a reader cannot act on.
- *
- * The run's Candidates fold in later, when the report is claimed, because a
- * retry can record Candidates after the report was staged.
- */
-function dailyCheckinStatus(report: RoutineRunReport): 'CLEAR' | 'ACTION NEEDED' | 'BLOCKED' {
-  if (report._tag !== 'Scanned' || report.verdict === undefined)
-    return 'BLOCKED'
-  if (report.verdict.coverage === 'incomplete')
-    return 'BLOCKED'
-  return report.verdict.severity === 'GREEN'
-    ? 'CLEAR'
-    : 'ACTION NEEDED'
-}
-
-const CLEAR_DAILY_HEADING = /^# \[CLEAR\] (Daily check-in: \d{4}-\d{2}-\d{2})$/m
-
-/**
- * Refolds the run's current Candidates into the staged daily heading.
- *
- * The heading is derived when the report is staged, but a retried run can
- * record Candidates after that stage, and its re-stage is a no-op on the run's
- * identity. Claiming refolds the run's Candidates in, so the issue title and
- * the comment body, which both come from this claimed body, read the same
- * status as the proposal block the comment lists: a clear morning with open
- * proposals reads as ACTION NEEDED everywhere.
- */
-export function foldCandidatesIntoDailyHeading(body: string, candidates: readonly Candidate[]): string {
-  if (candidates.length === 0)
-    return body
-  return body.replace(CLEAR_DAILY_HEADING, '# [ACTION NEEDED] $1')
-}
-
-function dailyCheckinIssueBody(runId: string): string {
-  return `${routineRunMarker(runId)}
-One daily check-in. The report follows in a comment.
-
-Link existing issues for ongoing work. Update the title status when the findings change.
-Close this issue when its actions are resolved or tracked in linked issues.
-
-> Harlan Agent Kit wrote this automated report.`
 }
 
 type ScannedEntry = Extract<RunLogEntry, { _tag: 'Scanned' }>
@@ -147,7 +111,6 @@ export type RoutineRunReport
     detail?: string
     verdict?: CheckinVerdict
   }
-  | { _tag: 'ReadyDigest', evidence: string, total: number, list: string }
   | { _tag: 'Failed', reason: string }
 
 /**
@@ -177,9 +140,7 @@ export function routineReportBody(run: Pick<RoutineRun, 'scheduledFor'>, report:
   // GitHub caps a comment at 65536 characters, and the Candidates follow.
   const detail = report._tag === 'Scanned' && report.detail !== undefined && report.detail !== ''
     ? `\n\n${report.detail.slice(0, MAXIMUM_REPORT_DETAIL_LENGTH)}`
-    : report._tag === 'ReadyDigest'
-      ? `\n\n${report.list}`
-      : ''
+    : ''
   return `**${run.scheduledFor}** — ${headline}${detail}${candidateDetails(candidates)}`
 }
 
@@ -264,8 +225,6 @@ function runLogEntry(report: RoutineRunReport): RunLogEntry {
         ],
         verdict: report.verdict ?? null,
       }
-    case 'ReadyDigest':
-      return { _tag: 'ReadyDigest', total: report.total, list: report.list }
     case 'Failed':
       return { _tag: 'Failed', reason: report.reason }
   }
@@ -300,10 +259,6 @@ export function parseRunLogEntry(text: string | null): RunLogEntry | null {
     case 'Failed':
       return typeof value.reason === 'string'
         ? { _tag: 'Failed', reason: value.reason }
-        : null
-    case 'ReadyDigest':
-      return isCount(value.total) && typeof value.list === 'string'
-        ? { _tag: 'ReadyDigest', total: value.total, list: value.list }
         : null
     case 'Scanned': {
       const { found, fresh, known, outsideScope, oversized, fingerprints } = value
@@ -350,9 +305,7 @@ export function routineReportCommand(input: {
     verdict: input.report._tag === 'Scanned'
       ? input.report.verdict ?? null
       : null,
-    body: `${routineRunMarker(input.run.id)}\n${input.routineName === 'daily-checkin'
-      ? `# [${dailyCheckinStatus(input.report)}] Daily check-in: ${input.run.scheduledFor.slice(0, 10)}\n\n`
-      : ''}${routineReportBody(input.run, input.report)}`,
+    body: `${routineRunMarker(input.run.id)}\n${routineReportBody(input.run, input.report)}`,
     entry: runLogEntry(input.report),
   }
 }
@@ -516,10 +469,6 @@ export function runLogEntryComment(command: Pick<ClaimedRoutineReportCommand, 'r
   switch (entry._tag) {
     case 'Failed':
       return lines(DOT.act, 'failed', ['| Run | Cause | Next |', '| :-- | :-- | :-- |', `| ${when} | ${publicCell(entry.reason, privateHosts, 'The Dashboard History page keeps this cause.')} | next scheduled run |`])
-    case 'ReadyDigest':
-      return lines(entry.total > 0
-        ? DOT.act
-        : DOT.quiet, when, [entry.list])
     case 'Scanned': {
       const act = entry.fingerprints.length > 0 || (entry.verdict !== null && entry.verdict.severity !== 'GREEN')
       return lines(act ? DOT.act : DOT.quiet, when, scannedLines(entry, command.reported, privateHosts))
@@ -527,20 +476,8 @@ export function runLogEntryComment(command: Pick<ClaimedRoutineReportCommand, 'r
   }
 }
 
-function dailyReportTitle(command: Pick<RoutineReportCommand, 'body' | 'repository'>): string {
-  const status = command.body.match(/^# \[([^\]]+)\] Daily check-in:/m)?.[1] ?? 'BLOCKED'
-  return `[${status}] Daily check-in: ${command.repository}`
-}
-
-function dailyReportBody(command: Pick<RoutineReportCommand, 'body' | 'routineId'> & { candidates: Candidate[] }): string {
-  return `<!-- routine-log: ${command.routineId} -->
-Harlan Agent Kit maintains this report automatically. Each run remains in the private archive.
-
-${command.body}${candidateDetails(command.candidates)}`
-}
-
 /**
- * The comment one non-daily report writes.
+ * The comment one report writes.
  *
  * A report staged before run log entries had fields carries no entry, so its
  * archive body publishes the way it always did.
@@ -556,7 +493,7 @@ export interface RoutineReportControllerOptions {
   canPublish?: () => boolean
   /** The Service's own host names from configuration. Run log text never names one. */
   privateHosts?: readonly string[]
-  github: Pick<GitHubIssuePublisher, 'createComment' | 'createIssue' | 'updateIssue' | 'findIssueCommentByMarker' | 'findRoutineTrackingIssue'>
+  github: Pick<GitHubIssuePublisher, 'createComment' | 'createIssue' | 'findIssueCommentByMarker' | 'findRoutineTrackingIssue'>
   leaseMilliseconds?: number
   now: () => Date
   store: Pick<JournalStore, 'claimNextRoutineReport' | 'completeRoutineReport' | 'failRoutineReport' | 'recordRoutineReportReceipt'>
@@ -609,8 +546,7 @@ export function createRoutineReportController(options: RoutineReportControllerOp
           results.push(err(`${command.repository}: ${message}`))
         }
 
-        const daily = command.routineName === 'daily-checkin'
-        let issueNumber = daily ? null : command.trackingIssueNumber
+        let issueNumber = command.trackingIssueNumber
         if (issueNumber === null) {
           const existing = await options.github.findRoutineTrackingIssue({
             repository: command.repositoryMapping,
@@ -626,14 +562,8 @@ export function createRoutineReportController(options: RoutineReportControllerOp
           else {
             const created = await options.github.createIssue({
               repository: command.repositoryMapping,
-              // The staged heading already folds the run's Candidates in, so
-              // the title reads the very status the comment heading carries.
-              title: daily
-                ? dailyReportTitle(command)
-                : trackingIssueTitle(command.routineName, command.repository),
-              body: daily
-                ? dailyReportBody(command)
-                : trackingIssueBody(command.routineName),
+              title: trackingIssueTitle(command.routineName, command.repository),
+              body: trackingIssueBody(command.routineName),
               labels: [
                 routineIssueLabel(command.routineName),
               ],
@@ -658,21 +588,7 @@ export function createRoutineReportController(options: RoutineReportControllerOp
           continue
         }
 
-        if (daily) {
-          const updated = await options.github.updateIssue({
-            repository: command.repositoryMapping,
-            issueNumber,
-            title: dailyReportTitle(command),
-            body: dailyReportBody(command),
-          }, signal)
-          if (updated._tag === 'Err') {
-            fail(updated.error.message)
-            continue
-          }
-        }
-        const marker = daily
-          ? `<!-- routine-report-index: ${command.routineId} -->`
-          : routineRunMarker(command.runId)
+        const marker = routineRunMarker(command.runId)
         const existingComment = await options.github.findIssueCommentByMarker({
           repository: command.repositoryMapping,
           issueNumber,
@@ -709,9 +625,7 @@ export function createRoutineReportController(options: RoutineReportControllerOp
         const commented = await options.github.createComment({
           repository: command.repositoryMapping,
           issueNumber,
-          body: daily
-            ? `${marker}\nHarlan Agent Kit updates the latest report in this issue body. Each run remains in the private archive and Dashboard history.`
-            : runComment(command, options.privateHosts ?? []),
+          body: runComment(command, options.privateHosts ?? []),
         }, signal)
         if (commented._tag === 'Err') {
           fail(commented.error.message)

