@@ -90,6 +90,7 @@ For ≤20 rows of dense quantitative data, a well-typeset table beats a chart. R
 - **Sparklines** (`UiSparkline`): see above.
 - **Dashboards** (`references/pages/dashboard.md`): apply small-multiples thinking before reaching for a tabbed chart switcher.
 - **Tables** (`references/components/tables.md`): tabular-nums, right-align numerics, lighten borders, sort by insight column.
+- **Ratios and cohorts**: encode proportions with compact inline bars, flags, or dots instead of prose captions like `"1/25 URLs..."`.
 - **Trend indicators** (`UiTrend`): direction + magnitude, never just direction.
 
 ## Quick checklist (pre-ship)

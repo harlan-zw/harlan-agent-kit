@@ -15,7 +15,8 @@ Colour is a signal with a fixed attention budget. The more instances on screen, 
 | Page level or blocking | Neutral surface with a coloured icon or accent |
 
 - Nothing uses a saturated solid fill for status.
-- Expected states (Indexed, Ready, Passing) are non-events. Render them neutral.
+- Never use raw Tailwind hue plates (`bg-emerald-500/10`, `bg-blue-500/10`, `iconColor="blue"`) on icons, badges, or cells. Use semantic tokens (`neutral`, `primary`, `success`, `warning`, `error`, `info`) only.
+- Expected states (Indexed, Ready, Passing) are non-events. Render them neutral, especially on dense tables where colour stays reserved for negative or actionable states.
 - A three-way threshold is not three colours. The passing value is a plain numeral. Only failures take a hue.
 - Repeated per-row metrics stay neutral text (`212 impr · pos 8`), never a column of tinted badges.
 - Encode status once per row. If the icon container carries the colour, do not add a dot beside it. The value slot may repeat the colour, because it states quantity, not identity.
@@ -25,6 +26,7 @@ Colour is a signal with a fixed attention budget. The more instances on screen, 
 ## Hierarchy
 
 - One pop per viewport. At any scroll position one element dominates. Demote a competitor by position, size, or weight. Colour is the last carrier.
+- One CTA per tool or view. Never stack duplicate upgrade or Pro banners, and hide feedback widgets until a tool produces a result.
 - A column where every visible row reads the same carries no signal. Cut it, or move it to the detail view.
 - Repeated rows show paths, not absolute URLs. Every row shares one origin. Keep the full URL in `title`.
 

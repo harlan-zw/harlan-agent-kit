@@ -133,9 +133,9 @@ const open = ref(false)
 
 ---
 
-## Tooltips & Info Popovers
+## Tooltips, Info Popovers & Disclosures
 
-Use `<UTooltip>` for one-line hints on controls or metric labels:
+Use `<UTooltip>`, `UiTooltip`, or `UiHelpLabel` for one-line hints and caveats on self-explanatory headers, cards, or metric labels instead of filling `description` props:
 
 ```vue
 <UTooltip text="Copy to clipboard">
@@ -155,6 +155,16 @@ Use `<UPopover>` on a compact `?` icon trigger for non-obvious data caveats, for
   </template>
 </UPopover>
 ```
+
+Collapse below-the-fold tool explainers (long reference, troubleshooting, or framework guides) behind a default-closed `UiDisclosure` instead of stacking open prose walls beneath a tool:
+
+```vue
+<UiDisclosure label="Troubleshooting & framework setup" :default-open="false">
+  <!-- Reference or framework notes -->
+</UiDisclosure>
+```
+
+Keep one CTA per tool or view. Never stack duplicate upgrade or Pro banners, and render feedback widgets only after a tool produces a result.
 
 ---
 

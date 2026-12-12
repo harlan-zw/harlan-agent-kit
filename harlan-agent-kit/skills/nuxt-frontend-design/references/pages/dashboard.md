@@ -17,7 +17,10 @@ Reference: **Linear**
 - **Hierarchy through typography, not color**: Weight/size > rainbow status colors
 - **Status indicators > progress bars**: "Done" badge beats 100% bar
 - **Data tables over cards**: Cards waste space for data-heavy views
-- **Zero-prose cards by default**: Omit `UiCard` `description` on self-evident cards. Move non-obvious caveats, formulas, and cutoff thresholds into a `?` popover beside the title.
+- **Zero-prose headers and cards by default**: Omit `description` on `UiPageHeader`, `ProShellPageHeader`, and `UiCard` when the heading and controls are self-explanatory. Move caveats, formulas, and cutoff thresholds into `UiHelpLabel`, `UiTooltip`, or a `?` popover.
+- **One CTA per tool or view**: Never stack duplicate upgrade or Pro banners, and hide feedback widgets until a tool produces a result.
+- **Default-closed tool explainers**: Collapse below-the-fold reference, troubleshooting, and framework prose blocks behind a default-closed `UiDisclosure`.
+- **Show ratios visually**: Render ratio and cohort shares with compact bars, flags, or dots instead of prose captions like `"1/25 URLs..."`.
 - **Conditional onboarding only**: Show first-run guides only in zero or unconfigured state; hide them once configured. Never bolt permanent `"How this works"` or `"X vs Y"` comparison cards onto work views.
 
 ---
