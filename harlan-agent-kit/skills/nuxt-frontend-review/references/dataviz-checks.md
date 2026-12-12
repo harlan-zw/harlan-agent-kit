@@ -28,6 +28,7 @@ Scope is the **plot interior** (data marks, axes, gridlines, in-plot labels). Th
 - **Sparkline malpractice**: axes, gridlines, or legend on a sparkline; height not matching surrounding line-height; used standalone rather than inline with a number.
 - **Missing comparison**: a single number with no delta, baseline, peer value, or sparkline answering "compared to what?".
 - **Color-only encoding**: trend or category by color alone; deltas without an arrow or sign.
+- **Ratio or cohort narration**: prose captions like `"1/25 URLs..."` or paragraphs narrating what a chart already displays instead of compact visual bars, flags, or dots.
 - **Table numerics**: number columns not right-aligned, or missing `tabular-nums`.
 - **Duplicate primitive**: a hand-rolled sparkline or stat card when the project already has one. Check `app/components/` for an existing `UiSparkline`/`UiStat` equivalent first; a parallel implementation is a RUBRIC unless materially different.
 

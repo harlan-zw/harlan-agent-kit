@@ -11,6 +11,10 @@ pnpm dlx @ripast/cli css-class-scan --glob 'app/**' --sort count-desc --json \
   | jq '[.tokens[] | select(.token | test("^(slate|gray|zinc|stone|bg-white|text-black|border-gray)"))]'
 
 pnpm dlx @ripast/cli css-class-scan --pattern 'font-inter,font-roboto,font-arial,font-system-ui' --glob 'app/**' --json
+
+# Raw Tailwind hue plates on icons/cells (use semantic tokens: neutral, primary, success, warning, error, info)
+pnpm dlx @ripast/cli css-class-scan --glob 'app/**' --sort count-desc --json \
+  | jq '[.tokens[] | select(.token | test("^(bg|text|border|ring)-(red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-"))]'
 ```
 
 Cross-reference `slate-/gray-/zinc-/stone-` hits against the project's configured neutral in `app.config.ts`; exclude that neutral.
@@ -32,6 +36,9 @@ grep -rEn 'TODO|FIXME|placeholder|Lorem|Coming soon|Sample' {changed_files}
 # Raw color values
 grep -rEn '#[0-9a-fA-F]{3,8}' {changed_files}
 grep -rEn 'rgb|hsl|rgba' {changed_files}
+
+# Raw hue color props (use semantic tokens: neutral, primary, success, warning, error, info)
+grep -rEn '(icon-?color|color)=["'\''](red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)["'\'']' {changed_files}
 
 # Custom tokens that should have been Nuxt UI overrides
 grep -rEn '^\s*--[a-z]' app/assets/css/main.css | grep -v '\-\-ui-' | grep -v '\-\-font-' | grep -v '\-\-color-'

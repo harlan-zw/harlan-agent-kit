@@ -121,4 +121,6 @@ From Linear's approach:
 - **Batch operations** — checkbox column + bulk action bar on select
 - **Inline editing** — click to edit, don't navigate away
 - **Relative timestamps** — "2h ago" not "2024-01-05 14:32"
+- **Semantic colour budget**: use semantic tokens (`neutral`, `primary`, `success`, `warning`, `error`, `info`), never raw Tailwind hue plates (`bg-emerald-500/10`, `bg-blue-500/10`, `iconColor="blue"`). Reserve colour for negative or actionable cells on dense tables.
+- **Visual ratios over prose**: render cohort or ratio shares with compact bars, flags, or dots instead of prose captions like `"1/25 URLs..."`.
 - **Responsive**: Tables transform to stacked cards on mobile — use `UTable`'s responsive handling or hide low-priority columns
