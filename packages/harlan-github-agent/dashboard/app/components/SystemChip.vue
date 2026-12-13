@@ -14,12 +14,16 @@ const chip = computed(() => systemChipState(snapshot.value, now.value, lastLiveA
 const tone = computed(() => {
   if (chip.value._tag === 'Incident')
     return 'error'
-  if (chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired' || chip.value._tag === 'PulldOffline')
+  if (chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired' || chip.value._tag === 'PulldOffline' || chip.value._tag === 'PulldDriverWarning')
     return 'warning'
   return chip.value._tag === 'Normal' && chip.value.live
     ? 'success'
     : 'neutral'
 })
+
+const tooltip = computed(() => chip.value._tag === 'PulldDriverWarning'
+  ? `Pulld: ${chip.value.detail}`
+  : 'System')
 
 const pulldActive = computed(() => {
   if (chip.value._tag === 'Loading' || chip.value._tag === 'Unavailable')
@@ -55,12 +59,14 @@ const ariaLabel = computed(() => {
     return `System: ${agents}${pulld}, Desktop update required`
   if (chip.value._tag === 'PulldOffline')
     return `System: ${agents}, ${chip.value.reason}`
+  if (chip.value._tag === 'PulldDriverWarning')
+    return `System: ${agents}${pulld}, ${chip.value.reason}`
   return `System: ${agents}${pulld}`
 })
 </script>
 
 <template>
-  <UButton color="neutral" variant="outline" size="sm" :ui="{ base: 'rounded-full px-3' }" class="whitespace-nowrap" :aria-label="ariaLabel" title="System" @click="show">
+  <UButton color="neutral" variant="outline" size="sm" :ui="{ base: 'rounded-full px-3' }" class="whitespace-nowrap" :aria-label="ariaLabel" :title="tooltip" @click="show">
     <LiveDot :tone="tone" :live="chip._tag !== 'Loading' && chip._tag !== 'Unavailable' && chip.live" />
     <span v-if="compact" class="sm:hidden">System</span>
     <span :class="compact ? 'hidden items-center gap-1.5 sm:inline-flex' : 'contents'">
@@ -74,6 +80,7 @@ const ariaLabel = computed(() => {
       >{{ pulldActive.label }}</span>
       <span v-if="chip._tag === 'CannotStart'" class="border-s border-default ps-2 status-warning">{{ chip.reason }}</span>
       <span v-else-if="chip._tag === 'PulldOffline'" class="border-s border-default ps-2 status-warning">{{ chip.reason }}</span>
+      <span v-else-if="chip._tag === 'PulldDriverWarning'" class="border-s border-default ps-2 status-warning">{{ chip.reason }}</span>
       <span v-else-if="chip._tag === 'DesktopUpdateRequired'" class="border-s border-default ps-2 status-warning">
         <span class="sm:hidden">Update required</span><span class="hidden sm:inline">Desktop update required</span>
       </span>
