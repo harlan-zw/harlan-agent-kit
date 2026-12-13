@@ -4,7 +4,7 @@
 version: 1
 preset: strict
 prConformance: true
-classifierMode: observe
+classifierMode: enforce
 
 systemProfile:
   productType: monorepo
