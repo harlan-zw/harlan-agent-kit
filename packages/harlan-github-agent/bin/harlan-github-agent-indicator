@@ -4,6 +4,7 @@ import base64
 import fcntl
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -38,6 +39,14 @@ AGENT_ROLE_LABELS = {
     'issue_work': 'Issue work',
     'review_fix': 'Repair',
 }
+PULLD_JOB_ICONS = {
+    'running': '🟢',
+    'queued': '🔵',
+    'succeeded': '✅',
+    'failed': '🔴',
+    'cancelled': '⚪',
+}
+PULLD_REPO_SEGMENT = re.compile(r'^[A-Za-z0-9._-]+$')
 
 
 def dashboard_authorization():
@@ -555,33 +564,222 @@ def dashboard_attention(dashboard):
     return {'_tag': 'Clear'}
 
 
+def pulld_bridge_state(dashboard):
+    if not isinstance(dashboard, dict):
+        return None
+    bridge = dashboard.get('pulldBridge')
+    return bridge if isinstance(bridge, dict) else None
+
+
+def pulld_active_jobs(dashboard):
+    bridge = pulld_bridge_state(dashboard)
+    if bridge is None or bridge.get('_tag') == 'Unavailable':
+        return []
+    jobs = bridge.get('jobs')
+    if not isinstance(jobs, list):
+        return []
+    running = [job for job in jobs if isinstance(job, dict) and job.get('state') == 'running']
+    queued = [job for job in jobs if isinstance(job, dict) and job.get('state') == 'queued']
+    return [*running, *queued]
+
+
+def pulld_recent_jobs(dashboard):
+    bridge = pulld_bridge_state(dashboard)
+    if bridge is None or bridge.get('_tag') == 'Unavailable':
+        return []
+    jobs = bridge.get('jobs')
+    if not isinstance(jobs, list):
+        return []
+    return [
+        job for job in jobs
+        if isinstance(job, dict) and job.get('state') in ('succeeded', 'failed', 'cancelled')
+    ]
+
+
+def pulld_active_counts(dashboard):
+    bridge = pulld_bridge_state(dashboard)
+    if bridge is None or bridge.get('_tag') == 'Unavailable':
+        return (0, 0)
+    raw_active = bridge.get('activeJobs')
+    active_count = raw_active if isinstance(raw_active, int) and not isinstance(raw_active, bool) and raw_active > 0 else 0
+    jobs = bridge.get('jobs')
+    if isinstance(jobs, list) and jobs:
+        running_from_jobs = sum(1 for job in jobs if isinstance(job, dict) and job.get('state') == 'running')
+        queued = sum(1 for job in jobs if isinstance(job, dict) and job.get('state') == 'queued')
+        return (max(running_from_jobs, active_count), queued)
+    return (active_count, 0)
+
+
+def pulld_activity_badge(running, queued):
+    if running > 0 and queued > 0:
+        return f'🟢 {running} · {queued}q'
+    if running > 0:
+        return f'🟢 {running}'
+    if queued > 0:
+        return f'🔵 {queued}q'
+    return ''
+
+
+def pulld_activity_title(running, queued):
+    parts = []
+    if running > 0:
+        parts.append(f'{running} running')
+    if queued > 0:
+        parts.append(f'{queued} queued')
+    return f"Pulld · {' · '.join(parts)}" if parts else ''
+
+
+def parse_timestamp_seconds(value):
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return value / 1000.0 if value > 1e11 else float(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            return datetime.fromisoformat(value.strip().replace('Z', '+00:00')).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def pulld_duration_label(timestamp, now=None, suffix=''):
+    parsed = parse_timestamp_seconds(timestamp)
+    if parsed is None:
+        return None
+    seconds = max(0, int((time.time() if now is None else now) - parsed))
+    if seconds < 60:
+        text = '<1m' if suffix else f'{seconds}s'
+    elif seconds < 3600:
+        text = f'{seconds // 60}m'
+    elif seconds < 86400:
+        text = f'{seconds // 3600}h'
+    else:
+        text = f'{seconds // 86400}d'
+    return f'{text}{suffix}'
+
+
+def pulld_job_url(job):
+    repo = job.get('repo') if isinstance(job, dict) else None
+    if not isinstance(repo, str):
+        return None
+    parts = repo.split('/')
+    if len(parts) != 2 or any(part in ('', '.', '..') or not PULLD_REPO_SEGMENT.match(part) for part in parts):
+        return None
+    return f'https://github.com/{repo}/actions'
+
+
+def pulld_active_job_label(job, now=None):
+    icon = PULLD_JOB_ICONS.get(job.get('state'), '🟢')
+    trigger = job.get('trigger') or 'run'
+    repo = job.get('repo') or 'unknown'
+    parts = [f'{icon} {trigger}', repo]
+    backend = job.get('backend')
+    if isinstance(backend, str) and backend.strip():
+        parts.append(backend.strip())
+    elapsed = pulld_duration_label(job.get('createdAt'), now)
+    if elapsed is not None:
+        parts.append(elapsed)
+    return ' · '.join(parts)
+
+
+def pulld_recent_job_label(job, now=None):
+    icon = PULLD_JOB_ICONS.get(job.get('state'), '⚪')
+    trigger = job.get('trigger') or 'run'
+    repo = job.get('repo') or 'unknown'
+    parts = [f'{icon} {trigger}', repo]
+    age = pulld_duration_label(job.get('updatedAt') or job.get('createdAt'), now, suffix=' ago')
+    if age is not None:
+        parts.append(age)
+    return ' · '.join(parts)
+
+
+def pulld_status_label(bridge):
+    tag = bridge.get('_tag')
+    if tag == 'Unavailable' or bridge.get('status') == 'unavailable':
+        reason = bridge.get('reason')
+        if isinstance(reason, str) and reason.strip():
+            return f'🔴 Pulld · unavailable · {concise_activity_text(reason)}'
+        return '🔴 Pulld · unavailable'
+
+    running, queued = pulld_active_counts({'pulldBridge': bridge})
+    connected_workers = bridge.get('connectedWorkers')
+    if tag == 'NoWorkers' or (tag == 'Connected' and connected_workers == 0):
+        if running > 0 or queued > 0:
+            parts = []
+            if running > 0:
+                parts.append(f'{running} running')
+            if queued > 0:
+                parts.append(f'{queued} queued')
+            return f"🟠 Pulld · no workers · {' · '.join(parts)}"
+        return '🟠 Pulld · no workers connected'
+
+    daemons = [daemon for daemon in (bridge.get('daemons') or []) if isinstance(daemon, dict)]
+    if daemons:
+        capacity = ', '.join(
+            f"{daemon.get('hostname') or daemon.get('daemonId') or 'worker'} {daemon.get('activeJobs', 0)}/{daemon.get('maxConcurrency', 0)}"
+            for daemon in daemons
+        )
+        if running > 0:
+            queued_part = f' · {queued} queued' if queued > 0 else ''
+            return f'🟢 Pulld · {capacity} running{queued_part}'
+        if queued > 0:
+            return f'🔵 Pulld · {capacity} · {queued} queued'
+        return f'⚪ Pulld · idle ({capacity})'
+
+    workers = connected_workers if isinstance(connected_workers, int) and not isinstance(connected_workers, bool) else 0
+    workers_label = counted(workers, 'worker')
+    if running > 0:
+        queued_part = f' · {queued} queued' if queued > 0 else ''
+        return f'🟢 Pulld · {running} running{queued_part} · {workers_label}'
+    if queued > 0:
+        return f'🔵 Pulld · {queued} queued · {workers_label}'
+    return f'⚪ Pulld · idle ({workers_label})'
+
+
 def indicator_summary(dashboard, agents, error):
     if error is not None:
         return ('🔴', 'Harlan GitHub Agent unavailable')
     if dashboard is None:
         return ('🟡', 'Loading Harlan GitHub Agent')
 
+    pulld_running, pulld_queued = pulld_active_counts(dashboard)
+    has_pulld_activity = pulld_running > 0 or pulld_queued > 0
+    pulld_badge = pulld_activity_badge(pulld_running, pulld_queued)
+    pulld_title = pulld_activity_title(pulld_running, pulld_queued)
+
+    def with_pulld(badge, title):
+        if not has_pulld_activity:
+            return (badge, title)
+        return (f'{badge} · {pulld_badge}', f'{title} · {pulld_title}')
+
     queue_label = queue_count_label(dashboard.get('queue', []))
     attention = dashboard_attention(dashboard)
     if attention['_tag'] == 'ActionRequired':
-        return ('🔴', 'Harlan GitHub Agent · Action required')
+        return with_pulld('🔴', 'Harlan GitHub Agent · Action required')
     restart = dashboard.get('restartRequest')
     if restart is not None and restart.get('_tag') in ('Requested', 'Restarting'):
         status = 'Restarting' if restart.get('_tag') == 'Restarting' else 'Restart requested'
-        return ('🟡', f'{status} · {queue_label}')
+        return with_pulld('🟡', f'{status} · {queue_label}')
     if dashboard.get('agentControl', {}).get('_tag') == 'Paused':
         parts = ['Agents paused']
         if agents:
             parts.append(counted(len(agents), 'agent finishing', 'agents finishing'))
         parts.append(queue_label)
-        return ('🟡', ' · '.join(parts))
+        return with_pulld('🟡', ' · '.join(parts))
     if attention['_tag'] == 'ApprovalRequired':
         approvals = counted(attention['count'], 'approval needed', 'approvals needed')
-        return ('🟡', f'{approvals} · {queue_label}')
+        return with_pulld('🟡', f'{approvals} · {queue_label}')
     if attention['_tag'] == 'Retrying':
-        return ('🟠', f'Harlan GitHub Agent retrying · {queue_label}')
+        return with_pulld('🟠', f'Harlan GitHub Agent retrying · {queue_label}')
     if attention['_tag'] == 'ReserveReached':
-        return ('🟡', f'Reserve reached · {queue_label}')
+        return with_pulld('🟡', f'Reserve reached · {queue_label}')
+
+    if has_pulld_activity:
+        marker = pulld_activity_badge(len(agents) + pulld_running, pulld_queued)
+        title_parts = []
+        if agents:
+            title_parts.append(counted(len(agents), 'agent running', 'agents running'))
+        title_parts.append(pulld_title)
+        title_parts.append(queue_label)
+        return (marker, ' · '.join(title_parts))
 
     marker = f'🟢 {len(agents)}' if agents else '⚪'
     title = ' · '.join((counted(len(agents), 'agent running', 'agents running'), queue_label))
@@ -681,6 +879,29 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
         selection_label = selection_mode_label(dashboard)
         if selection_label is not None:
             menu.append(menu_item(selection_label, enabled=False))
+
+        pulld_bridge = pulld_bridge_state(dashboard)
+        if pulld_bridge is not None:
+            now = time.time()
+            menu.append(separator())
+            menu.append(section_item('Pulld'))
+            menu.append(menu_item(pulld_status_label(pulld_bridge), enabled=False))
+            for job in pulld_active_jobs(dashboard):
+                url = pulld_job_url(job)
+                menu.append(menu_item(pulld_active_job_label(job, now), url, enabled=url is not None))
+            recent_pulld = pulld_recent_jobs(dashboard)
+            if recent_pulld:
+                menu.append(submenu_item(
+                    f'Recent Pulld runs · {len(recent_pulld)}',
+                    [
+                        menu_item(
+                            pulld_recent_job_label(job, now),
+                            pulld_job_url(job),
+                            enabled=pulld_job_url(job) is not None,
+                        )
+                        for job in recent_pulld
+                    ],
+                ))
 
         menu.append(separator())
         menu.append(section_item('Hosts'))
@@ -800,6 +1021,29 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
     indicator.set_menu(menu)
 
 
+def state_signature(sources, control_error, label, title):
+    dashboard = source_dashboard(sources)
+    if dashboard is None:
+        return json.dumps([label, title, sources, control_error], sort_keys=True)
+    # Drop volatile timestamps so unchanged state does not rebuild the DBusMenu while open.
+    stable = {key: value for key, value in dashboard.items() if key != 'generatedAt'}
+    if isinstance(stable.get('desktop'), dict):
+        stable['desktop'] = {key: value for key, value in stable['desktop'].items() if key != 'seenAt'}
+    if isinstance(stable.get('pulldBridge'), dict):
+        pulld = {key: value for key, value in stable['pulldBridge'].items() if key != 'checkedAt'}
+        if isinstance(pulld.get('jobs'), list):
+            pulld['jobs'] = [
+                {
+                    key: value for key, value in job.items()
+                    if not (key == 'updatedAt' and job.get('state') in ('running', 'queued'))
+                }
+                if isinstance(job, dict) else job
+                for job in pulld['jobs']
+            ]
+        stable['pulldBridge'] = pulld
+    return json.dumps([label, title, stable, control_error], sort_keys=True)
+
+
 def main():
     runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}'))
     lock = (runtime / 'harlan-github-agent-indicator.lock').open('w')
@@ -819,16 +1063,6 @@ def main():
     pending_action = {'value': None}
     last_signature = {'value': None}
 
-    def state_signature(sources, control_error, label, title):
-        dashboard = source_dashboard(sources)
-        if dashboard is None:
-            return json.dumps([label, title, sources, control_error], sort_keys=True)
-        # Drop volatile timestamps so unchanged state does not rebuild the DBusMenu while open.
-        stable = {key: value for key, value in dashboard.items() if key != 'generatedAt'}
-        if isinstance(stable.get('desktop'), dict):
-            stable['desktop'] = {key: value for key, value in stable['desktop'].items() if key != 'seenAt'}
-        return json.dumps([label, title, stable, control_error], sort_keys=True)
-
     def apply_state(sources, control_error):
         refreshing['active'] = False
         dashboard = source_dashboard(sources)
@@ -840,7 +1074,7 @@ def main():
         signature = state_signature(sources, control_error, label, title)
         if signature != last_signature['value']:
             last_signature['value'] = signature
-            indicator.set_label(label, '🟢 99')
+            indicator.set_label(label, '🔴 · 🟢 99')
             indicator.set_icon_full(str(APP_ICON), 'Harlan GitHub Agent')
             indicator.set_title(title)
             build_menu(indicator, sources, control_error, refresh, set_agent_control, select_agent, restart_service, set_agent_slots)

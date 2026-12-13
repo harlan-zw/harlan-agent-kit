@@ -74,7 +74,7 @@ import { createCircuitProtectedProvider } from './provider-circuit.ts'
 import { createPublicTextGuard } from './public-text.ts'
 import { createPublicationScheduler } from './publication-scheduler.ts'
 import { findPullRequestDiagramReference } from './pull-request-diagram.ts'
-import { createPulldBridgeProbe, resolvePulldRelayUrl } from './pulld-bridge-status.ts'
+import { createPulldBridgeProbe, resolvePulldBridgeConfig } from './pulld-bridge-status.ts'
 import { reconcileAllRepositories } from './reconcile.ts'
 import { createReleaseNoteWorker } from './release-note-worker.ts'
 import { buildRepositoryMappings, discoverGitHubAppRepositories, discoverLocalCheckouts, discoverUserRepositories, installedWithoutCheckout } from './repository-discovery.ts'
@@ -1556,12 +1556,16 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
     if (authority !== undefined && !authority.hasPasskeys())
       options.logger.info(`No Passkey is set up for ${authority.origin}. Run \`${pairingCommand(authority.origin, options.configPath)}\` on this host.`)
   }
-  const pulldRelayUrl = config.storage.path === ':memory:'
+  const pulldBridgeConfig = config.storage.path === ':memory:'
     ? null
-    : resolvePulldRelayUrl()
-  const pulldBridgeProbe: PulldBridgeProbe | null = pulldRelayUrl === null
+    : resolvePulldBridgeConfig()
+  const pulldBridgeProbe: PulldBridgeProbe | null = pulldBridgeConfig === null
     ? null
-    : createPulldBridgeProbe({ relayUrl: pulldRelayUrl, now })
+    : createPulldBridgeProbe({
+        relayUrl: pulldBridgeConfig.relayUrl,
+        bridgeSecret: pulldBridgeConfig.bridgeSecret,
+        now,
+      })
 
   // The poll pass and Control API must read the same live provider capacity.
   // Stored snapshots carry no provider readings.
