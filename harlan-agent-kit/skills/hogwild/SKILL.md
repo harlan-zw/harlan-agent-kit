@@ -70,6 +70,7 @@ Public routes go internet, Cloudflare tunnel, Caddy `:8080`, then the loopback p
 | Agent context, worktrunk, env files | same repo, `scripts/` | same | `pnpm sync:context:hogwild`, `pnpm service:hogwild:sync-env`, `pnpm service:hogwild:sync-worktrunk` |
 | Agent config | not in git | `hogwild:~/.config/harlan-github-agent/config.yml` | edit, then request durable Restart |
 | Agent state | not in git | `hogwild:~/.local/share/harlan-github-agent/state.sqlite`, `journal.sqlite`, `worktrees/` | back up before a migration |
+| Pulld bridge and daemon config | not in git | `hogwild:~/.config/pulld/bridge.env`, `profile.yaml` | see [Pulld personal defaults](../../references/pulld-defaults.md) |
 | Runner supervisor, runners.conf, Dockerfile, host hardening | `harlan-zw/hogwild-gh-runner` (private) `github-runner/` | `~/pkg/hogwild-gh-runner` | install steps in its README |
 | Host security layout, Docker rules, pending items | same repo, `hogwild/` | same | `hogwild/README.md` |
 | Status site | `harlan-zw/hogwild.harlanzw.com` | `~/pkg/hogwild.harlanzw.com` | GitHub Actions deploy job to `hogwild-deploy` |

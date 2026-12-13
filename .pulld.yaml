@@ -3,6 +3,7 @@
 # dashboard UI, SQLite query-cost, and package bundle/CPU checks.
 version: 1
 preset: strict
+autoMergeLabel: harlan-agent-auto-merge
 prConformance: true
 classifierMode: enforce
 

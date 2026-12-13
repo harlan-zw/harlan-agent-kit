@@ -147,3 +147,5 @@ Trial 9 of the weekly trial report reads these records. Each week, it counts the
 ```bash
 gh label create harlan-agent-auto-merge --color 0e8a16 --description "Lets harlan-github-agent merge this after a READY review"
 ```
+
+Pulld defaults to `pulld:auto-merge`. Set `autoMergeLabel: harlan-agent-auto-merge` in each Harlan repository's root `.pulld.yaml`. See [Pulld personal defaults](pulld-defaults.md).

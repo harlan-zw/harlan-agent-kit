@@ -191,6 +191,7 @@ The Skills defer to these when the rules get long:
 
 - [Worktree isolation](./harlan-agent-kit/references/worktree-isolation.md), how `wt` owns every worktree
 - [Auto-merge](./harlan-agent-kit/references/auto-merge.md), what the agent may merge without me
+- [Pulld personal defaults](./harlan-agent-kit/references/pulld-defaults.md), relay URL, fleet list, label override, and driver config
 - [Code comments](./harlan-agent-kit/references/code-comments.md), when a comment earns its line
 
 Design notes for the service live in [`docs/plans/`](./docs/plans).

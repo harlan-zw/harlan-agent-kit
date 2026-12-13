@@ -146,6 +146,7 @@ See `references/nuxt-module-structure.md` for directory layout and runtime rules
 
 See `references/` for detailed templates:
 - `../../references/code-comments.md` - the comment contract for any code this skill writes
+- `../../references/pulld-defaults.md`: Harlan's personal Pulld defaults (`autoMergeLabel`, relay URL, fleet list, `agy` driver)
 - `references/pkg-package-json.md` - single repo and monorepo package.json templates
 - `references/catalogs.md` - pnpm workspace catalogs
 - `references/configs.md` - package config file templates (eslint, vitest, tsconfig, obuild)
@@ -181,6 +182,10 @@ See `references/` for detailed templates:
 8. [ ] Git hooks - `lint-staged` in devDeps, `pre-commit` runs `lint-staged`
 9. [ ] `AGENTS.md` - router shape, 30 to 80 lines. No `CLAUDE.md`, no `CONTEXT.md`. See `../../references/root-docs.md`
 10. [ ] Root Markdown - only the allowed set. Reference docs move to `docs/arch/`, open work to `docs/work/`
+
+### Pulld (when enabled)
+
+- [ ] `.pulld.yaml`: set `autoMergeLabel: harlan-agent-auto-merge` at the top level. See [Pulld personal defaults](../../references/pulld-defaults.md).
 
 ### Package-only (when in `*/pkg/*`)
 
