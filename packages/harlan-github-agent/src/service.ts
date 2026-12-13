@@ -74,7 +74,7 @@ import { createCircuitProtectedProvider } from './provider-circuit.ts'
 import { createPublicTextGuard } from './public-text.ts'
 import { createPublicationScheduler } from './publication-scheduler.ts'
 import { findPullRequestDiagramReference } from './pull-request-diagram.ts'
-import { createPulldBridgeProbe, resolvePulldRelayUrl } from './pulld-bridge-status.ts'
+import { createPulldBridgeProbe, resolvePulldBridgeSecret, resolvePulldRelayUrl } from './pulld-bridge-status.ts'
 import { reconcileAllRepositories } from './reconcile.ts'
 import { createReleaseNoteWorker } from './release-note-worker.ts'
 import { buildRepositoryMappings, discoverGitHubAppRepositories, discoverLocalCheckouts, discoverUserRepositories, installedWithoutCheckout } from './repository-discovery.ts'
@@ -1559,9 +1559,12 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
   const pulldRelayUrl = config.storage.path === ':memory:'
     ? null
     : resolvePulldRelayUrl()
+  const pulldBridgeSecret = pulldRelayUrl === null
+    ? null
+    : resolvePulldBridgeSecret()
   const pulldBridgeProbe: PulldBridgeProbe | null = pulldRelayUrl === null
     ? null
-    : createPulldBridgeProbe({ relayUrl: pulldRelayUrl, now })
+    : createPulldBridgeProbe({ relayUrl: pulldRelayUrl, bridgeSecret: pulldBridgeSecret, now })
 
   // The poll pass and Control API must read the same live provider capacity.
   // Stored snapshots carry no provider readings.

@@ -1272,5 +1272,256 @@ class TrayHostTest(unittest.TestCase):
         self.assertTrue(any('gscdump-com-ci · Memory budget' in (label or '') for label in host_labels))
 
 
+class PulldIndicatorTest(unittest.TestCase):
+    def test_surfaces_active_pulld_runs_in_indicator_summary_even_with_hga_incidents(self):
+        pulld_running_and_queued = {
+            '_tag': 'Connected',
+            'relayUrl': 'https://pulld-relay.harlanzw.workers.dev',
+            'connectedWorkers': 1,
+            'activeJobs': 2,
+            'daemons': [{'daemonId': 'd1', 'hostname': 'hogwild', 'maxConcurrency': 4, 'activeJobs': 2, 'drivers': []}],
+            'jobs': [
+                {'id': 'j1', 'repo': 'harlan-zw/pulld', 'trigger': 'pr_review', 'backend': 'claude', 'state': 'running', 'createdAt': '2026-12-13T02:58:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                {'id': 'j2', 'repo': 'harlan-zw/harlan-agent-kit', 'trigger': 'repair', 'backend': 'codex', 'state': 'running', 'createdAt': '2026-12-13T02:57:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                {'id': 'j3', 'repo': 'harlan-zw/mdream', 'trigger': 'issue_opened', 'backend': 'auto', 'state': 'queued', 'createdAt': '2026-12-13T02:59:30.000Z', 'updatedAt': '2026-12-13T02:59:30.000Z'},
+            ],
+            'checkedAt': '2026-12-13T03:00:00.000Z',
+        }
+
+        # Clear HGA + active Pulld jobs (running + queued)
+        self.assertEqual(
+            indicator.indicator_summary({'agentControl': {'_tag': 'Running'}, 'queue': [], 'pulldBridge': pulld_running_and_queued}, [], None),
+            ('🟢 2 · 1q', 'Pulld · 2 running · 1 queued · Queue empty'),
+        )
+
+        # ActionRequired HGA incident must not mask active Pulld runs
+        incident_dashboard = {
+            'agentControl': {'_tag': 'Running'},
+            'queue': [],
+            'incidents': [{'recovery': {'_tag': 'ActionRequired'}, 'severity': 'error'}],
+            'pulldBridge': {
+                '_tag': 'Connected',
+                'connectedWorkers': 1,
+                'activeJobs': 1,
+                'jobs': [{'id': 'j1', 'repo': 'harlan-zw/pulld', 'trigger': 'pr_review', 'backend': 'claude', 'state': 'running', 'createdAt': '2026-12-13T02:58:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'}],
+                'checkedAt': '2026-12-13T03:00:00.000Z',
+            },
+        }
+        self.assertEqual(
+            indicator.indicator_summary(incident_dashboard, [], None),
+            ('🔴 · 🟢 1', 'Harlan GitHub Agent · Action required · Pulld · 1 running'),
+        )
+
+        # Retrying HGA incident must also preserve active Pulld runs
+        retrying_dashboard = {
+            'status': 'degraded',
+            'agentControl': {'_tag': 'Running'},
+            'queue': [],
+            'incidents': [],
+            'pulldBridge': pulld_running_and_queued,
+        }
+        self.assertEqual(
+            indicator.indicator_summary(retrying_dashboard, [], None),
+            ('🟠 · 🟢 2 · 1q', 'Harlan GitHub Agent retrying · Queue empty · Pulld · 2 running · 1 queued'),
+        )
+
+        # /health-only fallback (no jobs array, only activeJobs count)
+        health_only_dashboard = {
+            'agentControl': {'_tag': 'Running'},
+            'queue': [],
+            'pulldBridge': {
+                '_tag': 'Connected',
+                'connectedWorkers': 1,
+                'activeJobs': 3,
+                'checkedAt': '2026-12-13T03:00:00.000Z',
+            },
+        }
+        self.assertEqual(
+            indicator.indicator_summary(health_only_dashboard, [], None),
+            ('🟢 3', 'Pulld · 3 running · Queue empty'),
+        )
+
+    def test_builds_pulld_menu_section_with_active_jobs_and_recent_runs_submenu(self):
+        now = datetime(2026, 12, 13, 3, 5, 0, tzinfo=timezone.utc).timestamp()
+        dashboard = {
+            'status': 'ready',
+            'agentControl': {'_tag': 'Running'},
+            'agents': [],
+            'queue': [],
+            'incidents': [],
+            'pulldBridge': {
+                '_tag': 'Connected',
+                'relayUrl': 'https://pulld-relay.harlanzw.workers.dev',
+                'connectedWorkers': 1,
+                'activeJobs': 1,
+                'daemons': [{'daemonId': 'd1', 'hostname': 'hogwild', 'maxConcurrency': 4, 'activeJobs': 1, 'drivers': []}],
+                'jobs': [
+                    {
+                        'id': 'job-run',
+                        'repo': 'harlan-zw/harlan-agent-kit',
+                        'trigger': 'pr_review',
+                        'backend': 'claude',
+                        'state': 'running',
+                        'daemonId': 'd1',
+                        'createdAt': '2026-12-13T03:02:00.000Z',
+                        'updatedAt': '2026-12-13T03:04:50.000Z',
+                    },
+                    {
+                        'id': 'job-queue',
+                        'repo': 'harlan-zw/pulld',
+                        'trigger': 'repair',
+                        'backend': 'codex',
+                        'state': 'queued',
+                        'createdAt': '2026-12-13T03:04:00.000Z',
+                        'updatedAt': '2026-12-13T03:04:00.000Z',
+                    },
+                    {
+                        'id': 'job-ok',
+                        'repo': 'harlan-zw/mdream',
+                        'trigger': 'pr_review',
+                        'backend': 'claude',
+                        'state': 'succeeded',
+                        'createdAt': '2026-12-13T02:50:00.000Z',
+                        'updatedAt': '2026-12-13T02:55:00.000Z',
+                    },
+                    {
+                        'id': 'job-fail',
+                        'repo': '../bad-repo',
+                        'trigger': 'ci_failure',
+                        'backend': 'codex',
+                        'state': 'failed',
+                        'createdAt': '2026-12-13T02:00:00.000Z',
+                        'updatedAt': '2026-12-13T02:05:00.000Z',
+                    },
+                ],
+                'checkedAt': '2026-12-13T03:05:00.000Z',
+            },
+        }
+        stub = StubIndicator()
+        with patch.object(indicator.time, 'time', return_value=now):
+            indicator.build_menu(
+                stub,
+                {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': dashboard}},
+                None,
+                lambda: None,
+                lambda *_: None,
+                lambda *_: None,
+            )
+
+        menu = stub.menus[0]
+        labels = menu_labels(menu)
+        self.assertIn('🟢 Pulld · hogwild 1/4 running · 1 queued', labels)
+        self.assertIn('🟢 pr_review · harlan-zw/harlan-agent-kit · claude · 3m', labels)
+        self.assertIn('🔵 repair · harlan-zw/pulld · codex · 1m', labels)
+
+        active_item = next(
+            item for item in menu.get_children()
+            if item.get_label() == '🟢 pr_review · harlan-zw/harlan-agent-kit · claude · 3m'
+        )
+        with patch.object(indicator.webbrowser, 'open') as open_page:
+            active_item.emit('activate')
+        open_page.assert_called_once_with('https://github.com/harlan-zw/harlan-agent-kit/actions')
+
+        recent = next(
+            item for item in menu.get_children()
+            if (item.get_label() or '').startswith('Recent Pulld runs')
+        )
+        self.assertEqual(recent.get_label(), 'Recent Pulld runs · 2')
+        recent_children = recent.get_submenu().get_children()
+        self.assertEqual(menu_labels(recent.get_submenu()), [
+            '✅ pr_review · harlan-zw/mdream · 10m ago',
+            '🔴 ci_failure · ../bad-repo · 1h ago',
+        ])
+        self.assertTrue(recent_children[0].get_sensitive())
+        self.assertFalse(recent_children[1].get_sensitive())
+
+    def test_surfaces_pulld_idle_no_workers_and_unavailable_states_in_menu(self):
+        cases = [
+            (
+                {
+                    '_tag': 'Connected',
+                    'connectedWorkers': 1,
+                    'activeJobs': 0,
+                    'daemons': [{'daemonId': 'd1', 'hostname': 'hogwild', 'maxConcurrency': 4, 'activeJobs': 0, 'drivers': []}],
+                    'jobs': [],
+                    'checkedAt': '2026-12-13T03:00:00.000Z',
+                },
+                '⚪ Pulld · idle (hogwild 0/4)',
+            ),
+            (
+                {
+                    '_tag': 'Connected',
+                    'connectedWorkers': 1,
+                    'activeJobs': 2,
+                    'checkedAt': '2026-12-13T03:00:00.000Z',
+                },
+                '🟢 Pulld · 2 running · 1 worker',
+            ),
+            (
+                {
+                    '_tag': 'NoWorkers',
+                    'activeJobs': 0,
+                    'daemons': [],
+                    'jobs': [],
+                    'checkedAt': '2026-12-13T03:00:00.000Z',
+                },
+                '🟠 Pulld · no workers connected',
+            ),
+            (
+                {
+                    '_tag': 'Unavailable',
+                    'reason': 'Relay health returned HTTP 502.',
+                    'checkedAt': '2026-12-13T03:00:00.000Z',
+                },
+                '🔴 Pulld · unavailable · Relay health returned HTTP 502.',
+            ),
+        ]
+
+        for bridge, expected_label in cases:
+            with self.subTest(expected=expected_label):
+                stub = StubIndicator()
+                indicator.build_menu(
+                    stub,
+                    {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': {
+                        'status': 'ready',
+                        'agentControl': {'_tag': 'Running'},
+                        'pulldBridge': bridge,
+                    }}},
+                    None,
+                    lambda: None,
+                    lambda *_: None,
+                    lambda *_: None,
+                )
+                self.assertIn(expected_label, menu_labels(stub.menus[0]))
+
+    def test_state_signature_ignores_pulld_checked_at_and_running_job_updated_at(self):
+        def make_sources(checked_at, job_updated_at, job_state='running'):
+            return {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': {
+                'generatedAt': checked_at,
+                'pulldBridge': {
+                    '_tag': 'Connected',
+                    'connectedWorkers': 1,
+                    'activeJobs': 1 if job_state == 'running' else 0,
+                    'jobs': [{
+                        'id': 'j1',
+                        'repo': 'harlan-zw/pulld',
+                        'trigger': 'pr_review',
+                        'backend': 'claude',
+                        'state': job_state,
+                        'createdAt': '2026-12-13T03:00:00.000Z',
+                        'updatedAt': job_updated_at,
+                    }],
+                    'checkedAt': checked_at,
+                },
+            }}}
+
+        sig1 = indicator.state_signature(make_sources('2026-12-13T03:00:05.000Z', '2026-12-13T03:00:04.000Z'), None, '🟢 1', 'Pulld · 1 running')
+        sig2 = indicator.state_signature(make_sources('2026-12-13T03:00:10.000Z', '2026-12-13T03:00:09.000Z'), None, '🟢 1', 'Pulld · 1 running')
+        sig3 = indicator.state_signature(make_sources('2026-12-13T03:00:15.000Z', '2026-12-13T03:00:14.000Z', 'succeeded'), None, '⚪', '0 agents running')
+
+        self.assertEqual(sig1, sig2)
+        self.assertNotEqual(sig1, sig3)
+
+
 if __name__ == '__main__':
     unittest.main()

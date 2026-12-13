@@ -12,6 +12,8 @@ import type { AutoMergePolicy, CustomPresetConfig, MergeRiskPolicy, ReviewPolicy
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
 
+export type { PulldBridgeDaemon, PulldBridgeJob, PulldBridgeJobState, PulldBridgeProvider, PulldBridgeStatus } from './pulld-bridge-status.ts'
+
 export type RepositoryOwnership = 'owned' | 'maintained' | 'external'
 export type AgentSessionsCodexMode = 'restricted' | 'full_access'
 
