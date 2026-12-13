@@ -53,6 +53,7 @@ export type PulldBridgeStatus
 
 const MAX_RUN_URL_LENGTH = 512
 const PULLD_REPO_SEGMENT = /^[\w.-]+$/
+const GITHUB_RUN_PATH = /^\/([\w.-]+)\/([\w.-]+)\/(?:actions(?:\/runs\/\d+(?:\/jobs?\/\d+)?)?|pull\/\d+|issues\/\d+)\/?$/
 
 function isPositiveInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
@@ -86,8 +87,8 @@ export function normalizeGitHubRunUrl(value: unknown): string | undefined {
     const rawPath = trimmed.slice(trimmed.indexOf(parsed.host) + parsed.host.length).split(/[?#]/, 1)[0] ?? ''
     if (/\/\.\.?(?:\/|$)/.test(rawPath))
       return undefined
-    const segments = parsed.pathname.split('/').filter(Boolean)
-    if (segments.length < 2)
+    const match = GITHUB_RUN_PATH.exec(parsed.pathname)
+    if (!match || !isValidPulldRepo(`${match[1]}/${match[2]}`))
       return undefined
     return parsed.toString()
   }

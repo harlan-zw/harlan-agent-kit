@@ -539,29 +539,44 @@ def is_zombie(pid):
     return False
 
 
+def is_indicator_path(arg):
+    if arg == target_bin:
+        return True
+    return arg.startswith(indicators_prefix) and arg.endswith(f'/bin/{name}')
+
+
 def matches_indicator(argv):
-    for arg in argv[:3]:
-        if arg == target_bin:
-            return True
-        if arg.startswith(indicators_prefix) and arg.endswith(f'/bin/{name}'):
-            return True
+    if not argv:
+        return False
+    if is_indicator_path(argv[0]):
+        return True
+    exe = os.path.basename(argv[0])
+    if not exe.startswith('python'):
+        return False
+    for arg in argv[1:]:
+        if arg == '--':
+            continue
+        if arg.startswith('-'):
+            if arg in ('-c', '-m'):
+                return False
+            continue
+        return is_indicator_path(arg)
     return False
 
 
-def read_session_env(pid):
+def read_proc_env(pid):
     try:
         with open(f'/proc/{pid}/environ', 'rb') as fh:
             raw = fh.read()
     except OSError:
         return {}
     found = {}
-    keys = {'DISPLAY', 'DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XAUTHORITY', 'WAYLAND_DISPLAY'}
     for entry in raw.split(b'\x00'):
         if b'=' not in entry:
             continue
         k, v = entry.split(b'=', 1)
         key = k.decode('utf-8', 'surrogateescape')
-        if key in keys:
+        if key:
             found[key] = v.decode('utf-8', 'surrogateescape')
     return found
 
@@ -598,7 +613,7 @@ if not matches:
 
 session_env = {}
 for pid in matches:
-    for key, value in read_session_env(pid).items():
+    for key, value in read_proc_env(pid).items():
         session_env.setdefault(key, value)
 
 for pid in matches:

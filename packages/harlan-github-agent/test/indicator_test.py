@@ -1577,6 +1577,7 @@ class PulldIndicatorTest(unittest.TestCase):
             'https://evil.example/harlan-zw/pulld/pull/1',
             'https://user@github.com/harlan-zw/pulld/pull/1',
             'https://github.com/harlan-zw/pulld/../evil',
+            'https://github.com/harlan-zw/pulld/settings',
             'https://github.com/login',
             'javascript:alert(1)',
         ):

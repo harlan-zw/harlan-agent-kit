@@ -48,6 +48,7 @@ PULLD_JOB_ICONS = {
     'cancelled': '⚪',
 }
 PULLD_REPO_SEGMENT = re.compile(r'^[A-Za-z0-9._-]+$')
+GITHUB_RUN_PATH = re.compile(r'^/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/(?:actions(?:/runs/\d+(?:/jobs?/\d+)?)?|pull/\d+|issues/\d+)/?$')
 MAX_PULLD_RUN_URL_LENGTH = 512
 
 
@@ -683,8 +684,8 @@ def valid_github_run_url(value):
         return None
     if re.search(r'/\.\.?(?:/|$)', parsed.path):
         return None
-    segments = [segment for segment in parsed.path.split('/') if segment]
-    if len(segments) < 2:
+    match = GITHUB_RUN_PATH.match(parsed.path)
+    if not match or not is_valid_github_repo(f'{match.group(1)}/{match.group(2)}'):
         return None
     return trimmed
 

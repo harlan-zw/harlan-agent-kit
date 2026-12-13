@@ -588,6 +588,10 @@ describe('pulld bridge status probe', () => {
     expect(isValidPulldRepo('owner/repo/extra')).toBe(false)
 
     expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/actions/runs/123')).toBe('https://github.com/harlan-zw/pulld/actions/runs/123')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/actions/runs/123/job/456')).toBe('https://github.com/harlan-zw/pulld/actions/runs/123/job/456')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/pull/125')).toBe('https://github.com/harlan-zw/pulld/pull/125')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/issues/42')).toBe('https://github.com/harlan-zw/pulld/issues/42')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/settings')).toBeUndefined()
     expect(normalizeGitHubRunUrl('http://github.com/harlan-zw/pulld/actions/runs/123')).toBeUndefined()
     expect(normalizeGitHubRunUrl('https://github.com/')).toBeUndefined()
     expect(normalizeGitHubRunUrl('https://github.com/login')).toBeUndefined()

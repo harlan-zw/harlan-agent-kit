@@ -685,6 +685,7 @@ with open(${indicator_env_record@Q}, 'w') as fh:
         'DBUS_SESSION_BUS_ADDRESS': os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
         'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR'),
         'XAUTHORITY': os.environ.get('XAUTHORITY'),
+        'HARLAN_GITHUB_RUNNER_HOSTS': os.environ.get('HARLAN_GITHUB_RUNNER_HOSTS'),
     }, fh)
 while True:
     time.sleep(0.2)
@@ -698,6 +699,7 @@ env -i PATH="/usr/bin:/bin" \
   DBUS_SESSION_BUS_ADDRESS="unix:path=$test_root/dbus" \
   XDG_RUNTIME_DIR="$test_root/runtime" \
   XAUTHORITY="$test_root/xauth" \
+  HARLAN_GITHUB_RUNNER_HOSTS="Hogwild=ssh://hogwild|system:hogwild-github-runner.service,Desktop=unix:///var/run/docker.sock" \
   "$HARLAN_GITHUB_AGENT_BIN_DIR/harlan-github-agent-indicator" &
 old_indicator_pid=$!
 for _ in $(seq 1 50); do
@@ -706,11 +708,16 @@ for _ in $(seq 1 50); do
 done
 rm -f "$indicator_env_record" "$indicator_pid_file"
 
+# An unrelated process that only passes the indicator path as an argument (e.g. a viewer)
+# must not be terminated during reload.
+/bin/sh -c 'sleep 30' _ "$HARLAN_GITHUB_AGENT_BIN_DIR/harlan-github-agent-indicator" &
+unrelated_pid=$!
+
 rm -f "$HOGWILD_SERVICE_TEST_RESTART_FILED" "$HOGWILD_SERVICE_TEST_DESKTOP_RESTARTED"
 printf '%s\n' 0 > "$HOGWILD_SERVICE_TEST_STATE_POLLS"
 export HOGWILD_SERVICE_TEST_RESTART_AFTER=1
 HOGWILD_SERVICE_TEST_INDICATOR_UNITS_INACTIVE=1 HOGWILD_SERVICE_TEST_DESKTOP_MODE=ready \
-  env -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR -u XAUTHORITY \
+  env -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR -u XAUTHORITY -u HARLAN_GITHUB_RUNNER_HOSTS \
   PATH="$test_root/bin:/usr/bin:/bin" \
   bash "$script_dir/hogwild-service.sh" update > "$test_root/autostart-reload.log" 2>&1
 
@@ -725,8 +732,16 @@ cleanup_reloaded_indicator() {
   if [ -n "${new_indicator_pid:-}" ]; then
     kill "$new_indicator_pid" 2>/dev/null || true
   fi
+  if [ -n "${unrelated_pid:-}" ]; then
+    kill "$unrelated_pid" 2>/dev/null || true
+  fi
 }
 trap 'cleanup_reloaded_indicator; rm -rf "$test_root"' EXIT
+
+if ! kill -0 "$unrelated_pid" 2>/dev/null; then
+  printf '%s\n' 'Autostart fallback terminated an unrelated process mentioning the indicator path.' >&2
+  exit 1
+fi
 
 if [ -z "$new_indicator_pid" ] || [ "$new_indicator_pid" = "$old_indicator_pid" ]; then
   printf '%s\n' 'Autostart fallback did not respawn the running indicator with a new PID.' >&2
@@ -750,6 +765,7 @@ assert record['DISPLAY'] == ':99', record
 assert record['DBUS_SESSION_BUS_ADDRESS'] == f'unix:path={root}/dbus', record
 assert record['XDG_RUNTIME_DIR'] == f'{root}/runtime', record
 assert record['XAUTHORITY'] == f'{root}/xauth', record
+assert record['HARLAN_GITHUB_RUNNER_HOSTS'] == 'Hogwild=ssh://hogwild|system:hogwild-github-runner.service,Desktop=unix:///var/run/docker.sock', record
 assert record['sid'] == record['pid'], record
 PY
 cleanup_reloaded_indicator
