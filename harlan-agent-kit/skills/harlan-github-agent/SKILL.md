@@ -182,6 +182,7 @@ Invalid configuration stops the matching Routine with an error.
 ## Authority and deeper contracts
 
 Read [Hogwild](../hogwild/SKILL.md) before host work.
+For Harlan's Pulld relay, fleet, auto-merge label, and driver defaults, read [Pulld personal defaults](../../references/pulld-defaults.md).
 For daily check-ins, use [daily-checkin](../daily-checkin/SKILL.md).
 For Codex or OpenCode session audits, use [agent-retro](../agent-retro/SKILL.md).
 

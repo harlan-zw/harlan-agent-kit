@@ -8,6 +8,18 @@ Optional. Only needed for monorepos with hoisting issues:
 shamefully-hoist=true
 ```
 
+## .pulld.yaml
+
+When a Harlan repository uses Pulld, set `autoMergeLabel: harlan-agent-auto-merge` at the top level of root `.pulld.yaml`. Pulld defaults to `pulld:auto-merge`.
+
+```yaml
+version: 1
+preset: balanced
+autoMergeLabel: harlan-agent-auto-merge
+```
+
+See [Pulld personal defaults](../../../references/pulld-defaults.md) for GitHub Actions variables (`PULLD_RELAY_URL`, `PULLD_FLEET_REPOS`) and host bridge configuration.
+
 ## .editorconfig
 
 ```ini

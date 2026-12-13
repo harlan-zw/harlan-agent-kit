@@ -175,7 +175,7 @@ Run the [review threads](references/review-threads.md) sweep after each push so 
 
 Add `harlan-agent-auto-merge` only for changes needing no human judgement (dependency bumps, lockfile refreshes, formatting, generated files, or non-instruction Markdown). Never add it for source behavior, public API, configuration, CI workflows, authentication, payments, data handling, user-visible copy, or agent instruction Markdown (`SKILL.md`, `agent-context/`, `CLAUDE.md`, `AGENTS.md`, `GLOSSARY.md`, `REVIEW.md`, `.github` templates). When unsure, leave it off.
 
-Read [auto-merge.md](../../references/auto-merge.md) for protected paths, merge risk, and exact conditions. Pulld and GitHub auto-merge complete the merge once `pulld / review` and required checks pass. Remove the label with `gh pr edit NUMBER --remove-label harlan-agent-auto-merge` if scope grows beyond safe changes.
+Read [auto-merge.md](../../references/auto-merge.md) for protected paths, merge risk, and exact conditions. Pulld and GitHub auto-merge complete the merge once `pulld / review` and required checks pass. Harlan repositories keep `autoMergeLabel: harlan-agent-auto-merge` in root `.pulld.yaml` per [pulld-defaults.md](../../references/pulld-defaults.md). Remove the label with `gh pr edit NUMBER --remove-label harlan-agent-auto-merge` if scope grows beyond safe changes.
 
 ### Verification comments
 
