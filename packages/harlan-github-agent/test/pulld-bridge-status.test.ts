@@ -4,9 +4,12 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   createPulldBridgeProbe,
+  isValidPulldRepo,
+  normalizeGitHubRunUrl,
   normalizePulldRelayUrl,
   parsePulldRelayHealth,
   parsePulldRelayPs,
+  pulldJobUrl,
   resolvePulldBridgeConfig,
   resolvePulldBridgeSecret,
   resolvePulldRelayUrl,
@@ -502,5 +505,132 @@ describe('pulld bridge status probe', () => {
     ])
     expect(result).toMatchObject({ _tag: 'Connected', connectedWorkers: 1, activeJobs: 2 })
     probe.stop()
+  })
+
+  it('parses optional prNumber, issueNumber, and GitHub runUrl from /v1/ps jobs while rejecting invalid values', () => {
+    const at = '2026-12-13T04:00:00.000Z'
+    const status = parsePulldRelayPs('https://relay.test', {
+      ok: true,
+      daemons: [
+        {
+          daemonId: 'd1',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 1,
+          drivers: [],
+        },
+      ],
+      jobs: [
+        {
+          id: 'job-pr',
+          repo: 'harlan-zw/pulld',
+          trigger: 'pr_review',
+          backend: 'claude',
+          state: 'running',
+          prNumber: 125,
+          runUrl: 'https://github.com/harlan-zw/pulld/actions/runs/987654',
+          createdAt: 1_765_000_010_000,
+          updatedAt: 1_765_000_020_000,
+        },
+        {
+          id: 'job-issue',
+          repo: 'harlan-zw/harlan-agent-kit',
+          trigger: 'issue_triage',
+          backend: 'codex',
+          state: 'queued',
+          issueNumber: 42,
+          prNumber: 0,
+          runUrl: 'https://evil.example/harlan-zw/harlan-agent-kit/actions/runs/1',
+          createdAt: 1_765_000_005_000,
+          updatedAt: 1_765_000_005_000,
+        },
+        {
+          id: 'job-invalid',
+          repo: 'harlan-zw/mdream',
+          trigger: 'daily-checkin',
+          backend: 'claude',
+          state: 'succeeded',
+          prNumber: -3,
+          issueNumber: 1.5,
+          runUrl: 'javascript:alert(1)',
+          createdAt: 1_765_000_001_000,
+          updatedAt: 1_765_000_002_000,
+        },
+      ],
+    }, at)
+
+    expect(status._tag).toBe('Connected')
+    if (status._tag !== 'Connected')
+      throw new Error('expected Connected')
+
+    expect(status.jobs?.[0]).toMatchObject({
+      id: 'job-pr',
+      prNumber: 125,
+      runUrl: 'https://github.com/harlan-zw/pulld/actions/runs/987654',
+    })
+    expect(status.jobs?.[0]?.issueNumber).toBeUndefined()
+
+    expect(status.jobs?.[1]).toMatchObject({
+      id: 'job-issue',
+      issueNumber: 42,
+    })
+    expect(status.jobs?.[1]?.prNumber).toBeUndefined()
+    expect(status.jobs?.[1]?.runUrl).toBeUndefined()
+
+    expect(status.jobs?.[2]?.prNumber).toBeUndefined()
+    expect(status.jobs?.[2]?.issueNumber).toBeUndefined()
+    expect(status.jobs?.[2]?.runUrl).toBeUndefined()
+  })
+
+  it('computes safe GitHub deep links with runUrl -> PR -> Issue -> Actions priority and strict validation', () => {
+    expect(isValidPulldRepo('harlan-zw/pulld')).toBe(true)
+    expect(isValidPulldRepo('../bad')).toBe(false)
+    expect(isValidPulldRepo('owner/repo/extra')).toBe(false)
+
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/actions/runs/123')).toBe('https://github.com/harlan-zw/pulld/actions/runs/123')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/actions/runs/123/job/456')).toBe('https://github.com/harlan-zw/pulld/actions/runs/123/job/456')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/pull/125')).toBe('https://github.com/harlan-zw/pulld/pull/125')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/issues/42')).toBe('https://github.com/harlan-zw/pulld/issues/42')
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/settings')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('http://github.com/harlan-zw/pulld/actions/runs/123')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://github.com/')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://github.com/login')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://github.com/harlan-zw/pulld/../evil')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://user@github.com/harlan-zw/pulld/pull/1')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://github.com:8443/harlan-zw/pulld/pull/1')).toBeUndefined()
+    expect(normalizeGitHubRunUrl('https://evil.com/harlan-zw/pulld/pull/1')).toBeUndefined()
+
+    expect(pulldJobUrl({
+      repo: 'harlan-zw/pulld',
+      prNumber: 125,
+      issueNumber: 9,
+      runUrl: 'https://github.com/harlan-zw/pulld/actions/runs/555',
+    })).toBe('https://github.com/harlan-zw/pulld/actions/runs/555')
+
+    expect(pulldJobUrl({
+      repo: 'harlan-zw/pulld',
+      prNumber: 125,
+      issueNumber: 9,
+    })).toBe('https://github.com/harlan-zw/pulld/pull/125')
+
+    expect(pulldJobUrl({
+      repo: 'harlan-zw/pulld',
+      issueNumber: 9,
+    })).toBe('https://github.com/harlan-zw/pulld/issues/9')
+
+    expect(pulldJobUrl({
+      repo: 'harlan-zw/pulld',
+    })).toBe('https://github.com/harlan-zw/pulld/actions')
+
+    expect(pulldJobUrl({
+      repo: '../escape',
+      prNumber: 125,
+    })).toBeNull()
+
+    expect(pulldJobUrl({
+      repo: 'harlan-zw/pulld',
+      prNumber: 125,
+      runUrl: 'https://evil.com/phish',
+    })).toBe('https://github.com/harlan-zw/pulld/pull/125')
   })
 })

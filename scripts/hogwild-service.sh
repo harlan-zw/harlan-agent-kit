@@ -504,6 +504,161 @@ wait_for_desktop() {
   return 1
 }
 
+reload_desktop_indicator_process() {
+  local name=$1
+  local bin_dir=$2
+  local indicators_dir=$3
+  if ! command -v python3 >/dev/null 2>&1; then
+    return 0
+  fi
+  python3 - "$name" "$bin_dir" "$indicators_dir" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+import time
+
+name, bin_dir, indicators_dir = sys.argv[1:4]
+target_bin = os.path.join(bin_dir, name)
+if not os.path.exists(target_bin):
+    sys.exit(0)
+
+indicators_prefix = os.path.join(indicators_dir, '')
+uid = os.getuid()
+self_pids = {os.getpid(), os.getppid()}
+
+
+def is_zombie(pid):
+    try:
+        with open(f'/proc/{pid}/status', 'r', encoding='utf-8', errors='replace') as fh:
+            for line in fh:
+                if line.startswith('State:'):
+                    return line.split(':', 1)[1].lstrip().startswith('Z')
+    except OSError:
+        return True
+    return False
+
+
+def is_indicator_path(arg):
+    if arg == target_bin:
+        return True
+    return arg.startswith(indicators_prefix) and arg.endswith(f'/bin/{name}')
+
+
+def matches_indicator(argv):
+    if not argv:
+        return False
+    if is_indicator_path(argv[0]):
+        return True
+    exe = os.path.basename(argv[0])
+    if not exe.startswith('python'):
+        return False
+    for arg in argv[1:]:
+        if arg == '--':
+            continue
+        if arg.startswith('-'):
+            if arg in ('-c', '-m'):
+                return False
+            continue
+        return is_indicator_path(arg)
+    return False
+
+
+def read_proc_env(pid):
+    try:
+        with open(f'/proc/{pid}/environ', 'rb') as fh:
+            raw = fh.read()
+    except OSError:
+        return {}
+    found = {}
+    for entry in raw.split(b'\x00'):
+        if b'=' not in entry:
+            continue
+        k, v = entry.split(b'=', 1)
+        key = k.decode('utf-8', 'surrogateescape')
+        if key:
+            found[key] = v.decode('utf-8', 'surrogateescape')
+    return found
+
+
+matches = []
+try:
+    proc_entries = os.listdir('/proc')
+except OSError:
+    sys.exit(0)
+
+for entry in proc_entries:
+    if not entry.isdigit():
+        continue
+    pid = int(entry)
+    if pid in self_pids:
+        continue
+    try:
+        if os.stat(f'/proc/{pid}').st_uid != uid:
+            continue
+        if is_zombie(pid):
+            continue
+        with open(f'/proc/{pid}/cmdline', 'rb') as fh:
+            raw_cmd = fh.read()
+    except OSError:
+        continue
+    if not raw_cmd:
+        continue
+    argv = [part.decode('utf-8', 'surrogateescape') for part in raw_cmd.split(b'\x00') if part]
+    if matches_indicator(argv):
+        matches.append(pid)
+
+if not matches:
+    sys.exit(0)
+
+session_env = {}
+for pid in matches:
+    for key, value in read_proc_env(pid).items():
+        session_env.setdefault(key, value)
+
+for pid in matches:
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+deadline = time.monotonic() + 3.0
+remaining = list(matches)
+while remaining and time.monotonic() < deadline:
+    still_alive = []
+    for pid in remaining:
+        try:
+            os.kill(pid, 0)
+            if not is_zombie(pid):
+                still_alive.append(pid)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            still_alive.append(pid)
+    remaining = still_alive
+    if remaining:
+        time.sleep(0.1)
+
+if remaining:
+    print(f"Warning: {name} pid {remaining} did not exit on SIGTERM; skipping respawn", file=sys.stderr)
+    sys.exit(0)
+
+spawn_env = os.environ.copy()
+spawn_env.update(session_env)
+proc = subprocess.Popen(
+    [target_bin],
+    env=spawn_env,
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    start_new_session=True,
+    close_fds=True,
+)
+old_pids = ','.join(str(pid) for pid in matches)
+print(f"Reloaded desktop indicator process: {name} (pid {old_pids} -> {proc.pid})")
+PY
+}
+
 update_desktop_indicators() {
   local ref=$1
   local checkout=${HARLAN_GITHUB_AGENT_CHECKOUT:-$HOME/.local/share/harlan-github-agent/service}
@@ -530,10 +685,13 @@ update_desktop_indicators() {
   fi
   ln -sfn "$target/bin/harlan-github-agent-indicator" "$bin_dir/harlan-github-agent-indicator"
   ln -sfn "$target/bin/harlan-github-runner-indicator" "$bin_dir/harlan-github-runner-indicator"
-  local unit
-  for unit in harlan-github-agent-indicator.service harlan-github-runner-indicator.service; do
+  local name unit
+  for name in harlan-github-agent-indicator harlan-github-runner-indicator; do
+    unit="${name}.service"
     if systemctl --user is-active --quiet "$unit" 2>/dev/null; then
       systemctl --user restart "$unit"
+    else
+      reload_desktop_indicator_process "$name" "$bin_dir" "$indicators_dir"
     fi
   done
   echo "Desktop tray indicators: $ref"

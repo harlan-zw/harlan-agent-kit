@@ -1,6 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
-import type { PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-status.ts'
+import type { PulldBridgeDaemon, PulldBridgeJob, PulldBridgeJobState, PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-url.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -14,6 +14,7 @@ import type {
   ServiceUpdateStatus,
 } from '../../../src/types.ts'
 import { hasSpendableCapacity } from '../../../src/capacity.ts'
+import { pulldJobUrl } from '../../../src/pulld-bridge-url.ts'
 import { matchesCron, parseCron, wallClockParts } from '../../../src/routine-schedule.ts'
 import { isSnapshotStale } from './dashboard.ts'
 
@@ -29,11 +30,19 @@ export const providerLabels: Record<AgentProviderName, string> = {
   opencode: 'opencode',
 }
 
+export interface SystemChipPulldSummary {
+  running: number
+  queued: number
+  offline: boolean
+  label: string
+}
+
 export interface SystemChipCounts {
   active: number
   maximum: number
-  /** Pulse only while an agent is actually running. */
+  /** Pulse while an agent or Pulld run is actively running. */
   live: boolean
+  pulld?: SystemChipPulldSummary
 }
 
 export type SystemChipState
@@ -42,6 +51,7 @@ export type SystemChipState
     | ({ _tag: 'Normal' } & SystemChipCounts)
     | ({ _tag: 'CannotStart', reason: string } & SystemChipCounts)
     | ({ _tag: 'DesktopUpdateRequired' } & SystemChipCounts)
+    | ({ _tag: 'PulldOffline', reason: string } & SystemChipCounts)
     | ({ _tag: 'GitHubRateLimited', incidents: number } & SystemChipCounts)
     | ({ _tag: 'Incident', incidents: number } & SystemChipCounts)
 
@@ -67,6 +77,44 @@ function manualHoldsQueue(snapshot: DashboardSnapshot): boolean {
   return !startable && awaiting
 }
 
+function systemChipPulldSummary(status: PulldBridgeStatus | undefined): SystemChipPulldSummary | undefined {
+  if (status === undefined)
+    return undefined
+  if (status._tag === 'Unavailable') {
+    return {
+      running: 0,
+      queued: 0,
+      offline: true,
+      label: 'Pulld unavailable',
+    }
+  }
+  const jobs = status.jobs ?? []
+  const runningFromJobs = jobs.filter(job => job.state === 'running').length
+  const queued = jobs.filter(job => job.state === 'queued').length
+  const running = Math.max(runningFromJobs, status.activeJobs)
+  if (status._tag === 'NoWorkers') {
+    return {
+      running,
+      queued,
+      offline: true,
+      label: 'Pulld offline',
+    }
+  }
+  const label = running > 0 && queued > 0
+    ? `Pulld ${running} · ${queued}q`
+    : running > 0
+      ? `Pulld ${running}`
+      : queued > 0
+        ? `Pulld ${queued}q`
+        : 'Pulld idle'
+  return {
+    running,
+    queued,
+    offline: false,
+    label,
+  }
+}
+
 /**
  * The two facts the chip must carry without opening the pane: capacity and whether an Incident is open.
  *
@@ -85,7 +133,15 @@ export function systemChipState(snapshot: DashboardSnapshot, now: Date, freshnes
   const maximum = capacity === undefined
     ? snapshot.agentProfile.maximumActiveAgents
     : capacity.localMaximum + (capacity.desktopAvailable ? capacity.desktopMaximum : 0)
-  const counts: SystemChipCounts = { active, maximum, live: active > 0 }
+  const pulld = systemChipPulldSummary(snapshot.pulldBridge)
+  const counts: SystemChipCounts = {
+    active,
+    maximum,
+    live: active > 0 || (pulld?.running ?? 0) > 0,
+    ...(pulld === undefined
+      ? {}
+      : { pulld }),
+  }
   if (snapshot.githubRateLimits.length > 0)
     return { _tag: 'GitHubRateLimited', incidents: snapshot.incidents.filter(incident => incident.operation !== 'github_rate_limit').length, ...counts }
   if (snapshot.incidents.length > 0)
@@ -100,6 +156,8 @@ export function systemChipState(snapshot: DashboardSnapshot, now: Date, freshnes
     return { _tag: 'CannotStart', reason: 'Manual', ...counts }
   if (snapshot.desktop?.connected && !snapshot.desktop.current)
     return { _tag: 'DesktopUpdateRequired', ...counts }
+  if (pulld?.offline)
+    return { _tag: 'PulldOffline', reason: pulld.label, ...counts }
   return { _tag: 'Normal', ...counts }
 }
 
@@ -491,13 +549,49 @@ export interface PulldBridgeProviderRow {
   detail: string | null
 }
 
+export interface PulldBridgeDaemonRow {
+  daemonId: string
+  name: string
+  activeJobs: number
+  maxConcurrency: number
+  drivers: PulldBridgeProviderRow[]
+  readyDriverCount: number
+}
+
+export interface PulldBridgeJobRow {
+  id: string
+  repo: string
+  trigger: string
+  backend: string
+  state: PulldBridgeJobState
+  stateLabel: string
+  tone: 'success' | 'warning' | 'error' | 'neutral'
+  live: boolean
+  daemonId: string | null
+  daemonName: string | null
+  prNumber: number | null
+  issueNumber: number | null
+  reference: string | null
+  url: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface PulldBridgePresentation {
+  _tag: PulldBridgeStatus['_tag']
   label: string
   tone: 'success' | 'warning'
   relayHost: string
   connectedBridges: number | null
   activeJobs: number | null
+  runningCount: number
+  queuedCount: number
+  totalConcurrency: number | null
+  capacitySummary: string
   providers: PulldBridgeProviderRow[]
+  daemons: PulldBridgeDaemonRow[]
+  activeJobRows: PulldBridgeJobRow[]
+  recentJobRows: PulldBridgeJobRow[]
   detail: string | null
   checkedAt: string
 }
@@ -507,6 +601,14 @@ const bridgeProviderLabels: Record<string, string> = {
   codex: 'Codex',
   agy: 'Antigravity',
   ollama: 'Ollama',
+}
+
+const pulldJobStates: Record<PulldBridgeJobState, { stateLabel: string, tone: PulldBridgeJobRow['tone'], live: boolean }> = {
+  running: { stateLabel: 'Running', tone: 'success', live: true },
+  queued: { stateLabel: 'Queued', tone: 'neutral', live: false },
+  succeeded: { stateLabel: 'Succeeded', tone: 'success', live: false },
+  failed: { stateLabel: 'Failed', tone: 'error', live: false },
+  cancelled: { stateLabel: 'Cancelled', tone: 'neutral', live: false },
 }
 
 function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgeProviderRow[] {
@@ -519,6 +621,76 @@ function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgePro
     statusLabel: provider.ready ? 'Ready' : 'Login needed',
     detail: provider.detail ?? null,
   }))
+}
+
+function formatBridgeDaemons(daemons: readonly PulldBridgeDaemon[] | undefined): PulldBridgeDaemonRow[] {
+  if (!daemons?.length)
+    return []
+  return daemons.map((daemon) => {
+    const drivers = formatBridgeProviders(daemon.drivers)
+    return {
+      daemonId: daemon.daemonId,
+      name: daemon.hostname || daemon.daemonId,
+      activeJobs: daemon.activeJobs,
+      maxConcurrency: daemon.maxConcurrency,
+      drivers,
+      readyDriverCount: drivers.filter(driver => driver.ready).length,
+    }
+  })
+}
+
+export function formatPulldJobRow(job: PulldBridgeJob, daemonNames: ReadonlyMap<string, string> = new Map()): PulldBridgeJobRow {
+  const presentation = pulldJobStates[job.state]
+  const reference = job.prNumber !== undefined
+    ? `#${job.prNumber}`
+    : job.issueNumber !== undefined
+      ? `#${job.issueNumber}`
+      : null
+  return {
+    id: job.id,
+    repo: job.repo,
+    trigger: job.trigger,
+    backend: job.backend,
+    state: job.state,
+    ...presentation,
+    daemonId: job.daemonId ?? null,
+    daemonName: job.daemonId
+      ? (daemonNames.get(job.daemonId) ?? job.daemonId)
+      : null,
+    prNumber: job.prNumber ?? null,
+    issueNumber: job.issueNumber ?? null,
+    reference,
+    url: pulldJobUrl(job),
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+  }
+}
+
+function formatCapacitySummary(
+  daemons: readonly PulldBridgeDaemonRow[],
+  connectedWorkers: number,
+  runningCount: number,
+  queuedCount: number,
+): string {
+  const active = runningCount > 0 || queuedCount > 0
+  if (daemons.length === 1) {
+    const daemon = daemons[0]!
+    return active
+      ? `${daemon.name} · ${daemon.activeJobs} / ${daemon.maxConcurrency} active`
+      : `${daemon.name} · idle (0 / ${daemon.maxConcurrency})`
+  }
+  if (daemons.length > 1) {
+    const slots = daemons.map(daemon => `${daemon.name} ${daemon.activeJobs}/${daemon.maxConcurrency}`).join(', ')
+    return active
+      ? `${slots} active`
+      : `idle (${slots})`
+  }
+  const bridges = `${connectedWorkers} ${connectedWorkers === 1
+    ? 'bridge'
+    : 'bridges'}`
+  return runningCount > 0
+    ? `${runningCount} active · ${bridges}`
+    : `idle (${bridges})`
 }
 
 function relayHostname(relayUrl: string): string {
@@ -534,38 +706,74 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
   if (status === undefined)
     return null
   const relayHost = relayHostname(status.relayUrl)
+  if (status._tag === 'Unavailable') {
+    return {
+      _tag: 'Unavailable',
+      label: 'Unavailable',
+      tone: 'warning',
+      relayHost,
+      connectedBridges: null,
+      activeJobs: null,
+      runningCount: 0,
+      queuedCount: 0,
+      totalConcurrency: null,
+      capacitySummary: status.reason,
+      providers: [],
+      daemons: [],
+      activeJobRows: [],
+      recentJobRows: [],
+      detail: status.reason,
+      checkedAt: status.checkedAt,
+    }
+  }
+  const daemons = formatBridgeDaemons(status.daemons)
+  const daemonNames = new Map(daemons.map(daemon => [daemon.daemonId, daemon.name]))
+  const jobRows = (status.jobs ?? []).map(job => formatPulldJobRow(job, daemonNames))
+  const activeJobRows = jobRows.filter(job => job.state === 'running' || job.state === 'queued')
+  const recentJobRows = jobRows.filter(job => job.state === 'succeeded' || job.state === 'failed' || job.state === 'cancelled')
+  const runningFromJobs = activeJobRows.filter(job => job.state === 'running').length
+  const queuedCount = activeJobRows.filter(job => job.state === 'queued').length
+  const runningCount = Math.max(runningFromJobs, status.activeJobs)
+  const totalConcurrency = daemons.length > 0
+    ? daemons.reduce((sum, daemon) => sum + daemon.maxConcurrency, 0)
+    : null
+
   if (status._tag === 'Connected') {
     return {
+      _tag: 'Connected',
       label: 'Connected',
       tone: 'success',
       relayHost,
       connectedBridges: status.connectedWorkers,
       activeJobs: status.activeJobs,
+      runningCount,
+      queuedCount,
+      totalConcurrency,
+      capacitySummary: formatCapacitySummary(daemons, status.connectedWorkers, runningCount, queuedCount),
       providers: formatBridgeProviders(status.providers),
+      daemons,
+      activeJobRows,
+      recentJobRows,
       detail: null,
       checkedAt: status.checkedAt,
     }
   }
-  if (status._tag === 'NoWorkers') {
-    return {
-      label: 'No bridges',
-      tone: 'warning',
-      relayHost,
-      connectedBridges: 0,
-      activeJobs: status.activeJobs,
-      providers: formatBridgeProviders(status.providers),
-      detail: 'No local bridge is connected to the relay. Check pulld-bridge.service on Hogwild.',
-      checkedAt: status.checkedAt,
-    }
-  }
   return {
-    label: 'Unavailable',
+    _tag: 'NoWorkers',
+    label: 'No bridges',
     tone: 'warning',
     relayHost,
-    connectedBridges: null,
-    activeJobs: null,
-    providers: [],
-    detail: status.reason,
+    connectedBridges: 0,
+    activeJobs: status.activeJobs,
+    runningCount,
+    queuedCount,
+    totalConcurrency,
+    capacitySummary: 'No bridges connected',
+    providers: formatBridgeProviders(status.providers),
+    daemons,
+    activeJobRows,
+    recentJobRows,
+    detail: 'No local bridge is connected to the relay. Check pulld-bridge.service on Hogwild.',
     checkedAt: status.checkedAt,
   }
 }

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { HistoryRow } from '../utils/history.ts'
 import { routineRunPresentation } from '../utils/dashboard.ts'
-import { filterRoutineRows, filterRoutineRuns, recentRoutineRuns, routineQueueBlocks, routineRows, routineRunDetail } from '../utils/routines.ts'
+import { filterRoutineRows, filterRoutineRuns, LOCAL_HGA_ROUTINES, PULLD_FLEET_ROUTINES, pulldRoutineJobs, recentRoutineRuns, routineQueueBlocks, routineRows, routineRunDetail } from '../utils/routines.ts'
+import { formatElapsed, pulldBridgePresentation } from '../utils/system.ts'
 import RoutineRunModal from './_RoutineRunModal.vue'
 
 /**
@@ -74,6 +75,8 @@ function clearFilters(): void {
 }
 
 const minute = computed(() => Math.floor(now.value.getTime() / 60_000))
+const pulldBridge = computed(() => pulldBridgePresentation(snapshot.value.pulldBridge))
+const pulldRoutines = computed(() => pulldRoutineJobs(snapshot.value.pulldBridge))
 const rows = computed(() => filterRoutineRows(routineRows(snapshot.value.routines, snapshot.value.routineRuns, new Date(minute.value * 60_000)), filters.value))
 const matchingRuns = computed(() => filterRoutineRuns(snapshot.value.routineRuns, filters.value))
 const runs = computed(() => recentRoutineRuns(matchingRuns.value))
@@ -135,6 +138,68 @@ useHead({
     <h1 class="sr-only">
       Routines
     </h1>
+
+    <section aria-labelledby="pulld-routines-heading" class="min-w-0">
+      <UiCard size="sm" flush>
+        <template #header>
+          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 id="pulld-routines-heading" class="text-sm font-medium text-highlighted">
+              Pulld fleet routines
+            </h2>
+            <StateBadge v-if="pulldBridge" :tone="pulldBridge.tone" :label="pulldBridge.label" />
+            <span v-if="pulldBridge" class="font-mono text-xs text-muted">{{ pulldBridge.capacitySummary }}</span>
+          </div>
+        </template>
+        <div class="space-y-2.5 p-3">
+          <p class="text-sm text-muted">
+            Fleet routines run in Pulld. Local HGA runs <span class="font-mono text-highlighted">{{ LOCAL_HGA_ROUTINES.join(', ') }}</span>.
+          </p>
+          <div class="flex flex-wrap gap-1.5" aria-label="Pulld fleet routines">
+            <span
+              v-for="name in PULLD_FLEET_ROUTINES"
+              :key="name"
+              class="rounded-sm border border-default bg-muted px-2 py-0.5 font-mono text-xs text-toned"
+            >{{ name }}</span>
+          </div>
+        </div>
+        <div v-if="pulldRoutines.length > 0" class="border-t border-default">
+          <ul aria-label="Recent Pulld routine runs" class="divide-y divide-muted" role="list">
+            <li v-for="run in pulldRoutines" :key="run.id" class="flex min-h-10 flex-wrap items-center gap-x-2.5 gap-y-1 px-3 py-2 text-sm">
+              <StateBadge :tone="run.tone" :label="run.stateLabel" :live="run.live" />
+              <UBadge color="neutral" variant="outline" size="sm" class="font-mono">
+                {{ run.trigger }}
+              </UBadge>
+              <a
+                v-if="run.url"
+                :href="run.url"
+                target="_blank"
+                rel="noreferrer"
+                class="entity-link inline-flex min-w-0 items-center gap-1 font-medium text-highlighted"
+              >
+                <RepositoryIdentity :repository="run.repo">
+                  <span v-if="run.reference" class="font-mono font-normal text-muted"> {{ run.reference }}</span>
+                </RepositoryIdentity>
+                <UIcon name="i-octicon-link-external-16" class="size-3.5 shrink-0 text-dimmed" aria-hidden="true" />
+              </a>
+              <span v-else class="inline-flex min-w-0 items-center gap-1 font-medium text-highlighted">
+                <RepositoryIdentity :repository="run.repo">
+                  <span v-if="run.reference" class="font-mono font-normal text-muted"> {{ run.reference }}</span>
+                </RepositoryIdentity>
+              </span>
+              <span class="font-mono text-xs text-muted">
+                {{ run.backend }}<template v-if="run.daemonName"> · {{ run.daemonName }}</template>
+              </span>
+              <span v-if="run.state === 'running' || run.state === 'queued'" class="ms-auto shrink-0 font-mono text-xs text-toned">
+                {{ formatElapsed(Date.parse(run.createdAt), now) }}
+              </span>
+              <time v-else :datetime="run.updatedAt" class="ms-auto shrink-0 font-mono text-xs text-dimmed">
+                {{ relativeTime(run.updatedAt) }}
+              </time>
+            </li>
+          </ul>
+        </div>
+      </UiCard>
+    </section>
 
     <div class="flex flex-wrap gap-3" role="group" aria-label="Routine filters">
       <USelect v-model="repositoryFilter" :items="repositories" aria-label="Repository" class="min-h-11 w-full sm:w-64" />
@@ -251,7 +316,7 @@ useHead({
         </tr>
       </UiTableShell>
 
-      <UiEmptyState v-else compact icon="calendar" title="No Routines" :description="filtered ? 'No Routines match the filters.' : 'No repository declares a Routine yet.'" />
+      <UiEmptyState v-else compact icon="calendar" title="No local Routines" :description="filtered ? 'No Routines match the filters.' : 'Local HGA schedules agent-retro and trial-report when configured.'" />
     </section>
 
     <section v-if="runs.length > 0" class="min-w-0" aria-label="Recent runs">

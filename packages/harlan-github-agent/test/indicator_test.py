@@ -1410,7 +1410,8 @@ class PulldIndicatorTest(unittest.TestCase):
 
         menu = stub.menus[0]
         labels = menu_labels(menu)
-        self.assertIn('🟢 Pulld · hogwild 1/4 running · 1 queued', labels)
+        self.assertIn('Open agent.harlanzw.com', labels)
+        self.assertIn('🟢 Pulld · hogwild 1/4 active · 1 queued', labels)
         self.assertIn('🟢 pr_review · harlan-zw/harlan-agent-kit · claude · 3m', labels)
         self.assertIn('🔵 repair · harlan-zw/pulld · codex · 1m', labels)
 
@@ -1455,7 +1456,7 @@ class PulldIndicatorTest(unittest.TestCase):
                     'activeJobs': 2,
                     'checkedAt': '2026-12-13T03:00:00.000Z',
                 },
-                '🟢 Pulld · 2 running · 1 worker',
+                '🟢 Pulld · 2 active · 1 bridge',
             ),
             (
                 {
@@ -1465,7 +1466,7 @@ class PulldIndicatorTest(unittest.TestCase):
                     'jobs': [],
                     'checkedAt': '2026-12-13T03:00:00.000Z',
                 },
-                '🟠 Pulld · no workers connected',
+                '🟠 Pulld · no bridges connected',
             ),
             (
                 {
@@ -1521,6 +1522,102 @@ class PulldIndicatorTest(unittest.TestCase):
 
         self.assertEqual(sig1, sig2)
         self.assertNotEqual(sig1, sig3)
+
+    def test_formats_pr_issue_references_and_validates_deep_links(self):
+        now = datetime(2026, 12, 13, 3, 5, 0, tzinfo=timezone.utc).timestamp()
+
+        pr_job = {
+            'id': 'j-pr',
+            'repo': 'harlan-zw/pulld',
+            'trigger': 'pr_review',
+            'backend': 'claude',
+            'state': 'running',
+            'prNumber': 125,
+            'createdAt': '2026-12-13T03:04:00.000Z',
+            'updatedAt': '2026-12-13T03:04:30.000Z',
+        }
+        self.assertEqual(
+            indicator.pulld_active_job_label(pr_job, now),
+            '🟢 pr_review · harlan-zw/pulld #125 · claude · 1m',
+        )
+        self.assertEqual(
+            indicator.pulld_job_url(pr_job),
+            'https://github.com/harlan-zw/pulld/pull/125',
+        )
+
+        issue_job = {
+            'id': 'j-issue',
+            'repo': 'harlan-zw/harlan-agent-kit',
+            'trigger': 'issue_triage',
+            'state': 'succeeded',
+            'issueNumber': 42,
+            'createdAt': '2026-12-13T02:50:00.000Z',
+            'updatedAt': '2026-12-13T02:55:00.000Z',
+        }
+        self.assertEqual(
+            indicator.pulld_recent_job_label(issue_job, now),
+            '✅ issue_triage · harlan-zw/harlan-agent-kit #42 · 10m ago',
+        )
+        self.assertEqual(
+            indicator.pulld_job_url(issue_job),
+            'https://github.com/harlan-zw/harlan-agent-kit/issues/42',
+        )
+
+        run_url_job = {
+            **pr_job,
+            'runUrl': 'https://github.com/harlan-zw/pulld/actions/runs/987654',
+        }
+        self.assertEqual(
+            indicator.pulld_job_url(run_url_job),
+            'https://github.com/harlan-zw/pulld/actions/runs/987654',
+        )
+
+        for bad_url in (
+            'http://github.com/harlan-zw/pulld/actions/runs/1',
+            'https://evil.example/harlan-zw/pulld/pull/1',
+            'https://user@github.com/harlan-zw/pulld/pull/1',
+            'https://github.com/harlan-zw/pulld/../evil',
+            'https://github.com/harlan-zw/pulld/settings',
+            'https://github.com/login',
+            'javascript:alert(1)',
+        ):
+            with self.subTest(bad_url=bad_url):
+                self.assertEqual(
+                    indicator.pulld_job_url({'repo': 'harlan-zw/pulld', 'prNumber': 125, 'runUrl': bad_url}),
+                    'https://github.com/harlan-zw/pulld/pull/125',
+                )
+
+        self.assertIsNone(indicator.pulld_job_url({'repo': '../escape', 'prNumber': 125}))
+        self.assertEqual(
+            indicator.pulld_job_url({'repo': 'harlan-zw/pulld', 'prNumber': 0, 'issueNumber': True}),
+            'https://github.com/harlan-zw/pulld/actions',
+        )
+
+    def test_warns_in_indicator_summary_when_pulld_bridge_is_offline_or_unavailable(self):
+        self.assertEqual(
+            indicator.indicator_summary(
+                {
+                    'agentControl': {'_tag': 'Running'},
+                    'queue': [],
+                    'pulldBridge': {'_tag': 'NoWorkers', 'activeJobs': 0, 'checkedAt': '2026-12-13T03:00:00.000Z'},
+                },
+                [],
+                None,
+            ),
+            ('🟠', 'Pulld · no bridges connected · Queue empty'),
+        )
+        self.assertEqual(
+            indicator.indicator_summary(
+                {
+                    'agentControl': {'_tag': 'Running'},
+                    'queue': [],
+                    'pulldBridge': {'_tag': 'Unavailable', 'reason': 'HTTP 503', 'checkedAt': '2026-12-13T03:00:00.000Z'},
+                },
+                [],
+                None,
+            ),
+            ('🟠', 'Pulld · unavailable · Queue empty'),
+        )
 
 
 if __name__ == '__main__':
