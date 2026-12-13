@@ -7,6 +7,7 @@ import {
   normalizePulldRelayUrl,
   parsePulldRelayHealth,
   parsePulldRelayPs,
+  resolvePulldBridgeConfig,
   resolvePulldBridgeSecret,
   resolvePulldRelayUrl,
 } from '../src/pulld-bridge-status.ts'
@@ -170,6 +171,38 @@ describe('pulld bridge status probe', () => {
         'utf8',
       )
       expect(resolvePulldBridgeSecret({}, file)).toBe('final-secret')
+      expect(resolvePulldBridgeConfig({}, file)).toEqual({
+        relayUrl: 'https://relay.example.com',
+        bridgeSecret: 'final-secret',
+      })
+      // Matching env relay URL may reuse the stored bridge.env secret.
+      expect(resolvePulldBridgeSecret({ PULLD_RELAY_URL: 'https://relay.example.com/v1/' }, file)).toBe('final-secret')
+      expect(resolvePulldBridgeConfig({ PULLD_RELAY_URL: 'https://relay.example.com/v1/' }, file)).toEqual({
+        relayUrl: 'https://relay.example.com',
+        bridgeSecret: 'final-secret',
+      })
+      // A URL-only override to a different relay must never reuse the stored bridge.env secret.
+      expect(resolvePulldBridgeSecret({ PULLD_RELAY_URL: 'https://other-relay.example.com' }, file)).toBeNull()
+      expect(resolvePulldBridgeConfig({ PULLD_RELAY_URL: 'https://other-relay.example.com' }, file)).toEqual({
+        relayUrl: 'https://other-relay.example.com',
+        bridgeSecret: null,
+      })
+      // An explicit matching env secret still works with a URL override.
+      expect(resolvePulldBridgeSecret({
+        PULLD_RELAY_URL: 'https://other-relay.example.com',
+        PULLD_BRIDGE_SECRET: 'override-secret',
+      }, file)).toBe('override-secret')
+      expect(resolvePulldBridgeConfig({
+        PULLD_RELAY_URL: 'https://other-relay.example.com',
+        PULLD_BRIDGE_SECRET: 'override-secret',
+      }, file)).toEqual({
+        relayUrl: 'https://other-relay.example.com',
+        bridgeSecret: 'override-secret',
+      })
+
+      const secretOnlyFile = join(dir, 'secret-only.env')
+      writeFileSync(secretOnlyFile, 'PULLD_BRIDGE_SECRET="orphan-secret"\n', 'utf8')
+      expect(resolvePulldBridgeSecret({}, secretOnlyFile)).toBeNull()
     }
     finally {
       rmSync(dir, { recursive: true, force: true })

@@ -308,36 +308,52 @@ export function normalizePulldRelayUrl(raw: string): string | null {
   }
 }
 
-function readBridgeEnvValue(
-  key: string,
+interface BridgeEnvFile {
+  relayUrl: string | null
+  bridgeSecret: string | null
+}
+
+function readBridgeEnvFile(
   env: NodeJS.ProcessEnv = process.env,
   envFilePath?: string,
-): string | null {
+): BridgeEnvFile {
   const configRoot = env.XDG_CONFIG_HOME?.trim() || join(homedir(), '.config')
   const candidate = envFilePath ?? join(configRoot, 'pulld', 'bridge.env')
   if (!existsSync(candidate))
-    return null
+    return { relayUrl: null, bridgeSecret: null }
   try {
     const content = readFileSync(candidate, 'utf8')
-    let resolved: string | null = null
+    let rawRelayUrl: string | null = null
+    let rawSecret: string | null = null
     for (const rawLine of content.split(/\r?\n/)) {
       const line = rawLine.trim()
       if (!line || line.startsWith('#'))
         continue
       const eq = line.indexOf('=')
-      if (eq <= 0 || line.slice(0, eq).trim() !== key)
+      if (eq <= 0)
+        continue
+      const key = line.slice(0, eq).trim()
+      if (key !== 'PULLD_RELAY_URL' && key !== 'PULLD_BRIDGE_SECRET')
         continue
       const rawValue = line.slice(eq + 1).trim()
       const unquoted = rawValue.length >= 2 && ((rawValue.startsWith('"') && rawValue.endsWith('"')) || (rawValue.startsWith('\'') && rawValue.endsWith('\'')))
         ? rawValue.slice(1, -1)
         : rawValue
-      resolved = unquoted
+      if (key === 'PULLD_RELAY_URL')
+        rawRelayUrl = unquoted
+      else
+        rawSecret = unquoted
     }
-    return resolved
+    return {
+      relayUrl: rawRelayUrl === null
+        ? null
+        : normalizePulldRelayUrl(rawRelayUrl),
+      bridgeSecret: sanitizeBridgeSecret(rawSecret),
+    }
   }
   catch {
     // Missing or unreadable bridge env leaves the setting unconfigured.
-    return null
+    return { relayUrl: null, bridgeSecret: null }
   }
 }
 
@@ -355,28 +371,85 @@ export function resolvePulldRelayUrl(
   if (typeof direct === 'string' && direct.trim())
     return normalizePulldRelayUrl(direct)
 
-  const fromFile = readBridgeEnvValue('PULLD_RELAY_URL', env, envFilePath)
-  return fromFile === null
-    ? null
-    : normalizePulldRelayUrl(fromFile)
+  return readBridgeEnvFile(env, envFilePath).relayUrl
 }
 
 /**
  * Resolves the optional Pulld bridge secret from environment or `~/.config/pulld/bridge.env`.
  *
  * Uses the final assignment in `bridge.env` to match systemd `EnvironmentFile` precedence.
+ * Reuses a `bridge.env` secret only for the relay URL configured in that same file, so an
+ * environment `PULLD_RELAY_URL` override cannot disclose the stored secret to another relay.
  * Callers must keep this token in request headers only and never log or serialize it.
  */
 export function resolvePulldBridgeSecret(
   env: NodeJS.ProcessEnv = process.env,
   envFilePath?: string,
 ): string | null {
-  const direct = env.PULLD_BRIDGE_SECRET
-  if (typeof direct === 'string' && direct.trim())
-    return sanitizeBridgeSecret(direct)
+  const directSecret = env.PULLD_BRIDGE_SECRET
+  if (typeof directSecret === 'string' && directSecret.trim())
+    return sanitizeBridgeSecret(directSecret)
 
-  const fromFile = readBridgeEnvValue('PULLD_BRIDGE_SECRET', env, envFilePath)
-  return sanitizeBridgeSecret(fromFile)
+  const file = readBridgeEnvFile(env, envFilePath)
+  if (file.relayUrl === null || file.bridgeSecret === null)
+    return null
+
+  const directRelayUrl = env.PULLD_RELAY_URL
+  if (typeof directRelayUrl === 'string' && directRelayUrl.trim()) {
+    const normalizedDirect = normalizePulldRelayUrl(directRelayUrl)
+    if (normalizedDirect !== file.relayUrl)
+      return null
+  }
+  return file.bridgeSecret
+}
+
+export interface PulldBridgeConfig {
+  relayUrl: string
+  bridgeSecret: string | null
+}
+
+/**
+ * Resolves the Pulld relay URL and its matching optional bridge secret together.
+ *
+ * A `bridge.env` secret is only paired with the relay URL from that same file.
+ */
+export function resolvePulldBridgeConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  envFilePath?: string,
+): PulldBridgeConfig | null {
+  const directRelayUrl = env.PULLD_RELAY_URL
+  const hasDirectRelayUrl = typeof directRelayUrl === 'string' && directRelayUrl.trim().length > 0
+  const directSecret = env.PULLD_BRIDGE_SECRET
+  const hasDirectSecret = typeof directSecret === 'string' && directSecret.trim().length > 0
+
+  if (hasDirectRelayUrl) {
+    const relayUrl = normalizePulldRelayUrl(directRelayUrl)
+    if (relayUrl === null)
+      return null
+    if (hasDirectSecret) {
+      return {
+        relayUrl,
+        bridgeSecret: sanitizeBridgeSecret(directSecret),
+      }
+    }
+    const file = readBridgeEnvFile(env, envFilePath)
+    return {
+      relayUrl,
+      bridgeSecret: file.relayUrl === relayUrl
+        ? file.bridgeSecret
+        : null,
+    }
+  }
+
+  const file = readBridgeEnvFile(env, envFilePath)
+  if (file.relayUrl === null)
+    return null
+  return {
+    relayUrl: file.relayUrl,
+    bridgeSecret: hasDirectSecret
+      ? sanitizeBridgeSecret(directSecret)
+      : file.bridgeSecret,
+  }
 }
 
 /** Pure parser for `GET /health` responses from a Pulld Bridge Relay. */
