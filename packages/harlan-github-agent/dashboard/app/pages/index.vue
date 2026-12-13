@@ -7,6 +7,7 @@ import BoardCard from './_BoardCard.vue'
 import BoardColumn from './_BoardColumn.vue'
 import BoardCompletion from './_BoardCompletion.vue'
 import BoardIncidentRow from './_BoardIncidentRow.vue'
+import BoardPulld from './_BoardPulld.vue'
 import BoardReservationObservation from './_BoardReservationObservation.vue'
 
 /**
@@ -115,6 +116,14 @@ useHead({
       :age="relativeTime(topIncident.lastSeenAt)"
       :more="incidents.length - 1"
       @open="openSystem"
+    />
+
+    <BoardPulld
+      v-if="snapshot.pulldBridge"
+      :status="snapshot.pulldBridge"
+      :now="now"
+      :relative-time="relativeTime"
+      @open-system="openSystem"
     />
 
     <BoardCompletion v-if="snapshot.completionTasks?.length" :tasks="snapshot.completionTasks" />

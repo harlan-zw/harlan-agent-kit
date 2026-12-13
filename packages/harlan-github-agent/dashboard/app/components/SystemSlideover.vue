@@ -24,6 +24,7 @@ import {
   capacityRow,
   circuitNotice,
   desktopPresentation,
+  formatElapsed,
   hostPauseScalingNote,
   memoryUtilizationTone,
   nextRoutineInstant,
@@ -558,14 +559,45 @@ function activityLine(item: AgentActivityItem): string {
               </div>
               <div>
                 <dt class="text-muted">
-                  Active jobs
+                  Active runs
                 </dt>
                 <dd class="mt-0.5 font-mono text-highlighted">
-                  {{ pulldBridge.activeJobs === null ? 'Unavailable' : pulldBridge.activeJobs }}
+                  <template v-if="pulldBridge.activeJobs === null">
+                    Unavailable
+                  </template>
+                  <template v-else>
+                    {{ pulldBridge.totalConcurrency !== null ? `${pulldBridge.runningCount} / ${pulldBridge.totalConcurrency}` : pulldBridge.runningCount }}<span v-if="pulldBridge.queuedCount > 0" class="text-muted"> · {{ pulldBridge.queuedCount }} queued</span>
+                  </template>
                 </dd>
               </div>
             </dl>
-            <div v-if="pulldBridge.providers.length > 0" class="mt-3 border-t border-default pt-3">
+
+            <div v-if="pulldBridge.daemons.length > 0" class="mt-3 border-t border-default pt-3">
+              <h4 class="field-label">
+                Daemons
+              </h4>
+              <ul class="mt-2 space-y-2 text-sm">
+                <li v-for="daemon in pulldBridge.daemons" :key="daemon.daemonId" class="rounded-sm border border-default bg-muted px-2.5 py-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="min-w-0 font-medium text-highlighted">
+                      {{ daemon.name }}
+                      <span v-if="daemon.name !== daemon.daemonId" class="ms-1 font-mono text-xs font-normal text-muted">{{ daemon.daemonId }}</span>
+                    </span>
+                    <span class="font-mono text-xs text-highlighted">{{ daemon.activeJobs }} / {{ daemon.maxConcurrency }} active</span>
+                  </div>
+                  <div v-if="daemon.drivers.length > 0" class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <StateBadge
+                      v-for="driver in daemon.drivers"
+                      :key="driver.id"
+                      :tone="driver.tone"
+                      :label="driver.ready ? driver.label : `${driver.label} (${driver.statusLabel})`"
+                    />
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div v-else-if="pulldBridge.providers.length > 0" class="mt-3 border-t border-default pt-3">
               <h4 class="field-label">
                 Providers
               </h4>
@@ -576,6 +608,45 @@ function activityLine(item: AgentActivityItem): string {
                 </li>
               </ul>
             </div>
+
+            <div v-if="pulldBridge.activeJobRows.length > 0" class="mt-3 border-t border-default pt-3">
+              <h4 class="field-label">
+                Active runs <span class="font-mono">{{ pulldBridge.activeJobRows.length }}</span>
+              </h4>
+              <ul class="mt-2 divide-y divide-default text-sm">
+                <li v-for="run in pulldBridge.activeJobRows" :key="run.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 first:pt-0 last:pb-0">
+                  <StateBadge :tone="run.tone" :label="run.stateLabel" :live="run.live" />
+                  <span class="font-mono text-xs text-muted">{{ run.trigger }}</span>
+                  <a v-if="run.url" :href="run.url" target="_blank" rel="noreferrer" class="entity-link min-w-0 truncate text-highlighted">
+                    {{ run.repo }}<span v-if="run.reference" class="font-mono text-muted"> {{ run.reference }}</span>
+                  </a>
+                  <span v-else class="min-w-0 truncate text-highlighted">
+                    {{ run.repo }}<span v-if="run.reference" class="font-mono text-muted"> {{ run.reference }}</span>
+                  </span>
+                  <span class="ms-auto shrink-0 font-mono text-xs text-muted">{{ formatElapsed(Date.parse(run.createdAt), now) }}</span>
+                </li>
+              </ul>
+            </div>
+
+            <details v-if="pulldBridge.recentJobRows.length > 0" class="mt-3 border-t border-default pt-3">
+              <summary class="cursor-pointer text-sm text-muted">
+                Recent runs <span class="font-mono">{{ pulldBridge.recentJobRows.length }}</span>
+              </summary>
+              <ul class="mt-2 max-h-48 divide-y divide-default overflow-y-auto text-sm">
+                <li v-for="run in pulldBridge.recentJobRows.slice(0, 8)" :key="run.id" class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5">
+                  <StateBadge :tone="run.tone" :label="run.stateLabel" />
+                  <span class="font-mono text-xs text-muted">{{ run.trigger }}</span>
+                  <a v-if="run.url" :href="run.url" target="_blank" rel="noreferrer" class="entity-link min-w-0 truncate text-toned">
+                    {{ run.repo }}<span v-if="run.reference" class="font-mono text-muted"> {{ run.reference }}</span>
+                  </a>
+                  <span v-else class="min-w-0 truncate text-toned">
+                    {{ run.repo }}<span v-if="run.reference" class="font-mono text-muted"> {{ run.reference }}</span>
+                  </span>
+                  <time :datetime="run.updatedAt" class="ms-auto shrink-0 font-mono text-xs text-dimmed">{{ relativeTime(run.updatedAt) }}</time>
+                </li>
+              </ul>
+            </details>
+
             <p class="mt-3 border-t border-default pt-2.5 text-sm text-muted">
               Last checked {{ relativeTime(pulldBridge.checkedAt) }}.
             </p>

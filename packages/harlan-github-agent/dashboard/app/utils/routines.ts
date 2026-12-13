@@ -1,8 +1,10 @@
+import type { PulldBridgeStatus } from '../../../src/pulld-bridge-status.ts'
 import type { DashboardRoutineRun, DashboardSnapshot, Routine } from '../../../src/types.ts'
+import type { PulldBridgeJobRow } from './system.ts'
 import { hasSpendableCapacity, selectedModelCapacity } from '../../../src/capacity.ts'
 import { parseCron } from '../../../src/routine-schedule.ts'
 import { routineRunPresentation, routineTrackingUrl, scheduledRoutineRecords } from './dashboard.ts'
-import { nextRoutineInstant } from './system.ts'
+import { nextRoutineInstant, pulldBridgePresentation } from './system.ts'
 
 /**
  * Presentation logic for the Routines page. Pure and unit tested, so the page
@@ -206,4 +208,43 @@ export function routineQueueBlocks(snapshot: DashboardSnapshot, runs: readonly D
   return [
     ...groups.values(),
   ]
+}
+
+export const PULLD_FLEET_ROUTINES = [
+  'daily-checkin',
+  'sentry-checkin',
+  'seo-review',
+  'vitals-review',
+  'd1-query-review',
+  'ci-review',
+  'dependency-updates',
+  'perf-review',
+  'pr-triage',
+  'ready-digest',
+  'agent-feedback',
+] as const
+
+export const LOCAL_HGA_ROUTINES = [
+  'agent-retro',
+  'trial-report',
+] as const
+
+const PULLD_FLEET_ROUTINE_SET = new Set<string>(PULLD_FLEET_ROUTINES)
+
+export function isPulldRoutineTrigger(trigger: string): boolean {
+  const normalized = trigger.trim().toLowerCase().replace(/_/g, '-')
+  if (PULLD_FLEET_ROUTINE_SET.has(normalized))
+    return true
+  return /^(?:schedule|scheduled|routine|cron)(?:[:/-].*)?$/.test(normalized)
+}
+
+/** Active and recent Pulld runs triggered by fleet routines or schedules. */
+export function pulldRoutineJobs(status: PulldBridgeStatus | undefined): PulldBridgeJobRow[] {
+  const presentation = pulldBridgePresentation(status)
+  if (presentation === null)
+    return []
+  return [
+    ...presentation.activeJobRows,
+    ...presentation.recentJobRows,
+  ].filter(job => isPulldRoutineTrigger(job.trigger))
 }

@@ -209,6 +209,7 @@ if [[ "$*" == *"restart $HARLAN_GITHUB_AGENT_DESKTOP_UNIT"* ]]; then
   printf '%s\n' 0 > "$HOGWILD_SERVICE_TEST_DESKTOP_POLLS"
 fi
 if [[ "$*" == *is-active* && "${HOGWILD_SERVICE_TEST_DESKTOP_MODE:-}" == inactive ]]; then exit 3; fi
+if [[ "$*" == *is-active*indicator.service* && "${HOGWILD_SERVICE_TEST_INDICATOR_UNITS_INACTIVE:-}" == 1 ]]; then exit 3; fi
 FAKE_SYSTEMCTL
 cat > "$test_root/bin/service-fixture.sh" <<'FAKE_SERVICE'
 #!/usr/bin/env bash
@@ -664,4 +665,93 @@ if [ ! -e "$HOGWILD_SERVICE_TEST_DESKTOP_RESTARTED" ]; then
   exit 1
 fi
 printf '%s\n' 'Truncated reply tests passed'
+
+# Cinnamon autostart fallback: when systemd user indicator units are inactive,
+# reload any running desktop indicator process while preserving its session env,
+# and stay a no-op for indicators that are not running.
+indicator_env_record="$test_root/reloaded-indicator-env.json"
+indicator_pid_file="$test_root/reloaded-indicator.pid"
+cat > "$test_home/sites/example/packages/harlan-github-agent/bin/harlan-github-agent-indicator" <<EOF
+#!/usr/bin/python3
+import json, os, signal, sys, time
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+with open(${indicator_pid_file@Q}, 'w') as fh:
+    fh.write(str(os.getpid()))
+with open(${indicator_env_record@Q}, 'w') as fh:
+    json.dump({
+        'pid': os.getpid(),
+        'sid': os.getsid(0),
+        'DISPLAY': os.environ.get('DISPLAY'),
+        'DBUS_SESSION_BUS_ADDRESS': os.environ.get('DBUS_SESSION_BUS_ADDRESS'),
+        'XDG_RUNTIME_DIR': os.environ.get('XDG_RUNTIME_DIR'),
+        'XAUTHORITY': os.environ.get('XAUTHORITY'),
+    }, fh)
+while True:
+    time.sleep(0.2)
+EOF
+chmod +x "$test_home/sites/example/packages/harlan-github-agent/bin/harlan-github-agent-indicator"
+cp "$test_home/sites/example/packages/harlan-github-agent/bin/harlan-github-agent-indicator" "$HARLAN_GITHUB_AGENT_BIN_DIR/harlan-github-agent-indicator"
+chmod +x "$HARLAN_GITHUB_AGENT_BIN_DIR/harlan-github-agent-indicator"
+
+env -i PATH="/usr/bin:/bin" \
+  DISPLAY=":99" \
+  DBUS_SESSION_BUS_ADDRESS="unix:path=$test_root/dbus" \
+  XDG_RUNTIME_DIR="$test_root/runtime" \
+  XAUTHORITY="$test_root/xauth" \
+  "$HARLAN_GITHUB_AGENT_BIN_DIR/harlan-github-agent-indicator" &
+old_indicator_pid=$!
+for _ in $(seq 1 50); do
+  [ -s "$indicator_env_record" ] && break
+  /usr/bin/sleep 0.05
+done
+rm -f "$indicator_env_record" "$indicator_pid_file"
+
+rm -f "$HOGWILD_SERVICE_TEST_RESTART_FILED" "$HOGWILD_SERVICE_TEST_DESKTOP_RESTARTED"
+printf '%s\n' 0 > "$HOGWILD_SERVICE_TEST_STATE_POLLS"
+export HOGWILD_SERVICE_TEST_RESTART_AFTER=1
+HOGWILD_SERVICE_TEST_INDICATOR_UNITS_INACTIVE=1 HOGWILD_SERVICE_TEST_DESKTOP_MODE=ready \
+  env -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS -u XDG_RUNTIME_DIR -u XAUTHORITY \
+  PATH="$test_root/bin:/usr/bin:/bin" \
+  bash "$script_dir/hogwild-service.sh" update > "$test_root/autostart-reload.log" 2>&1
+
+for _ in $(seq 1 50); do
+  [ -s "$indicator_env_record" ] && break
+  /usr/bin/sleep 0.05
+done
+wait "$old_indicator_pid" 2>/dev/null || true
+
+new_indicator_pid=$(cat "$indicator_pid_file" 2>/dev/null || true)
+cleanup_reloaded_indicator() {
+  if [ -n "${new_indicator_pid:-}" ]; then
+    kill "$new_indicator_pid" 2>/dev/null || true
+  fi
+}
+trap 'cleanup_reloaded_indicator; rm -rf "$test_root"' EXIT
+
+if [ -z "$new_indicator_pid" ] || [ "$new_indicator_pid" = "$old_indicator_pid" ]; then
+  printf '%s\n' 'Autostart fallback did not respawn the running indicator with a new PID.' >&2
+  cat "$test_root/autostart-reload.log" >&2
+  exit 1
+fi
+if ! grep -F "Reloaded desktop indicator process: harlan-github-agent-indicator (pid $old_indicator_pid -> $new_indicator_pid)" "$test_root/autostart-reload.log" >/dev/null; then
+  printf '%s\n' 'Autostart fallback did not log the reloaded indicator PID transition.' >&2
+  cat "$test_root/autostart-reload.log" >&2
+  exit 1
+fi
+if grep -F "Reloaded desktop indicator process: harlan-github-runner-indicator" "$test_root/autostart-reload.log" >/dev/null; then
+  printf '%s\n' 'Autostart fallback spawned an indicator that was not running.' >&2
+  exit 1
+fi
+python3 - "$indicator_env_record" "$test_root" <<'PY'
+import json, sys
+record = json.load(open(sys.argv[1]))
+root = sys.argv[2]
+assert record['DISPLAY'] == ':99', record
+assert record['DBUS_SESSION_BUS_ADDRESS'] == f'unix:path={root}/dbus', record
+assert record['XDG_RUNTIME_DIR'] == f'{root}/runtime', record
+assert record['XAUTHORITY'] == f'{root}/xauth', record
+assert record['sid'] == record['pid'], record
+PY
+cleanup_reloaded_indicator
+printf '%s\n' 'Autostart indicator reload tests passed'
 printf '%s\n' 'Hogwild service tests passed'

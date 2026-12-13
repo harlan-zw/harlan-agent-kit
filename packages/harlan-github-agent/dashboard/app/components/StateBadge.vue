@@ -4,11 +4,12 @@
  * colour so a column of them scans; the label carries the word. Uppercase only
  * for Review outcomes, and confidence trails in mono.
  */
-const { tone, label, confidence, uppercase = false } = defineProps<{
+const { tone, label, confidence, uppercase = false, live = false } = defineProps<{
   tone: 'success' | 'warning' | 'error' | 'neutral'
   label: string
   confidence?: number
   uppercase?: boolean
+  live?: boolean
 }>()
 
 const toneClass = {
@@ -21,7 +22,7 @@ const toneClass = {
 
 <template>
   <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-medium" :class="[toneClass[tone], uppercase ? 'uppercase tracking-wide' : undefined]">
-    <LiveDot :tone="tone" />
+    <LiveDot :tone="tone" :live="live" />
     <span>{{ label }}</span>
     <span v-if="confidence !== undefined" class="font-mono font-normal text-dimmed normal-case tracking-normal">{{ confidence }}</span>
   </span>

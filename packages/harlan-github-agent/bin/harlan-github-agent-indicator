@@ -21,6 +21,7 @@ gi.require_version('Gtk', '3.0')
 from gi.repository import AyatanaAppIndicator3, GLib, Gtk
 
 DASHBOARD_URL = os.environ.get('HARLAN_GITHUB_AGENT_URL', 'https://hogwild.tailcad325.ts.net/').rstrip('/') + '/'
+PUBLIC_DASHBOARD_URL = os.environ.get('HARLAN_GITHUB_AGENT_PUBLIC_URL', 'https://agent.harlanzw.com/').rstrip('/') + '/'
 DASHBOARD_ORIGIN = DASHBOARD_URL.rstrip('/')
 PASSWORD_FILE = Path.home() / '.config/harlan-github-agent/dashboard-password'
 APP_ICON = Path(__file__).resolve().parent.parent / 'assets/github-app-icon.png'
@@ -47,6 +48,7 @@ PULLD_JOB_ICONS = {
     'cancelled': '⚪',
 }
 PULLD_REPO_SEGMENT = re.compile(r'^[A-Za-z0-9._-]+$')
+MAX_PULLD_RUN_URL_LENGTH = 512
 
 
 def dashboard_authorization():
@@ -656,21 +658,71 @@ def pulld_duration_label(timestamp, now=None, suffix=''):
     return f'{text}{suffix}'
 
 
-def pulld_job_url(job):
-    repo = job.get('repo') if isinstance(job, dict) else None
+def is_positive_int(value):
+    return type(value) is int and value > 0
+
+
+def is_valid_github_repo(repo):
     if not isinstance(repo, str):
-        return None
+        return False
     parts = repo.split('/')
-    if len(parts) != 2 or any(part in ('', '.', '..') or not PULLD_REPO_SEGMENT.match(part) for part in parts):
+    return len(parts) == 2 and all(
+        part not in ('', '.', '..') and PULLD_REPO_SEGMENT.match(part)
+        for part in parts
+    )
+
+
+def valid_github_run_url(value):
+    if not isinstance(value, str):
         return None
+    trimmed = value.strip()
+    if not trimmed or len(trimmed) > MAX_PULLD_RUN_URL_LENGTH or any(ch.isspace() for ch in trimmed):
+        return None
+    parsed = urllib.parse.urlsplit(trimmed)
+    if parsed.scheme != 'https' or parsed.netloc != 'github.com':
+        return None
+    if re.search(r'/\.\.?(?:/|$)', parsed.path):
+        return None
+    segments = [segment for segment in parsed.path.split('/') if segment]
+    if len(segments) < 2:
+        return None
+    return trimmed
+
+
+def pulld_job_url(job):
+    if not isinstance(job, dict):
+        return None
+    run_url = valid_github_run_url(job.get('runUrl'))
+    if run_url is not None:
+        return run_url
+    repo = job.get('repo')
+    if not is_valid_github_repo(repo):
+        return None
+    pr_number = job.get('prNumber')
+    if is_positive_int(pr_number):
+        return f'https://github.com/{repo}/pull/{pr_number}'
+    issue_number = job.get('issueNumber')
+    if is_positive_int(issue_number):
+        return f'https://github.com/{repo}/issues/{issue_number}'
     return f'https://github.com/{repo}/actions'
+
+
+def pulld_job_target_label(job):
+    repo = job.get('repo') or 'unknown'
+    pr_number = job.get('prNumber')
+    if is_positive_int(pr_number):
+        return f'{repo} #{pr_number}'
+    issue_number = job.get('issueNumber')
+    if is_positive_int(issue_number):
+        return f'{repo} #{issue_number}'
+    return repo
 
 
 def pulld_active_job_label(job, now=None):
     icon = PULLD_JOB_ICONS.get(job.get('state'), '🟢')
     trigger = job.get('trigger') or 'run'
-    repo = job.get('repo') or 'unknown'
-    parts = [f'{icon} {trigger}', repo]
+    target = pulld_job_target_label(job)
+    parts = [f'{icon} {trigger}', target]
     backend = job.get('backend')
     if isinstance(backend, str) and backend.strip():
         parts.append(backend.strip())
@@ -683,8 +735,8 @@ def pulld_active_job_label(job, now=None):
 def pulld_recent_job_label(job, now=None):
     icon = PULLD_JOB_ICONS.get(job.get('state'), '⚪')
     trigger = job.get('trigger') or 'run'
-    repo = job.get('repo') or 'unknown'
-    parts = [f'{icon} {trigger}', repo]
+    target = pulld_job_target_label(job)
+    parts = [f'{icon} {trigger}', target]
     age = pulld_duration_label(job.get('updatedAt') or job.get('createdAt'), now, suffix=' ago')
     if age is not None:
         parts.append(age)
@@ -708,30 +760,30 @@ def pulld_status_label(bridge):
                 parts.append(f'{running} running')
             if queued > 0:
                 parts.append(f'{queued} queued')
-            return f"🟠 Pulld · no workers · {' · '.join(parts)}"
-        return '🟠 Pulld · no workers connected'
+            return f"🟠 Pulld · no bridges · {' · '.join(parts)}"
+        return '🟠 Pulld · no bridges connected'
 
     daemons = [daemon for daemon in (bridge.get('daemons') or []) if isinstance(daemon, dict)]
     if daemons:
         capacity = ', '.join(
-            f"{daemon.get('hostname') or daemon.get('daemonId') or 'worker'} {daemon.get('activeJobs', 0)}/{daemon.get('maxConcurrency', 0)}"
+            f"{daemon.get('hostname') or daemon.get('daemonId') or 'bridge'} {daemon.get('activeJobs', 0)}/{daemon.get('maxConcurrency', 0)}"
             for daemon in daemons
         )
         if running > 0:
             queued_part = f' · {queued} queued' if queued > 0 else ''
-            return f'🟢 Pulld · {capacity} running{queued_part}'
+            return f'🟢 Pulld · {capacity} active{queued_part}'
         if queued > 0:
             return f'🔵 Pulld · {capacity} · {queued} queued'
         return f'⚪ Pulld · idle ({capacity})'
 
-    workers = connected_workers if isinstance(connected_workers, int) and not isinstance(connected_workers, bool) else 0
-    workers_label = counted(workers, 'worker')
+    bridges = connected_workers if isinstance(connected_workers, int) and not isinstance(connected_workers, bool) else 0
+    bridges_label = counted(bridges, 'bridge')
     if running > 0:
         queued_part = f' · {queued} queued' if queued > 0 else ''
-        return f'🟢 Pulld · {running} running{queued_part} · {workers_label}'
+        return f'🟢 Pulld · {running} active{queued_part} · {bridges_label}'
     if queued > 0:
-        return f'🔵 Pulld · {queued} queued · {workers_label}'
-    return f'⚪ Pulld · idle ({workers_label})'
+        return f'🔵 Pulld · {queued} queued · {bridges_label}'
+    return f'⚪ Pulld · idle ({bridges_label})'
 
 
 def indicator_summary(dashboard, agents, error):
@@ -780,6 +832,14 @@ def indicator_summary(dashboard, agents, error):
         title_parts.append(pulld_title)
         title_parts.append(queue_label)
         return (marker, ' · '.join(title_parts))
+
+    pulld_bridge = pulld_bridge_state(dashboard)
+    if not agents and pulld_bridge is not None:
+        bridge_tag = pulld_bridge.get('_tag')
+        if bridge_tag == 'Unavailable':
+            return ('🟠', f'Pulld · unavailable · {queue_label}')
+        if bridge_tag == 'NoWorkers':
+            return ('🟠', f'Pulld · no bridges connected · {queue_label}')
 
     marker = f'🟢 {len(agents)}' if agents else '⚪'
     title = ' · '.join((counted(len(agents), 'agent running', 'agents running'), queue_label))
@@ -871,6 +931,8 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
     if action_error is not None:
         menu.append(menu_item(action_error[:100], enabled=False))
     menu.append(menu_item('Open dashboard', DASHBOARD_URL))
+    if PUBLIC_DASHBOARD_URL != DASHBOARD_URL:
+        menu.append(menu_item('Open agent.harlanzw.com', PUBLIC_DASHBOARD_URL))
 
     if dashboard is not None:
         service_update = dashboard.get('serviceUpdate') or {}

@@ -333,6 +333,83 @@ describe('systemChipState', () => {
       live: true,
     })
   })
+
+  it('pulses and surfaces live Pulld runs even when local agents are idle, and warns when Pulld is offline', () => {
+    const activePulld = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      pulldBridge: {
+        _tag: 'Connected',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        connectedWorkers: 1,
+        activeJobs: 2,
+        providers: [],
+        jobs: [
+          {
+            id: 'j1',
+            repo: 'harlan-zw/pulld',
+            trigger: 'pr_review',
+            backend: 'claude',
+            state: 'running',
+            createdAt: '2026-08-13T00:59:00.000Z',
+            updatedAt: '2026-08-13T00:59:30.000Z',
+          },
+          {
+            id: 'j2',
+            repo: 'harlan-zw/harlan-agent-kit',
+            trigger: 'repair',
+            backend: 'codex',
+            state: 'queued',
+            createdAt: '2026-08-13T00:59:40.000Z',
+            updatedAt: '2026-08-13T00:59:40.000Z',
+          },
+        ],
+        checkedAt: '2026-08-13T01:00:00.000Z',
+      },
+    })
+    expect(systemChipState(activePulld, new Date(activePulld.generatedAt))).toEqual({
+      _tag: 'Normal',
+      active: 0,
+      maximum: 4,
+      live: true,
+      pulld: {
+        running: 2,
+        queued: 1,
+        offline: false,
+        label: 'Pulld 2 · 1q',
+      },
+    })
+
+    const offlinePulld = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      pulldBridge: {
+        _tag: 'NoWorkers',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        activeJobs: 0,
+        providers: [],
+        checkedAt: '2026-08-13T01:00:00.000Z',
+      },
+    })
+    expect(systemChipState(offlinePulld, new Date(offlinePulld.generatedAt))).toMatchObject({
+      _tag: 'PulldOffline',
+      reason: 'Pulld offline',
+      live: false,
+    })
+
+    const unavailablePulld = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      pulldBridge: {
+        _tag: 'Unavailable',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        reason: 'HTTP 503',
+        checkedAt: '2026-08-13T01:00:00.000Z',
+      },
+    })
+    expect(systemChipState(unavailablePulld, new Date(unavailablePulld.generatedAt))).toMatchObject({
+      _tag: 'PulldOffline',
+      reason: 'Pulld unavailable',
+      live: false,
+    })
+  })
 })
 
 describe('capacityRow', () => {
@@ -621,7 +698,7 @@ describe('host capacity presentation', () => {
     expect(memoryUtilizationTone(0, 0)).toBe('neutral')
   })
 
-  it('formats Pulld Bridge status across Connected, NoWorkers, and Unavailable states', () => {
+  it('formats Pulld Bridge status across Connected, NoWorkers, and Unavailable states with daemons and deep-linked jobs', () => {
     const at = '2026-12-04T00:00:00.000Z'
     expect(pulldBridgePresentation(undefined)).toBeNull()
     expect(pulldBridgePresentation({
@@ -643,13 +720,73 @@ describe('host capacity presentation', () => {
           detail: 'Run agy login.',
         },
       ],
+      daemons: [
+        {
+          daemonId: 'daemon-hogwild',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 2,
+          drivers: [
+            {
+              kind: 'claude',
+              id: 'local:claude',
+              ready: true,
+              detail: 'Authenticated.',
+            },
+            {
+              kind: 'agy',
+              id: 'local:agy',
+              ready: false,
+              detail: 'Run agy login.',
+            },
+          ],
+        },
+      ],
+      jobs: [
+        {
+          id: 'job-1',
+          repo: 'harlan-zw/pulld',
+          trigger: 'pr_review',
+          backend: 'claude',
+          state: 'running',
+          daemonId: 'daemon-hogwild',
+          prNumber: 125,
+          createdAt: '2026-12-03T23:58:00.000Z',
+          updatedAt: '2026-12-03T23:59:30.000Z',
+        },
+        {
+          id: 'job-2',
+          repo: 'harlan-zw/harlan-agent-kit',
+          trigger: 'daily-checkin',
+          backend: 'codex',
+          state: 'queued',
+          runUrl: 'https://github.com/harlan-zw/harlan-agent-kit/actions/runs/99',
+          createdAt: '2026-12-03T23:59:00.000Z',
+          updatedAt: '2026-12-03T23:59:00.000Z',
+        },
+        {
+          id: 'job-3',
+          repo: 'harlan-zw/mdream',
+          trigger: 'issue_triage',
+          backend: 'claude',
+          state: 'failed',
+          issueNumber: 19,
+          createdAt: '2026-12-03T23:40:00.000Z',
+          updatedAt: '2026-12-03T23:45:00.000Z',
+        },
+      ],
       checkedAt: at,
     })).toEqual({
+      _tag: 'Connected',
       label: 'Connected',
       tone: 'success',
       relayHost: 'pulld-relay.harlanzw.workers.dev',
       connectedBridges: 1,
       activeJobs: 2,
+      runningCount: 2,
+      queuedCount: 1,
+      totalConcurrency: 4,
+      capacitySummary: 'hogwild · 2 / 4 active',
       providers: [
         {
           id: 'local:claude',
@@ -670,9 +807,121 @@ describe('host capacity presentation', () => {
           detail: 'Run agy login.',
         },
       ],
+      daemons: [
+        {
+          daemonId: 'daemon-hogwild',
+          name: 'hogwild',
+          activeJobs: 2,
+          maxConcurrency: 4,
+          readyDriverCount: 1,
+          drivers: [
+            {
+              id: 'local:claude',
+              kind: 'claude',
+              label: 'Claude',
+              ready: true,
+              tone: 'success',
+              statusLabel: 'Ready',
+              detail: 'Authenticated.',
+            },
+            {
+              id: 'local:agy',
+              kind: 'agy',
+              label: 'Antigravity',
+              ready: false,
+              tone: 'warning',
+              statusLabel: 'Login needed',
+              detail: 'Run agy login.',
+            },
+          ],
+        },
+      ],
+      activeJobRows: [
+        {
+          id: 'job-1',
+          repo: 'harlan-zw/pulld',
+          trigger: 'pr_review',
+          backend: 'claude',
+          state: 'running',
+          stateLabel: 'Running',
+          tone: 'success',
+          live: true,
+          daemonId: 'daemon-hogwild',
+          daemonName: 'hogwild',
+          prNumber: 125,
+          issueNumber: null,
+          reference: '#125',
+          url: 'https://github.com/harlan-zw/pulld/pull/125',
+          createdAt: '2026-12-03T23:58:00.000Z',
+          updatedAt: '2026-12-03T23:59:30.000Z',
+        },
+        {
+          id: 'job-2',
+          repo: 'harlan-zw/harlan-agent-kit',
+          trigger: 'daily-checkin',
+          backend: 'codex',
+          state: 'queued',
+          stateLabel: 'Queued',
+          tone: 'neutral',
+          live: false,
+          daemonId: null,
+          daemonName: null,
+          prNumber: null,
+          issueNumber: null,
+          reference: null,
+          url: 'https://github.com/harlan-zw/harlan-agent-kit/actions/runs/99',
+          createdAt: '2026-12-03T23:59:00.000Z',
+          updatedAt: '2026-12-03T23:59:00.000Z',
+        },
+      ],
+      recentJobRows: [
+        {
+          id: 'job-3',
+          repo: 'harlan-zw/mdream',
+          trigger: 'issue_triage',
+          backend: 'claude',
+          state: 'failed',
+          stateLabel: 'Failed',
+          tone: 'error',
+          live: false,
+          daemonId: null,
+          daemonName: null,
+          prNumber: null,
+          issueNumber: 19,
+          reference: '#19',
+          url: 'https://github.com/harlan-zw/mdream/issues/19',
+          createdAt: '2026-12-03T23:40:00.000Z',
+          updatedAt: '2026-12-03T23:45:00.000Z',
+        },
+      ],
       detail: null,
       checkedAt: at,
     })
+
+    expect(pulldBridgePresentation({
+      _tag: 'Connected',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+      connectedWorkers: 1,
+      activeJobs: 0,
+      providers: [],
+      daemons: [
+        {
+          daemonId: 'd1',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 0,
+          drivers: [],
+        },
+      ],
+      jobs: [],
+      checkedAt: at,
+    })).toMatchObject({
+      capacitySummary: 'hogwild · idle (0 / 4)',
+      runningCount: 0,
+      queuedCount: 0,
+      totalConcurrency: 4,
+    })
+
     expect(pulldBridgePresentation({
       _tag: 'NoWorkers',
       relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
@@ -680,10 +929,15 @@ describe('host capacity presentation', () => {
       providers: [],
       checkedAt: at,
     })).toMatchObject({
+      _tag: 'NoWorkers',
       label: 'No bridges',
       tone: 'warning',
       connectedBridges: 0,
+      capacitySummary: 'No bridges connected',
       providers: [],
+      daemons: [],
+      activeJobRows: [],
+      recentJobRows: [],
     })
     expect(pulldBridgePresentation({
       _tag: 'Unavailable',
@@ -691,11 +945,15 @@ describe('host capacity presentation', () => {
       reason: 'Relay health returned HTTP 503.',
       checkedAt: at,
     })).toMatchObject({
+      _tag: 'Unavailable',
       label: 'Unavailable',
       tone: 'warning',
       connectedBridges: null,
       activeJobs: null,
       providers: [],
+      daemons: [],
+      activeJobRows: [],
+      recentJobRows: [],
       detail: 'Relay health returned HTTP 503.',
     })
   })

@@ -14,9 +14,20 @@ const chip = computed(() => systemChipState(snapshot.value, now.value, lastLiveA
 const tone = computed(() => {
   if (chip.value._tag === 'Incident')
     return 'error'
-  return chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired'
-    ? 'warning'
+  if (chip.value._tag === 'CannotStart' || chip.value._tag === 'GitHubRateLimited' || chip.value._tag === 'Unavailable' || chip.value._tag === 'DesktopUpdateRequired' || chip.value._tag === 'PulldOffline')
+    return 'warning'
+  return chip.value._tag === 'Normal' && chip.value.live
+    ? 'success'
     : 'neutral'
+})
+
+const pulldActive = computed(() => {
+  if (chip.value._tag === 'Loading' || chip.value._tag === 'Unavailable')
+    return undefined
+  const pulld = chip.value.pulld
+  if (pulld === undefined || (pulld.running === 0 && pulld.queued === 0))
+    return undefined
+  return pulld
 })
 
 const incidentLabel = computed(() => chip.value._tag === 'Incident'
@@ -31,15 +42,20 @@ const ariaLabel = computed(() => {
   if (chip.value._tag === 'Unavailable')
     return 'System: Service data is unavailable'
   const agents = `${chip.value.active} of ${chip.value.maximum} agents running`
+  const pulld = pulldActive.value
+    ? `, ${pulldActive.value.label}`
+    : ''
   if (chip.value._tag === 'Incident')
-    return `System: ${agents}, ${incidentLabel.value}`
+    return `System: ${agents}${pulld}, ${incidentLabel.value}`
   if (chip.value._tag === 'GitHubRateLimited')
-    return `System: ${agents}, GitHub rate limit, ${chip.value.incidents} other Incidents`
+    return `System: ${agents}${pulld}, GitHub rate limit, ${chip.value.incidents} other Incidents`
   if (chip.value._tag === 'CannotStart')
-    return `System: ${agents}, ${chip.value.reason}`
+    return `System: ${agents}${pulld}, ${chip.value.reason}`
   if (chip.value._tag === 'DesktopUpdateRequired')
-    return `System: ${agents}, Desktop update required`
-  return `System: ${agents}`
+    return `System: ${agents}${pulld}, Desktop update required`
+  if (chip.value._tag === 'PulldOffline')
+    return `System: ${agents}, ${chip.value.reason}`
+  return `System: ${agents}${pulld}`
 })
 </script>
 
@@ -51,7 +67,13 @@ const ariaLabel = computed(() => {
       <span v-if="chip._tag === 'Loading'" class="font-mono text-dimmed">…</span>
       <span v-else-if="chip._tag === 'Unavailable'" class="status-warning">Unavailable</span>
       <span v-else class="font-mono text-toned">{{ chip.active }}/{{ chip.maximum }}</span>
+      <span
+        v-if="pulldActive"
+        class="border-s border-default ps-2 font-mono"
+        :class="pulldActive.running > 0 ? 'status-success' : 'text-toned'"
+      >{{ pulldActive.label }}</span>
       <span v-if="chip._tag === 'CannotStart'" class="border-s border-default ps-2 status-warning">{{ chip.reason }}</span>
+      <span v-else-if="chip._tag === 'PulldOffline'" class="border-s border-default ps-2 status-warning">{{ chip.reason }}</span>
       <span v-else-if="chip._tag === 'DesktopUpdateRequired'" class="border-s border-default ps-2 status-warning">
         <span class="sm:hidden">Update required</span><span class="hidden sm:inline">Desktop update required</span>
       </span>

@@ -1,6 +1,6 @@
 import type { DashboardRoutineRun, Routine } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
-import { describeCron, filterRoutineRows, filterRoutineRuns, recentRoutineRuns, routineQueueBlocks, routineRows, routineRunDetail, routineSchedule } from '../dashboard/app/utils/routines.ts'
+import { describeCron, filterRoutineRows, filterRoutineRuns, isPulldRoutineTrigger, pulldRoutineJobs, recentRoutineRuns, routineQueueBlocks, routineRows, routineRunDetail, routineSchedule } from '../dashboard/app/utils/routines.ts'
 import { dashboardSnapshot } from './fixtures.ts'
 
 function routine(overrides: Partial<Routine> = {}): Routine {
@@ -229,4 +229,84 @@ it('shows blocked coverage even when the scan completed successfully', () => {
   ], [blocked], new Date('2026-08-28T06:00:00.000Z'))
   expect([row!.label, row!.tone]).toEqual(['Blocked', 'warning'])
   expect(row!.detail).toBe('Coverage incomplete.')
+})
+
+describe('pulldRoutineJobs', () => {
+  it('selects fleet routine and scheduled Pulld runs while ignoring PR reviews', () => {
+    expect(isPulldRoutineTrigger('daily-checkin')).toBe(true)
+    expect(isPulldRoutineTrigger('sentry_checkin')).toBe(true)
+    expect(isPulldRoutineTrigger('schedule:seo-review')).toBe(true)
+    expect(isPulldRoutineTrigger('routine')).toBe(true)
+    expect(isPulldRoutineTrigger('pr_review')).toBe(false)
+
+    const runs = pulldRoutineJobs({
+      _tag: 'Connected',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+      connectedWorkers: 1,
+      activeJobs: 1,
+      providers: [],
+      daemons: [
+        {
+          daemonId: 'd1',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 1,
+          drivers: [],
+        },
+      ],
+      jobs: [
+        {
+          id: 'job-pr',
+          repo: 'harlan-zw/pulld',
+          trigger: 'pr_review',
+          backend: 'claude',
+          state: 'running',
+          prNumber: 125,
+          createdAt: '2026-12-13T03:00:00.000Z',
+          updatedAt: '2026-12-13T03:01:00.000Z',
+        },
+        {
+          id: 'job-checkin',
+          repo: 'harlan-zw/nuxtseo.com',
+          trigger: 'daily-checkin',
+          backend: 'claude',
+          state: 'running',
+          daemonId: 'd1',
+          createdAt: '2026-12-13T03:00:00.000Z',
+          updatedAt: '2026-12-13T03:01:00.000Z',
+        },
+        {
+          id: 'job-sentry',
+          repo: 'harlan-zw/gscdump.com',
+          trigger: 'schedule:sentry-checkin',
+          backend: 'codex',
+          state: 'succeeded',
+          runUrl: 'https://github.com/harlan-zw/gscdump.com/actions/runs/77',
+          createdAt: '2026-12-13T02:00:00.000Z',
+          updatedAt: '2026-12-13T02:04:00.000Z',
+        },
+      ],
+      checkedAt: '2026-12-13T03:01:00.000Z',
+    })
+
+    expect(runs.map(entry => [
+      entry.id,
+      entry.trigger,
+      entry.daemonName,
+      entry.url,
+    ])).toEqual([
+      [
+        'job-checkin',
+        'daily-checkin',
+        'hogwild',
+        'https://github.com/harlan-zw/nuxtseo.com/actions',
+      ],
+      [
+        'job-sentry',
+        'schedule:sentry-checkin',
+        null,
+        'https://github.com/harlan-zw/gscdump.com/actions/runs/77',
+      ],
+    ])
+  })
 })

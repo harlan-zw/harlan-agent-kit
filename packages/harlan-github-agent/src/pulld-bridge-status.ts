@@ -1,56 +1,23 @@
+import type {
+  PulldBridgeDaemon,
+  PulldBridgeJob,
+  PulldBridgeJobState,
+  PulldBridgeProvider,
+  PulldBridgeStatus,
+} from './pulld-bridge-url.ts'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { normalizeGitHubRunUrl } from './pulld-bridge-url.ts'
 
-export interface PulldBridgeProvider {
-  kind: string
-  id: string
-  ready: boolean
-  detail?: string
-}
-
-export interface PulldBridgeDaemon {
-  daemonId: string
-  hostname?: string
-  maxConcurrency: number
-  activeJobs: number
-  drivers: PulldBridgeProvider[]
-}
-
-export type PulldBridgeJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
-
-export interface PulldBridgeJob {
-  id: string
-  repo: string
-  trigger: string
-  backend: string
-  state: PulldBridgeJobState
-  daemonId?: string
-  createdAt: string
-  updatedAt: string
-}
-
-export type PulldBridgeStatus
-  = | {
-    _tag: 'Connected'
-    relayUrl: string
-    connectedWorkers: number
-    activeJobs: number
-    providers: PulldBridgeProvider[]
-    daemons?: PulldBridgeDaemon[]
-    jobs?: PulldBridgeJob[]
-    checkedAt: string
-  }
-  | {
-    _tag: 'NoWorkers'
-    relayUrl: string
-    activeJobs: number
-    providers: PulldBridgeProvider[]
-    daemons?: PulldBridgeDaemon[]
-    jobs?: PulldBridgeJob[]
-    checkedAt: string
-  }
-  | { _tag: 'Unavailable', relayUrl: string, reason: string, checkedAt: string }
+export type {
+  PulldBridgeDaemon,
+  PulldBridgeJob,
+  PulldBridgeJobState,
+  PulldBridgeProvider,
+  PulldBridgeStatus,
+} from './pulld-bridge-url.ts'
+export { isValidPulldRepo, normalizeGitHubRunUrl, pulldJobUrl } from './pulld-bridge-url.ts'
 
 export interface PulldBridgeProbeOptions {
   relayUrl: string
@@ -90,6 +57,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isNonNegativeInt(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
 }
 
 function isJobState(value: unknown): value is PulldBridgeJobState {
@@ -216,6 +187,13 @@ function parseJobs(raw: unknown[]): PulldBridgeJob[] {
     const daemonId = typeof entry.daemonId === 'string' && entry.daemonId.trim()
       ? entry.daemonId.trim().slice(0, 128)
       : undefined
+    const prNumber = isPositiveInt(entry.prNumber)
+      ? entry.prNumber
+      : undefined
+    const issueNumber = isPositiveInt(entry.issueNumber)
+      ? entry.issueNumber
+      : undefined
+    const runUrl = normalizeGitHubRunUrl(entry.runUrl)
     const job: PulldBridgeJob = {
       id: entry.id.trim().slice(0, 128),
       repo: entry.repo.trim().slice(0, 256),
@@ -224,6 +202,15 @@ function parseJobs(raw: unknown[]): PulldBridgeJob[] {
       state: entry.state,
       ...(daemonId !== undefined
         ? { daemonId }
+        : {}),
+      ...(prNumber !== undefined
+        ? { prNumber }
+        : {}),
+      ...(issueNumber !== undefined
+        ? { issueNumber }
+        : {}),
+      ...(runUrl !== undefined
+        ? { runUrl }
         : {}),
       createdAt,
       updatedAt,
