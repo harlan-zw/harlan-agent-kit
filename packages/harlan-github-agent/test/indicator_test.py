@@ -1619,6 +1619,188 @@ class PulldIndicatorTest(unittest.TestCase):
             ('🟠', 'Pulld · unavailable · Queue empty'),
         )
 
+    def test_decouples_legacy_queue_action_required_from_top_bar_red_badge_while_keeping_queue_counts(self):
+        legacy_queue = [
+            {
+                'position': index + 1,
+                'repository': 'harlan-zw/example',
+                'number': index + 10,
+                'subjectUrl': f'https://github.com/harlan-zw/example/pull/{index + 10}',
+                'state': {'_tag': 'ActionRequired'},
+            }
+            for index in range(3)
+        ]
+        dashboard = {
+            'status': 'ready',
+            'agentControl': {'_tag': 'Running'},
+            'agents': [],
+            'queue': legacy_queue,
+            'incidents': [],
+            'pulldBridge': {
+                '_tag': 'Connected',
+                'connectedWorkers': 1,
+                'activeJobs': 0,
+                'providers': [{'kind': 'codex', 'id': 'local:codex', 'ready': True}],
+                'daemons': [{'daemonId': 'd1', 'hostname': 'hogwild', 'maxConcurrency': 4, 'activeJobs': 0, 'drivers': [{'kind': 'codex', 'id': 'local:codex', 'ready': True}]}],
+                'jobs': [],
+                'checkedAt': '2026-12-13T03:00:00.000Z',
+            },
+        }
+
+        self.assertEqual(indicator.dashboard_attention(dashboard), {'_tag': 'Clear'})
+        self.assertEqual(
+            indicator.indicator_summary(dashboard, [], None),
+            ('⚪', '0 agents running · 3 in Queue'),
+        )
+
+        # Running Pulld jobs show clean green badge even with legacy ActionRequired queue items
+        busy_dashboard = {
+            **dashboard,
+            'pulldBridge': {
+                **dashboard['pulldBridge'],
+                'activeJobs': 2,
+                'jobs': [
+                    {'id': 'j1', 'repo': 'harlan-zw/pulld', 'trigger': 'pr_review', 'backend': 'codex', 'state': 'running', 'createdAt': '2026-12-13T02:58:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                    {'id': 'j2', 'repo': 'harlan-zw/mdream', 'trigger': 'pr_review', 'backend': 'codex', 'state': 'running', 'createdAt': '2026-12-13T02:57:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                ],
+            },
+        }
+        self.assertEqual(
+            indicator.indicator_summary(busy_dashboard, [], None),
+            ('🟢 2', 'Pulld · 2 running · 3 in Queue'),
+        )
+
+        stub = StubIndicator()
+        indicator.build_menu(
+            stub,
+            {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': dashboard}},
+            None,
+            lambda: None,
+            lambda *_: None,
+            lambda *_: None,
+        )
+        labels = menu_labels(stub.menus[0])
+        self.assertIn('Queue · 3 · 3 action required', labels)
+
+    def test_surfaces_unhealthy_pulld_drivers_in_tray_summary_menu_and_signature(self):
+        auth_detail = 'Claude authentication failed. Run claude auth login, then retry doctor.'
+        unhealthy_bridge = {
+            '_tag': 'Connected',
+            'relayUrl': 'https://pulld-relay.harlanzw.workers.dev',
+            'connectedWorkers': 1,
+            'activeJobs': 0,
+            'providers': [
+                {'kind': 'claude', 'id': 'local:claude', 'ready': False, 'detail': auth_detail},
+                {'kind': 'codex', 'id': 'local:codex', 'ready': True},
+            ],
+            'daemons': [{
+                'daemonId': 'daemon-hogwild',
+                'hostname': 'hogwild',
+                'maxConcurrency': 4,
+                'activeJobs': 0,
+                'drivers': [
+                    {'kind': 'claude', 'id': 'local:claude', 'ready': False, 'detail': auth_detail},
+                    {'kind': 'codex', 'id': 'local:codex', 'ready': True},
+                ],
+            }],
+            'jobs': [],
+            'checkedAt': '2026-12-13T03:00:00.000Z',
+        }
+        idle_dashboard = {
+            'status': 'ready',
+            'agentControl': {'_tag': 'Running'},
+            'queue': [],
+            'incidents': [],
+            'pulldBridge': unhealthy_bridge,
+        }
+
+        self.assertEqual(
+            indicator.indicator_summary(idle_dashboard, [], None),
+            ('🟠', 'Pulld · claude auth needed · Queue empty'),
+        )
+
+        # Running Pulld jobs keep count alongside amber warning
+        running_dashboard = {
+            **idle_dashboard,
+            'pulldBridge': {
+                **unhealthy_bridge,
+                'activeJobs': 2,
+                'jobs': [
+                    {'id': 'j1', 'repo': 'harlan-zw/pulld', 'trigger': 'pr_review', 'backend': 'codex', 'state': 'running', 'createdAt': '2026-12-13T02:58:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                    {'id': 'j2', 'repo': 'harlan-zw/mdream', 'trigger': 'pr_review', 'backend': 'codex', 'state': 'running', 'createdAt': '2026-12-13T02:57:00.000Z', 'updatedAt': '2026-12-13T02:59:00.000Z'},
+                ],
+            },
+        }
+        self.assertEqual(
+            indicator.indicator_summary(running_dashboard, [], None),
+            ('🟠 · 🟢 2', 'Pulld · claude auth needed · 2 running · Queue empty'),
+        )
+
+        # Higher-severity Service incident still takes precedence over amber driver warning
+        incident_dashboard = {
+            **running_dashboard,
+            'incidents': [{'recovery': {'_tag': 'ActionRequired'}, 'severity': 'error'}],
+        }
+        self.assertEqual(
+            indicator.indicator_summary(incident_dashboard, [], None),
+            ('🔴 · 🟢 2', 'Harlan GitHub Agent · Action required · Pulld · 2 running'),
+        )
+
+        # Menu lists unhealthy driver right beneath the Pulld status header
+        stub = StubIndicator()
+        indicator.build_menu(
+            stub,
+            {'harlanGithubAgent': {'_tag': 'Available', 'dashboard': idle_dashboard}},
+            None,
+            lambda: None,
+            lambda *_: None,
+            lambda *_: None,
+        )
+        labels = menu_labels(stub.menus[0])
+        status_index = next(i for i, label in enumerate(labels) if label and 'Pulld · idle (hogwild 0/4)' in label)
+        self.assertEqual(labels[status_index + 1], f'⚠️ claude · {auth_detail}')
+
+        # state_signature reflects driver readiness and detail changes immediately
+        healthy_dashboard = {
+            **idle_dashboard,
+            'pulldBridge': {
+                **unhealthy_bridge,
+                'providers': [
+                    {'kind': 'claude', 'id': 'local:claude', 'ready': True, 'detail': 'Authenticated.'},
+                    {'kind': 'codex', 'id': 'local:codex', 'ready': True},
+                ],
+                'daemons': [{
+                    **unhealthy_bridge['daemons'][0],
+                    'drivers': [
+                        {'kind': 'claude', 'id': 'local:claude', 'ready': True, 'detail': 'Authenticated.'},
+                        {'kind': 'codex', 'id': 'local:codex', 'ready': True},
+                    ],
+                }],
+            },
+        }
+        sig_unhealthy = indicator.state_signature({'harlanGithubAgent': {'_tag': 'Available', 'dashboard': idle_dashboard}}, None, '🟠', 'Pulld · claude auth needed · Queue empty')
+        sig_healthy = indicator.state_signature({'harlanGithubAgent': {'_tag': 'Available', 'dashboard': healthy_dashboard}}, None, '⚪', '0 agents running · Queue empty')
+        self.assertNotEqual(sig_unhealthy, sig_healthy)
+
+        # /health-only providers fallback (no daemons array) still surfaces unhealthy driver
+        health_unhealthy = {
+            'status': 'ready',
+            'agentControl': {'_tag': 'Running'},
+            'queue': [],
+            'incidents': [],
+            'pulldBridge': {
+                '_tag': 'Connected',
+                'connectedWorkers': 1,
+                'activeJobs': 0,
+                'providers': [{'kind': 'claude', 'id': 'local:claude', 'ready': False, 'detail': auth_detail}],
+                'checkedAt': '2026-12-13T03:00:00.000Z',
+            },
+        }
+        self.assertEqual(
+            indicator.indicator_summary(health_unhealthy, [], None),
+            ('🟠', 'Pulld · claude auth needed · Queue empty'),
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

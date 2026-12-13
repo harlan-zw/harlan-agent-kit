@@ -409,6 +409,58 @@ describe('systemChipState', () => {
       reason: 'Pulld unavailable',
       live: false,
     })
+
+    const unauthenticatedPulld = dashboardSnapshot({
+      agentStart: { _tag: 'Available' },
+      pulldBridge: {
+        _tag: 'Connected',
+        relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+        connectedWorkers: 1,
+        activeJobs: 0,
+        providers: [
+          {
+            kind: 'claude',
+            id: 'local:claude',
+            ready: false,
+            detail: 'Claude authentication failed. Run claude auth login, then retry doctor.',
+          },
+          {
+            kind: 'codex',
+            id: 'local:codex',
+            ready: true,
+          },
+        ],
+        daemons: [
+          {
+            daemonId: 'daemon-hogwild',
+            hostname: 'hogwild',
+            maxConcurrency: 4,
+            activeJobs: 0,
+            drivers: [
+              {
+                kind: 'claude',
+                id: 'local:claude',
+                ready: false,
+                detail: 'Claude authentication failed. Run claude auth login, then retry doctor.',
+              },
+              {
+                kind: 'codex',
+                id: 'local:codex',
+                ready: true,
+              },
+            ],
+          },
+        ],
+        jobs: [],
+        checkedAt: '2026-08-13T01:00:00.000Z',
+      },
+    })
+    expect(systemChipState(unauthenticatedPulld, new Date(unauthenticatedPulld.generatedAt))).toMatchObject({
+      _tag: 'PulldDriverWarning',
+      reason: 'Pulld: claude auth',
+      detail: 'claude: Claude authentication failed. Run claude auth login, then retry doctor.',
+      live: false,
+    })
   })
 })
 
@@ -778,8 +830,8 @@ describe('host capacity presentation', () => {
       checkedAt: at,
     })).toEqual({
       _tag: 'Connected',
-      label: 'Connected',
-      tone: 'success',
+      label: '1 driver auth issue',
+      tone: 'warning',
       relayHost: 'pulld-relay.harlanzw.workers.dev',
       connectedBridges: 1,
       activeJobs: 2,
@@ -834,6 +886,17 @@ describe('host capacity presentation', () => {
               detail: 'Run agy login.',
             },
           ],
+        },
+      ],
+      unhealthyDrivers: [
+        {
+          id: 'local:agy',
+          kind: 'agy',
+          label: 'Antigravity',
+          daemonId: 'daemon-hogwild',
+          daemonName: 'hogwild',
+          detail: 'Run agy login.',
+          isAuthError: true,
         },
       ],
       activeJobRows: [
@@ -894,8 +957,107 @@ describe('host capacity presentation', () => {
           updatedAt: '2026-12-03T23:45:00.000Z',
         },
       ],
-      detail: null,
+      detail: 'agy: Run agy login.',
       checkedAt: at,
+    })
+
+    expect(pulldBridgePresentation({
+      _tag: 'Connected',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+      connectedWorkers: 1,
+      activeJobs: 0,
+      providers: [
+        {
+          kind: 'claude',
+          id: 'local:claude',
+          ready: false,
+          detail: 'Claude authentication failed. Run claude auth login, then retry doctor.',
+        },
+        {
+          kind: 'ollama',
+          id: 'local:ollama',
+          ready: false,
+          detail: 'Ollama server is not reachable.',
+        },
+      ],
+      checkedAt: at,
+    })).toMatchObject({
+      _tag: 'Connected',
+      label: '2 drivers need attention',
+      tone: 'warning',
+      unhealthyDrivers: [
+        {
+          id: 'local:claude',
+          kind: 'claude',
+          label: 'Claude',
+          daemonId: null,
+          daemonName: null,
+          detail: 'Claude authentication failed. Run claude auth login, then retry doctor.',
+          isAuthError: true,
+        },
+        {
+          id: 'local:ollama',
+          kind: 'ollama',
+          label: 'Ollama',
+          daemonId: null,
+          daemonName: null,
+          detail: 'Ollama server is not reachable.',
+          isAuthError: false,
+        },
+      ],
+      detail: 'claude: Claude authentication failed. Run claude auth login, then retry doctor. · ollama: Ollama server is not reachable.',
+    })
+
+    // Multi-daemon: catches unhealthy driver on one daemon even when aggregate providers marks it ready, and disambiguates duplicate kinds.
+    expect(pulldBridgePresentation({
+      _tag: 'Connected',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+      connectedWorkers: 2,
+      activeJobs: 0,
+      providers: [
+        {
+          kind: 'claude',
+          id: 'local:claude',
+          ready: true,
+          detail: 'Authenticated.',
+        },
+      ],
+      daemons: [
+        {
+          daemonId: 'd1',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 0,
+          drivers: [
+            {
+              kind: 'claude',
+              id: 'local:claude',
+              ready: false,
+              detail: 'Run claude auth login.',
+            },
+          ],
+        },
+        {
+          daemonId: 'd2',
+          hostname: 'desktop',
+          maxConcurrency: 2,
+          activeJobs: 0,
+          drivers: [
+            {
+              kind: 'claude',
+              id: 'local:claude',
+              ready: false,
+              detail: 'Token expired.',
+            },
+          ],
+        },
+      ],
+      jobs: [],
+      checkedAt: at,
+    })).toMatchObject({
+      label: '2 driver auth issues',
+      tone: 'warning',
+      detail: 'claude (hogwild): Run claude auth login. · claude (desktop): Token expired.',
     })
 
     expect(pulldBridgePresentation({
@@ -916,10 +1078,14 @@ describe('host capacity presentation', () => {
       jobs: [],
       checkedAt: at,
     })).toMatchObject({
+      label: 'Connected',
+      tone: 'success',
       capacitySummary: 'hogwild · idle (0 / 4)',
       runningCount: 0,
       queuedCount: 0,
       totalConcurrency: 4,
+      unhealthyDrivers: [],
+      detail: null,
     })
 
     expect(pulldBridgePresentation({

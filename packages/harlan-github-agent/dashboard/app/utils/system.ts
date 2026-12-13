@@ -52,6 +52,7 @@ export type SystemChipState
     | ({ _tag: 'CannotStart', reason: string } & SystemChipCounts)
     | ({ _tag: 'DesktopUpdateRequired' } & SystemChipCounts)
     | ({ _tag: 'PulldOffline', reason: string } & SystemChipCounts)
+    | ({ _tag: 'PulldDriverWarning', reason: string, detail: string } & SystemChipCounts)
     | ({ _tag: 'GitHubRateLimited', incidents: number } & SystemChipCounts)
     | ({ _tag: 'Incident', incidents: number } & SystemChipCounts)
 
@@ -158,6 +159,15 @@ export function systemChipState(snapshot: DashboardSnapshot, now: Date, freshnes
     return { _tag: 'DesktopUpdateRequired', ...counts }
   if (pulld?.offline)
     return { _tag: 'PulldOffline', reason: pulld.label, ...counts }
+  const unhealthyDrivers = pulldUnhealthyDrivers(snapshot.pulldBridge)
+  if (snapshot.pulldBridge?._tag === 'Connected' && snapshot.pulldBridge.connectedWorkers > 0 && unhealthyDrivers.length > 0) {
+    return {
+      _tag: 'PulldDriverWarning',
+      reason: pulldDriverWarningChipLabel(unhealthyDrivers),
+      detail: pulldUnhealthyDriversDetail(unhealthyDrivers),
+      ...counts,
+    }
+  }
   return { _tag: 'Normal', ...counts }
 }
 
@@ -577,6 +587,16 @@ export interface PulldBridgeJobRow {
   updatedAt: string
 }
 
+export interface PulldBridgeUnhealthyDriver {
+  id: string
+  kind: string
+  label: string
+  daemonId: string | null
+  daemonName: string | null
+  detail: string | null
+  isAuthError: boolean
+}
+
 export interface PulldBridgePresentation {
   _tag: PulldBridgeStatus['_tag']
   label: string
@@ -590,6 +610,7 @@ export interface PulldBridgePresentation {
   capacitySummary: string
   providers: PulldBridgeProviderRow[]
   daemons: PulldBridgeDaemonRow[]
+  unhealthyDrivers: PulldBridgeUnhealthyDriver[]
   activeJobRows: PulldBridgeJobRow[]
   recentJobRows: PulldBridgeJobRow[]
   detail: string | null
@@ -601,6 +622,105 @@ const bridgeProviderLabels: Record<string, string> = {
   codex: 'Codex',
   agy: 'Antigravity',
   ollama: 'Ollama',
+}
+
+const driverAuthDetailPattern = /auth|login|token|credential/i
+
+function isDriverAuthDetail(detail: string | null | undefined): boolean {
+  return typeof detail === 'string' && driverAuthDetailPattern.test(detail)
+}
+
+export function pulldUnhealthyDrivers(status: PulldBridgeStatus | undefined): PulldBridgeUnhealthyDriver[] {
+  if (status === undefined || status._tag === 'Unavailable')
+    return []
+  const unhealthy: PulldBridgeUnhealthyDriver[] = []
+  const seen = new Set<string>()
+  const seenDaemonProviderIds = new Set<string>()
+  const seenDaemonKindIds = new Set<string>()
+
+  for (const daemon of status.daemons ?? []) {
+    const daemonName = daemon.hostname || daemon.daemonId
+    for (const driver of daemon.drivers) {
+      if (driver.ready)
+        continue
+      const key = `${daemon.daemonId}:${driver.id}`
+      if (seen.has(key))
+        continue
+      seen.add(key)
+      seenDaemonProviderIds.add(driver.id)
+      seenDaemonKindIds.add(`${driver.kind}:${driver.id}`)
+      const detail = driver.detail ?? null
+      unhealthy.push({
+        id: driver.id,
+        kind: driver.kind,
+        label: bridgeProviderLabels[driver.kind] ?? driver.kind,
+        daemonId: daemon.daemonId,
+        daemonName,
+        detail,
+        isAuthError: isDriverAuthDetail(detail),
+      })
+    }
+  }
+
+  for (const provider of status.providers) {
+    if (provider.ready)
+      continue
+    if (seenDaemonProviderIds.has(provider.id) || seenDaemonKindIds.has(`${provider.kind}:${provider.id}`))
+      continue
+    const key = `provider:${provider.id}`
+    if (seen.has(key))
+      continue
+    seen.add(key)
+    const detail = provider.detail ?? null
+    unhealthy.push({
+      id: provider.id,
+      kind: provider.kind,
+      label: bridgeProviderLabels[provider.kind] ?? provider.kind,
+      daemonId: null,
+      daemonName: null,
+      detail,
+      isAuthError: isDriverAuthDetail(detail),
+    })
+  }
+
+  return unhealthy
+}
+
+function pulldUnhealthyDriversLabel(drivers: readonly PulldBridgeUnhealthyDriver[]): string {
+  const count = drivers.length
+  if (drivers.every(driver => driver.isAuthError)) {
+    return count === 1
+      ? '1 driver auth issue'
+      : `${count} driver auth issues`
+  }
+  return count === 1
+    ? '1 driver needs attention'
+    : `${count} drivers need attention`
+}
+
+function pulldDriverWarningChipLabel(drivers: readonly PulldBridgeUnhealthyDriver[]): string {
+  const count = drivers.length
+  if (count === 1) {
+    const driver = drivers[0]!
+    return driver.isAuthError
+      ? `Pulld: ${driver.kind} auth`
+      : `Pulld: ${driver.kind} not ready`
+  }
+  return drivers.every(driver => driver.isAuthError)
+    ? `Pulld: ${count} auth issues`
+    : `Pulld: ${count} drivers not ready`
+}
+
+function pulldUnhealthyDriversDetail(drivers: readonly PulldBridgeUnhealthyDriver[]): string {
+  const countsByKind = new Map<string, number>()
+  for (const driver of drivers)
+    countsByKind.set(driver.kind, (countsByKind.get(driver.kind) ?? 0) + 1)
+  return drivers.map((driver) => {
+    const name = driver.daemonName && (countsByKind.get(driver.kind) ?? 0) > 1
+      ? `${driver.kind} (${driver.daemonName})`
+      : driver.kind
+    return `${name}: ${driver.detail ?? 'Not ready.'}`
+  }).join(' · ')
 }
 
 const pulldJobStates: Record<PulldBridgeJobState, { stateLabel: string, tone: PulldBridgeJobRow['tone'], live: boolean }> = {
@@ -618,7 +738,11 @@ function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgePro
     label: bridgeProviderLabels[provider.kind] ?? provider.kind,
     ready: provider.ready,
     tone: provider.ready ? 'success' : 'warning',
-    statusLabel: provider.ready ? 'Ready' : 'Login needed',
+    statusLabel: provider.ready
+      ? 'Ready'
+      : isDriverAuthDetail(provider.detail)
+        ? 'Login needed'
+        : 'Not ready',
     detail: provider.detail ?? null,
   }))
 }
@@ -720,6 +844,7 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
       capacitySummary: status.reason,
       providers: [],
       daemons: [],
+      unhealthyDrivers: [],
       activeJobRows: [],
       recentJobRows: [],
       detail: status.reason,
@@ -728,6 +853,7 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
   }
   const daemons = formatBridgeDaemons(status.daemons)
   const daemonNames = new Map(daemons.map(daemon => [daemon.daemonId, daemon.name]))
+  const unhealthyDrivers = pulldUnhealthyDrivers(status)
   const jobRows = (status.jobs ?? []).map(job => formatPulldJobRow(job, daemonNames))
   const activeJobRows = jobRows.filter(job => job.state === 'running' || job.state === 'queued')
   const recentJobRows = jobRows.filter(job => job.state === 'succeeded' || job.state === 'failed' || job.state === 'cancelled')
@@ -739,10 +865,13 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
     : null
 
   if (status._tag === 'Connected') {
+    const hasDriverWarning = status.connectedWorkers > 0 && unhealthyDrivers.length > 0
     return {
       _tag: 'Connected',
-      label: 'Connected',
-      tone: 'success',
+      label: hasDriverWarning
+        ? pulldUnhealthyDriversLabel(unhealthyDrivers)
+        : 'Connected',
+      tone: hasDriverWarning ? 'warning' : 'success',
       relayHost,
       connectedBridges: status.connectedWorkers,
       activeJobs: status.activeJobs,
@@ -752,9 +881,12 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
       capacitySummary: formatCapacitySummary(daemons, status.connectedWorkers, runningCount, queuedCount),
       providers: formatBridgeProviders(status.providers),
       daemons,
+      unhealthyDrivers,
       activeJobRows,
       recentJobRows,
-      detail: null,
+      detail: hasDriverWarning
+        ? pulldUnhealthyDriversDetail(unhealthyDrivers)
+        : null,
       checkedAt: status.checkedAt,
     }
   }
@@ -771,6 +903,7 @@ export function pulldBridgePresentation(status: PulldBridgeStatus | undefined): 
     capacitySummary: 'No bridges connected',
     providers: formatBridgeProviders(status.providers),
     daemons,
+    unhealthyDrivers,
     activeJobRows,
     recentJobRows,
     detail: 'No local bridge is connected to the relay. Check pulld-bridge.service on Hogwild.',

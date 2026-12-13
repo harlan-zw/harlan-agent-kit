@@ -49,6 +49,7 @@ PULLD_JOB_ICONS = {
 }
 PULLD_REPO_SEGMENT = re.compile(r'^[A-Za-z0-9._-]+$')
 GITHUB_RUN_PATH = re.compile(r'^/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/(?:actions(?:/runs/\d+(?:/jobs?/\d+)?)?|pull/\d+|issues/\d+)/?$')
+PULLD_AUTH_ERROR_PATTERN = re.compile(r'auth|login|token|credential', re.IGNORECASE)
 MAX_PULLD_RUN_URL_LENGTH = 512
 
 
@@ -551,7 +552,7 @@ def dashboard_attention(dashboard):
     if any(
         incident.get('recovery', {}).get('_tag') in ('Exhausted', 'ActionRequired')
         for incident in incidents
-    ) or any(entry.get('state', {}).get('_tag') == 'ActionRequired' for entry in queue):
+    ):
         return {'_tag': 'ActionRequired'}
 
     approvals = sum(
@@ -572,6 +573,98 @@ def pulld_bridge_state(dashboard):
         return None
     bridge = dashboard.get('pulldBridge')
     return bridge if isinstance(bridge, dict) else None
+
+
+def is_pulld_auth_error(detail):
+    return isinstance(detail, str) and bool(PULLD_AUTH_ERROR_PATTERN.search(detail))
+
+
+def pulld_unhealthy_drivers(bridge):
+    if not isinstance(bridge, dict) or bridge.get('_tag') == 'Unavailable':
+        return []
+    unhealthy = []
+    seen = set()
+    seen_daemon_ids = set()
+    seen_daemon_kind_ids = set()
+
+    for daemon in bridge.get('daemons') or []:
+        if not isinstance(daemon, dict):
+            continue
+        daemon_id = daemon.get('daemonId')
+        daemon_name = daemon.get('hostname') or daemon_id
+        for driver in daemon.get('drivers') or []:
+            if not isinstance(driver, dict) or driver.get('ready') is not False:
+                continue
+            driver_id = driver.get('id') or driver.get('kind') or 'unknown'
+            kind = driver.get('kind') or driver_id
+            key = (daemon_id, driver_id)
+            if key in seen:
+                continue
+            seen.add(key)
+            seen_daemon_ids.add(driver_id)
+            seen_daemon_kind_ids.add((kind, driver_id))
+            raw_detail = driver.get('detail')
+            detail = raw_detail.strip() if isinstance(raw_detail, str) and raw_detail.strip() else None
+            unhealthy.append({
+                'id': driver_id,
+                'kind': kind,
+                'daemonId': daemon_id,
+                'daemonName': daemon_name,
+                'detail': detail,
+                'isAuthError': is_pulld_auth_error(detail),
+            })
+
+    for provider in bridge.get('providers') or []:
+        if not isinstance(provider, dict) or provider.get('ready') is not False:
+            continue
+        driver_id = provider.get('id') or provider.get('kind') or 'unknown'
+        kind = provider.get('kind') or driver_id
+        if driver_id in seen_daemon_ids or (kind, driver_id) in seen_daemon_kind_ids:
+            continue
+        key = (None, driver_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        raw_detail = provider.get('detail')
+        detail = raw_detail.strip() if isinstance(raw_detail, str) and raw_detail.strip() else None
+        unhealthy.append({
+            'id': driver_id,
+            'kind': kind,
+            'daemonId': None,
+            'daemonName': None,
+            'detail': detail,
+            'isAuthError': is_pulld_auth_error(detail),
+        })
+
+    return unhealthy
+
+
+def pulld_driver_warning_summary(drivers):
+    count = len(drivers)
+    if count == 1:
+        driver = drivers[0]
+        if driver.get('isAuthError'):
+            return f"{driver['kind']} auth needed"
+        return '1 driver needs attention'
+    if all(driver.get('isAuthError') for driver in drivers):
+        return f'{count} drivers need auth'
+    return f'{count} drivers need attention'
+
+
+def pulld_status_driver_suffix(drivers):
+    count = len(drivers)
+    if all(driver.get('isAuthError') for driver in drivers):
+        return '1 driver auth issue' if count == 1 else f'{count} driver auth issues'
+    return '1 driver needs attention' if count == 1 else f'{count} drivers need attention'
+
+
+def pulld_unhealthy_driver_label(driver, show_daemon=False):
+    name = f"{driver['kind']} ({driver['daemonName']})" if show_daemon and driver.get('daemonName') else driver['kind']
+    raw_detail = driver.get('detail')
+    detail = ' '.join(str(raw_detail).split()) if isinstance(raw_detail, str) and raw_detail.strip() else 'Not ready.'
+    if len(detail) > 140:
+        detail = f'{detail[:139].rstrip()}…'
+    return f'⚠️ {name} · {detail}'
 
 
 def pulld_active_jobs(dashboard):
@@ -764,6 +857,10 @@ def pulld_status_label(bridge):
             return f"🟠 Pulld · no bridges · {' · '.join(parts)}"
         return '🟠 Pulld · no bridges connected'
 
+    unhealthy = pulld_unhealthy_drivers(bridge)
+    driver_suffix = f' · {pulld_status_driver_suffix(unhealthy)}' if unhealthy else ''
+    idle_icon = '🟠' if unhealthy else '⚪'
+
     daemons = [daemon for daemon in (bridge.get('daemons') or []) if isinstance(daemon, dict)]
     if daemons:
         capacity = ', '.join(
@@ -772,19 +869,19 @@ def pulld_status_label(bridge):
         )
         if running > 0:
             queued_part = f' · {queued} queued' if queued > 0 else ''
-            return f'🟢 Pulld · {capacity} active{queued_part}'
+            return f'🟢 Pulld · {capacity} active{queued_part}{driver_suffix}'
         if queued > 0:
-            return f'🔵 Pulld · {capacity} · {queued} queued'
-        return f'⚪ Pulld · idle ({capacity})'
+            return f'🔵 Pulld · {capacity} · {queued} queued{driver_suffix}'
+        return f'{idle_icon} Pulld · idle ({capacity}){driver_suffix}'
 
     bridges = connected_workers if isinstance(connected_workers, int) and not isinstance(connected_workers, bool) else 0
     bridges_label = counted(bridges, 'bridge')
     if running > 0:
         queued_part = f' · {queued} queued' if queued > 0 else ''
-        return f'🟢 Pulld · {running} active{queued_part} · {bridges_label}'
+        return f'🟢 Pulld · {running} active{queued_part} · {bridges_label}{driver_suffix}'
     if queued > 0:
-        return f'🔵 Pulld · {queued} queued · {bridges_label}'
-    return f'⚪ Pulld · idle ({bridges_label})'
+        return f'🔵 Pulld · {queued} queued · {bridges_label}{driver_suffix}'
+    return f'{idle_icon} Pulld · idle ({bridges_label}){driver_suffix}'
 
 
 def indicator_summary(dashboard, agents, error):
@@ -807,6 +904,34 @@ def indicator_summary(dashboard, agents, error):
     attention = dashboard_attention(dashboard)
     if attention['_tag'] == 'ActionRequired':
         return with_pulld('🔴', 'Harlan GitHub Agent · Action required')
+
+    pulld_bridge = pulld_bridge_state(dashboard)
+    connected_workers = pulld_bridge.get('connectedWorkers') if isinstance(pulld_bridge, dict) else None
+    pulld_connected = (
+        isinstance(pulld_bridge, dict)
+        and pulld_bridge.get('_tag') == 'Connected'
+        and isinstance(connected_workers, int)
+        and not isinstance(connected_workers, bool)
+        and connected_workers > 0
+    )
+    unhealthy_drivers = pulld_unhealthy_drivers(pulld_bridge) if pulld_connected else []
+    if unhealthy_drivers:
+        activity_badge = pulld_activity_badge(len(agents) + pulld_running, pulld_queued)
+        marker = f'🟠 · {activity_badge}' if activity_badge else '🟠'
+        title_parts = [f'Pulld · {pulld_driver_warning_summary(unhealthy_drivers)}']
+        if pulld_running > 0:
+            title_parts.append(f'{pulld_running} running')
+        if pulld_queued > 0:
+            title_parts.append(f'{pulld_queued} queued')
+        if agents:
+            title_parts.append(counted(len(agents), 'agent running', 'agents running'))
+        if attention['_tag'] == 'Retrying':
+            title_parts.append('Harlan GitHub Agent retrying')
+        elif dashboard.get('agentControl', {}).get('_tag') == 'Paused':
+            title_parts.append('Agents paused')
+        title_parts.append(queue_label)
+        return (marker, ' · '.join(title_parts))
+
     restart = dashboard.get('restartRequest')
     if restart is not None and restart.get('_tag') in ('Requested', 'Restarting'):
         status = 'Restarting' if restart.get('_tag') == 'Restarting' else 'Restart requested'
@@ -834,7 +959,6 @@ def indicator_summary(dashboard, agents, error):
         title_parts.append(queue_label)
         return (marker, ' · '.join(title_parts))
 
-    pulld_bridge = pulld_bridge_state(dashboard)
     if not agents and pulld_bridge is not None:
         bridge_tag = pulld_bridge.get('_tag')
         if bridge_tag == 'Unavailable':
@@ -949,6 +1073,10 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
             menu.append(separator())
             menu.append(section_item('Pulld'))
             menu.append(menu_item(pulld_status_label(pulld_bridge), enabled=False))
+            unhealthy_drivers = pulld_unhealthy_drivers(pulld_bridge)
+            show_daemon = len([daemon for daemon in (pulld_bridge.get('daemons') or []) if isinstance(daemon, dict)]) > 1
+            for driver in unhealthy_drivers:
+                menu.append(menu_item(pulld_unhealthy_driver_label(driver, show_daemon=show_daemon), enabled=False))
             for job in pulld_active_jobs(dashboard):
                 url = pulld_job_url(job)
                 menu.append(menu_item(pulld_active_job_label(job, now), url, enabled=url is not None))
@@ -1045,14 +1173,23 @@ def build_menu(indicator, sources, action_error, refresh, set_agent_control, sel
             ))
 
         if queue:
+            action_required = sum(
+                1 for entry in queue
+                if entry.get('state', {}).get('_tag') == 'ActionRequired'
+            )
             queue_items = [
                 menu_item(f"{entry['position']} · {entry['repository']} #{entry['number']} · {queue_state(entry)}", entry['subjectUrl'])
                 for entry in queue[:10]
             ]
             if len(queue) > 10:
                 queue_items.append(menu_item(f'Open dashboard for {len(queue) - 10} more', DASHBOARD_URL))
+            queue_heading = (
+                f'Queue · {len(queue)} · {action_required} action required'
+                if action_required > 0
+                else f'Queue · {len(queue)}'
+            )
             menu.append(submenu_item(
-                f'Queue · {len(queue)}',
+                queue_heading,
                 queue_items,
             ))
 

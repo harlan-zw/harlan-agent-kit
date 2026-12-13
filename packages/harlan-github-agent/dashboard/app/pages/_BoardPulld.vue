@@ -24,7 +24,9 @@ const headerDotTone = computed(() => {
     : 'neutral' as const
 })
 const hasActiveContent = computed(() => (bridge.value?.activeJobRows.length ?? 0) > 0 || (bridge.value?.runningCount ?? 0) > 0)
-const hasWarningContent = computed(() => bridge.value?.tone === 'warning' && Boolean(bridge.value.detail))
+const hasBridgeOfflineDetail = computed(() => bridge.value?._tag !== 'Connected' && bridge.value?.tone === 'warning' && Boolean(bridge.value.detail))
+const hasUnhealthyDrivers = computed(() => (bridge.value?.unhealthyDrivers.length ?? 0) > 0)
+const hasWarningContent = computed(() => hasBridgeOfflineDetail.value || hasUnhealthyDrivers.value)
 </script>
 
 <template>
@@ -69,9 +71,29 @@ const hasWarningContent = computed(() => bridge.value?.tone === 'warning' && Boo
         </div>
       </template>
 
-      <p v-if="hasWarningContent" class="px-3 py-2 text-sm status-warning">
+      <p v-if="hasBridgeOfflineDetail" class="px-3 py-2 text-sm status-warning">
         {{ bridge.detail }}
       </p>
+
+      <div
+        v-if="hasUnhealthyDrivers"
+        role="status"
+        aria-label="Pulld driver warnings"
+        class="bg-warning/5 px-3 py-2 text-sm"
+        :class="hasBridgeOfflineDetail ? 'border-t border-default' : undefined"
+      >
+        <ul class="space-y-1" role="list">
+          <li
+            v-for="driver in bridge.unhealthyDrivers"
+            :key="driver.daemonId ? `${driver.daemonId}:${driver.id}` : driver.id"
+            class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+          >
+            <span class="font-mono font-medium status-warning">{{ driver.kind }}</span>
+            <span v-if="driver.daemonName" class="font-mono text-xs text-muted">({{ driver.daemonName }})</span>
+            <span class="break-words status-warning">· {{ driver.detail || 'Driver is not ready.' }}</span>
+          </li>
+        </ul>
+      </div>
 
       <ul
         v-if="bridge.activeJobRows.length > 0"

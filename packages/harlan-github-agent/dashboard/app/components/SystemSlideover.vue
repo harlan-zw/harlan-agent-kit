@@ -593,6 +593,21 @@ function activityLine(item: AgentActivityItem): string {
                       :label="driver.ready ? driver.label : `${driver.label} (${driver.statusLabel})`"
                     />
                   </div>
+                  <ul v-if="daemon.drivers.some(driver => !driver.ready)" class="mt-2 space-y-1.5 border-t border-default pt-2">
+                    <li
+                      v-for="driver in daemon.drivers.filter(item => !item.ready)"
+                      :key="driver.id"
+                      class="rounded-sm border border-warning/40 bg-elevated px-2.5 py-1.5"
+                    >
+                      <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span class="font-mono text-xs font-medium status-warning">{{ driver.kind }}</span>
+                        <StateBadge :tone="driver.tone" :label="driver.statusLabel" />
+                      </div>
+                      <p class="mt-1 break-words text-sm status-warning">
+                        {{ driver.detail || 'Driver is not ready.' }}
+                      </p>
+                    </li>
+                  </ul>
                 </li>
               </ul>
             </div>
@@ -602,9 +617,18 @@ function activityLine(item: AgentActivityItem): string {
                 Providers
               </h4>
               <ul class="mt-2 space-y-1.5 text-sm">
-                <li v-for="provider in pulldBridge.providers" :key="provider.id" class="flex items-center justify-between gap-2">
-                  <span class="font-medium text-highlighted">{{ provider.label }}</span>
-                  <StateBadge :tone="provider.tone" :label="provider.statusLabel" />
+                <li
+                  v-for="provider in pulldBridge.providers"
+                  :key="provider.id"
+                  :class="!provider.ready ? 'rounded-sm border border-warning/40 bg-muted px-2.5 py-1.5' : undefined"
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-medium text-highlighted">{{ provider.label }}</span>
+                    <StateBadge :tone="provider.tone" :label="provider.statusLabel" />
+                  </div>
+                  <p v-if="!provider.ready" class="mt-1 break-words text-sm status-warning">
+                    {{ provider.detail || 'Driver is not ready.' }}
+                  </p>
                 </li>
               </ul>
             </div>
