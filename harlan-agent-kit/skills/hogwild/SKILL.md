@@ -35,10 +35,11 @@ hw run agent 'ls ~/.local/bin'
 | --- | --- | --- |
 | `ssh hogwild` | `harlan` | Agent state, config, checkouts under `~/pkg` and `~/sites`, `systemctl --user`, tool links in `~/.local/bin`. No sudo, no docker. |
 | `ssh hogwild-admin` | `harlan-admin` | `sudo`, `apt`, `docker`, system `systemctl`, `/etc`, `/opt`, `/var/lib`. Cannot read `/home/harlan`. |
+| `ssh hogwild-status` | `harlan-admin` | Forced-command read of `/run/github-runner/harlan-desktop-github-runner/status.json` only (used by desktop overflow polling). |
 
 If the task needs both, run two commands. Never grant `harlan` sudo or docker. Never SSH as root. The Agent runs public issue text under `harlan`; root there is the attack path the split closed on 2026-09-11.
 
-The desktop zsh aliases `hogwild`, `hogwild-lan`, `hogwild-admin`, `hogwild-admin-lan` use the same key `~/.ssh/id_ed25519_hogwild`.
+The desktop zsh aliases `hogwild` and `hogwild-lan` use `~/.ssh/id_ed25519_hogwild`, while `hogwild-admin` and `hogwild-admin-lan` use the passphrase-protected `~/.ssh/id_ed25519_hogwild_admin`.
 
 ## What runs there
 
