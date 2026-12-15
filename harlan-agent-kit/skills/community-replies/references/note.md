@@ -14,6 +14,7 @@ In chat, give a 3-line summary and the link `https://notes.localhost/notes/<file
    - Which drafts mention the product, and which carry a link.
    - Today's link budget: links already used, and links left.
    - Pacing: the earliest date for each held link draft.
+   - The posting log line to append for each draft Harlan posts.
    - Items that need Harlan's confirmation.
    - Subs added to the account's "Recent" sidebar.
 5. A Mermaid diagram of the posting order, when there are more than five drafts.

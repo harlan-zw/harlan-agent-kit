@@ -21,12 +21,15 @@ Identity selection needs no extra approval for an authorized task.
 Chrome's built-in connection approval still applies.
 
 For Chrome 144+, use the built-in setting at `chrome://inspect/#remote-debugging`.
-Use `dev-browser --connect` to discover its current WebSocket endpoint.
 Read `dev-browser --help` before connecting.
+Plain `dev-browser --connect` auto-discovery can attach to the headless Agent Chrome instead of Harlan's main Chrome.
+Pass main Chrome's WebSocket address from its `DevToolsActivePort` file. Read the file on every run, because the port changes after a restart.
 Chrome requests permission for each new connection. Do not try to bypass that permission.
 
 ```bash
-dev-browser --browser <task-name> --connect <<'JS'
+PORT_FILE=~/.config/google-chrome/DevToolsActivePort
+WS=$(printf 'ws://127.0.0.1:%s%s' "$(sed -n 1p $PORT_FILE)" "$(sed -n 2p $PORT_FILE)")
+dev-browser --browser <task-name> --connect "$WS" <<'JS'
 console.log(await browser.listPages());
 JS
 ```
@@ -48,7 +51,7 @@ The built-in debugging setting applies to the whole Chrome instance, across its 
 1. Check whether Chrome is running.
 2. Check the built-in setting at `chrome://inspect/#remote-debugging`.
 3. Inspect only `devtools.remote_debugging.user-enabled` in Chrome's Local State if needed.
-4. Reconnect with `--connect` so discovery reads the current `DevToolsActivePort` file.
+4. Reconnect with the address from the current `DevToolsActivePort` file.
 5. Honor Chrome's connection approval prompt.
 6. If attachment still fails, report the tool error and relevant readiness checks.
 

@@ -39,7 +39,7 @@ Collect these before discovery. Ask only for an input that changes the work.
 - Platforms and target subs, or "discover them".
 - Harlan's handles, to skip his own threads.
 - Timezone for posting windows.
-- Link budget state: what Harlan posted, where, and when, in the last 7 days.
+- Link budget state: read the [posting log](#posting-log). Add anything Harlan reports that the log lacks.
 
 If no facts list exists, draft help-only replies with no numbers and no product claims.
 Report the gap.
@@ -65,6 +65,22 @@ Keep raw page dumps in `~/scratch/<task>/`, not in the main context.
 - Space Reddit link posts 2 to 3 days apart. Use fresh text for each sub. Cross-sub spam filters catch repeats.
 - Add a link only where the venue allows it.
 - Never invent experience, numbers, or product capabilities.
+
+## Posting log
+
+Harlan's posts live in an append-only log, one tab-separated line per post:
+
+```bash
+LOG="${CLAUDE_PLUGIN_DATA}/community-replies-log.tsv"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' 2026-12-16 reddit 'r/<sub>' none no unknown >> "$LOG"
+```
+
+- Columns: date (ISO), platform, venue, link or `none`, product mentioned (`yes` or `no`), reply URL or `unknown`.
+- Read the log before drafting. Compute today's Reddit link count and the last link date per sub.
+- Append a line only after Harlan confirms he posted, using the details he gives.
+- Otherwise give him the exact line to append.
+- Never fabricate, edit, or delete a line. A draft is not a post.
+- If the log is missing, say so and use only what Harlan reports.
 
 ## Output
 
