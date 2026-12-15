@@ -85,7 +85,9 @@ Use the desktop defaults for ordinary work.
 Use Harlan's existing `Default` profile when the site requires `harlan@harlanzw.com`.
 This fallback needs no separate identity-selection approval for an authorized task.
 Use Chrome's built-in remote debugging at `chrome://inspect/#remote-debugging`.
-Connect with `dev-browser --browser <task-name> --connect`.
+Connect with `dev-browser --browser <task-name> --connect <ws-url>`, using the address from main Chrome's `DevToolsActivePort` file.
+Plain `--connect` auto-discovery can attach to the headless Agent Chrome instead.
+See [Chrome debugging](references/chrome-debugging.md#connect-to-existing-sessions).
 Built-in debugging requests permission for each new connection.
 A named `dev-browser` session does not select a Chrome profile.
 Select an existing tab opened in the intended ordinary profile by its target ID.
