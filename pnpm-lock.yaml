@@ -334,6 +334,9 @@ importers:
       saxes:
         specifier: 'catalog:'
         version: 6.0.0
+      semver:
+        specifier: 'catalog:'
+        version: 7.8.6
       srvx:
         specifier: 'catalog:'
         version: 1.0.8
@@ -365,6 +368,9 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
+      '@types/semver':
+        specifier: 'catalog:'
+        version: 7.8.0
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2

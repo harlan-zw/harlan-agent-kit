@@ -327,6 +327,8 @@ function fixture(repository: RepositoryMapping = mapping, files = [
   let rangeSha = mergeSha
   let commentBody = ''
   let sourceOpen = false
+  let manifestVersion = '1.0.0'
+  let sourceError: number | undefined
   let sourceTitle = 'fix: handle input'
   let mainChecks = true
   let extraCheckConclusion = 'success'
@@ -386,6 +388,8 @@ function fixture(repository: RepositoryMapping = mapping, files = [
       }
     }
     else if (path === '/pulls/24') {
+      if (sourceError !== undefined)
+        return Response.json({ message: 'Cannot read pull request' }, { status: sourceError })
       data = {
         merged: !sourceOpen,
         draft: false,
@@ -445,7 +449,7 @@ function fixture(repository: RepositoryMapping = mapping, files = [
                 name: 'example',
                 version: url.searchParams.get('ref') === 'c'.repeat(40)
                   ? '1.0.1'
-                  : '1.0.0',
+                  : manifestVersion,
               })).toString('base64'),
         }
       }
@@ -624,6 +628,8 @@ function fixture(repository: RepositoryMapping = mapping, files = [
     writes,
     refs,
     sources,
+    setManifestVersion: (version: string) => { manifestVersion = version },
+    setSourceError: (status: number) => { sourceError = status },
     openSource: (title = 'fix: handle input') => {
       sourceOpen = true
       sourceTitle = title
@@ -665,6 +671,27 @@ function fixture(repository: RepositoryMapping = mapping, files = [
     },
   }
 }
+
+it.each(['1.0.0-beta.7', '2.3.4-rc.1+build.2'])('skips prerelease %s during stable release discovery', async (version) => {
+  const task = fixture()
+  task.setManifestVersion(version)
+  expect(await task.source.inspect(24)).toMatchObject({ _tag: 'Unavailable' })
+  expect(task.writes).toEqual([])
+})
+
+it.each(['1.0.0-beta.07', '1.0.0-', 'preview'])('reports malformed manifest version %s', async (version) => {
+  const task = fixture()
+  task.setManifestVersion(version)
+  await expect(task.source.inspect(24)).rejects.toThrow('package.json')
+})
+
+it('distinguishes an inaccessible release pull request from a repository access error', async () => {
+  const task = fixture()
+  task.setSourceError(404)
+  expect(await task.source.inspect(24)).toMatchObject({ _tag: 'MissingPullRequest' })
+  task.setSourceError(403)
+  await expect(task.source.inspect(24)).rejects.toMatchObject({ status: 403 })
+})
 
 it('reads the release range and prepares a version pull request without pushing main', async () => {
   const task = fixture()

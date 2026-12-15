@@ -79,8 +79,13 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
       : []),
     ...unavailableObservations.map(subject => subject.number),
   ])
+  const retry = dependencies.store.pollPullRequestRetries(repository.github, Date.parse(observedAt))
+  for (const subject of eligibleItems) {
+    if (subject.kind === 'pull_request')
+      retry.clear(subject.number)
+  }
   const missingPullRequestNumbers = dependencies.store.listOpenPullRequestNumbers(repository.github)
-    .filter(number => !seenPullRequests.has(number))
+    .filter(number => !seenPullRequests.has(number) && !retry.pending.has(number))
   const unverifiedClosedPullRequestNumbers = dependencies.store.listUnverifiedClosedPullRequestNumbers(repository.github)
     .filter(number => !seenPullRequests.has(number))
   const completionPullRequestNumbers = writesEnabled
@@ -97,10 +102,20 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
     Promise.all(missingIssueNumbers.map(number => dependencies.github.getIssue(repository, number, dependencies.signal))),
     Promise.all(finalPullRequestNumbers.map(number => dependencies.github.getPullRequest(repository, number, dependencies.signal))),
   ])
-  const failedFinalRead = [
-    ...finalIssueReads,
-    ...finalPullRequestReads,
-  ].find(read => read._tag === 'Err')
+  const missingPullRequests = new Set(missingPullRequestNumbers)
+  // A successful listing and an exact 404 isolate this failure to one
+  // previously open pull request. Never exempt a closure or completion probe.
+  const deferred = new Set<number>()
+  for (const [index, read] of finalPullRequestReads.entries()) {
+    const number = finalPullRequestNumbers[index]
+    if (number !== undefined && missingPullRequests.has(number) && read._tag === 'Err'
+      && read.error.missingPullRequest && !dependencies.signal?.aborted) {
+      retry.defer(number)
+      deferred.add(index)
+    }
+  }
+  const failedFinalRead = finalIssueReads.find(read => read._tag === 'Err')
+    ?? finalPullRequestReads.find((read, index) => read._tag === 'Err' && !deferred.has(index))
   if (failedFinalRead?._tag === 'Err') {
     if (dependencies.signal?.aborted === true)
       return err({ repository: repository.github, message: failedFinalRead.error.message })
@@ -109,6 +124,7 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
   // An unavailable exact read says nothing about closure. Protect its Item
   // while independent observations and confirmed closures continue.
   const unavailableItems = [
+    ...Array.from(retry.pending, number => ({ kind: 'pull_request' as const, number })),
     ...unavailableObservations.map(subject => ({ kind: subject.itemKind, number: subject.number })),
     ...[...dismissedIssueNumbers].map(number => ({ kind: 'issue' as const, number })),
     ...missingIssueNumbers.flatMap((number, index) => finalIssueReads[index]?._tag === 'Err'
@@ -194,7 +210,6 @@ export async function reconcileRepository(repository: RepositoryMapping, depende
   }
 
   const missingIssues = new Set(missingIssueNumbers)
-  const missingPullRequests = new Set(missingPullRequestNumbers)
   const closed = finalIssues.filter((issue, index) => {
     const write = finalIssueWrites[index]
     return missingIssues.has(issue.number)
