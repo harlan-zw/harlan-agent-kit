@@ -22,13 +22,13 @@ WS=$(printf 'ws://127.0.0.1:%s%s' "$(sed -n 1p $PORT_FILE)" "$(sed -n 2p $PORT_F
 dev-browser --browser <task>-main --connect "$WS" --timeout 60 <<'JS'
 const page = await browser.getPage("<task>");
 await page.goto("https://www.reddit.com/", { waitUntil: "domcontentloaded" });
-console.log(await page.evaluate(async () => (await fetch("/api/me.json")).status));
+console.log(await page.evaluate(async () => (await (await fetch("/api/me.json")).json())?.data?.name));
 JS
 ```
 
 - The port changes when Chrome restarts. Read the file each time.
 - The connection hangs until Harlan approves Chrome's prompt. Ask him. Do not retry blindly.
-- Before any read, confirm the page is signed in. On Reddit, `/api/me.json` returns 200. On X, the account menu shows his handle.
+- Before any read, confirm the page is signed in as Harlan. On Reddit, the `/api/me.json` name must match his handle. A 200 status alone does not prove sign-in. On X, the account menu must show his handle.
 - If a new page is signed out, use an existing tab of that site in his profile.
 - Use one task page name. Close it at the end with `browser.closePage`.
 
@@ -48,7 +48,7 @@ JS
 | HTML pages, then `document.body.innerText` or `shreddit-*` element attributes | Works |
 
 - Wait 3 to 4 seconds after each page load. Wait about 1.5 seconds between `fetch` calls.
-- One 429 can stall old.reddit for a while. Stop, wait a few minutes, then continue on www.reddit.com.
+- One 429 can stall old.reddit for a while. Stop and wait before the next read.
 - Post data sits on `shreddit-post` attributes: `post-title`, `author`, `created-timestamp`, `score`, `comment-count`, `permalink`.
 - Comments sit on `shreddit-comment`: `author`, `depth`, `score`, and the `[slot="comment"]` text.
 - Sub size sits on `shreddit-subreddit-header` as `subscribers`. It does not always render. Report it as unknown then.
