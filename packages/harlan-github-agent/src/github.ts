@@ -21,6 +21,8 @@ import { isRoutineTrackingIssue } from './routine-report-controller.ts'
 import { ROUTINE_SPEC_PATH } from './routine-spec.ts'
 
 export interface GitHubReadError {
+  /** Only a 404 on the pull request itself, never its base branch or token. */
+  missingPullRequest?: true
   repository: string
   message: string
   status?: number
@@ -566,6 +568,17 @@ export function createGitHubSource(options: GitHubSourceOptions): GitHubSource {
             ? response.data.base.sha
             : await currentBaseSha(octokit.value, owner, repo, response.data.base.ref, signal)
           return ok(pullRequestItem(repository, response.data, baseSha, options.actorLogin(repository)))
+        }, (error: unknown) => {
+          if (errorStatus(error) !== 404)
+            throw error
+          return err({
+            repository: repository.github,
+            status: 404,
+            missingPullRequest: true as const,
+            message: error instanceof Error
+              ? error.message
+              : 'GitHub did not return the pull request.',
+          })
         })
         .catch((error: unknown): Result<GitHubPullRequestItem, GitHubReadError> => {
           const status = errorStatus(error)

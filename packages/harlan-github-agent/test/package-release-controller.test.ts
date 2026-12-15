@@ -90,6 +90,35 @@ function setup(mayPublish = () => true) {
 }
 
 describe('release controller', () => {
+  it('defers a missing saved offer without posting to it or blocking fresh releases', async () => {
+    const task = setup()
+    try {
+      await task.run()
+      vi.mocked(task.source.comment).mockClear()
+      task.source.candidates = async () => [30]
+      const inspect = vi.fn<PackageReleaseSource['inspect']>(async number => number === 24
+        ? {
+            _tag: 'MissingPullRequest',
+            error: new Error('Not Found'),
+          }
+        : plan)
+      task.source.inspect = inspect
+      await task.run()
+      await task.run()
+      expect(inspect.mock.calls.flat().filter(number => number === 24)).toHaveLength(1)
+      expect(vi.mocked(task.source.comment).mock.calls.map(call => call[0])).toEqual([30])
+      expect(task.store.listPackageReleases(repository.github).find(item => item.pullRequestNumber === 24)?.state._tag).toBe('Available')
+      task.source.candidates = async () => [24]
+      await expect(task.run()).rejects.toThrow('Not Found')
+      task.click()
+      await expect(task.run()).rejects.toThrow('Not Found')
+      expect(task.source.prepare).not.toHaveBeenCalled()
+    }
+    finally {
+      task.database.close()
+    }
+  })
+
   it('keeps a selected release resumable when Pause arrives during inspection', async () => {
     let allowed = true
     const task = setup(() => allowed)

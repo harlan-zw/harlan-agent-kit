@@ -11,7 +11,7 @@ import { cleanLine } from './text.ts'
 
 export interface PackageReleaseSource {
   candidates: () => Promise<number[]>
-  inspect: (number: number) => Promise<PackageReleaseOffer>
+  inspect: (number: number) => Promise<PackageReleaseOffer | { _tag: 'MissingPullRequest', error: unknown }>
   /**
    * Writes the release comment and returns the body GitHub holds.
    *
@@ -190,6 +190,8 @@ export async function reconcilePackageReleases(options: {
       if (record.state._tag === 'AwaitingMerge') {
         const offer = await source.inspect(record.pullRequestNumber)
         assertLease()
+        if (offer._tag === 'MissingPullRequest')
+          throw offer.error
         if (offer._tag === 'Unavailable' || offer._tag === 'ManualMajor') {
           record = transition(record, { _tag: 'Blocked', reason: offer.reason })
         }
@@ -205,6 +207,8 @@ export async function reconcilePackageReleases(options: {
       if (record.state._tag === 'Queued' && record.plan._tag === 'Available') {
         const offer = await source.inspect(record.pullRequestNumber)
         assertLease()
+        if (offer._tag === 'MissingPullRequest')
+          throw offer.error
         if (offer._tag !== 'Available' || !samePlan(offer, record.plan)) {
           record = transition(record, {
             _tag: 'Blocked',
@@ -315,9 +319,13 @@ export async function reconcilePackageReleases(options: {
     const currentRecords = store.listPackageReleases(repository.github)
     const commands = store.listPackageReleaseCommands(repository.github)
     const manualReleases = new Set<number>()
-    const candidates = new Set([
+    const current = new Set([
       ...commands.map(command => command.pullRequestNumber),
       ...await source.candidates(),
+    ])
+    const retry = store.releasePullRequestRetries(repository.github, now())
+    const candidates = new Set([
+      ...current,
       ...currentRecords.filter(record => record.state._tag === 'Available').map(record => record.pullRequestNumber),
     ])
     for (const number of candidates) {
@@ -325,8 +333,18 @@ export async function reconcilePackageReleases(options: {
       const existing = currentRecords.find(record => record.pullRequestNumber === number)
       if (existing !== undefined && existing.state._tag !== 'Available')
         continue
+      // Only a saved offer absent from discovery and commands may wait.
+      if (!current.has(number) && retry.pending.has(number))
+        continue
       const plan = await source.inspect(number)
       assertLease()
+      if (plan._tag === 'MissingPullRequest') {
+        if (current.has(number))
+          throw plan.error
+        retry.defer(number)
+        continue
+      }
+      retry.clear(number)
       if (plan._tag === 'ManualMajor') {
         manualReleases.add(number)
         if (existing !== undefined) {

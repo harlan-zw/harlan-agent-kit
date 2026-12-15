@@ -255,6 +255,7 @@ describe('gitHub reconciliation', () => {
     { kind: 'issue', status: 404 },
     { kind: 'issue', status: 503 },
     { kind: 'pull_request', status: 403 },
+    { kind: 'pull_request', status: 404 },
     { kind: 'pull_request', status: 503 },
   ] as const)('observes fresh Items when a missing $kind returns $status', async ({ kind, status }) => {
     const store = openJournalStore(':memory:', true)

@@ -121,6 +121,7 @@ import { isIssueTriageState } from './issue-triage.ts'
 import { createReservationObservationStore } from './merge-reservation-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
+import { createPullRequestReadRetries } from './pull-request-read-retries.ts'
 import { createRepositoryHandoffStore } from './repository-handoff-store.ts'
 import { canRepairBaseline, canRepairPullRequestHead, canWorkIssues, conflictWriteBoundary, requiresConflictOnlyApproval } from './repository-policy.ts'
 import { parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
@@ -689,6 +690,7 @@ export interface JournalStore extends AgentRetroStore, BatchStore, PackageReleas
   /** Whether the routines table names one issue as a Routine's tracking issue. */
   isRoutineTrackingIssue: (github: string, issueNumber: number) => boolean
   /** Pull requests absent from the next open snapshot need one exact final GitHub read. */
+  pollPullRequestRetries: ReturnType<typeof createPullRequestReadRetries>
   listOpenPullRequestNumbers: (github: string) => number[]
   /** Old inferred closures need one exact read before GitHub becomes final truth. */
   listUnverifiedClosedPullRequestNumbers: (github: string, limit?: number) => number[]
@@ -11001,6 +11003,7 @@ export function openJournalStore(
     recordVerifiedPullRequestClosure,
     ...batchStore,
     ...packageReleaseStore,
+    pollPullRequestRetries: createPullRequestReadRetries(database, 'poll'),
     listOpenAgentPullRequests,
     listActiveTaskLeases,
     listRunningTaskItems,
