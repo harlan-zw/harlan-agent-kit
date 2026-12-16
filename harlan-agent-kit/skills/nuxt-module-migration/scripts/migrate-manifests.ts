@@ -4,7 +4,8 @@ import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-export const nuxtRange = '^4.6.0 || ^5.0.0'
+// `-0` admits Nuxt 5 prereleases. Kit skips a module whose range rejects the host (NUXT_B8013).
+export const nuxtRange = '^4.6.0 || ^5.0.0-0'
 export const nodeRange = '^22.22.3 || ^24.15.0 || >=26.0.0'
 
 type JsonObject = Record<string, unknown>

@@ -1,6 +1,6 @@
 ---
 name: nuxt-4-minors-migration
-description: "Upgrade a Nuxt 4 site to the latest 4.x release with `future.compatibilityVersion: 5`, then migrate code that the 4.1 to 4.6 minors deprecated or improved. Use for Nuxt minor upgrades, enabling Nuxt 5 compatibility, explicit server imports or `nuxt/server`, and adopting new Nuxt 4.x features across sites."
+description: "Upgrade a Nuxt 4 site to the latest 4.x release with `future.compatibilityVersion: 5`, then migrate code that the 4.1 to 4.6 minors deprecated or improved. Also move sites to a Nuxt 5 prerelease with Nitro 3. Use for Nuxt minor upgrades, enabling Nuxt 5 compatibility, Nuxt 5 alpha, beta, or RC rollouts across sites, explicit server imports or `nuxt/server`, and adopting new Nuxt 4.x features."
 argument-hint: "[site path or repository]"
 license: MIT
 ---
@@ -21,6 +21,7 @@ The references cover Nuxt 4.1.0 to 4.6.0. Nuxt 4.6.0 shipped on 2026-10-05.
 4. Mutate only in a task-owned `wt` worktree. Read the [worktree isolation contract](../../references/worktree-isolation.md).
 
 Out of scope: Nuxt 2 and 3 sites, the Nuxt 5 nightly channel, Vue Vapor, and `server.builder: 'vite'`.
+A tagged Nuxt 5 prerelease is in scope. See [Nuxt 5 prerelease](#nuxt-5-prerelease).
 A published Nuxt module belongs to the [Nuxt module migration](../nuxt-module-migration/SKILL.md) Skill. This Skill covers apps, their layers, and their local `modules/`.
 
 ## Rules
@@ -47,6 +48,17 @@ A published Nuxt module belongs to the [Nuxt module migration](../nuxt-module-mi
 
 If the codemod changes more than 200 files, split the work into two stacked pull requests.
 The first holds the upgrade and the explicit imports. The second holds everything else.
+
+## Nuxt 5 Prerelease
+
+When the user asks to move sites to a Nuxt 5 alpha, beta, or RC, follow [Nuxt 5 prerelease rollout](references/nuxt-5-prerelease.md).
+The rules above still apply. These rules come from the alpha.0 rollout across 11 sites:
+
+- **A disabled module passes the build.** `NUXT_B8013` means a module's range rejects the prerelease. Clear it first.
+- **Fix our modules upstream.** A site patch carries only a third-party fix, or our merged fix until it releases. Link each patch to its upstream fix.
+- **The build is not the gate.** Check Worker startup, cached routes with their query strings, WebSockets, and prerender. Each one failed after a green build.
+- **Merged is not released.** Remove a site patch only after the registry serves the fixed tarball. Then check `pnpm why <package>`.
+- **Merge in batches.** Check each deployment before the next batch.
 
 ## Tiers
 
