@@ -31,11 +31,11 @@ If no inventory exists, stop before spawning agents or editing repositories. Rep
 
 ## Verify Sentry access
 
-Prefer an installed `sentry-cli`. Otherwise use `pnpm dlx @sentry/cli`.
+Prefer an installed `sentry-cli` 3.x. Otherwise use `pnpm dlx --package=@sentry/cli@3 sentry-cli`. Version 4 ships two binaries and new command syntax, which the snapshot cannot parse.
 
 ```bash
-pnpm dlx @sentry/cli info
-pnpm dlx @sentry/cli organizations list
+pnpm dlx --package=@sentry/cli@3 sentry-cli info
+pnpm dlx --package=@sentry/cli@3 sentry-cli organizations list
 ```
 
 Use the sole organization when only one exists. If two or more exist and the request names none, ask which organization is in scope.
@@ -57,7 +57,7 @@ SENTRY_CHECKIN_RUN_DIR=$(mktemp -d "${XDG_STATE_HOME:-$HOME/.local/state}/sentry
 2. List current Sentry projects with the CLI:
 
    ```bash
-   pnpm dlx @sentry/cli projects list --org ORG
+   pnpm dlx --package=@sentry/cli@3 sentry-cli projects list --org ORG
    ```
 
 3. Match each project to a site using the site's tracked Sentry configuration. Search for exact project slugs with `rg` or `git grep`.
