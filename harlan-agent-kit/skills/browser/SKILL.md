@@ -20,7 +20,7 @@ Prefer the user's explicitly requested browser tool. Follow its connection instr
 
 On the desktop, use `agent-browser`. If it is missing, install it with `pnpm add -g agent-browser`.
 Before its first use in a task, run `agent-browser skills get core` and follow it.
-Harlan GitHub Agent workers and Hogwild do not have `agent-browser`.
+Harlan GitHub Agent workers do not have `agent-browser`.
 There, use `dev-browser` as the calling Skill describes, and read `dev-browser --help` first.
 
 Give every command `--session <identity>-<task-name>` or another task-named session, because parallel agents share the default session.
