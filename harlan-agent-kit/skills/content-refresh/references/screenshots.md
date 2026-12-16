@@ -25,9 +25,9 @@ Prefer opening controls and cancelling forms when submitting data is unnecessary
 Inspect available browser tools and sessions before declaring capture unavailable.
 When the user specifies Chrome or its extension, use that connection first if available.
 In Codex, check the exposed browser control tools and follow their connection instructions.
-If that connection is unavailable, use dev-browser as a supported fallback. Read dev-browser --help before connecting.
-Use a unique task page name and the intended signed-in browser when needed.
-Always pass --headless when launching an unattended test browser.
+If that connection is unavailable, use agent-browser as a supported fallback. Run `agent-browser skills get core` before connecting.
+Use a unique task session name and the intended signed-in browser when needed.
+Never pass --headed when launching an unattended test browser.
 After the user restarts or reconnects the browser, recheck availability before retaining an earlier blocker.
 Record locale, account type, report, filters, period, selected metrics, and capture date.
 Wait for loading and animation. If capture stalls, inspect loading state and retry without foreground activation.
@@ -74,4 +74,4 @@ The reader must be able to complete the task without seeing the image.
 Verify loading, arrow targets, numbers, privacy, intended-width sharpness, and mobile overflow.
 Check keyboard access for enlarged-image controls.
 A before/after image does not establish causation or API parity.
-Close task-owned named pages afterward. Never run dev-browser stop.
+Close task-owned tabs and sessions afterward, as the browser Skill describes. Never run `close --all`.
