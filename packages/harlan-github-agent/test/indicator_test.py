@@ -130,6 +130,65 @@ class RunnerActivityTest(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, json.dumps({'workflowJobs': []}))
         self.assertEqual(runner_indicator.request_workflow_jobs([host], run=run), [])
 
+    def test_polls_a_status_host_without_the_admin_identity(self):
+        host = runner_indicator.parse_runner_hosts(
+            'Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service|status:hogwild-status',
+        )[0]
+        self.assertEqual(host['statusHost'], 'hogwild-status')
+        snapshot = {
+            'updatedAt': 1_000_000,
+            'workflowJobs': [],
+            'runners': [
+                {'name': 'harlan-desktop-example-ci-1', 'pool': 'example-ci', 'repository': 'harlan-zw/example', 'activity': 'Idle'},
+                {'name': 'harlan-desktop-example-ci-2', 'pool': 'example-ci', 'repository': 'harlan-zw/example', 'activity': 'Running', 'job': 'lint'},
+            ],
+        }
+        commands = []
+
+        def run(command, **_options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, json.dumps(snapshot), '')
+
+        with patch.object(runner_indicator.subprocess, 'run', side_effect=run), \
+                patch.object(runner_indicator.time, 'time', return_value=1_010):
+            result = runner_indicator.request_runner_host(host)
+        self.assertEqual(runner_indicator.request_workflow_jobs([host], run=run), [])
+        self.assertTrue(commands)
+        self.assertTrue(all(command == ['ssh', '-o', 'BatchMode=yes', 'hogwild-status'] for command in commands), commands)
+        self.assertEqual(result['control']['status'], 'active')
+        self.assertEqual([
+            (runner['Names'], runner['Activity'], runner['RunnerLabels']['com.harlanzw.desktop-runner.repository'])
+            for runner in result['runners']
+        ], [
+            ('harlan-desktop-example-ci-1', {'_tag': 'Idle'}, 'harlan-zw/example'),
+            ('harlan-desktop-example-ci-2', {'_tag': 'Running', 'job': 'lint'}, 'harlan-zw/example'),
+        ])
+
+    def test_reports_a_stale_status_host_as_unavailable(self):
+        host = runner_indicator.parse_runner_hosts('Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service|status:hogwild-status')[0]
+
+        def run(command, **_options):
+            return subprocess.CompletedProcess(command, 0, json.dumps({'updatedAt': 1_000_000, 'runners': []}), '')
+
+        with patch.object(runner_indicator.time, 'time', return_value=1_120):
+            control = runner_indicator.request_host_control(host, run)
+        self.assertEqual(control['status'], 'unavailable')
+
+    def test_changes_capacity_through_the_admin_host_only_on_request(self):
+        host = runner_indicator.parse_runner_hosts('Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service|status:hogwild-status')[0]
+        commands = []
+
+        def run(command, **_options):
+            commands.append(command)
+            return subprocess.CompletedProcess(command, 0, '', '')
+
+        runner_indicator.set_host_accepting_jobs(host, False, run)
+        self.assertEqual(commands, [['ssh', 'hogwild-admin', 'sudo', '-n', 'systemctl', 'stop', '--no-block', 'hogwild-github-runner.service']])
+
+    def test_rejects_an_unsafe_status_host(self):
+        with self.assertRaises(ValueError):
+            runner_indicator.parse_runner_hosts('Hogwild=ssh://hogwild-admin|status:-oProxyCommand=evil')
+
     def test_parses_named_runner_hosts_for_future_balancing(self):
         self.assertEqual(runner_indicator.parse_runner_hosts(
             'Hogwild=ssh://hogwild|system:hogwild-github-runner.service,'

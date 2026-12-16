@@ -529,11 +529,15 @@ The menu also shows the desktop's shared memory use and limit.
 Set the Actions autostart command in `~/.config/autostart/harlan-github-runner-indicator.desktop`:
 
 ```ini
-Exec=/usr/bin/env "HARLAN_GITHUB_RUNNER_HOSTS=Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service,Desktop=unix:///var/run/docker.sock|user:harlan-desktop-github-runner.service" /home/harlan/.local/bin/harlan-github-runner-indicator
+Exec=/usr/bin/env "HARLAN_GITHUB_RUNNER_HOSTS=Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service|status:hogwild-status,Desktop=unix:///var/run/docker.sock|user:harlan-desktop-github-runner.service" /home/harlan/.local/bin/harlan-github-runner-indicator
 ```
 
 Keep any existing `HARLAN_GITHUB_RUNNER_REPOSITORIES` setting in that command.
 The SSH account needs [Docker](https://docker.com) access and permission to control the runner service.
+`status:hogwild-status` names a forced-command SSH host that prints the runner snapshot.
+With it, the tray polls runners, jobs, and service state through that host only.
+The admin host runs only when you start or stop accepting jobs.
+Without it, every poll uses the admin host. A passphrase-protected admin key then fails each login, and sshd blocks the desktop's address.
 Restart the tray process after changing its environment. Running jobs continue.
 
 Use `Watch logs` from a running Agent or the tray to read live activity in Sessions. Automation continues.
