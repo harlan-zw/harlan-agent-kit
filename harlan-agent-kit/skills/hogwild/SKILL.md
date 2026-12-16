@@ -102,7 +102,11 @@ Never copy desktop credentials or browser sessions to the server.
 2. If the Agent needs it under a different name, link it as harlan: `ssh hogwild 'ln -sf "$(command -v fdfind)" ~/.local/bin/fd'`.
 3. Record it in the tools table in `hogwild-gh-runner/hogwild/README.md`.
 
-Tools in `hogwild:~/.local/bin` today: `node`, `pnpm`, `bun`, `uv`, `gh`, `wt`, `rg`, `fd`, `ripast`, `opencode`, `codex`, `wrangler`, `cf`, `sentry-cli`, `nuxtseo`, `himalaya`, `dev-browser`. No `claude`; the Agent uses `opencode`.
+Tools in `hogwild:~/.local/bin` today: `node`, `pnpm`, `bun`, `uv`, `gh`, `wt`, `rg`, `fd`, `ripast`, `opencode`, `codex`, `wrangler`, `cf`, `sentry-cli`, `nuxtseo`, `himalaya`, `dev-browser`, `agent-browser`. No `claude`; the Agent uses `opencode`.
+
+`agent-browser` runs the Chrome that `agent-browser install` placed in `~/.agent-browser/browsers`.
+The `agent-browser-chrome` AppArmor profile in `/etc/apparmor.d` lets that Chrome create its sandbox.
+After an agent-browser upgrade, run `agent-browser doctor` as `harlan`. A failed launch usually means the Chrome path no longer matches that profile.
 
 ## Control the Agent
 
