@@ -105,16 +105,16 @@ class BrowserCliTests(unittest.TestCase):
                 CLI.main(["connect", "agent", "test-task"])
             connect.assert_not_called()
             CLI.main(["connect", "agent", "test-task", "--headed"])
-            connect.assert_called_once_with("dev-browser", ["dev-browser", "--browser",
-                "agent-test-task", "--connect", "http://127.0.0.1:9224"])
+            connect.assert_called_once_with("agent-browser", ["agent-browser", "--session",
+                "agent-test-task", "--pin-tab", "connect", "http://127.0.0.1:9224"])
 
     def test_connect_delegates_to_the_verified_headless_endpoint(self):
         with patch.object(CLI, "status", return_value={
             "ready": True, "headless": True, "endpoint": "http://127.0.0.1:9224"
         }), patch.object(CLI.os, "execvp") as connect:
             CLI.main(["connect", "agent", "test-task"])
-            connect.assert_called_once_with("dev-browser", ["dev-browser", "--browser",
-                "agent-test-task", "--connect", "http://127.0.0.1:9224"])
+            connect.assert_called_once_with("agent-browser", ["agent-browser", "--session",
+                "agent-test-task", "--pin-tab", "connect", "http://127.0.0.1:9224"])
 
     def test_connect_does_not_use_an_unavailable_profile(self):
         result = self.call("connect", "agent", "test-task")
