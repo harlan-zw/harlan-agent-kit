@@ -9,7 +9,7 @@ Built-in mode uses a separate approval-only server mode.
 Do not try to remove its permission prompt.
 
 Connect through `harlan-browser connect <identity> <task-name>`.
-The helper verifies the dedicated Chrome process owns its listening socket before it delegates to dev-browser.
+The helper verifies the dedicated Chrome process owns its listening socket before it attaches an agent-browser session.
 A process argument and a reachable port are insufficient when another application already owns that port.
 
 ## Connect to existing sessions
@@ -21,25 +21,27 @@ Identity selection needs no extra approval for an authorized task.
 Chrome's built-in connection approval still applies.
 
 For Chrome 144+, use the built-in setting at `chrome://inspect/#remote-debugging`.
-Use `dev-browser --connect` to discover its current WebSocket endpoint.
-Read `dev-browser --help` before connecting.
+Use `agent-browser --auto-connect` to discover its current WebSocket endpoint.
+Discovery reads `DevToolsActivePort` from `~/.config/google-chrome`, then other standard Chrome directories.
+If no such file is live, it probes ports 9222 and 9229. Confirm the file exists first.
+It never reaches the dedicated Clients or Agent browsers.
 Chrome requests permission for each new connection. Do not try to bypass that permission.
 
 ```bash
-dev-browser --browser <task-name> --connect <<'JS'
-console.log(await browser.listPages());
-JS
+agent-browser --session harlan-<task-name> --auto-connect --pin-tab tab list --json
 ```
 
+Wait for Harlan to approve the connection prompt.
 Choose an existing tab opened in the intended Chrome profile.
-Select its target ID with `browser.getPage(targetId)`.
+Switch to its target ID with `tab <targetId>`.
+After that switch, never run a bare `tab close`. It closes the user's tab.
 Verify the target site's signed-in email before private reads or changes.
 Use a new task-owned tab in that profile when the user does not want existing tabs touched.
 If the tool cannot establish the intended profile, report the limitation before the dependent action.
 Close only task-owned tabs. Do not close a user's existing tab.
 
-`--browser <task-name>` names automation state. It does not choose a Chrome profile.
-Connected page creation can use the default browser context.
+`--session <name>` names automation state. It does not choose a Chrome profile.
+A new tab can use the default browser context.
 A tab title or URL alone does not prove its signed-in identity.
 The built-in debugging setting applies to the whole Chrome instance, across its profiles.
 
@@ -48,7 +50,7 @@ The built-in debugging setting applies to the whole Chrome instance, across its 
 1. Check whether Chrome is running.
 2. Check the built-in setting at `chrome://inspect/#remote-debugging`.
 3. Inspect only `devtools.remote_debugging.user-enabled` in Chrome's Local State if needed.
-4. Reconnect with `--connect` so discovery reads the current `DevToolsActivePort` file.
+4. Reconnect with `--auto-connect` so discovery reads the current `DevToolsActivePort` file.
 5. Honor Chrome's connection approval prompt.
 6. If attachment still fails, report the tool error and relevant readiness checks.
 
@@ -57,7 +59,7 @@ A port file alone does not prove Chrome is reachable or that approval was grante
 Built-in mode uses the discovered WebSocket endpoint.
 A 404 response from `/json/version` alone does not prove built-in debugging is unavailable.
 
-Never repair attachment by killing Chrome, stopping the shared daemon, clearing sessions, or rewriting preferences.
+Never repair attachment by killing Chrome, running `close --all` or `doctor --fix`, clearing sessions, or rewriting preferences.
 Do not keep adding classic debugging flags to the standard Chrome profile directory.
 
 ## Separate sessions
@@ -74,6 +76,9 @@ Chrome 136+ ignores classic debugging flags against its standard user-data direc
 Classic debugging requires `--user-data-dir` pointing to a nonstandard directory.
 
 ## Sources
+
+- [agent-browser CDP mode](https://agent-browser.dev/cdp-mode)
+- [agent-browser 0.45.1 Chrome discovery](https://github.com/vercel-labs/agent-browser/blob/v0.45.1/cli/src/native/cdp/chrome.rs)
 
 - [Chrome built-in debugging and connection approval](https://developer.chrome.com/docs/devtools/agents/get-started/configuration)
 - [Chrome 144 debugging existing sessions](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session)
