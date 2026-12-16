@@ -99,7 +99,9 @@ def sentry_cli_command():
     executable = shutil.which("sentry-cli")
     if executable:
         return [executable]
-    return ["pnpm", "dlx", "@sentry/cli"]
+    # 4.x ships two binaries and new command syntax. The snapshot parses the
+    # 3.x issue table, so pin the 3.x `sentry-cli` binary.
+    return ["pnpm", "dlx", "--package=@sentry/cli@3", "sentry-cli"]
 
 
 def parse_cli_table(output):

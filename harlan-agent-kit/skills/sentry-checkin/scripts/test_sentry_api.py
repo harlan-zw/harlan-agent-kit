@@ -348,5 +348,21 @@ print('''+----------+----------+----------------------+-------------------------
         self.assertEqual(SentryHandler.writes, [])
 
 
+class SentryCliCommandTest(unittest.TestCase):
+    # @sentry/cli 4 ships two binaries, so `pnpm dlx @sentry/cli` refuses to
+    # pick one, and its `sentry-cli` takes new command syntax. The snapshot
+    # parses the 3.x issue table, so the fallback pins 3.x.
+    def test_fallback_pins_the_3x_cli_binary(self):
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("sentry_api_under_test", Path(__file__).with_name("sentry_api.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(module.shutil, "which", return_value=None):
+            os.environ.pop("SENTRY_CLI_COMMAND", None)
+            self.assertEqual(module.sentry_cli_command(), ["pnpm", "dlx", "--package=@sentry/cli@3", "sentry-cli"])
+
+
 if __name__ == "__main__":
     unittest.main()
