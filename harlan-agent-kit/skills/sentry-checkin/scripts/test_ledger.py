@@ -15,15 +15,13 @@ class LedgerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             fixture = root / "fake_cli.py"
-            fixture.write_text(
-                "#!/usr/bin/env python3\nprint('''"
-                "+----------+----------+--------+-----------------------------+------------+-------+\n"
-                "| Issue ID | Short ID | Title  | Last seen                   | Status     | Level |\n"
-                "+----------+----------+--------+-----------------------------+------------+-------+\n"
-                "| 500      | SITE-2   | Second | 2026-08-13T00:00:00.000000Z | unresolved | error |\n"
-                "| 123      | SITE-1   | First  | 2026-08-13T00:00:00.000000Z | unresolved | error |\n"
-                "+----------+----------+--------+-----------------------------+------------+-------+''')\n"
-            )
+            # Fake `sentry issue list --json` output, out of ID order.
+            issues = [
+                {"id": "500", "shortId": "SITE-2", "title": "Second", "lastSeen": "2026-08-13T00:00:00Z", "status": "unresolved", "level": "error"},
+                {"id": "123", "shortId": "SITE-1", "title": "First", "lastSeen": "2026-08-13T00:00:00Z", "status": "unresolved", "level": "error"},
+            ]
+            payload = json.dumps({"data": issues, "hasMore": False, "hasPrev": False})
+            fixture.write_text(f"#!/usr/bin/env python3\nprint({payload!r})\n")
             snapshot = root / "snapshot.json"
             env = dict(os.environ)
             env["SENTRY_CLI_COMMAND"] = f"{sys.executable} {fixture}"
