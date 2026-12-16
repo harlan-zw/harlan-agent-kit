@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Snapshot with sentry-cli, fetch redacted issue evidence, resolve proven fixes.
+"""Snapshot with the sentry CLI, fetch redacted issue evidence, resolve proven fixes.
 
 Every command except resolve is read-only. Resolve writes only with --apply.
 """
@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import time
@@ -64,16 +63,31 @@ def issue_ids_checksum(issue_ids):
     return sha256_text("\n".join(sorted(set(issue_ids), key=int)) + "\n")
 
 
+def cli_stored_token():
+    """The token `sentry auth login` stored, for logins without ~/.sentryclirc."""
+    result = subprocess.run(
+        sentry_cli_command() + ["auth", "token"],
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
 def load_cli_config():
     config = configparser.ConfigParser()
     config.read(Path.home() / ".sentryclirc")
-    token = os.environ.get("SENTRY_AUTH_TOKEN") or config.get("auth", "token", fallback="")
+    token = (
+        os.environ.get("SENTRY_AUTH_TOKEN")
+        or config.get("auth", "token", fallback="")
+        or cli_stored_token()
+    )
     base_url = os.environ.get("SENTRY_URL") or config.get(
         "defaults", "url", fallback=DEFAULT_URL
     )
     if not token:
         raise RuntimeError(
-            "Sentry authentication missing. Run sentry-cli login or set SENTRY_AUTH_TOKEN."
+            "Sentry authentication missing. Run `sentry auth login` or set SENTRY_AUTH_TOKEN."
         )
     return token.strip(), base_url.rstrip("/")
 
@@ -96,58 +110,45 @@ def sentry_cli_command():
     override = os.environ.get("SENTRY_CLI_COMMAND")
     if override:
         return shlex.split(override)
-    executable = shutil.which("sentry-cli")
-    if executable:
-        return [executable]
-    # 4.x ships two binaries and new command syntax. The snapshot parses the
-    # 3.x issue table, so pin the 3.x `sentry-cli` binary.
-    return ["pnpm", "dlx", "--package=@sentry/cli@3", "sentry-cli"]
+    # @sentry/cli 4 is the supported major. Its `sentry` binary lists issues as
+    # JSON; pnpm dlx needs the binary named because the package ships two.
+    return ["pnpm", "dlx", "--silent", "--package=@sentry/cli@4", "sentry"]
 
 
-def parse_cli_table(output):
-    if "No issues found" in output:
-        return []
-    lines = output.splitlines()
-    header_index = next(
-        (
-            index
-            for index, line in enumerate(lines)
-            if line.startswith("|") and "Issue ID" in line and "Short ID" in line
-        ),
-        None,
-    )
-    if header_index is None:
-        raise RuntimeError("Could not parse sentry-cli issue table.")
-    header = lines[header_index]
-    separators = [index for index, character in enumerate(header) if character == "|"]
-    columns = [
-        header[separators[index] + 1 : separators[index + 1]].strip()
-        for index in range(len(separators) - 1)
-    ]
+# `sentry issue list` returns at most this many issues per call.
+CLI_PAGE_LIMIT = 1000
+# Issues with no activity in this window drop out of the snapshot.
+SNAPSHOT_PERIOD = "365d"
+
+
+def parse_cli_issues(output):
+    """Map `sentry issue list --json` output to snapshot rows."""
+    try:
+        payload = json.loads(output)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Could not parse sentry issue list JSON.") from error
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise RuntimeError("Unexpected sentry issue list JSON shape.")
+    if payload.get("hasMore"):
+        raise RuntimeError(
+            f"sentry issue list returned more than {CLI_PAGE_LIMIT} issues; "
+            "refusing possibly truncated discovery. Narrow the query."
+        )
     issues = []
-    for line in lines[header_index + 1 :]:
-        if not line.startswith("|"):
-            continue
-        if len(line) <= separators[-1]:
-            raise RuntimeError("Malformed sentry-cli issue row.")
-        values = [
-            line[separators[index] + 1 : separators[index + 1]].strip()
-            for index in range(len(separators) - 1)
-        ]
-        row = dict(zip(columns, values))
-        issue_id = row.get("Issue ID", "")
+    for item in payload["data"]:
+        issue_id = str(item.get("id", ""))
         if not issue_id.isdigit():
             continue
-        title = row.get("Title", "")
         issues.append(
             {
                 "id": issue_id,
-                "short_id": row.get("Short ID"),
-                "title_hint": title,
-                "title_truncated": title.endswith("..."),
-                "last_seen": row.get("Last seen"),
-                "status": row.get("Status"),
-                "level": row.get("Level"),
+                "short_id": item.get("shortId"),
+                "title_hint": item.get("title") or "",
+                # JSON carries the full title.
+                "title_truncated": False,
+                "last_seen": item.get("lastSeen"),
+                "status": item.get("status"),
+                "level": item.get("level"),
             }
         )
     return issues
@@ -155,30 +156,30 @@ def parse_cli_table(output):
 
 def snapshot_issues(args):
     command = sentry_cli_command() + [
-        "issues",
+        "issue",
         "list",
-        "--org",
-        args.org,
-        "--project",
-        args.project,
+        f"{args.org}/{args.project}",
         "--query",
         args.query,
-        "--pages",
-        "100",
-        "--max-rows",
-        str(SAFETY_CAP),
+        "--limit",
+        str(CLI_PAGE_LIMIT),
+        "--period",
+        SNAPSHOT_PERIOD,
+        "--json",
+        "--fields",
+        "id,shortId,title,lastSeen,level,status",
     ]
     result = subprocess.run(command, capture_output=True, check=False, text=True)
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "sentry-cli issue snapshot failed.")
-    issues = parse_cli_table(result.stdout)
+        raise RuntimeError(result.stderr.strip() or "sentry issue list failed.")
+    issues = parse_cli_issues(result.stdout)
     if len(issues) >= SAFETY_CAP:
         raise RuntimeError(
             f"Snapshot reached {SAFETY_CAP} rows; refusing possibly truncated discovery."
         )
-    # sentry-cli paginates a live query, so an issue whose rank shifts between
-    # page requests can appear twice. Downstream bulk-bundles and ledger init
-    # both reject duplicates, so keep the first row per ID and name the drop.
+    # A live query can return an issue twice when its rank shifts. Downstream
+    # bulk-bundles and ledger init both reject duplicates, so keep the first
+    # row per ID and name the drop.
     unique = {}
     duplicates = []
     for issue in issues:
@@ -567,7 +568,7 @@ def build_parser():
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     snapshot = subparsers.add_parser(
-        "snapshot", help="Create a JSON snapshot by invoking sentry-cli"
+        "snapshot", help="Create a JSON snapshot with sentry issue list"
     )
     snapshot.add_argument("--project", required=True)
     snapshot.add_argument("--query", default="is:unresolved")
