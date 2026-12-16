@@ -131,6 +131,7 @@ Re-read the remote body before an update and reconcile concurrent edits. For lon
 
 Read [references/artifacts.md](references/artifacts.md). Attach only what the reviewer must see that the diff and description cannot show:
 
+- Service Workers never publish. Follow the [Controller contract](../harlan-github-agent/references/controller-contract.md#safety-boundary) for every write, including attachments.
 - Keep a single useful screenshot, short output or small table inline after the why and before the disclosure.
 - Prefer GitHub's Artifacts tab for a walkthrough, a detailed comparison or a report that needs its own view.
 - Capture real UI at the head. Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
@@ -170,7 +171,7 @@ For stacked work, pass `--base PARENT_BRANCH` to `gh pr create`, link with `gh s
 
 Record the pull request URL. GitHub Actions (`pull_request` events) triggers **Pulld** automatically on every push using `.pulld.yaml` when present. Do not add a manual review-request label.
 
-If you chose the Artifacts tab, [publish the report](references/artifacts.md#publish-a-report) now. Repeat after a push only with fresh evidence.
+For a standalone PR with write authority, [publish the selected report](references/artifacts.md#publish-a-report) now. Repeat only with fresh evidence.
 
 Run the [review threads](references/review-threads.md) sweep after each push so comments from other reviewers never wait silently.
 
