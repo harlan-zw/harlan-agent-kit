@@ -426,13 +426,13 @@ ${memoryBlock}Select every installed code-domain skill whose trigger matches the
 ${UNIT_TEST_LINES}
 ${checkBudgetLines(CHECK_SCOPES.changedFiles)}
 ${TOOLCHAIN_LINES}
-If browser checks are required, use dev-browser --browser <task-name> --headless.
-Its scripts use QuickJS. Use browser.getPage and page.evaluate; Node imports and require are unavailable.
-Save screenshots with await saveScreenshot(await page.screenshot(), '<task-name>.png').
+If browser checks are required, run agent-browser skills get core once, then use agent-browser --session <task-name>.
+Run multi-step checks with agent-browser --session <task-name> batch, and read the page with snapshot -i.
+Save screenshots with agent-browser --session <task-name> screenshot /tmp/<task-name>.png.
 If a static server is needed, use Python's http.server with --bind 127.0.0.1 and port 0.
 Run server startup, browser checks, and cleanup in one shell call. Trap cleanup for that server PID.
 Read its assigned port from the unbuffered startup log. Do not invent another static server or MIME map.
-Close every page this Task opened. Stop only its server PID.
+Run agent-browser --session <task-name> close when the checks end. Stop only its server PID.
 ${pullRequestMetadataLines}
 ${input.diagramReference === undefined || input.diagramReference === null
   ? ''

@@ -28,7 +28,7 @@ Resolve the target checkout before reading files. Build candidate roots from the
 
 If `$ARGUMENTS` names an absolute path, set `REVIEW_ROOT` to that path. Otherwise use the current checkout when it holds uncommitted or branch changes. If the current checkout is clean on `main`, check candidate `wt` worktrees; if more than one active worktree has frontend changes, stop and ask for the absolute path. Never guess which diff to review.
 
-Pass `REVIEW_ROOT` as `workdir` to every repository command. Discover changed files from `git diff` against the base branch (or `git diff HEAD` for uncommitted edits). Allocate `REVIEW_PORT` against active listeners, and detect `DEV_BROWSER` from `REVIEW_ROOT`. If the user supplied explicit acceptance criteria or target routes, grade against those too.
+Pass `REVIEW_ROOT` as `workdir` to every repository command. Discover changed files from `git diff` against the base branch (or `git diff HEAD` for uncommitted edits). Allocate `REVIEW_PORT` against active listeners, and detect `HAS_AGENT_BROWSER` from `REVIEW_ROOT` with `command -v agent-browser`. If the user supplied explicit acceptance criteria or target routes, grade against those too.
 
 ### Pasted code, no repository
 
@@ -125,7 +125,7 @@ A clean result on a non-trivial build is a legitimate PASS. Name the high-comple
 
 ## Step 4: Visual Verification
 
-Use the runtime `DEV_BROWSER` result. Scripts, per-route pattern, axe-core run, and the curl-only fallback: [references/visual-verification.md](references/visual-verification.md).
+Use the runtime `HAS_AGENT_BROWSER` result. Scripts, per-route pattern, axe-core run, and the curl-only fallback: [references/visual-verification.md](references/visual-verification.md).
 
 Without browser automation the verdict can never be PASS, only PARTIAL or FAIL.
 

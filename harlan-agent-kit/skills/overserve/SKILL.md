@@ -31,7 +31,7 @@ Track sweeps in `~/notes/overserve-tracker.md`. Keep all customer PII in `~/note
 - **Read-only:** Never save, delete, dismiss, disconnect, reset, or mutate customer settings, brand terms, exclusions, alerts, or billing.
 - **Secrets:** Never print or save keys or secrets. Never `source` `.env` directly; extract only the needed key line.
 - **Evidence:** Prove every claim with a screenshot, URL, header, SQL or API row, or `file:line`. Label guesses explicitly.
-- **Browser:** Read [browser](../browser/SKILL.md) first. Use Harlan's `Default` Chrome profile and reuse task-owned named tabs. Close task tabs, exit impersonation cleanly, and never run `dev-browser stop`.
+- **Browser:** Read [browser](../browser/SKILL.md) first. Use Harlan's `Default` Chrome profile and reuse task-owned named tabs. Close task tabs, exit impersonation cleanly, and never run `agent-browser close --all`.
 - **Screenshots:** Store raw evidence in `~/scratch/overserve/<product>-<slug>-<YYYY-MM-DD>/`. Copy PNGs to `~/notes/overserve-<product>-<slug>-<YYYY-MM-DD>-assets/` with `chmod 644`, inspect every PNG via `read_file`, and embed the top 4 to 6 via relative links.
 - **Outreach:** Never send email or publish under Harlan's name without showing exact text and receiving explicit approval.
 - **Zero PII in Git:** Never commit customer domains, emails, user IDs, or private data in code, tests, fixtures, or pull requests. Use synthetic fixtures only (`studio-example.de`, `owner@agency-example.com`).
@@ -67,7 +67,7 @@ Run Step 0 through Stage 3 for every sweep. Run Stage 4 only after Harlan approv
 
 ### Step 0: Browser and admin auth
 
-Test `dev-browser --browser overserve-walk --connect` and verify `/admin` sign-in on all target origins. If remote debugging or any origin sign-in is missing, ask Harlan in one upfront prompt before Stage 2A.
+Test `agent-browser --session harlan-overserve-walk --auto-connect --pin-tab tab list` and verify `/admin` sign-in on all target origins. If remote debugging or any origin sign-in is missing, ask Harlan in one upfront prompt before Stage 2A.
 
 ### Stage 1: Read-only inventory and persona dossier (parallel per user)
 

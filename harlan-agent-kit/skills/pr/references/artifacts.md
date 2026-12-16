@@ -105,17 +105,15 @@ Missing reports do not prove a defect. A report cannot replace independent check
 
 ## Capture
 
-Start the app with the project's run Skill or dev server from the task worktree. Drive it with a task-named headless browser:
+Start the app with the project's run Skill or dev server from the task worktree. Drive it with a task-named `agent-browser` session:
 
 ```bash
-dev-browser --browser TASK --headless --timeout 120 <<'EOF'
-const page = await browser.getPage('capture')
-await page.setViewportSize({ width: 1440, height: 900 })
-await page.goto('http://127.0.0.1:PORT/ROUTE', { waitUntil: 'domcontentloaded' })
-await page.waitForTimeout(2000)
-console.log(await saveScreenshot(await page.screenshot(), 'ROUTE-1440.png'))
-await browser.closePage('capture')
-EOF
+agent-browser --session TASK-capture batch --bail \
+  "set viewport 1440 900" \
+  "open http://127.0.0.1:PORT/ROUTE" \
+  "wait 2000" \
+  "screenshot SCRATCH/ROUTE-1440.png"
+agent-browser --session TASK-capture close
 ```
 
-`saveScreenshot` writes to `~/.dev-browser/tmp/` and prints the path. Keep images outside the worktree, in that folder or the session scratchpad, and attach them from there. Never commit an image.
+`SCRATCH` is the session scratchpad or `/tmp` in a worker. Keep images outside the worktree and attach them from there. Never commit an image.
