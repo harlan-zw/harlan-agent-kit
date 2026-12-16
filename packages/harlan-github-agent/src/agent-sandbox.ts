@@ -1,9 +1,7 @@
-import type { BrowserSetupRuntime } from './worker-browser-runtime.ts'
 import type { HomeLayer, HomeOverlaySupport } from './worker-home-layer.ts'
-import type { WorkerPackage } from './worker-package.ts'
 import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,7 +11,6 @@ import { promisify } from 'node:util'
 import { createAgentEgress } from './agent-egress.ts'
 import { AGENT_SKILL_CATALOG_PATH, loadAgentSkillCatalog } from './agent-skill-catalog.ts'
 import { opencodeTaskKey, prepareOpencodeTaskDirectory } from './opencode-storage.ts'
-import { resolveBrowserSetupRuntime } from './worker-browser-runtime.ts'
 import { resolveCodexKit } from './worker-codex-kit.ts'
 import { homeOverlaySupport, prepareHomeLayer } from './worker-home-layer.ts'
 import { isPnpmPackagePath, resolvePnpmPackage, resolvePnpmRuntimePackages, resolveWorkerHostTools } from './worker-host-tools.ts'
@@ -375,8 +372,6 @@ export async function prepareAgentSandbox(input: {
   readOnly?: boolean
   /** Task-owned home with only named provider login and trusted Review configuration. */
   reviewHome?: string
-  /** Finds the managed Node 24 runtime for browser setup. Defaults to the controller tool receipt. */
-  resolveBrowserRuntime?: (home: string) => Promise<BrowserSetupRuntime>
   /** Overrides the cached probe of this host's overlay support. */
   homeOverlay?: HomeOverlaySupport
 }): Promise<AgentSandbox> {
@@ -512,9 +507,9 @@ export async function prepareAgentSandbox(input: {
     const skillRoots = []
     const packageTools = []
     if (input.reviewHome === undefined && input.networkMode !== 'opencode-client') {
-      const browser = await resolveWorkerPackage(controllerHome, { name: 'dev-browser', package: 'dev-browser', label: 'browser' })
+      const browser = await resolveWorkerPackage(controllerHome, { name: 'agent-browser', package: 'agent-browser', label: 'browser' })
       if (browser !== undefined)
-        packageTools.push({ ...browser, command: 'dev-browser' as const })
+        packageTools.push({ ...browser, command: 'agent-browser' as const })
       const npm = await resolveWorkerPackage(controllerHome, {
         name: 'npm',
         package: 'npm',
@@ -543,47 +538,7 @@ export async function prepareAgentSandbox(input: {
         }
       }
       const launcher = join(scratch, cli.command)
-      if (cli.command === 'dev-browser') {
-        const setup = await (input.resolveBrowserRuntime ?? resolveBrowserSetupRuntime)(controllerHome)
-        const npm = packageTools.find((tool): tool is WorkerPackage & { command: 'npm' } => 'root' in tool && tool.command === 'npm')
-        const runtime = npm === undefined
-          ? { _tag: 'Unavailable' as const, reason: 'Browser setup needs the installed npm command.' }
-          : setup
-        const bootstrap = fileURLToPath(new URL(import.meta.url.endsWith('.ts')
-          ? './worker-browser-bootstrap.ts'
-          : '../worker-browser-bootstrap.mjs', import.meta.url))
-        const configuration = join(scratch, 'browser-bootstrap.json')
-        const manifests = [
-          await readFile(join(cli.root, 'package.json'), 'utf8'),
-          npm === undefined
-            ? null
-            : await readFile(join(npm.root, 'package.json'), 'utf8'),
-        ]
-        const fingerprint = createHash('sha256').update(JSON.stringify({
-          manifests,
-          runtime: setup._tag === 'Available'
-            ? { version: setup.version, digest: setup.digest }
-            : setup,
-        })).digest('hex')
-        await writeFile(configuration, JSON.stringify({
-          entry: cli.entry,
-          fingerprint,
-          runtime: runtime._tag === 'Available'
-            ? { _tag: 'Available' }
-            : runtime,
-        }), { mode: 0o600 })
-        args.push('--ro-bind', bootstrap, '/run/agent/browser-bootstrap.ts', '--ro-bind', configuration, '/run/agent/browser-bootstrap.json')
-        if (setup._tag === 'Available' && npm !== undefined) {
-          const node = await permittedPath(setup.path, controllerHome)
-          const npmLauncher = join(scratch, 'browser-setup-npm')
-          await writeFile(npmLauncher, `#!/bin/sh\nexec /run/agent/browser-node '${npm.entry.replaceAll('\'', '\'\\\'\'')}' "$@"\n`, { mode: 0o700 })
-          args.push('--ro-bind', node, '/run/agent/browser-node', '--ro-bind', node, '/run/agent/browser-setup/node', '--ro-bind', npmLauncher, '/run/agent/browser-setup/npm')
-        }
-        await writeFile(launcher, '#!/bin/sh\nexec /run/agent/node --experimental-strip-types /run/agent/browser-bootstrap.ts /run/agent/browser-bootstrap.json run "$@"\n', { mode: 0o700 })
-      }
-      else {
-        await writeFile(launcher, `#!/bin/sh\nexec /run/agent/node '${cli.entry.replaceAll('\'', '\'\\\'\'')}' "$@"\n`, { mode: 0o700 })
-      }
+      await writeFile(launcher, `#!/bin/sh\nexec /run/agent/node '${cli.entry.replaceAll('\'', '\'\\\'\'')}' "$@"\n`, { mode: 0o700 })
       args.push('--ro-bind', launcher, `/run/agent/host-tools/${cli.command}`)
     }
     for (const path of [
@@ -629,6 +584,16 @@ export async function prepareAgentSandbox(input: {
       // Preserve installation paths for scripts that resolve adjacent package files.
       args.push('--ro-bind', canonical, canonical, '--ro-bind', canonical, `/run/agent/host-tools/${name}`)
     }
+    // agent-browser runs the Chrome the controller installed. A turn cannot replace the browser later turns run.
+    const agentBrowsers = join(controllerHome, '.agent-browser/browsers')
+    const agentBrowser = packageTools.some(tool => tool.command === 'agent-browser')
+      && await stat(agentBrowsers).then(metadata => metadata.isDirectory()).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT')
+          return false
+        throw error
+      })
+    if (agentBrowser)
+      args.push('--ro-bind', await permittedPath(agentBrowsers, controllerHome), `${workerHome}/.agent-browser/browsers`)
     // The first PATH entry. Mount the controller's directory read only, so the
     // worker sees its current commands and nothing an earlier turn left there.
     const publicBin = join(controllerHome, '.local/share/harlan-agent-kit/github-bin')
@@ -781,6 +746,10 @@ export async function prepareAgentSandbox(input: {
       CODEX_HOME: `${workerHome}/.codex`,
       GIT_CONFIG_NOSYSTEM: '1',
       GIT_TERMINAL_PROMPT: '0',
+      // The namespace already isolates Chrome, and it cannot create a nested user namespace. Playwright made the same choice.
+      ...(agentBrowser
+        ? { AGENT_BROWSER_ARGS: '--no-sandbox', AGENT_BROWSER_NO_VERSION_CHECK: '1' }
+        : {}),
       ...(input.reviewHome === undefined
         ? {}
         : { OPENCODE_DISABLE_PROJECT_CONFIG: 'true' }),
