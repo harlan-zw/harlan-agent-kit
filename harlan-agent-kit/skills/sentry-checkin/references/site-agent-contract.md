@@ -66,7 +66,7 @@ An `unclosed` ID needs care. A past run already proved a commit fixes it, and th
 
 Do not hide failures with a silent catch. Do not treat an old issue as fixed because it is old.
 
-When a release resembles a commit SHA, verify it with `git cat-file -e RELEASE^{commit}`. Otherwise use `sentry-cli releases list`, deployment time, and the first containing commit. Record the evidence. Never infer a release match from chronology alone.
+When a release resembles a commit SHA, verify it with `git cat-file -e RELEASE^{commit}`. Otherwise use `sentry release list ORG/PROJECT`, deployment time, and the first containing commit. Record the evidence. Never infer a release match from chronology alone.
 
 ## Implement the complete site fix
 
