@@ -1,6 +1,6 @@
 import type { AgentProviderName } from '../../../src/agent-provider.ts'
 import type { GitHubRateLimitHold } from '../../../src/github-rate-limit.ts'
-import type { PulldBridgeDaemon, PulldBridgeJob, PulldBridgeJobState, PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-url.ts'
+import type { PulldBridgeDaemon, PulldBridgeJob, PulldBridgeJobState, PulldBridgeLane, PulldBridgeProvider, PulldBridgeStatus } from '../../../src/pulld-bridge-url.ts'
 import type { CronExpression } from '../../../src/routine-schedule.ts'
 import type {
   AgentStartState,
@@ -566,6 +566,9 @@ export interface PulldBridgeDaemonRow {
   maxConcurrency: number
   drivers: PulldBridgeProviderRow[]
   readyDriverCount: number
+  pausedLanes: PulldBridgeLane[]
+  pauseLabel: string | null
+  pauseReason: string | null
 }
 
 export interface PulldBridgeJobRow {
@@ -747,11 +750,26 @@ function formatBridgeProviders(providers: PulldBridgeProvider[]): PulldBridgePro
   }))
 }
 
+const pulldLaneLabels: Record<PulldBridgeLane, string> = {
+  review: 'Review',
+  patch: 'Patch',
+}
+
+function formatBridgeLanePause(lanes: readonly PulldBridgeLane[]): string | null {
+  if (lanes.length === 0)
+    return null
+  const names = lanes.map(lane => pulldLaneLabels[lane]).join(' + ')
+  return `${names} ${lanes.length === 1
+    ? 'lane'
+    : 'lanes'} paused`
+}
+
 function formatBridgeDaemons(daemons: readonly PulldBridgeDaemon[] | undefined): PulldBridgeDaemonRow[] {
   if (!daemons?.length)
     return []
   return daemons.map((daemon) => {
     const drivers = formatBridgeProviders(daemon.drivers)
+    const pausedLanes = daemon.pausedLanes ?? []
     return {
       daemonId: daemon.daemonId,
       name: daemon.hostname || daemon.daemonId,
@@ -759,6 +777,9 @@ function formatBridgeDaemons(daemons: readonly PulldBridgeDaemon[] | undefined):
       maxConcurrency: daemon.maxConcurrency,
       drivers,
       readyDriverCount: drivers.filter(driver => driver.ready).length,
+      pausedLanes,
+      pauseLabel: formatBridgeLanePause(pausedLanes),
+      pauseReason: daemon.pauseReason ?? null,
     }
   })
 }

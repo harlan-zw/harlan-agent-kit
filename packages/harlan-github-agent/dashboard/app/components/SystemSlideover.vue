@@ -585,6 +585,15 @@ function activityLine(item: AgentActivityItem): string {
                     </span>
                     <span class="font-mono text-xs text-highlighted">{{ daemon.activeJobs }} / {{ daemon.maxConcurrency }} active</span>
                   </div>
+                  <div v-if="daemon.pauseLabel" class="mt-2 rounded-sm border border-warning/40 bg-elevated px-2.5 py-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <span class="text-xs font-medium status-warning">Pulld paused</span>
+                      <StateBadge tone="warning" :label="daemon.pauseLabel" />
+                    </div>
+                    <p v-if="daemon.pauseReason" class="mt-1 break-words text-sm status-warning">
+                      {{ daemon.pauseReason }}
+                    </p>
+                  </div>
                   <div v-if="daemon.drivers.length > 0" class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                     <StateBadge
                       v-for="driver in daemon.drivers"
