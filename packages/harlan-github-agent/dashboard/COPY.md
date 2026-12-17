@@ -171,6 +171,9 @@ Explain the scope with “Reviews pull requests and triages issues across reposi
 | GitHub hold | Requests using this credential are paused. | System pane |
 | GitHub retry due | Retry due | System pane countdown |
 | GitHub recovery | The next GitHub request will check whether the rate limit still applies. | System pane after the deadline |
+| Pulld paused label | Pulld paused | System pane Pulld daemon pause block |
+| Pulld lane pause | {lane} lane paused | System pane Pulld daemon pause badge |
+| Pulld lanes pause | {lanes} lanes paused | System pane Pulld daemon pause badge |
 | Service data unavailable | Service data is unavailable. Reload before changing settings or work. | System pane and refused controls |
 | Service read only | Read-only Service connection. | Remote Service badge and refused controls |
 | Service state missing | The Service returned no state. | State request error |

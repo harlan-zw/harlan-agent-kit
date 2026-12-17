@@ -5,12 +5,16 @@ export interface PulldBridgeProvider {
   detail?: string
 }
 
+export type PulldBridgeLane = 'review' | 'patch'
+
 export interface PulldBridgeDaemon {
   daemonId: string
   hostname?: string
   maxConcurrency: number
   activeJobs: number
   drivers: PulldBridgeProvider[]
+  pausedLanes?: PulldBridgeLane[]
+  pauseReason?: string
 }
 
 export type PulldBridgeJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'

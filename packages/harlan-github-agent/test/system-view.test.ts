@@ -886,6 +886,9 @@ describe('host capacity presentation', () => {
               detail: 'Run agy login.',
             },
           ],
+          pausedLanes: [],
+          pauseLabel: null,
+          pauseReason: null,
         },
       ],
       unhealthyDrivers: [
@@ -1073,6 +1076,8 @@ describe('host capacity presentation', () => {
           maxConcurrency: 4,
           activeJobs: 0,
           drivers: [],
+          pausedLanes: ['review', 'patch'],
+          pauseReason: 'All ready providers reached their usage limit.',
         },
       ],
       jobs: [],
@@ -1085,7 +1090,42 @@ describe('host capacity presentation', () => {
       queuedCount: 0,
       totalConcurrency: 4,
       unhealthyDrivers: [],
+      daemons: [
+        {
+          daemonId: 'd1',
+          pausedLanes: ['review', 'patch'],
+          pauseLabel: 'Review + Patch lanes paused',
+          pauseReason: 'All ready providers reached their usage limit.',
+        },
+      ],
       detail: null,
+    })
+    expect(pulldBridgePresentation({
+      _tag: 'Connected',
+      relayUrl: 'https://pulld-relay.harlanzw.workers.dev',
+      connectedWorkers: 1,
+      activeJobs: 0,
+      providers: [],
+      daemons: [
+        {
+          daemonId: 'd1',
+          hostname: 'hogwild',
+          maxConcurrency: 4,
+          activeJobs: 0,
+          drivers: [],
+          pausedLanes: ['review'],
+        },
+      ],
+      jobs: [],
+      checkedAt: at,
+    })).toMatchObject({
+      daemons: [
+        {
+          pausedLanes: ['review'],
+          pauseLabel: 'Review lane paused',
+          pauseReason: null,
+        },
+      ],
     })
 
     expect(pulldBridgePresentation({

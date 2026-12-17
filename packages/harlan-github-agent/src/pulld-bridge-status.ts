@@ -2,6 +2,7 @@ import type {
   PulldBridgeDaemon,
   PulldBridgeJob,
   PulldBridgeJobState,
+  PulldBridgeLane,
   PulldBridgeProvider,
   PulldBridgeStatus,
 } from './pulld-bridge-url.ts'
@@ -14,6 +15,7 @@ export type {
   PulldBridgeDaemon,
   PulldBridgeJob,
   PulldBridgeJobState,
+  PulldBridgeLane,
   PulldBridgeProvider,
   PulldBridgeStatus,
 } from './pulld-bridge-url.ts'
@@ -113,6 +115,17 @@ function parseProviders(raw: unknown): PulldBridgeProvider[] {
   return items
 }
 
+function parsePausedLanes(raw: unknown): PulldBridgeLane[] | undefined {
+  if (!Array.isArray(raw))
+    return undefined
+  const lanes: PulldBridgeLane[] = []
+  for (const item of raw) {
+    if ((item === 'review' || item === 'patch') && !lanes.includes(item))
+      lanes.push(item)
+  }
+  return lanes
+}
+
 function parseDaemons(raw: unknown[]): PulldBridgeDaemon[] {
   const items: PulldBridgeDaemon[] = []
   for (const entry of raw.slice(0, MAX_DAEMONS)) {
@@ -128,6 +141,10 @@ function parseDaemons(raw: unknown[]): PulldBridgeDaemon[] {
     const hostname = typeof entry.hostname === 'string' && entry.hostname.trim()
       ? entry.hostname.trim().slice(0, 128)
       : undefined
+    const pausedLanes = parsePausedLanes(entry.pausedLanes)
+    const pauseReason = typeof entry.pauseReason === 'string' && entry.pauseReason.trim()
+      ? entry.pauseReason.trim().slice(0, 256)
+      : undefined
     items.push({
       daemonId: entry.daemonId.trim().slice(0, 128),
       ...(hostname !== undefined
@@ -136,6 +153,12 @@ function parseDaemons(raw: unknown[]): PulldBridgeDaemon[] {
       maxConcurrency: entry.maxConcurrency,
       activeJobs: entry.activeJobs,
       drivers: parseProviders(entry.drivers),
+      ...(pausedLanes !== undefined
+        ? { pausedLanes }
+        : {}),
+      ...(pauseReason !== undefined
+        ? { pauseReason }
+        : {}),
     })
   }
   return items
