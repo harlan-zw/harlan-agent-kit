@@ -72,6 +72,27 @@ The plugin carries the Skills. Codex copies it into its cache, and `pnpm sync:co
 The guards run as user hooks from `~/.codex/hooks.json`, which `pnpm sync:context` writes. Trust them once in `/hooks`, or in **Settings > Hooks** in the desktop app.
 Codex trusts a plugin hook against the whole plugin, so a plugin hook would need review after every kit change. A user hook keeps its trust until its definition changes.
 
+### GitHub Copilot app
+
+Run `pnpm sync:context` from this checkout on the machine running the app.
+It links the personal Skills from the stable checkout at `~/pkg/harlan-agent-kit`
+into `~/.copilot/skills` and renders the shared CLI instructions into
+`~/.copilot/copilot-instructions.md`. It refuses conflicting Skills or an
+unmanaged instructions file instead of replacing them. Run `pnpm check:context`
+to check for drift. Removed Skills' old links are not deleted automatically.
+
+The app also discovers portable Skills installed in `~/.agents/skills` by
+`pnpm sync:skills`. Start a new session to pick up changed instructions; reload
+Skills or start a new session after changes. App instructions in **Settings >
+Sessions** are separate; verify CLI instruction discovery in a new app session.
+The sync targets the default `~/.copilot` location,
+not a custom `COPILOT_HOME`, and applies to local sessions on that host.
+Cloud and remote sessions need their own configuration. Copilot hooks are not
+installed: the Claude and Codex hook protocols are different. The Git hook and
+PATH shims installed by `sync:context` still apply where the host uses them.
+See GitHub's [app customization](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
+and [CLI instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) documentation.
+
 ## Skills
 
 Personal Skills live in [`harlan-agent-kit/skills/`](./harlan-agent-kit/skills).

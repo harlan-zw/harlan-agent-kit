@@ -4,6 +4,7 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
+export HARLAN_AGENT_PLUGIN_CHECKOUT="$repo_root"
 test_root=$(mktemp -d)
 trap 'rm -rf "$test_root"' EXIT
 
@@ -33,7 +34,8 @@ printf '%s\n' '# Sites' '- example.com' > "$sites_fixture"
 export HARLAN_AGENT_CONTEXT_SITES_FILE="$sites_fixture"
 
 mkdir -p "$test_home/.t3/userdata/providers/antigravity/instance-1/config" \
-  "$test_home/.gemini/config/plugins/harlan-agent-kit/rules"
+  "$test_home/.gemini/config/plugins/harlan-agent-kit/rules" "$test_home/.copilot/skills/unrelated"
+printf 'personal\n' > "$test_home/.copilot/skills/unrelated/SKILL.md"
 printf '%s\n' 'NEVER commit to git unless explicitly asked.' > "$test_home/.gemini/GEMINI.md"
 printf '%s\n' '# Legacy duplicate plugin rules' > "$test_home/.gemini/config/plugins/harlan-agent-kit/rules/AGENTS.md"
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
@@ -66,7 +68,7 @@ if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
 fi
-jq -e --arg kit "$HOME/pkg/harlan-agent-kit/harlan-agent-kit/skills" \
+jq -e --arg kit "$repo_root/harlan-agent-kit/skills" \
   --arg skilld "$test_home/.local/share/harlan-agent-kit/skilld/skills" \
   --arg agents "$test_home/.agents/skills" '
   (.entries | map(.path)) == [$kit, $skilld, $agents]
@@ -107,7 +109,7 @@ if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
 fi
-jq -e --arg kit "$HOME/pkg/harlan-agent-kit/harlan-agent-kit/skills" \
+jq -e --arg kit "$repo_root/harlan-agent-kit/skills" \
   --arg skilld "$test_home/.local/share/harlan-agent-kit/skilld/skills" \
   --arg agents "$test_home/.agents/skills" '
   (.entries | map(.path)) == [$kit, $skilld, $agents]
@@ -125,6 +127,12 @@ fi
 cmp "$expected_context" "$test_home/.claude/CLAUDE.md"
 cmp "$expected_context" "$test_home/.codex/AGENTS.md"
 cmp "$expected_context" "$test_home/.gemini/GEMINI.md"
+tail -n +2 "$test_home/.copilot/copilot-instructions.md" | cmp "$expected_context" -
+for source in "$repo_root"/harlan-agent-kit/skills/*/SKILL.md; do
+  name=$(basename "$(dirname "$source")")
+  test "$(readlink "$test_home/.copilot/skills/$name")" = "$repo_root/harlan-agent-kit/skills/$name"
+  test -f "$test_home/.copilot/skills/$name/SKILL.md"
+done
 cmp "$expected_worker" "$test_home/.local/share/harlan-agent-kit/worker.md"
 cmp "$repo_root/scripts/github-public.sh" "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh"
 [ -x "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh" ]
@@ -165,6 +173,30 @@ if rg -F 'Once work turns long with no name assigned' "$test_home/.claude/CLAUDE
   exit 1
 fi
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+test "$(cat "$test_home/.copilot/skills/unrelated/SKILL.md")" = personal
+test -f "$test_home/.copilot/skills/pkg-conform/../../references/root-docs.md"
+rm "$test_home/.copilot/skills/pr"
+if HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null 2>&1; then
+  printf '%s\n' 'The drift check missed a removed Copilot Skill.' >&2
+  exit 1
+fi
+HARLAN_AGENT_CONTEXT_HOME="$test_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+
+for conflict in instructions skill shared; do
+  conflict_home="$test_root/copilot-$conflict"
+  mkdir -p "$conflict_home/.copilot/skills" "$conflict_home/.agents/skills"
+  case "$conflict" in
+    instructions) path="$conflict_home/.copilot/copilot-instructions.md"; printf 'personal\n' > "$path" ;;
+    skill) path="$conflict_home/.copilot/skills/pr"; printf 'personal\n' > "$path" ;;
+    shared) path="$conflict_home/.agents/skills/pr"; printf 'personal\n' > "$path" ;;
+  esac
+  if HARLAN_AGENT_CONTEXT_HOME="$conflict_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+    printf 'The sync accepted an unmanaged Copilot %s conflict.\n' "$conflict" >&2
+    exit 1
+  fi
+  test "$(cat "$path")" = personal
+done
 
 # Every hook plugin.json registers, plus the files they source. The list comes
 # from the same derivation the sync script uses, so a new hook needs no edit
@@ -375,12 +407,13 @@ mkdir -p "$fixture/scripts" "$fixture/harlan-agent-kit/hooks" \
   "$fixture/harlan-agent-kit/plugins/antigravity/scripts" "$fixture/.skills"
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
-cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
+cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/copilot-context.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
 mkdir -p "$fixture/scripts/agent-shims"
 cp "$repo_root/scripts/agent-shims/gh" "$repo_root/scripts/agent-shims/himalaya" "$fixture/scripts/agent-shims/"
 cp "$repo_root/scripts/agent-cli.ts" "$repo_root/scripts/agent-cli-plan.ts" "$fixture/scripts/"
 mkdir -p "$fixture/harlan-agent-kit/skills/hogwild/scripts"
 cp "$repo_root/harlan-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/harlan-agent-kit/skills/hogwild/scripts/"
+cp "$repo_root/harlan-agent-kit/skills/hogwild/SKILL.md" "$fixture/harlan-agent-kit/skills/hogwild/SKILL.md"
 cp -r "$repo_root/agent-context" "$fixture/agent-context"
 cp "$repo_root/harlan-agent-kit/hooks/"*.sh "$repo_root/harlan-agent-kit/hooks/codex.json" "$fixture/harlan-agent-kit/hooks/"
 cp "$repo_root/harlan-agent-kit/plugins/opencode/harlan-hooks.ts" "$fixture/harlan-agent-kit/plugins/opencode/"
