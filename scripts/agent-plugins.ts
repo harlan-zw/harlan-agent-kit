@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Keeps the kit plugin installed for Claude Code and Codex, read from the primary checkout.
 // Sync copies this file to Hogwild alone, so it imports only Node built-ins.
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -75,13 +75,88 @@ export function planPluginSync(checkout: string, states: Record<Provider, Provid
   })
 }
 
-async function cli(provider: Provider, args: string[]): Promise<string> {
-  const { stdout } = await exec(provider, args, { maxBuffer: 16 * 1024 * 1024 })
-  return stdout
+export function runPluginCommand(command: string, args: string[], timeoutMs = 15_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    let stdoutBytes = 0
+    let stderrBytes = 0
+    let settled = false
+    const stop = (message: string) => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      try {
+        if (child.pid !== undefined && process.platform !== 'win32')
+          process.kill(-child.pid, 'SIGKILL')
+        else
+          child.kill('SIGKILL')
+      }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+          child.stdout.destroy()
+          child.stderr.destroy()
+          child.unref()
+          reject(new Error(`${message}; could not stop the process`, { cause: error }))
+          return
+        }
+      }
+      child.stdout.destroy()
+      child.stderr.destroy()
+      child.unref()
+      reject(new Error(message))
+    }
+    const timer = setTimeout(() => stop(`${command} ${args.join(' ')} timed out after ${timeoutMs}ms`), timeoutMs)
+    child.stdout.setEncoding('utf8')
+    child.stderr.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      stdoutBytes += Buffer.byteLength(chunk)
+      if (stdoutBytes > 16 * 1024 * 1024)
+        stop(`${command} ${args.join(' ')} exceeded the stdout limit`)
+      else
+        stdout += chunk
+    })
+    child.stderr.on('data', (chunk: string) => {
+      stderrBytes += Buffer.byteLength(chunk)
+      if (stderrBytes > 16 * 1024 * 1024)
+        stop(`${command} ${args.join(' ')} exceeded the stderr limit`)
+      else
+        stderr += chunk
+    })
+    child.on('error', (error) => {
+      if (!settled) {
+        settled = true
+        clearTimeout(timer)
+        reject(error)
+      }
+    })
+    child.on('close', (code, signal) => {
+      if (settled)
+        return
+      settled = true
+      clearTimeout(timer)
+      if (code === 0) {
+        resolve(stdout)
+      }
+      else {
+        reject(Object.assign(new Error(`${command} ${args.join(' ')} failed (${signal ?? code}): ${stderr}`), {
+          code,
+          signal,
+          stdout,
+          stderr,
+        }))
+      }
+    })
+  })
 }
 
 async function readState(provider: Provider): Promise<ProviderState> {
-  const present = await exec(provider, ['--version']).then(() => true, (error: NodeJS.ErrnoException) => {
+  const present = await runPluginCommand(provider, ['--version']).then(() => true, (error: NodeJS.ErrnoException) => {
     // A missing binary means the provider is not installed. Anything else is a real failure.
     if (error.code === 'ENOENT')
       return false
@@ -90,13 +165,13 @@ async function readState(provider: Provider): Promise<ProviderState> {
   if (!present)
     return { _tag: 'Absent' }
   if (provider === 'claude') {
-    const marketplaces = JSON.parse(await cli(provider, [
+    const marketplaces = JSON.parse(await runPluginCommand(provider, [
       'plugin',
       'marketplace',
       'list',
       '--json',
     ])) as { name: string, path?: string }[]
-    const plugins = JSON.parse(await cli(provider, ['plugin', 'list', '--json'])) as { id: string, enabled: boolean, scope: string }[]
+    const plugins = JSON.parse(await runPluginCommand(provider, ['plugin', 'list', '--json'])) as { id: string, enabled: boolean, scope: string }[]
     const plugin = plugins.find(entry => entry.id === pluginId && entry.scope === 'user')
     return {
       _tag: 'Present',
@@ -106,13 +181,13 @@ async function readState(provider: Provider): Promise<ProviderState> {
         : plugin.enabled ? 'Enabled' : 'Disabled',
     }
   }
-  const marketplaces = JSON.parse(await cli(provider, [
+  const marketplaces = JSON.parse(await runPluginCommand(provider, [
     'plugin',
     'marketplace',
     'list',
     '--json',
   ])) as { marketplaces: { name: string, root: string }[] }
-  const plugins = JSON.parse(await cli(provider, ['plugin', 'list', '--json'])) as { installed?: { pluginId: string, enabled: boolean }[] }
+  const plugins = JSON.parse(await runPluginCommand(provider, ['plugin', 'list', '--json'])) as { installed?: { pluginId: string, enabled: boolean }[] }
   const plugin = plugins.installed?.find(entry => entry.pluginId === pluginId)
   return {
     _tag: 'Present',
@@ -217,7 +292,7 @@ async function main(argv: string[]): Promise<number> {
       : 1
   }
   for (const step of planPluginSync(checkout, states))
-    await cli(step.provider, step.args)
+    await runPluginCommand(step.provider, step.args, 120_000)
   process.stdout.write('Synced the kit plugin for Claude Code and Codex.\n')
   return 0
 }
