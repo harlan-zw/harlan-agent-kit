@@ -80,6 +80,7 @@ into `~/.copilot/skills` and renders the shared CLI instructions into
 `~/.copilot/copilot-instructions.md`. It refuses conflicting Skills or an
 unmanaged instructions file instead of replacing them. Run `pnpm check:context`
 to check for drift. Removed Skills' old links are not deleted automatically.
+The sync migrates the marked snapshot installed before this sync was available.
 
 The app also discovers portable Skills installed in `~/.agents/skills` by
 `pnpm sync:skills`. Start a new session to pick up changed instructions; reload

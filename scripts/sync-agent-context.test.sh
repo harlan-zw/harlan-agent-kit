@@ -198,6 +198,35 @@ for conflict in instructions skill shared; do
   test "$(cat "$path")" = personal
 done
 
+snapshot_home="$test_root/copilot-snapshot-home"
+snapshot="$snapshot_home/.local/share/harlan-agent-kit/copilot-snapshot.b8e92b3ba.Nhyspq"
+mkdir -p "$snapshot/harlan-agent-kit/skills" "$snapshot_home/.copilot/skills"
+ln -s "$snapshot/harlan-agent-kit/skills/pr" "$snapshot_home/.copilot/skills/pr"
+ln -s "$snapshot/harlan-agent-kit/skills/browser" "$snapshot_home/.copilot/skills/browser"
+ln -s "$test_root/personal-skill" "$snapshot_home/.copilot/skills/unrelated"
+if HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted an unmarked snapshot link.' >&2
+  exit 1
+fi
+printf '%s\n' 'Harlan Agent Kit Copilot snapshot b8e92b3ba' > "$snapshot/.harlan-copilot-snapshot"
+rm "$snapshot_home/.copilot/skills/browser"
+ln -s "$test_root/personal-skill" "$snapshot_home/.copilot/skills/browser"
+if HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted a changed snapshot link.' >&2
+  exit 1
+fi
+test "$(readlink "$snapshot_home/.copilot/skills/pr")" = "$snapshot/harlan-agent-kit/skills/pr"
+test "$(readlink "$snapshot_home/.copilot/skills/browser")" = "$test_root/personal-skill"
+rm "$snapshot_home/.copilot/skills/browser"
+ln -s "$snapshot/harlan-agent-kit/skills/browser" "$snapshot_home/.copilot/skills/browser"
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+test "$(readlink "$snapshot_home/.copilot/skills/pr")" = "$repo_root/harlan-agent-kit/skills/pr"
+test "$(readlink "$snapshot_home/.copilot/skills/browser")" = "$repo_root/harlan-agent-kit/skills/browser"
+test "$(readlink "$snapshot_home/.copilot/skills/unrelated")" = "$test_root/personal-skill"
+test -f "$snapshot/.harlan-copilot-snapshot"
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+
 # Every hook plugin.json registers, plus the files they source. The list comes
 # from the same derivation the sync script uses, so a new hook needs no edit
 # here and can never deploy unverified.
