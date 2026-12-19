@@ -175,6 +175,14 @@ fi
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
 test "$(cat "$test_home/.copilot/skills/unrelated/SKILL.md")" = personal
 test -f "$test_home/.copilot/skills/pkg-conform/../../references/root-docs.md"
+mv "$test_home/.copilot/copilot-instructions.md" "$test_home/copilot-instructions-backup.md"
+ln -s "$test_home/copilot-instructions-backup.md" "$test_home/.copilot/copilot-instructions.md"
+if HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null 2>&1; then
+  printf '%s\n' 'The drift check accepted unmanaged instructions as a symlink.' >&2
+  exit 1
+fi
+rm "$test_home/.copilot/copilot-instructions.md"
+mv "$test_home/copilot-instructions-backup.md" "$test_home/.copilot/copilot-instructions.md"
 rm "$test_home/.copilot/skills/pr"
 if HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null 2>&1; then
   printf '%s\n' 'The drift check missed a removed Copilot Skill.' >&2
@@ -226,6 +234,26 @@ test "$(readlink "$snapshot_home/.copilot/skills/unrelated")" = "$test_root/pers
 test -f "$snapshot/.harlan-copilot-snapshot"
 HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" bash "$script_dir/check-agent-context.sh" >/dev/null
 HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+
+refresh_home="$test_root/refresh-home"
+refresh_checkout="$test_root/refresh-checkout"
+mkdir -p "$refresh_home" "$refresh_checkout/.git" "$refresh_checkout/harlan-agent-kit" "$test_root/refresh-bin"
+cp -a "$repo_root/harlan-agent-kit/skills" "$refresh_checkout/harlan-agent-kit/skills"
+rm "$refresh_checkout/harlan-agent-kit/skills/pr/SKILL.md"
+cat > "$test_root/refresh-bin/node" <<'NODE'
+#!/usr/bin/env bash
+set -euo pipefail
+cp "$HARLAN_AGENT_TEST_SKILL_SOURCE" "$HARLAN_AGENT_TEST_PLUGIN_CHECKOUT/harlan-agent-kit/skills/pr/SKILL.md"
+printf 'refreshed\n' > "$HARLAN_AGENT_TEST_REFRESH_LOG"
+NODE
+chmod +x "$test_root/refresh-bin/node"
+HOME="$refresh_home" HARLAN_AGENT_CONTEXT_HOME="$refresh_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
+  HARLAN_AGENT_PLUGIN_CHECKOUT="$refresh_checkout" HARLAN_AGENT_PLUGINS_UPDATE=1 \
+  HARLAN_AGENT_TEST_PLUGIN_CHECKOUT="$refresh_checkout" HARLAN_AGENT_TEST_SKILL_SOURCE="$repo_root/harlan-agent-kit/skills/pr/SKILL.md" \
+  HARLAN_AGENT_TEST_REFRESH_LOG="$test_root/refresh.log" PATH="$test_root/refresh-bin:$PATH" \
+  bash "$script_dir/sync-agent-context.sh" local >/dev/null
+test "$(cat "$test_root/refresh.log")" = refreshed
+test -f "$refresh_home/.copilot/skills/pr/SKILL.md"
 
 # Every hook plugin.json registers, plus the files they source. The list comes
 # from the same derivation the sync script uses, so a new hook needs no edit

@@ -53,7 +53,8 @@ cmp -s "$EXPECTED_CLAUDE" "$CLAUDE" || bad "Claude instructions differ. Run pnpm
 cmp -s "$EXPECTED_CODEX" "$CODEX" || bad "Codex instructions differ. Run pnpm sync:context."
 cmp -s "$EXPECTED_GEMINI" "$GEMINI" || bad "Gemini instructions differ. Run pnpm sync:context."
 cmp -s "$EXPECTED_WORKER" "$WORKER_INSTALLED" || bad "Worker instructions differ. Run pnpm sync:context."
-cmp -s "$EXPECTED_HOME/.copilot/copilot-instructions.md" "$TARGET_HOME/.copilot/copilot-instructions.md" \
+{ [ ! -L "$TARGET_HOME/.copilot/copilot-instructions.md" ] \
+  && cmp -s "$EXPECTED_HOME/.copilot/copilot-instructions.md" "$TARGET_HOME/.copilot/copilot-instructions.md"; } \
   || bad "Copilot instructions differ. Run pnpm sync:context."
 for source in "$REPO_ROOT"/harlan-agent-kit/skills/*/SKILL.md; do
   name=$(basename "$(dirname "$source")")

@@ -235,6 +235,11 @@ preserve_real_shim_target() {
 
 sync_local() {
   validate_local_home
+  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
+  # Refresh the stable checkout before validating sources for newly added Skills.
+  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
+    node --experimental-strip-types "$plugins_sync" --checkout "$plugin_checkout" --update-checkout
+  fi
   copilot_context_preflight "$target_home" "$plugin_checkout" "$repo_root"
   mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini" \
     "$target_home/$(dirname "$worker_context_install_suffix")"
@@ -333,10 +338,6 @@ sync_local() {
   if [ "$target_home" = "$HOME" ] && [ -f "$target_home/.config/harlan-github-agent/worker.json" ] \
     && [ "${HARLAN_AGENT_TOOLS_UPDATE:-1}" = 1 ]; then
     (umask 077; flock -w 180 "$target_home/.local/share/harlan-agent-kit/tools.lock" node --experimental-strip-types "$target_home/$tools_sync_suffix")
-  fi
-  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
-  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
-    node --experimental-strip-types "$target_home/$plugins_sync_suffix" --checkout "$plugin_checkout" --update-checkout
   fi
   printf '%s\n' 'Synced local Agent instructions.'
 }
