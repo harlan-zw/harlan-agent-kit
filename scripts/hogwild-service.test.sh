@@ -70,7 +70,8 @@ git -C "$test_home/sites/example" -c user.name=Fixture -c user.email=fixture@exa
 git -C "$test_home/sites/example" remote add origin git@github.com:fixture/example.git
 printf '%s\n' 'fixture/example sites/example/.env' > "$HARLAN_REPOSITORY_ENV_MANIFEST"
 printf '%s\n' '# Sites' 'fixture/example' > "$HARLAN_AGENT_CONTEXT_SITES_FILE"
-HARLAN_AGENT_CONTEXT_HOME="$rendered_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$rendered_home" HARLAN_AGENT_PLUGIN_CHECKOUT="$(cd "$script_dir/.." && pwd)" \
+  bash "$script_dir/sync-agent-context.sh" local >/dev/null
 expected_claude_hash=$(/usr/bin/sha256sum "$rendered_home/.claude/CLAUDE.md" | cut -d' ' -f1)
 expected_codex_hash=$(/usr/bin/sha256sum "$rendered_home/.codex/AGENTS.md" | cut -d' ' -f1)
 expected_override_hash=$(/usr/bin/sha256sum "$script_dir/hogwild-service.conf" | cut -d' ' -f1)

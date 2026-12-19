@@ -23,6 +23,7 @@ if [ ! -f "$script_dir/agent-context-hooks.sh" ]; then
   exit 1
 fi
 source "$script_dir/agent-context-hooks.sh"
+source "$script_dir/copilot-context.sh"
 installed_hook_files=()
 # The stable paths the opencode plugin resolves the hooks and the manifest from.
 hooks_install_suffix='.local/share/harlan-agent-kit/hooks'
@@ -234,10 +235,17 @@ preserve_real_shim_target() {
 
 sync_local() {
   validate_local_home
+  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
+  # Refresh the stable checkout before validating sources for newly added Skills.
+  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
+    node --experimental-strip-types "$plugins_sync" --checkout "$plugin_checkout" --update-checkout
+  fi
+  copilot_context_preflight "$target_home" "$plugin_checkout" "$repo_root"
   mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini" \
     "$target_home/$(dirname "$worker_context_install_suffix")"
   local_staging=$(mktemp -d "$target_home/.agent-context.XXXXXX")
   render_sources "$local_staging"
+  copilot_context_install "$target_home" "$plugin_checkout" "$local_staging/AGENTS.md" "$local_staging" "$repo_root"
   chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md" "$local_staging/worker.md"
   mv "$local_staging/CLAUDE.md" "$target_home/.claude/CLAUDE.md"
   mv "$local_staging/AGENTS.md" "$target_home/.codex/AGENTS.md"
@@ -330,10 +338,6 @@ sync_local() {
   if [ "$target_home" = "$HOME" ] && [ -f "$target_home/.config/harlan-github-agent/worker.json" ] \
     && [ "${HARLAN_AGENT_TOOLS_UPDATE:-1}" = 1 ]; then
     (umask 077; flock -w 180 "$target_home/.local/share/harlan-agent-kit/tools.lock" node --experimental-strip-types "$target_home/$tools_sync_suffix")
-  fi
-  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
-  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
-    node --experimental-strip-types "$target_home/$plugins_sync_suffix" --checkout "$plugin_checkout" --update-checkout
   fi
   printf '%s\n' 'Synced local Agent instructions.'
 }
