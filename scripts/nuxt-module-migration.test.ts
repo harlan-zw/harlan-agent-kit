@@ -10,6 +10,9 @@ describe('nuxt module support migration', () => {
     const range = (manifest.peerDependencies as Record<string, string>).nuxt!
     expect(satisfies('4.6.0', range)).toBe(true)
     expect(satisfies('5.0.0', range)).toBe(true)
+    expect(satisfies('5.0.0-alpha.0', range, { includePrerelease: true })).toBe(true)
+    expect(satisfies('5.0.0-alpha.0', range)).toBe(true)
+    expect(satisfies('6.0.0-alpha.0', range, { includePrerelease: true })).toBe(false)
     expect(satisfies('4.5.2', range)).toBe(false)
     expect(satisfies('3.21.11', range)).toBe(false)
     expect(satisfies('6.0.0', range)).toBe(false)
