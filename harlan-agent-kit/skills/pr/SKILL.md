@@ -4,24 +4,16 @@ description: "Create or update a pull request from current work. Use automatical
 license: MIT
 ---
 
-Create or update a pull request for the current branch. Safe to run at any stage.
-
-## No direct pushes
-
-Every change opens a pull request. Markdown changes follow the same rule, because a Skill or instruction file alters agent behavior across repositories. Never push directly to `origin/main`.
-
-A Markdown-only pull request may skip code CI jobs after `changes` passes. Apply the review rules in Step 6 separately.
-
 ## When to invoke
 
-Invoke on intent, not phrasing. If your next command is `git switch -c`, `git commit`, `git push`, or `gh pr create`, stop. This Skill owns that sequence.
+For a draft only, follow [Step 3](#step-3-build-pull-request-content) without publishing.
+Before returning any body, check the template and copy the exact AI disclosure from Step 3.
+Omit test counts and results. If a required screenshot is missing, give the reason in one visible sentence.
 
-Do not skip this Skill for any of these reasons:
-
-- **The user never said "PR".** Once work is verified, "fix", "ship it", "land this", or "yes" all mean land it.
-- **The change is small.** One-line fixes and docs edits still need the repo template, the AI disclosure, no verification section, and green CI.
-- **Invoking costs a turn.** Fixing a hand-made body or a failed CI push costs more.
-- **You already ran the git commands.** Re-enter here anyway. Step 1 detects the existing pull request and Step 5 syncs it in place.
+For delivery, start here before branching, committing or pushing, even for one-line fixes and Markdown.
+For existing work, verify branch ownership in Step 0 before resuming.
+Every change needs a pull request. Never push directly to `origin/main`.
+Markdown-only changes may skip code jobs after `changes` passes. Step 6 still applies.
 
 ## Gotchas
 
@@ -82,18 +74,12 @@ Match open issue titles against the branch name and commit messages using keywor
 
 ## Step 3: Build pull request content
 
-See [references/conventional-commits.md](references/conventional-commits.md) for commit format rules.
-
-**Title:** Conventional Commit format (`feat:`, `fix:`, `docs:`, `chore:`), imperative mood, under 70 characters, with scope where appropriate.
+Use [Conventional Commits](references/conventional-commits.md) for both the commit subject and PR title.
+Use `type(scope): imperative description` under 70 characters with no trailing period. Name the affected area when clear.
 
 **Effective template:** Check `.github/PULL_REQUEST_TEMPLATE.md`, `.github/pull_request_template.md`, and `docs/PULL_REQUEST_TEMPLATE.md`. If none exists locally, read `files.pull_request_template` from `repos/OWNER/REPO/community/profile`, fetch the returned `url`, fill that template, and append the AI disclosure. Use this fallback only when no template exists:
 
 ```markdown
-### 🔗 Linked issue
-
-Resolves #NUMBER
-<!-- or "Related to #NUMBER" if not a full fix -->
-
 ### ❓ Type of change
 
 - [ ] 📖 Documentation
@@ -110,7 +96,8 @@ Resolves #NUMBER
 > 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).
 ```
 
-Reproduce the AI disclosure line character for character. Add `### ⚠️ Breaking Changes` and `### 📝 Migration` only when operators need them.
+For a linked issue, prepend `### 🔗 Linked issue` with `Resolves #123` or `Related to #123` using its actual number.
+Copy the AI disclosure exactly. Add `### ⚠️ Breaking Changes` and `### 📝 Migration` only when operators need them.
 
 ### Description rules
 
@@ -119,7 +106,7 @@ Load the installed Brundlefly `pull-request-summary` Skill before writing or rev
 Supply the intended base, complete net diff, user intent, effective template, and current body on updates. Enforce these local rules:
 
 - Preserve the effective template's required comments and sections.
-- Omit verification, testing, and QA sections or mentions. Follow [Verification comments](#verification-comments).
+- Omit all testing, verification and QA details, even when the prompt lists them. See [Verification comments](#verification-comments).
 - Include measured benchmarks only. Never estimate a figure.
 - Append the exact AI disclosure and preserve it on every rewrite. Refuse publication if missing or changed.
 - Preserve author notes, attachments, and reviewer decisions outside the requested edit.
@@ -134,7 +121,9 @@ Read [references/artifacts.md](references/artifacts.md). Attach only what the re
 - Service Workers never publish. Follow the [Controller contract](../harlan-github-agent/references/controller-contract.md#safety-boundary) for every write, including attachments.
 - Keep a single useful screenshot, short output or small table inline after the why and before the disclosure.
 - Prefer GitHub's Artifacts tab for a walkthrough, a detailed comparison or a report that needs its own view.
-- Capture real UI at the head. Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
+- Capture real UI at the head. If blocked, state what prevented capture, such as missing dependencies or sign-in.
+  Write this in the rendered description. A missing attachment alone explains nothing.
+  Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
   For a retry or handoff across modules, consult PR Lens before drafting. If the diff shows every branch, explain that in one line.
   If rendering fails, report why and omit the diagram.
 - Skip routine proof. Never duplicate an artifact in a comment.
@@ -151,23 +140,9 @@ Run `check` before pushing (lint, typecheck, tests). Add `pnpm build` when the p
 git push -u origin HEAD
 ```
 
-Update an existing pull request:
-
-```bash
-gh pr edit NUMBER --title "TITLE" --body "$(cat <<'EOF'
-BODY
-EOF
-)"
-```
-
-Create a new pull request:
-
-```bash
-gh pr create --title "TITLE" --body "$(cat <<'EOF'
-BODY
-EOF
-)"
-```
+Save the Step 3 body in a temporary file.
+For an existing pull request, run `gh pr edit NUMBER --title "TITLE" --body-file "$BODY_FILE"`.
+Otherwise run `gh pr create --title "TITLE" --body-file "$BODY_FILE"`.
 
 For stacked work, pass `--base PARENT_BRANCH` to `gh pr create`, link with `gh stack link`, and open the description with `Stacked on #PARENT_PR.` Add `--attach PATH` for each local image referenced in the body.
 
