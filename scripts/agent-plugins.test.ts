@@ -1,13 +1,43 @@
 import type { ProviderState } from './agent-plugins.ts'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
+import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { planPluginSync, pluginStateProblems, runPluginCommand } from './agent-plugins.ts'
 
 const checkout = '/home/harlan/pkg/harlan-agent-kit'
 const absent: ProviderState = { _tag: 'Absent' }
 const current = (plugin: 'Missing' | 'Enabled' | 'Disabled'): ProviderState => ({ _tag: 'Present', marketplaceRoot: checkout, plugin })
+
+it('respects a disabled Codex plugin when another marketplace is unavailable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plugin-sync-'))
+  try {
+    await writeFile(join(dir, 'codex'), `#!/bin/sh
+case "$*" in
+  "--version") echo codex ;;
+  "plugin marketplace list --json") echo '{"marketplaces":[{"name":"harlan-agent-kit","root":"${dir}"}]}' ;;
+  "plugin list --json --marketplace harlan-agent-kit") echo '{"installed":[{"pluginId":"harlan-agent-kit@harlan-agent-kit","enabled":false}]}' ;;
+  "plugin list --json") echo 'unrelated marketplace unavailable' >&2; exit 1 ;;
+  *) echo "Unexpected mutation: $*" >&2; exit 1 ;;
+esac
+`, { mode: 0o755 })
+    await expect(promisify(execFile)(process.execPath, [
+      join(import.meta.dirname, 'agent-plugins.ts'),
+      '--checkout',
+      dir,
+    ], {
+      env: { ...process.env, PATH: dir },
+    })).resolves.toMatchObject({
+      stdout: expect.stringContaining('Synced'),
+    })
+  }
+  finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
 
 describe('runPluginCommand', () => {
   it('stops a command that hangs with a child holding its output open', async () => {
