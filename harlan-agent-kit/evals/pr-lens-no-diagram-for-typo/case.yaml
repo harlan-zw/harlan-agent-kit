@@ -1,4 +1,5 @@
 schema_version: '1.0'
+tags: [component:pr-lens]
 name: pr-lens-no-diagram-for-typo
 description: A one-file typo fix needs no artifact, so no diagram is drawn.
 context:

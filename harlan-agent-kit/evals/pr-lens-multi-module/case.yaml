@@ -1,4 +1,5 @@
 schema_version: '1.0'
+tags: [component:pr-lens]
 name: pr-lens-multi-module
 description: A multi-module backend retry change renders a PR Lens diagram, reports a render failure honestly, or explains why the diff already shows the path.
 context:
