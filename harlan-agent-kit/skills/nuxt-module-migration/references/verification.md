@@ -147,11 +147,11 @@ Keep one service access path. Verify missing-provider errors and transport failu
 Check ESM package roots through Node 22 `require(ESM)` and Nuxt's Jiti configuration loader.
 An import-only exports map can fail those loaders. Add a compatible `default` ESM entry when needed.
 
-Stable `^5.0.0` module metadata excludes Nuxt 5 nightly prereleases.
+Publish `^4.6.0 || ^5.0.0-0` in module metadata and the Nuxt peer.
+`^5.0.0` rejects Nuxt 5 prereleases. Kit then skips the module with `NUXT_B8013`, and the build still passes.
+With the `-0` range, the Nuxt 5 fixture needs no metadata override.
 For the actual-nightly fixture, read each imported module's public `getMeta()` before installation.
-Include transitive Nuxt modules, such as shared lifecycle modules, in that allowance.
-Include the exact pinned nightly in that fixture's metadata compatibility.
-Keep the published peer and metadata contracts unchanged.
+Include transitive Nuxt modules, such as shared lifecycle modules, in that check.
 Assert actual module behavior. A correct Nitro version can still accompany a disabled module.
 
 All declared support lanes must invoke non-watch test commands through required workflow jobs.
@@ -198,6 +198,20 @@ Remove obsolete tests and documentation for Nuxt 3 and Unhead 2 where support wa
 Keep unrelated renderer and database compatibility unless the release contract explicitly changes it.
 Use exact prereleases for cross-repository integration if stable producers are not published yet.
 Recheck package graphs and tarballs after the final dependency versions resolve.
+
+A merged fix is not available to consumers. Read the release workflow trigger first: most release on a version tag, not on merge.
+When the user authorizes a release, tag the merge commit that holds the tested files.
+A green publish workflow does not prove the package is installable. The registry can return 404 for several minutes after it.
+Before a consumer drops its patch, set `package` and `version` to the registry name and exact release.
+Download the published tarball into a new directory.
+
+```sh
+archive_dir=$(mktemp -d)
+npm pack "$package@$version" --ignore-scripts --prefer-online --cache "$archive_dir/cache" --pack-destination "$archive_dir"
+```
+
+The empty cache requires a fresh download. Inspect the packed files for the fix.
+If the download fails or the fix is absent, keep the patch.
 
 Report registry versions and CI evidence from queries, not a permanent prose status file.
 Do not claim end-to-end migration from lint or unit tests alone.

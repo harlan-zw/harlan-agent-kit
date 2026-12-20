@@ -26,7 +26,7 @@ For the Nuxt 4.6.0 baseline:
 
 | Surface | Contract |
 | --- | --- |
-| Nuxt peer and module metadata | `^4.6.0 || ^5.0.0` |
+| Nuxt peer and module metadata | `^4.6.0 \|\| ^5.0.0-0` |
 | Build-time Kit dependency | `@nuxt/kit@^4.6.0`, declared in dependencies |
 | Node engine | `^22.22.3 || ^24.15.0 || >=26.0.0` |
 | Runtime Unhead | Audit against v3; Nuxt 4.6.0 installs `@unhead/vue@^3.4.2` |
@@ -34,7 +34,7 @@ For the Nuxt 4.6.0 baseline:
 
 These are release-specific inputs, not permission to add every peer to every package.
 Raise existing peers when the package imports or exposes that API.
-Nuxt 5 prereleases need deliberate fixture resolution; `^5.0.0` does not accept them through normal semver matching.
+`^5.0.0` rejects Nuxt 5 prereleases, so Kit skips the module with `NUXT_B8013` and the build still passes. Keep the `-0`.
 Do not widen the supported range to all future majors.
 
 Sources: [published Nuxt manifest](https://github.com/nuxt/nuxt/blob/v4.6.0/packages/nuxt/package.json),
@@ -61,6 +61,7 @@ Read these references before their corresponding changes:
 - [Optional DevTools](references/devtools.md): package boundaries and loading behavior.
 - [Verification and release order](references/verification.md): fixtures, runtime proof, and coordinated release requirements.
 - [Codemods](references/codemods.md): dry-run manifest automation and safe source-transform boundaries.
+- [Nuxt 5 diagnostics](references/nuxt-5-diagnostics.md): module causes of `NUXT_B8013`, `NUXT_B8028`, `NUXT_B9001`, `NUXT_B9003`, and Nitro 3 deprecations.
 
 ## Implement the migration
 
