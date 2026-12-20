@@ -8,14 +8,20 @@ should_skip() { [[ ",$skip," == *",$1,"* ]]; }
 
 # Read package.json scripts once
 pkg_scripts=""
-[ -f "package.json" ] && pkg_scripts=$(jq -r '.scripts // {} | keys[]' package.json 2>/dev/null)
+if [ -f package.json ]; then
+  if ! pkg_scripts=$(jq -ers '
+    select(length == 1) | .[0] | select(type == "object")
+    | if has("scripts") then .scripts else {} end
+    | select(type == "object") | select(all(.[]; type == "string"))
+    | keys | join("\n")
+  ' package.json); then
+    echo "Check could not read the scripts in package.json." >&2
+    exit 1
+  fi
+fi
 has_script() { echo "$pkg_scripts" | grep -qx "$1"; }
 
-# Interactive terminal detection
-is_tty=false
-[ -t 1 ] && is_tty=true
-
-tmpdir=$(mktemp -d)
+tmpdir=$(mktemp -d) || exit 1
 cleanup() { rm -rf "$tmpdir"; for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; }
 trap cleanup EXIT
 
@@ -109,8 +115,8 @@ update_line_plain() {
   echo "$text"
 }
 
-update=${is_tty:+update_line}
-update=${update:-update_line_plain}
+update=update_line_plain
+[ -t 1 ] && update=update_line
 
 # Poll for completion, update status as each finishes
 errors=""

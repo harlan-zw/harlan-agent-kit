@@ -150,6 +150,7 @@ it('installs Check for host and worker use and rejects failing checks', async ()
         encoding: 'utf8',
       })
       expect(result.error).toBeUndefined()
+      expect(result.stdout).not.toContain(String.fromCharCode(27))
       expect(result.status, result.stderr).toBe(exit === 0
         ? 0
         : 1)
@@ -158,4 +159,33 @@ it('installs Check for host and worker use and rejects failing checks', async ()
         : 'Check fixture ran')
     }
   }
+})
+
+it.each([
+  ['invalid JSON', '{'],
+  ['empty input', ''],
+  ['multiple objects', '{}{}'],
+  ['invalid manifest', '[]'],
+  ['invalid command', '{"scripts":{"test":42}}'],
+  ['invalid scripts', '{"scripts":"test"}'],
+])('reports %s instead of skipping all checks', async (_, manifest) => {
+  const root = await fixture()
+  await writeFile(join(root, 'package.json'), manifest)
+  const result = spawnSync(resolve('bin/check'), { cwd: root, encoding: 'utf8' })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('package.json')
+})
+
+it('fails when Check cannot create its log directory', async () => {
+  const root = await fixture()
+  const result = spawnSync(resolve('bin/check'), {
+    cwd: root,
+    env: {
+      ...process.env,
+      TMPDIR: join(root, 'missing'),
+    },
+    encoding: 'utf8',
+  })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('mktemp')
 })
