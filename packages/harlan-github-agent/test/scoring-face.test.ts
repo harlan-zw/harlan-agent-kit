@@ -1,5 +1,5 @@
 import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
-import type { DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
+import type { ActiveAgent, DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
 import { assessPullRequest, BUILTIN_REVIEW_POLICIES, evaluateIssueScore, evaluateMergeRiskFloor } from 'pulldemon/presets'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
@@ -298,6 +298,67 @@ describe('pulldemon assessments', () => {
     })
     expect(deriveBoardCardScoringFace(doneCard, snapshot)).toBeUndefined()
     expect(deriveBoardCardScoringFace(doneCard, snapshot, { includeDone: true })?.value).toBe(73)
+  })
+
+  it('requires the running task revision even when the head has not changed', () => {
+    const review = {
+      ...reviewAgent(),
+      assessment,
+    }
+    const agent: ActiveAgent = {
+      _tag: 'ActiveAgent',
+      id: 'task-1',
+      role: 'adversarial_review',
+      provider: 'codex',
+      session: { _tag: 'Connected', id: 'session-2' },
+      author: 'harlan-zw',
+      repository: review.repository,
+      repositoryUrl: review.repositoryUrl,
+      subjectKind: 'pull_request',
+      itemNumber: review.pullRequestNumber,
+      headSha: review.headSha,
+      title: review.title,
+      subjectUrl: review.subjectUrl,
+      startedAt: review.completedAt,
+      updatedAt: review.completedAt,
+      progress: { percent: 50, label: 'Reviewing' },
+      activity: [],
+      state: {
+        _tag: 'Working',
+        workerId: 'worker-1',
+        fence: 1,
+        leaseExpiresAt: '2026-08-14T12:30:00.000Z',
+      },
+    }
+    const card = { _tag: 'Running' as const, key: agent.id, agent }
+    function score(revisionId?: string) {
+      const tasks: DashboardTask[] = revisionId === undefined
+        ? []
+        : [
+            {
+              id: agent.id,
+              kind: 'adversarial_review',
+              repository: agent.repository,
+              pullRequestNumber: agent.itemNumber,
+              revisionId,
+              updatedAt: agent.updatedAt,
+              progress: agent.progress,
+              state: {
+                _tag: 'Running',
+                workerId: 'worker-1',
+                fence: 1,
+                leaseExpiresAt: '2026-08-14T12:30:00.000Z',
+              },
+            },
+          ]
+      return deriveBoardCardScoringFace(card, dashboardSnapshot({
+        agents: [review, agent],
+        tasks,
+      }))
+    }
+    expect(score('different-base')).toBeUndefined()
+    expect(score()).toBeUndefined()
+    expect(score(review.revisionId)?.value).toBe(73)
   })
 
   it('uses issue scores only on the matching revision', () => {

@@ -397,9 +397,13 @@ export function deriveBoardCardScoringFace(
   }
   if (card._tag === 'Running') {
     const { agent } = card
+    const task = snapshot.tasks.find(candidate => candidate.id === agent.id)
+    if (!task)
+      return undefined
+    const target = { repository: agent.repository, number: agent.itemNumber, revisionId: task.revisionId }
     return agent.subjectKind === 'pull_request'
-      ? derivePullRequestScoringFace({ repository: agent.repository, number: agent.itemNumber, headSha: agent.headSha }, snapshot)
-      : deriveIssueScoringFace({ repository: agent.repository, number: agent.itemNumber }, snapshot)
+      ? derivePullRequestScoringFace({ ...target, headSha: agent.headSha }, snapshot)
+      : deriveIssueScoringFace(target, snapshot)
   }
   return deriveQueueEntryScoringFace(card.entry, snapshot)
 }
