@@ -122,6 +122,19 @@ it('uses the configured desktop Control API URL without replacing explicit conne
   }).args).not.toContain('https://hogwild.test')
 })
 
+it('reads score files from the caller directory', () => {
+  for (const args of [
+    ['--file', './score.json'],
+    ['--file=./score.json'],
+  ]) {
+    const plan = planAgentCli({
+      ...options,
+      args: ['import-score', ...args],
+    })
+    expect(plan.args.join(' ')).toContain('/caller/score.json')
+  }
+})
+
 it('keeps relative connection files rooted in the caller directory', () => {
   const plan = planAgentCli({
     ...options,

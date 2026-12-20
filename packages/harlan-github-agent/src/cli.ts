@@ -609,15 +609,18 @@ const importScore = defineCommand({
   args: {
     config: configArgument,
     revision: { type: 'string', required: true, description: 'Current Journal Revision ID.' },
-    file: { type: 'string', required: true, description: 'Local Pulldemon JSON result.' },
+    file: { type: 'string', description: 'Local Pulldemon JSON result.' },
+    stdin: { type: 'boolean', description: 'Read one trusted JSON result from standard input.' },
   },
   async run({ args }) {
     const config = await loadConfig(resolve(args.config))
     if (config._tag === 'Err')
       throw new Error(config.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
-    const report: unknown = JSON.parse(readFileSync(args.file, 'utf8'))
-    importPulldScore(config.value.storage.path, args.revision, report)
-    writeJson({ revisionId: args.revision }, process.stdout)
+    if (Boolean(args.stdin) === (args.file !== undefined))
+      throw new Error('Choose either --file or --stdin.')
+    const report: unknown = JSON.parse(readFileSync(args.file ?? process.stdin.fd, 'utf8'))
+    const stored = importPulldScore(config.value.storage.path, args.revision, report)
+    writeJson({ revisionId: args.revision, stored }, process.stdout)
   },
 })
 
