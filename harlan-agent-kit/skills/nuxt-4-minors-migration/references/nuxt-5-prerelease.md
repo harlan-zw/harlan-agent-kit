@@ -11,7 +11,7 @@ Every rule in [SKILL.md](../SKILL.md) still applies.
 | 1 | Read the release notes and inventory the sites. | Each site has a row in the inventory. |
 | 2 | Ask the scope question once, if the inventory finds edge cases. | The site list is fixed. |
 | 3 | Create one `wt` worktree per site. | Each path comes from `wt list --format=json`. |
-| 4 | Upgrade each site and read every `NUXT_B` code. | Each code has a cause and an owner. |
+| 4 | Audit server imports on Nuxt 4 before upgrading. Read every `NUXT_B` code after upgrading. | Each code has a cause and an owner. |
 | 5 | Fix our modules upstream. Patch third-party packages in the site. | Each patch links its upstream fix. |
 | 6 | Run the gates and the runtime checks. | Every check below passes. |
 | 7 | Open one pull request per site. | Each body names its patches. |
@@ -24,10 +24,10 @@ Use the requested prerelease tag. Read its notes with `agent-gh release view "$t
 Start from `~/sites/SITES.md`. Drop duplicate checkouts and existing worktrees.
 For each site, record these in `~/scratch/<rollout>/inventory.md`:
 
-- the installed versions: `pnpm ls nuxt nitro --depth 0`
+- the installed versions, including transitive dependencies: `pnpm why nuxt`, `pnpm why nitro` and `pnpm why nitropack`
 - the deploy target and the deploy workflow
 - the current pnpm patches: `rg -n -A20 "patchedDependencies" pnpm-workspace.yaml package.json`
-- our modules in the graph: `pnpm ls --depth 0 | rg "@harlan-zw|nuxt-"`
+- our modules, including scoped and transitive packages: inspect `pnpm list --depth Infinity` against the site's configured modules
 
 Several sites can already run Nitro 3 on Nuxt 4. Then the upgrade changes both the host and the Nitro release.
 
@@ -43,6 +43,10 @@ Read the absolute path from `wt list --format=json`. Run every later command in 
 Keep long logs in `~/scratch/<rollout>/<site>.<step>`.
 
 ## 4. Upgrade
+
+Before changing versions, [audit server imports](server-imports.md#run-it) with the full Nuxt 4 auto-import list.
+Resolve unmapped helpers and require a clean dry run. Nuxt 5 drops h3 and Nitro helpers from that list.
+A clean run after upgrading can miss unresolved names.
 
 - Pin the requested prerelease exactly. For example, run `pnpm add --save-exact nuxt@5.0.0-alpha.0`.
 - Pin the Nitro release that Nuxt expects. `NUXT_B1023` names it. Port any custom Nitro patch to that release.

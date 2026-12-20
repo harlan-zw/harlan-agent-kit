@@ -48,9 +48,10 @@ Run each step from the Nuxt app root. In a monorepo, run it once per app.
    Pass `--server-dir` once per server directory. Pass `--shared-dir` once per shared directory. The defaults are `server` and `shared`. Add the server and shared directories of each layer, and the `src/runtime/server` directory of each local module that relies on auto-imports.
 4. Apply: add `--write`.
 5. Fix every line under "Unmapped auto-imports". See [names the script does not import](#names-the-script-does-not-import).
-6. Remove the temporary `nitroAutoImports: true`. Run `nuxt prepare`.
-7. Run ESLint with `--fix` on the changed directories only, such as `eslint --fix server shared`. It merges and sorts the new imports. A repository-wide `lint:fix` also rewrites unrelated files, such as Markdown, so revert anything outside the change.
-8. Run the dry run again. **It must report `Would change 0 of N files` and exit 0.** This is the gate.
+6. Run ESLint with `--fix` on the changed directories only, such as `eslint --fix server shared`.
+7. Repeat the dry run with the full list. Keep any temporary override active.
+   Record `Would change 0 of N files` and exit 0. An empty list cannot verify imports.
+8. Restore the original `nitroAutoImports` setting. Run `nuxt prepare` before typecheck and build.
 
 The script uses the project's own TypeScript. It never imports a name the file already binds anywhere, so a rare shadowed name stays missing. Typecheck reports that case as `TS2304`.
 

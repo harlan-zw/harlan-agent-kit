@@ -3,7 +3,7 @@
 Use this procedure only after [Step 6](../SKILL.md#offline-review) confirms an outage.
 Read the latest trusted `pulld / review` check on the exact head. Match the overview to the same workflow run.
 For example, `Waiting for daemon` with `no daemon online` qualifies. A queue timeout or authentication error does not.
-Never substitute an older overview for current evidence.
+An outage notice can omit the reviewed SHA or retain a previous one. Never reuse a previous verdict or run.
 
 ## Establish the inputs
 
