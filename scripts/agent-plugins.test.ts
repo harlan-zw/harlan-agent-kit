@@ -1,10 +1,42 @@
 import type { ProviderState } from './agent-plugins.ts'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { planPluginSync, pluginStateProblems } from './agent-plugins.ts'
+import { planPluginSync, pluginStateProblems, runPluginCommand } from './agent-plugins.ts'
 
 const checkout = '/home/harlan/pkg/harlan-agent-kit'
 const absent: ProviderState = { _tag: 'Absent' }
 const current = (plugin: 'Missing' | 'Enabled' | 'Disabled'): ProviderState => ({ _tag: 'Present', marketplaceRoot: checkout, plugin })
+
+describe('runPluginCommand', () => {
+  it('stops a command that hangs with a child holding its output open', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'plugin-timeout-'))
+    const marker = join(dir, 'child-survived')
+    const childScript = `setTimeout(() => require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'alive'), 800)`
+    const script = `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}], { stdio: 'inherit' }); setInterval(() => {}, 1000)`
+    try {
+      await expect(runPluginCommand(process.execPath, ['-e', script], 300))
+        .rejects
+        .toThrow('timed out after 300ms')
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await expect(readFile(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('returns output and preserves command failures', async () => {
+    await expect(runPluginCommand(process.execPath, ['-e', 'process.stdout.write("ok")'], 2000)).resolves.toBe('ok')
+    await expect(runPluginCommand(process.execPath, ['-e', 'process.stderr.write("bad"); process.exit(3)'], 2000))
+      .rejects
+      .toMatchObject({ code: 3, stderr: 'bad' })
+    await expect(runPluginCommand('/nonexistent/agent-provider', [], 2000))
+      .rejects
+      .toMatchObject({ code: 'ENOENT' })
+  })
+})
 
 describe('planPluginSync', () => {
   it('does nothing for a provider that is not installed', () => {
