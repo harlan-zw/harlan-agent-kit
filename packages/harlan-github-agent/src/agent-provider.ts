@@ -114,6 +114,8 @@ export function agentTextEvent(text: string): Extract<AgentEvent, { _tag: 'Messa
 }
 
 export interface AgentTurnRequest {
+  /** Evidence-only turns need no instructions to read installed Skills. */
+  skillCatalog?: 'omit'
   /** Bounded image pixels fetched by the controller, portable across hosts. */
   media?: readonly AgentMedia[]
   /**

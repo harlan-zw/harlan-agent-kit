@@ -1,7 +1,7 @@
 import type { AgentActivityLog } from './agent-activity.ts'
 import type { AgentRuntimeSource } from './agent-profile.ts'
 import type { AgentPhase, AgentProgressWork } from './agent-progress.ts'
-import type { AgentEvent, AgentTokenUsage } from './agent-provider.ts'
+import type { AgentEvent, AgentTokenUsage, AgentTurnRequest } from './agent-provider.ts'
 import type { AgentMedia } from './github-media.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
@@ -50,7 +50,7 @@ export interface AgentTurnOptions {
   store: Pick<JournalStore, 'getWorkerSession' | 'saveWorkerSession' | 'recordAgentTurn' | 'agentSessionTotal'>
 }
 
-export interface AgentTurnInput {
+export interface AgentTurnInput extends Pick<AgentTurnRequest, 'skillCatalog'> {
   media?: AgentMedia[]
   /** Start without prior session context, while still saving the new session for later turns. */
   freshSession?: boolean
@@ -156,6 +156,9 @@ export async function runAgentTurn(
   const profile = roleProfile(runtime.profile, input.role)
   const startedAt = options.now().toISOString()
   const events = runtime.provider.runTurn({
+    ...(input.skillCatalog === undefined
+      ? {}
+      : { skillCatalog: input.skillCatalog }),
     ...(input.media === undefined
       ? {}
       : { media: input.media }),

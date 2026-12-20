@@ -32,8 +32,9 @@ function record(value: unknown): value is Record<string, unknown> {
  * 16: Desktop report responses can set maintenanceReserve to 0 while Agents are Paused.
  * 17: Retire internal PR review proof callbacks and proof duplex plumbing (Pulld is canonical).
  * 18: Retire seo-review, vitals-review, and d1-query-review turn provenance and VitalsComparison events.
+ * 19: Evidence-only turns can omit the Skill catalog instruction.
  */
-export const DESKTOP_PROTOCOL = 18
+export const DESKTOP_PROTOCOL = 19
 
 export const DESKTOP_TURN_LEASE_MILLISECONDS = 15_000
 

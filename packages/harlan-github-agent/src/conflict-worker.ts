@@ -176,10 +176,7 @@ ${memoryLines === ''
 
 ${checkBudgetLines(CHECK_SCOPES.conflictedFiles)}
 ${TOOLCHAIN_LINES}
-Do not install or update the toolchain. The controller prepared dependencies, but generated outputs may still be missing.
-Generated workspace and native outputs are verification setup.
-If a focused check cannot import generated output, inspect documented scripts and declare the smallest prepare or build prerequisite.
-Run that prerequisite and rerun the same focused checks within the check budget.
+Do not install or update the toolchain. The controller prepared dependencies.
 Keep tracked edits within the listed paths and generated artifacts out of the patch.
 If a required check still cannot start, return outcome checks_unavailable.
 A check cannot start when setup, a toolchain binary, or generated output is missing.

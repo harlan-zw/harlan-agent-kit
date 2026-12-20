@@ -560,7 +560,7 @@ export function createOpencodeProvider(options: OpencodeProviderOptions = {}): A
       inputError = error
       stop('SIGKILL')
     })
-    child.stdin?.end(agentSkillCatalogPrompt(prompt, server.skillCatalogPath))
+    child.stdin?.end(agentSkillCatalogPrompt(prompt, server.skillCatalogPath, request.skillCatalog))
 
     // A silent run means a wedged agent, and its Task holds its lease until the
     // process ends. Stop it so the Task can fail and retry.
