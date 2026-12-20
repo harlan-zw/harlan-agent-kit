@@ -1,8 +1,10 @@
 import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { ActiveAgent, DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 import { assessPullRequest, BUILTIN_REVIEW_POLICIES, evaluateIssueScore, evaluateMergeRiskFloor } from 'pulldemon/presets'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
@@ -226,6 +228,95 @@ const target = {
 }
 
 describe('pulldemon assessments', () => {
+  it('streams pinned scores and keeps a full review when offline evidence arrives later', ({ onTestFinished }) => {
+    const home = mkdtempSync(join(tmpdir(), 'score-cli-'))
+    const path = join(home, '.local/share/harlan-github-agent/state.sqlite')
+    const store = openJournalStore(path)
+    onTestFinished(() => {
+      store.close()
+      rmSync(home, { recursive: true, force: true })
+    })
+    const at = '2026-08-14T11:00:00.000Z'
+    const pr = pullRequestItem({
+      headSha: 'a'.repeat(40),
+      baseSha: 'b'.repeat(40),
+    })
+    const issue = issueItem()
+    store.syncRepositories([
+      repositoryMapping(),
+    ], at)
+    for (const subject of [pr, issue]) {
+      store.recordObservation({
+        externalId: revisionIdFor(subject),
+        source: 'poll',
+        observedAt: at,
+        subject,
+      })
+    }
+    const config = join(home, 'config.yml')
+    writeFileSync(config, `
+github:
+  app_id: 12345
+  private_key_path: ${home}/app.pem
+  allowed_owners: [harlan-zw]
+server:
+  host: 127.0.0.1
+  port: 3210
+  allowed_origin: https://harlan-github-agent.localhost
+storage:
+  path: ${path}
+mutations_enabled: false
+poll_interval_seconds: 60
+issue_cutoff: 2026-07-14
+external_repositories: []
+repositories: []
+`, { mode: 0o600 })
+    function send(revision: string, report: unknown) {
+      return JSON.parse(execFileSync(process.execPath, [
+        '--experimental-strip-types',
+        'src/cli.ts',
+        'import-score',
+        '--config',
+        config,
+        '--revision',
+        revision,
+        '--stdin',
+      ], {
+        cwd: join(import.meta.dirname, '..'),
+        env: { ...process.env, HOME: home },
+        encoding: 'utf8',
+        input: JSON.stringify(report),
+        stdio: 'pipe',
+      }))
+    }
+    const offline = {
+      status: 'assessed',
+      repository: pr.repository,
+      prNumber: pr.number,
+      headSha: pr.headSha,
+      baseRef: pr.baseRef,
+      baseSha: pr.baseSha,
+      assessment,
+    }
+    const revision = revisionIdFor(pr)
+    expect(send(revision, offline)).toMatchObject({ revisionId: revision, stored: true })
+    expect(send(revision, {
+      ...offline,
+      status: 'reviewed',
+      assessment: { ...assessment, value: 85 },
+    })).toMatchObject({ stored: true })
+    expect(send(revision, offline)).toMatchObject({ stored: false })
+    send(revisionIdFor(issue), {
+      repository: issue.repository,
+      issueNumber: issue.number,
+      contentDigest: issue.contentDigest,
+      issueScore,
+    })
+    const snapshot = store.getDashboardSnapshot(at)
+    expect(derivePullRequestScoringFace(pr, snapshot)?.value).toBe(85)
+    expect(deriveIssueScoringFace(issue, snapshot)?.value).toBe(issueScore.value)
+  }, 20_000)
+
   it('imports only current Pulldemon scores and drops them when either revision changes', ({ onTestFinished }) => {
     const dir = mkdtempSync(join(tmpdir(), 'pulld-score-'))
     const path = join(dir, 'journal.sqlite')
@@ -288,6 +379,9 @@ describe('pulldemon assessments', () => {
       { baseRef: 'other' },
       {
         assessment: { ...assessment, value: 101 },
+      },
+      {
+        assessment: { ...assessment, confidence: 92.5 },
       },
       {
         assessment: { ...assessment, verdict: 'Ready' },

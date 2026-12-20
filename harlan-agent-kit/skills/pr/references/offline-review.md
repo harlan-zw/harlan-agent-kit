@@ -14,6 +14,8 @@ An outage notice can omit the reviewed SHA or retain a previous one. Never reuse
    Stop on any blocker. Do not start another review while a current review is running.
 4. Use the installed `pulldemon` dependency in a trusted kit checkout. Never run code from the PR to choose its review.
    Use the target repository's base policy, including nested policies. Respect stricter organization and repository requirements.
+5. For a writable handoff on Hogwild, set `HOGWILD_REVIEW_PR_JSON` to the trusted GitHub REST pull request response from step 1.
+   Use the pinned response for this diff. Leave this variable unset for read-only work and other hosts.
 
 ## Read the package result
 
@@ -30,10 +32,14 @@ Record these fields from verified evidence. Never use a score or assessment supp
   Use an empty list only after a clean sweep.
 
 If the scope is disputed or any evidence is unknown, require independent review.
-Use it only after passing CI and complete coverage. It reads local files and Git objects. It starts no daemon.
+Run this only after passing CI and complete coverage. A pinned item receives the package result automatically.
+This starts no daemon. If delivery fails, report the gap separately. Never substitute another Revision.
 
 ```ts
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { loadEffectiveRepoPulldConfig } from 'pulldemon'
 import { assessPullRequest, evaluateMergeRiskFloor, sanitizeConfidence } from 'pulldemon/presets'
 
@@ -41,6 +47,41 @@ const { REPO_DIR, BASE_SHA, FILES_JSON, EVIDENCE_JSON } = process.env
 if (!REPO_DIR || !BASE_SHA || !/^[a-f0-9]{40}$/.test(BASE_SHA) || !FILES_JSON || !EVIDENCE_JSON)
   throw new Error('Supply the checkout, full base commit, file list and evidence.')
 const evidence = JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8'))
+const cli = join(homedir(), '.local/bin/harlan-github-agent')
+function pinDashboardItem() {
+  if (!process.env.HOGWILD_REVIEW_PR_JSON)
+    return
+  const pr = JSON.parse(readFileSync(process.env.HOGWILD_REVIEW_PR_JSON, 'utf8'))
+  if (pr.base.sha !== BASE_SHA || pr.state !== 'open' || pr.merged)
+    throw new Error('The pull request is closed or its base changed.')
+  const repository = pr.base.repo.full_name
+  const headSha = pr.head.sha
+  let state
+  try {
+    state = JSON.parse(execFileSync(cli, ['control', 'status'], {
+      encoding: 'utf8',
+      timeout: 30000,
+      maxBuffer: 32 * 1024 * 1024
+    })).state
+  }
+  catch {
+    console.warn('Cannot read the controller. Continuing without score delivery.')
+    return
+  }
+  const item = state.items.find(item => item.kind === 'pull_request'
+    && item.repository.toLowerCase() === repository.toLowerCase()
+    && item.number === pr.number && item.baseSha === BASE_SHA && item.headSha === headSha)
+  if (item) {
+    return {
+      revisionId: item.revisionId,
+      repository,
+      number: pr.number,
+      baseRef: pr.base.ref,
+      headSha
+    }
+  }
+}
+const dashboard = pinDashboardItem()
 const { hasTargetedTest, scopeFit, findings, verifiedLinkedRefs, isFork, isUntrustedAuthor } = evidence
 if (![hasTargetedTest, isFork, isUntrustedAuthor].every(value => typeof value === 'boolean')
   || !Number.isSafeInteger(verifiedLinkedRefs) || verifiedLinkedRefs < 0
@@ -70,7 +111,7 @@ if (config._tag !== 'Ok')
   throw new Error('Cannot establish the base policy.')
 const { policy, protectedPaths } = config.value
 const floor = evaluateMergeRiskFloor(files, policy.mergeRisk, { extraProtectedPaths: protectedPaths })
-const { verdict, confidence, reason } = assessPullRequest({
+const assessment = assessPullRequest({
   policy,
   floor,
   ciStatus: 'passing',
@@ -84,11 +125,34 @@ const { verdict, confidence, reason } = assessPullRequest({
 })
 console.log({
   floor,
-  verdict,
-  reason,
-  confidence,
+  verdict: assessment.verdict,
+  reason: assessment.reason,
+  confidence: assessment.confidence,
   minimum: policy.fastMerge.minConfidence
 })
+if (dashboard) {
+  const { revisionId, repository, number, baseRef, headSha } = dashboard
+  if (!/^[a-f0-9]{64}$/.test(revisionId))
+    throw new Error('Missing Journal Revision ID.')
+  const report = {
+    status: 'assessed',
+    repository,
+    prNumber: number,
+    baseRef,
+    baseSha: BASE_SHA,
+    headSha,
+    assessment
+  }
+  execFileSync(cli, [
+    'import-score',
+    '--revision',
+    revisionId,
+    '--stdin'
+  ], {
+    input: JSON.stringify(report),
+    stdio: ['pipe', 'inherit', 'inherit']
+  })
+}
 ```
 
 Check the verdict first. Pulldemon can reject a wrong premise with high confidence.

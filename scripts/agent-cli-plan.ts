@@ -26,7 +26,12 @@ export function planAgentCli(options: AgentCliOptions): { file: string, args: st
   const args = options.args.length === 0
     ? ['--help']
     : [...options.args]
-  const pathOptions = ['--config', '-c', '--password-file']
+  const pathOptions = [
+    '--config',
+    '-c',
+    '--password-file',
+    '--file',
+  ]
   for (let index = 0; index < args.length; index++) {
     const arg = args[index]!
     const equals = pathOptions.find(name => arg.startsWith(`${name}=`))

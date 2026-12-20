@@ -1,6 +1,7 @@
 import type { IssueScore, PullRequestAssessment } from 'pulldemon/presets'
 import type { GitHubItem } from './types.ts'
 import { DatabaseSync } from 'node:sqlite'
+import { sanitizeConfidence, sanitizeValue } from 'pulldemon/presets'
 import { checkJournalPath } from './journal-path.ts'
 
 type Axes = 'value' | 'worth' | 'ease' | 'confidence' | 'visionFit' | 'reason'
@@ -20,18 +21,17 @@ function choice<const T extends string | number>(input: unknown, values: T[]): T
   return match
 }
 
-function percent(input: unknown): number {
-  if (typeof input !== 'number' || !Number.isInteger(input) || input < 0 || input > 100)
-    throw new Error('Expected a score from 0 to 100.')
-  return input
-}
-
 function axes(score: Record<string, unknown>): Pick<IssueScore, Axes> {
+  // Reject a lossy import instead of displaying a repaired score as the original.
+  if (typeof score.value !== 'number' || sanitizeValue(score.value) !== score.value
+    || typeof score.confidence !== 'number' || sanitizeConfidence(score.confidence) !== score.confidence) {
+    throw new Error('Invalid Pulldemon value or confidence.')
+  }
   if (typeof score.reason !== 'string' || !score.reason.trim() || score.reason.length > 2000)
     throw new Error('Invalid Pulldemon reason.')
   return {
-    value: percent(score.value),
-    confidence: percent(score.confidence),
+    value: score.value,
+    confidence: score.confidence,
     worth: choice(score.worth, [0, 1, 2, 3, 4, 5]),
     ease: choice(score.ease, [0, 1, 2, 3, 4, 5]),
     visionFit: choice(score.visionFit, ['Aligned', 'Reconsider', 'Misaligned']),
@@ -57,7 +57,7 @@ function project(item: GitHubItem, result: Record<string, unknown>): DashboardAs
       ]),
     }
   }
-  if (result.status !== 'reviewed' || result.prNumber !== item.number
+  if ((result.status !== 'reviewed' && result.status !== 'assessed') || result.prNumber !== item.number
     || result.baseRef !== item.baseRef || result.baseSha !== item.baseSha || result.headSha !== item.headSha
     || !item.baseRef || !/^[a-f0-9]{40}$/.test(item.baseSha) || !/^[a-f0-9]{40}$/.test(item.headSha)) {
     throw new Error('The pull request changed or does not match the review.')
@@ -84,7 +84,7 @@ function project(item: GitHubItem, result: Record<string, unknown>): DashboardAs
 }
 
 /** Only the running controller may migrate the Journal. A local import must leave all workflow state alone. */
-export function importPulldScore(path: string, revisionId: string, result: unknown): void {
+export function importPulldScore(path: string, revisionId: string, result: unknown): boolean {
   checkJournalPath(path, 'existing')
   const database = new DatabaseSync(path)
   try {
@@ -96,12 +96,17 @@ export function importPulldScore(path: string, revisionId: string, result: unkno
     `).get(revisionId)
     if (typeof row?.payload !== 'string')
       throw new TypeError('The Revision is missing or no longer current.')
-    const score = project(JSON.parse(row.payload) as GitHubItem, record(result))
-    database.prepare(`
+    const item = JSON.parse(row.payload) as GitHubItem
+    const report = record(result)
+    const score = project(item, report)
+    // Offline evidence can fill a gap but cannot replace a full review.
+    const offline = item.kind === 'pull_request' && report.status === 'assessed'
+    const write = database.prepare(`
       INSERT INTO pulld_scores (revision_id, score) VALUES (?, ?)
-      ON CONFLICT (revision_id) DO UPDATE SET score = excluded.score
-    `).run(revisionId, JSON.stringify(score))
+      ON CONFLICT (revision_id) DO UPDATE SET score = excluded.score WHERE ? = 0
+    `).run(revisionId, JSON.stringify(score), Number(offline))
     database.exec('COMMIT')
+    return write.changes === 1
   }
   finally {
     database.close()

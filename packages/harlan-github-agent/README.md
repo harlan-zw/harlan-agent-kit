@@ -132,7 +132,7 @@ The service supplies repository read grants to the `pulldemon` package for Agent
 Pulldemon attributes outcomes to merged pull requests. Agent Retro reports incomplete scans and preserves Journal warnings.
 Human follow-up commits and unmerged closures use Journal evidence only.
 
-No new issue work starts above `max_open_pull_requests` open pull requests. Review, repair, and conflict fixes continue, because they shorten that queue.
+No new issue work starts above `max_open_pull_requests` open pull requests. Conflict fixes can continue.
 
 Fresh Routine runs yield to priority GitHub work. After 30 minutes in the Queue, one Routine gets the next free Agent permit. Active Agents continue. While that Routine runs, other permits remain available for GitHub work.
 
@@ -142,56 +142,11 @@ Owned repositories selected in the GitHub App enable Issue triage by default. A 
 
 The triage agent resumes its own session, selects the matching installed skills, implements the change, and runs focused checks. The agent chooses the commit message and pull request metadata. The controller commits and pushes the verified result before it opens one pull request ready for review. Conflict fixes also run by default on owned repositories. They remain disabled on maintained repositories.
 
-Review stays read only. Repair starts fresh with every structured finding. It writes each failing regression test before its fix.
+For live pull request decisions, check `pulld / review` and the matching Pulldemon overview on GitHub.
+If Pulld is offline, follow the [PR Skill](../../harlan-agent-kit/skills/pr/SKILL.md#offline-review).
+The dashboard can show [scores](#dashboard-scores) and historical Review runs. Neither grants permission to merge.
 
-Review uses bounded file reads, literal searches, and one controller proof invocation per Task. The controller reserves that invocation before execution. It retains failed output across retries and desktop offload. The proof supports exported TypeScript APIs through one fixed Node invocation. It cannot install packages, start another process, access sockets, or write files. Unsupported preparation and runtimes remain verification limits.
-
-Each Review uses a private provider home with named login files and controller configuration. Cleanup saves refreshed named login files only. Controller Review writers share a login lock. If the destination differs from its initial snapshot, cleanup preserves it and reports a warning. External SDK writers do not share this lock. Their changes detected before the final rename are preserved; comparison and rename are not globally atomic.
-
-Review decides the pull request premise once. A sound premise permits Repair. A wrong premise recommends Dismissal and never starts Repair.
-
-GitHub status, comments, and labels hold durable workflow truth. The local journal coordinates leases, Agent sessions, Recovery, and Review usage.
-
-On an open pull request, the repository owner can request a change with a leading Agent mention:
-
-```text
-@harlan-github-agent change trailingSlash to false
-```
-
-`@harlan-agent`, `@harlan-github-agent[bot]`, and `/harlan-agent` also work.
-An exact `rerun` command still requests Review.
-Other text requests scoped Repair on the current head commit.
-The Service saves each request once and waits for existing Review or Repair work.
-A changed head commit cancels the request. Closed pull requests cannot accept it.
-Only owned repositories and writable head branches accept change requests.
-Pause, Dismissal, Stop Review, and write controls still apply.
-The canonical comment of a finished Review ends with the commands that pull request accepts.
-
-A skipped pull request carries `harlan-agent-review-skipped`.
-A fresh Review removes the verdict label of earlier heads. When it finishes, it stamps `ready` or `blocked`.
-A Review that waits on CI writes no label. `pending` marks only a Review that waits on a Baseline repair.
-Review and Repair write no `harlan-agent-running` label. The canonical comment says that they run.
-The canonical comment lists every Review gate and the next action.
-After GitHub merges or closes the pull request, the comment records that state and Agent labels clear.
-
-Every published Repair head SHA gets a fresh Review. If that Review still finds a defect, the next Repair round starts. It reads every earlier round's commit and report, so it does not repeat a rejected approach.
-A pull request gets 3 Repair rounds per contributor commit. A contributor push starts a fresh count. When the rounds are spent, Repair stops with Action required and the comment lists every round.
-
-If Repair stops, the canonical review comment changes to `BLOCKED`. It lists every finding and next action.
-
-A Logged finding at impact 80 or below never blocks merge. The canonical comment folds it as a follow-up.
-The controller reads the reviewed diff and groups follow-ups: In this change, Already in the base branch, and Not matched to the diff.
-With signed webhooks, each follow-up gets one checkbox. A tick routes by who owns the fix:
-
-- In this change, on a head Repair may write: Repair fixes it on this branch before merge.
-- Every other follow-up: the service files one issue, labelled `harlan-agent-follow-up`, and Issue triage picks it up.
-
-A second tick never files a second issue. The comment shows the issue link beside the follow-up.
-After merge, the Merged comment offers one `File these as one issue` checkbox for every unfixed follow-up. It never opens a pull request per finding.
-
-History stores each completed Review duration and Agent provider token usage. Older runs show usage as unavailable.
-
-If default branch CI already fails, Repair leaves the reviewed pull request unchanged. One Baseline repair Agent fixes that exact default branch commit in a separate pull request.
+Baseline repair targets a failing default branch commit in a separate pull request.
 
 Each Agent runs in its own Git worktree. The Service uses `wt` to create the worktree from the repository's configured checkout. Each Agent inherits the Agent instructions, installed Skills, environment, provider login, and authenticated `gh` client. Agents can read past GitHub issues and pull requests. The Service posts comments and pushes commits.
 
@@ -202,8 +157,6 @@ Switching the Agent provider starts new sessions. Only the provider that created
 `external_repositories` watches exact issue numbers or all current issues in a public repository. These watches use public GitHub data. They receive no GitHub App token and never add work to the queue.
 
 Grant read access to metadata, contents, issues, commit statuses, and administration. Grant write access to Actions, checks, contents, deployments, issues, and pull requests. The service mints and reuses short-lived, repository-scoped tokens.
-
-The Review also reports on one GitHub check run, `harlan-agent-kit / Review`, so `gh pr checks` shows its progress beside CI. It concludes `success` for a READY Review and `neutral` for every other outcome, never `failure`, so branch protection cannot gate on it. The service skips its own check runs when it reads CI, so the Review never gates on itself. User-token repositories report no check run, because a user credential would create one the App identity can never recognise. An installation that has not granted Checks write sees every Review publication defer, and the defers clear once the permission lands.
 
 A conflict fix also requires an owned repository, an allowed pull request author, an allowed branch prefix, and an unprotected head branch. The service pushes the checked commit from a clean bare Git repository.
 
@@ -220,9 +173,8 @@ The controller verifies the login before using that credential.
 If verification fails, publication stops. The controller never selects another account for that repository.
 Other repositories keep their existing authentication.
 
-Account instructions shape Issue triage, Review, and Routine writing.
+Account instructions shape Issue triage and Routine writing.
 Automated attribution uses the configured name and URL. Evidence and commands keep their original text.
-Native reviews use the dedicated account. Review check runs still require the GitHub App.
 
 The dashboard and CLI use the same authenticated Control API.
 Every CLI command prints one JSON value.
@@ -239,7 +191,6 @@ harlan-github-agent control tasks --config /absolute/path/to/harlan-github-agent
 harlan-github-agent control incidents --config /absolute/path/to/harlan-github-agent.yml
 harlan-github-agent control activity --task TASK_ID --config /absolute/path/to/harlan-github-agent.yml
 harlan-github-agent control events --limit 50 --config /absolute/path/to/harlan-github-agent.yml
-harlan-github-agent control reviews --repository OWNER/REPO --number NUMBER --head FULL_HEAD_SHA
 ```
 
 Context sync installs `harlan-github-agent` and `hw` into `~/.local/bin` on both hosts.
@@ -250,7 +201,7 @@ Context sync creates it with the Hogwild URL if missing.
 It preserves an existing target. Hogwild uses loopback.
 Explicit connection arguments override these defaults.
 
-Use the Control CLI to manage Trusted contributors across repositories (adversarial Review and Issue triage without manual Approval; Issue work and Repair still need Approval):
+Use the Control CLI to manage Trusted contributors across repositories.
 
 ```bash
 harlan-github-agent control trusted-contributors
@@ -272,7 +223,6 @@ Approval, use the Item's `revisionId` from `control status`.
 
 ```bash
 harlan-github-agent control approve-issue --repository OWNER/REPO --number ISSUE_NUMBER --revision REVISION_ID
-harlan-github-agent control review-and-repair --repository OWNER/REPO --number PR_NUMBER --revision REVISION_ID
 ```
 
 ### Agent Handoffs
@@ -300,10 +250,6 @@ If you reply, use the earlier Handoff's actual ID.
 Service Agents working on Issue work, Repair, or conflicts can send a Handoff with an accepted result.
 The Service records the Task as sender. Agents read Handoffs through the private Control CLI.
 Read them as claims to verify. Use the existing Service commands for Tasks, merges, and delivery.
-
-Review reads return `{ runs }`, including findings and gates.
-The optional head filter requires one full head SHA.
-An empty array means no stored Review matches. It does not mean Review passed.
 
 Rerun Issue triage after a controller fix without editing the issue:
 
@@ -340,7 +286,7 @@ Apply returns a durable Task ID and fence before fresh checks finish. Read its o
 Recovery preserves the original commit, Approval, Task identity, and retry budgets.
 Selected regression tests must fail on the current base without import or setup errors.
 The recovered patch must pass those tests, `check`, and the declared build before normal Publication.
-If current regression evidence cannot run, the Task needs attention. Review checks the new pull request head.
+If current regression evidence cannot run, the Task needs attention.
 
 The package exports the typed Control API client:
 
@@ -365,7 +311,12 @@ Save its `revisionId` before scoring. Only import trusted local results. Never u
 - For an issue, save `{ repository, issueNumber, contentDigest, issueScore }` as JSON.
   Use the observed content digest and the result of `evaluateIssueScore` from `pulldemon/presets`.
 
-Run `harlan-github-agent import-score --config "$config" --revision "$revisionId" --file "$result"`.
+For a saved result, run `harlan-github-agent import-score --config "$config" --revision "$revisionId" --file "$result"`.
+To deliver one result directly, pipe the JSON into `harlan-github-agent import-score --revision "$revisionId" --stdin`.
+On Hogwild, the [offline PR procedure](../../harlan-agent-kit/skills/pr/references/offline-review.md) sends the assessment for a pinned item automatically.
+An offline assessment fills an empty score. If a score exists, the command returns `stored: false`.
+A full review can replace that assessment. A score never counts as approval.
+The offline procedure uses Pulldemon’s default worth. Treat the resulting value as provisional.
 The Journal stores only display fields. The dashboard hides the score when the Revision changes.
 Importing a score never approves work or starts Pulld.
 
@@ -379,7 +330,7 @@ harlan-github-agent control watch-pr --repository OWNER/REPOSITORY --number NUMB
 
 The authenticated stream reads the Journal. Waiting clients make no repeated GitHub reads.
 The command returns on a confirmed merge, closure, Dismissal, or actionable work without an active Service Task.
-`--until review` returns published current-Revision Review readiness. `--until merged` waits through actionable findings.
+Use `--until merged` to wait through actionable findings. Check Pulldemon review results on GitHub.
 `--timeout-seconds` bounds the wait. Repeating the command resumes from stored state after disconnection.
 The initial subscription can bootstrap one missing pull request. It follows later head commits and repairs.
 
@@ -486,8 +437,6 @@ Deliveries within three seconds share one read.
 Deliveries during that read schedule at most one follow-up read.
 Keep polling enabled for recovery.
 
-GitHub is the durable Review workflow record. The newest confirmed canonical comment state wins across Review and gate updates. Before finalizing `CLOSED`, the service reads the exact pull request. It then publishes `MERGED` or `CLOSED`, clears Agent labels, and stores completion for restart Recovery.
-
 Select `Automatic` in the Agent provider control to pick the provider by remaining capacity. It walks `agent.order` and takes the first provider whose window has more than its `agent.reserve_percent` left.
 
 Codex publishes a seven-day window, read from `codex app-server`. opencode publishes the GLM Coding Plan windows, read from `https://api.z.ai/api/monitor/usage/quota/limit` with the key in `~/.config/opencode/opencode.json`. The plan publishes a five-hour window and a weekly one, and the fuller of the two decides, because a spent five-hour window stalls the fleet for hours whatever the week has left.
@@ -499,15 +448,6 @@ Use the Agent provider control in the header to switch the Agent provider, model
 Select `Restart after current work` to restart the service. The Restart request stops new Task claims and lets active Agents finish.
 The service owns the request after acceptance. Manual Pause stays unchanged.
 
-The CLI does not expose Review runs yet. Read one pull request's local review history from:
-
-```text
-/api/reviews?repository=OWNER%2FREPOSITORY&pull_request=NUMBER
-```
-
-Use the `Auto` and `Manual` control in the header to set the Selection mode. `Auto` reviews every eligible pull request. `Manual` waits for you to select each one, whoever opened it. Select a pull request with `Review and repair` in the dashboard, or with the `harlan-agent-review` label on GitHub. The Selection mode persists across restarts, and covers pull requests only.
-
-The dashboard shows `Review and repair` for outside contributors, and for every pull request in `Manual`. One Approval covers read only Review and separate scoped Repair for that head commit.
 Use `Watch logs` on a running Agent to open its live activity in Sessions. Task and Routine logs remain read only.
 The desktop tray has separate Agent and GitHub Actions icons.
 
@@ -696,9 +636,9 @@ The Routine scans npm dependencies across root manifests, workspaces, and [pnpm]
 One Candidate becomes one issue. Issue work attempts all updates, including majors, in one pull request.
 Blocked upgrades remain unchanged and appear in the result. TypeScript stays on version 6 until Harlan clears its exception.
 A version-specific fingerprint prevents repeated proposals. A shared issue marker reuses any open dependency issue.
-Scans report existing dependency pull requests instead of creating another. Review and Repair continue the existing pull request.
+Scans report existing dependency pull requests instead of creating another.
 Registry failures fail the run. Non-registry dependencies appear in the report for follow-up.
-The controller retains its normal Review and merge policies.
+Pulldemon applies the repository’s review and merge policies.
 
 ## Weekly CI review
 
