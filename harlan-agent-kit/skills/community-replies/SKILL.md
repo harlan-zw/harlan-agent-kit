@@ -46,6 +46,8 @@ Report the gap.
 
 ## Steps
 
+For a supplied, vetted thread, check the [posting log](#posting-log) and go to [drafting](references/drafting.md).
+
 1. **Access.** Load [browser](../browser/SKILL.md), then read [access](references/access.md). Verify the required identity before private reads.
 2. **Vet venues.** Read [venue vetting](references/venue-vetting.md). Record written rules, real enforcement, gates, and posting windows for each sub.
 3. **Discover threads.** Read [opportunities](references/opportunities.md). Keep live threads where a reply adds something.
@@ -61,7 +63,7 @@ Keep raw page dumps in `~/scratch/<task>/`, not in the main context.
 - Most replies mention nothing about the product.
 - At most 3 product mentions per batch. Mention it only where it directly answers the question.
 - Every mention discloses ownership: "I built" or "I made".
-- At most 1 Reddit comment with a link per day, across all subs.
+- Harlan limits linked Reddit comments to one per day across all subs. Venue permission cannot raise this limit.
 - Space Reddit link posts 2 to 3 days apart. Use fresh text for each sub. Cross-sub spam filters catch repeats.
 - Add a link only where the venue allows it.
 - Never invent experience, numbers, or product capabilities.
@@ -82,7 +84,9 @@ Keep one tab-separated line per confirmed publication.
 
 ## Output
 
-One note in `~/notes/`, following [note](references/note.md).
+For a draft request, give any requested count, then the complete reply.
+If today's log contains a linked Reddit comment, verify today's draft contains zero URLs, including Markdown links.
+For a discovery batch, write one note in `~/notes/` following [note](references/note.md).
 Nothing is posted. Mark every item that needs Harlan's confirmation.
 
 ## Related Skills

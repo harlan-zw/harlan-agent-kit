@@ -8,7 +8,7 @@ license: MIT
 
 For a draft only, follow [Step 3](#step-3-build-pull-request-content) without publishing.
 Before returning any body, check the template and copy the exact AI disclosure from Step 3.
-Omit test counts and results. If a required screenshot is missing, give the reason in one visible sentence.
+Omit test counts and results. For a layout change, include a real screenshot or state what blocked capture.
 
 For delivery, start here before branching, committing or pushing, even for one-line fixes and Markdown.
 For existing work, verify branch ownership in Step 0 before resuming.
@@ -91,7 +91,7 @@ Use `type(scope): imperative description` under 70 characters with no trailing p
 
 ### 📚 Description
 
-<!-- why this is needed, then 1 to 2 sentences on what changed -->
+<!-- Explain why and what changed. -->
 
 > 🤖 AI disclosure: [Harlan Agent Kit](https://github.com/harlan-zw/harlan-agent-kit) modified this description. [My AI open-source policy](https://harlanzw.com/blog/ai-in-open-source).
 ```
@@ -121,8 +121,9 @@ Read [references/artifacts.md](references/artifacts.md). Attach only what the re
 - Service Workers never publish. Follow the [Controller contract](../harlan-github-agent/references/controller-contract.md#safety-boundary) for every write, including attachments.
 - Keep a single useful screenshot, short output or small table inline after the why and before the disclosure.
 - Prefer GitHub's Artifacts tab for a walkthrough, a detailed comparison or a report that needs its own view.
-- Capture real UI at the head. If blocked, state what prevented capture, such as missing dependencies or sign-in.
-  Write this in the rendered description. A missing attachment alone explains nothing.
+- For visible changes, check whether the real app can run at the head.
+  Before the disclosure, include a screenshot or name the observed blocker in the rendered description.
+  For example, “Missing app dependencies prevented a screenshot.” Never use a diagram to replace a screenshot.
   Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
   For a retry or handoff across modules, consult PR Lens before drafting. If the diff shows every branch, explain that in one line.
   If rendering fails, report why and omit the diagram.

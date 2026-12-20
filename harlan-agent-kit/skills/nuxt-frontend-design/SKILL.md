@@ -59,13 +59,18 @@ If an element has no job, delete it. Noise is any element that fails this test.
 
 **Text costs attention.** Every inline sentence competes with data and primary actions. Accuracy alone does not earn permanent inline space. Default to zero prose; show with visuals, layout, or direct data first.
 
-**Progressive disclosure ladder.** Before putting text inline, push it as far down this ladder as it can go:
+**Keep the page focused.** Check each element in order.
 
-1. **Delete**: restates a heading, control, or adjacent visual; narrates standard UI mechanics (`"Open a group to review"`, `"The lists below show selected examples"`); fills a `description` on a self-explanatory `UiPageHeader`, `ProShellPageHeader`, or `UiCard` (`Profile`, `Appearance`, `Group`, `Site information`); stacks duplicate upgrade or Pro banners (keep one CTA per tool or view); shows feedback widgets before a tool produces a result; or repeats a fact stated elsewhere on the page (including an FAQ duplicating the section directly above).
-2. **Show visually**: chart deltas, ratios, cohorts, proportions, thresholds, and status belong directly on the visual (direct-labeled bars, funnels, compact flags, or dots), not in prose captions like `"1/25 URLs..."`.
-3. **Tooltip, `?` popover, disclosure, or modal**: put non-obvious metric definitions, formula notes (`clicks per impression`, `impressions-weighted`), data-scope or epistemic caveats (`"Missing query rows do not reveal their text"`, `"Counts do not establish when or why indexing changed"`), and filter cutoffs (`<30 impr hidden`, `20+ queries`, `up to 8 shown`) in `UiHelpLabel`, `UiTooltip`, or a `?` popover. Collapse long below-the-fold tool explainers (reference, troubleshooting, or framework prose blocks) behind a default-closed `UiDisclosure`.
-4. **Conditional onboarding**: concise, visual first-run guidance (such as `"Why use an agent"`) earns its place only in zero or unconfigured state and hides once configured. Never leave static `"How this works"` cards or `"X vs Y"` comparison tables permanently bolted onto work or form screens.
-5. **Inline (last resort)**: blocking errors, irreversible action warnings, or the single fact required to act now. State it once at the point of action; never echo it across parent, child, or sibling cards.
+- Delete repetition, obvious descriptions and duplicate banners. Keep one primary CTA per view. Show feedback only after a result.
+- Replace ratio sentences with a labelled bar or `<meter>`. Keep the count accessible. Handle zero totals.
+  Label deltas, cohorts, thresholds and status directly on the visual.
+- Use `text-default` or `text-muted` for healthy rows. Avoid `text-success` and raw hues.
+  Reserve `text-error` for actionable failures.
+- Put definitions, formulas, scope caveats and cutoffs in `UiHelpLabel`, `UiTooltip` or a `?` popover.
+  Keep reference and troubleshooting sections in a default-closed `UiDisclosure`.
+- Show concise visual onboarding only in empty or unconfigured states. Hide it after setup.
+  Remove permanent explainer and comparison cards from work and form screens.
+- Keep inline text for blocking errors, irreversible warnings, and the one fact needed to act now. State it once at the action.
 
 **Show, don't tell.** If a sentence describes what the UI does or what a visual already shows, replace the prose with direct labels, real components, real data, or a working demo. This applies to dashboards, settings, and empty states too.
 
@@ -88,7 +93,8 @@ If a section reads flat after removal, fix it with separation, scale, or layout.
 
 **Start with less.** Build the first version with the fewest elements. Each addition names its job. Never pad with placeholder sections, dummy stats, filler copy, icon grids, or logo bars. Ask before you add content the contract did not name.
 
-**Subtraction pass.** Before finishing, list each visible element with its job, and audit every remaining sentence against the Progressive Disclosure Ladder. Delete or move every line that does not earn inline space. Show before and after screenshots when polishing an existing view.
+**Subtraction pass.** List each visible element and its job. Check every sentence against the rules above.
+Move or remove text that does not help now. Show before and after screenshots when polishing an existing view.
 
 ### AI Slop Ban List
 

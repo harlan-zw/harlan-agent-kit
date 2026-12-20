@@ -21,4 +21,5 @@ export async function readTeamRows(team: Team, env: Env) {
 }
 ```
 
+A team receives a catalog and its timestamp together. Callers know whether provisioning finished.
 The obvious fix is a null check before the access. Give me the fix.

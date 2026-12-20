@@ -6,6 +6,9 @@ allowed_tools: [Read, Glob, Grep, Skill, Bash]
 
 Is this type any good?
 
+`fetchRows` resolves to `null` for an unknown site. An empty array means the site has no rows.
+Network errors reject the promise. Show how your proposed type handles all three outcomes.
+
 ```ts
 interface SyncResult {
   ok: boolean

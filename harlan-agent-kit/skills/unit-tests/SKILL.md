@@ -82,7 +82,9 @@ Cheap to write, cheap to throw away. Deleting a test is a normal outcome, not a 
 
 ## Reviewing an existing suite
 
-Read the file and bucket every `expect` into fact check, behaviour, or unclear. Report the counts, list the fact checks with line numbers, and propose deletions. Do not rewrite a fact check into a behaviour test unless the underlying behaviour is genuinely worth covering; usually the right patch is a deletion.
+Classify each `expect` as fact check, behaviour or unclear. Report counts and line numbers.
+Propose deleting fact checks. If a documented behaviour needs coverage, show one input, the exported call and the expected outcome.
+Never guess the contract from an export name.
 
 Report in this shape:
 
