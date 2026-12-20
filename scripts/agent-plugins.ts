@@ -187,7 +187,13 @@ async function readState(provider: Provider): Promise<ProviderState> {
     'list',
     '--json',
   ])) as { marketplaces: { name: string, root: string }[] }
-  const plugins = JSON.parse(await runPluginCommand(provider, ['plugin', 'list', '--json'])) as { installed?: { pluginId: string, enabled: boolean }[] }
+  const plugins = JSON.parse(await runPluginCommand(provider, [
+    'plugin',
+    'list',
+    '--json',
+    '--marketplace',
+    marketplace,
+  ])) as { installed?: { pluginId: string, enabled: boolean }[] }
   const plugin = plugins.installed?.find(entry => entry.pluginId === pluginId)
   return {
     _tag: 'Present',
