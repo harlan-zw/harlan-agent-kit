@@ -204,14 +204,19 @@ class ExportSessionsTest(unittest.TestCase):
             journal.parent.mkdir(parents=True)
             with sqlite3.connect(journal) as database:
                 database.execute('''CREATE TABLE review_runs (
-                    session_id TEXT, outcome_tag TEXT, confidence INTEGER, findings TEXT, completed_at TEXT
+                    id TEXT, session_id TEXT, revision_id TEXT, outcome_tag TEXT, confidence INTEGER, findings TEXT, completed_at TEXT
                 )''')
-                database.execute("INSERT INTO review_runs VALUES ('review', 'READY', 95, '[]', '2026-10-06')")
+                database.executemany('INSERT INTO review_runs VALUES (?, ?, ?, ?, ?, ?, ?)', [
+                    ('1', 'review', 'aaaaaaaaaaaa01', 'BLOCKED', 90, '[]', '2026-10-05'),
+                    ('2', 'review', 'aaaaaaaaaaaa01', 'READY', 95, '[]', '2026-10-06'),
+                    ('3', 'other', 'bbbbbbbbbbbb02', 'READY', 98, '[]', '2026-10-07'),
+                ])
             review = '/tmp/repo.harlan-agent-review-42-aaaaaaaaaaaa'
             write_codex_session(home, [
                 ('session_meta', dict(id='review', cwd=review)),
                 ('turn_context', dict(cwd=review)),
                 ('turn_context', dict(cwd=review + '/src')),
+                ('turn_context', dict(cwd='/tmp/repo.harlan-agent-review-42-bbbbbbbbbbbb')),
                 ('turn_context', dict(cwd='/tmp/repo.harlan-agent-routine-daily-checkin')),
                 ('turn_context', dict(cwd='/tmp/interactive')),
             ])
@@ -223,10 +228,12 @@ class ExportSessionsTest(unittest.TestCase):
             history = next(s for s in rows if s['id'] == 'review')['worktrees']
             self.assertEqual([(entry['start_seconds'], entry['subject']) for entry in history], [
                 (1, '42-aaaaaaaaaaaa'),
-                (3, '/tmp/repo.harlan-agent-routine-daily-checkin'),
-                (4, '/tmp/interactive'),
+                (3, '42-bbbbbbbbbbbb'),
+                (4, '/tmp/repo.harlan-agent-routine-daily-checkin'),
+                (5, '/tmp/interactive'),
             ])
             self.assertEqual(history[0]['journal']['outcome'], 'READY')
+            self.assertEqual(history[1]['journal']['outcome'], 'no review run recorded for this revision')
             self.assertIn('READY', (output / 'other/review.md').read_text())
 
     def test_sample_includes_largest_repeat_even_when_older(self):

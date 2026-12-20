@@ -197,16 +197,23 @@ def journal_outcome(goal, sess):
     """Joins one session to the journal row that owned it. Returns a dict or None."""
     if journal is None:
         return None
-    if goal == 'adversarial_review':
-        row = journal.execute(
-            'select outcome_tag, confidence, findings, completed_at from review_runs where session_id = ?', (sess['id'],),
-        ).fetchone()
-        if row:
-            return dict(source='review_runs', outcome=row['outcome_tag'], confidence=row['confidence'], findings=len(json.loads(row['findings'])), completed_at=row['completed_at'])
-        return dict(source='review_runs', outcome='no review run recorded for this session')
     m = SLUG.search(sess['directory'])
     if not m:
         return None
+    if goal == 'adversarial_review':
+        rows = journal.execute(
+            '''SELECT revision_id, outcome_tag, confidence, findings, completed_at FROM review_runs
+               WHERE session_id = ? AND revision_id LIKE ?
+               ORDER BY completed_at DESC, id DESC''',
+            (sess['id'], m['revision'] + '%'),
+        ).fetchall()
+        if not rows:
+            return dict(source='review_runs', outcome='no review run recorded for this revision')
+        if len({row['revision_id'] for row in rows}) > 1:
+            return dict(source='review_runs', outcome='ambiguous review revision')
+        row = rows[0]
+        return dict(source='review_runs', outcome=row['outcome_tag'], confidence=row['confidence'],
+                    findings=len(json.loads(row['findings'])), completed_at=row['completed_at'])
     lease = TASK_LEASE_SLUG.search(sess['directory'])
     kind = TASK_KIND.get(goal)
     if goal == 'issue':
