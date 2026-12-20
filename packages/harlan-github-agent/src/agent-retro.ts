@@ -3,7 +3,7 @@ import type { AutoMergeHoldGroupRow, MergedPullRequestFunnelRecord, OutcomeWindo
 import type { PulldOutcomeTelemetry, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 import type { RoutineYieldRun } from './routine-yield-store.ts'
 import type { JournalStore } from './store.ts'
-import { computeDxFunnelMetrics, evaluateOutcomeCircuitBreaker as evaluatePulldOutcomes } from 'pulldemon'
+import { computeDxFunnelMetrics, evaluateOutcomeCircuitBreaker as evaluatePulldOutcomes, DEFAULT_CIRCUIT_BREAKER_POLICY as policy } from 'pulldemon'
 import { redactSecrets } from './agent-activity.ts'
 
 const failureGroupLimit = 150
@@ -21,12 +21,8 @@ const dayMilliseconds = 24 * hourMilliseconds
 const weekMilliseconds = 7 * dayMilliseconds
 const monthMilliseconds = 30 * dayMilliseconds
 
-const REVERT_RATE_TRIP_PER_THOUSAND = 5
-const REVERT_COUNT_TRIP_MINIMUM = 2
-const REVERT_RATE_ELEVATED_PER_THOUSAND = 2.5
 const HUMAN_COMMIT_ESCAPE_ELEVATED_SHARE = 0.25
 const HUMAN_COMMIT_ESCAPE_MINIMUM_MERGES = 5
-const ESCAPE_RATE_ELEVATED_PER_THOUSAND = 25
 const ESCAPE_COUNT_ELEVATED_MINIMUM = 2
 
 // Rows with a legend: 150 keyed groups alone would fill the prompt budget.
@@ -94,7 +90,8 @@ export interface OutcomeWindowHealth extends OutcomeWindowCounts {
   revertRatePerThousand: number | null
   /** Fix-forwards per 1,000 merged pull requests, or null when no pull request merged in the window. */
   fixForwardRatePerThousand: number | null
-  /** Share of merged pull requests followed by a human commit after a READY review, or null when 0 merged. */
+  /** Journal denominator for human follow-ups, independent of the live Pulldemon sample. */
+  journalMergedCount: number
   humanCommitEscapeRate: number | null
   circuitBreaker: OutcomeCircuitBreaker
 }
@@ -165,12 +162,12 @@ export function evaluateOutcomeCircuitBreaker(
     : null
 
   const trippedReasons: string[] = []
-  if (counts.revertedAutoMergedCount >= 1) {
+  if (policy.tripOnAutoMergedEscape && counts.revertedAutoMergedCount >= 1) {
     trippedReasons.push(`${counts.revertedAutoMergedCount} auto-merged ${counts.revertedAutoMergedCount === 1
       ? 'pull request was'
       : 'pull requests were'} reverted.`)
   }
-  if (mergeCoverageComplete && counts.revertCount >= REVERT_COUNT_TRIP_MINIMUM && (rate === null || rate > REVERT_RATE_TRIP_PER_THOUSAND)) {
+  if (mergeCoverageComplete && counts.revertCount >= policy.minRevertsToTrip && (rate === null || rate > policy.maxRevertsPerThousand)) {
     trippedReasons.push(`Revert rate reached ${rate === null
       ? 'unbounded (0 merges in window)'
       : `${rate} per 1,000 merges`} across ${counts.revertCount} reverts.`)
@@ -186,12 +183,10 @@ export function evaluateOutcomeCircuitBreaker(
   }
 
   const elevatedReasons: string[] = []
-  if (counts.revertCount === 1 && (rate === null || rate > REVERT_RATE_TRIP_PER_THOUSAND)) {
-    elevatedReasons.push(`Single revert exceeded baseline rate (${rate === null
-      ? '0 merges in window'
-      : `${rate} per 1,000 merges`}).`)
+  if (counts.revertCount > 0 && rate === null) {
+    elevatedReasons.push('The Journal recorded a revert without a merge in this window.')
   }
-  else if (counts.revertCount >= REVERT_COUNT_TRIP_MINIMUM && rate !== null && rate > REVERT_RATE_ELEVATED_PER_THOUSAND) {
+  else if (rate !== null && rate > policy.elevatedRevertsPerThousand) {
     elevatedReasons.push(`Revert rate approached threshold (${rate} per 1,000 merges across ${counts.revertCount} reverts).`)
   }
   if (
@@ -208,7 +203,7 @@ export function evaluateOutcomeCircuitBreaker(
     fixForwardCount > 0
     && totalEscapes >= ESCAPE_COUNT_ELEVATED_MINIMUM
     && escapeRate !== null
-    && escapeRate > ESCAPE_RATE_ELEVATED_PER_THOUSAND
+    && escapeRate > policy.elevatedEscapesPerThousand
   ) {
     elevatedReasons.push(`Combined revert and fix-forward escape rate reached ${escapeRate} per 1,000 merges across ${totalEscapes} escapes.`)
   }
@@ -240,6 +235,7 @@ export function summarizeOutcomeWindow(input: {
     since: input.since,
     until: input.until,
     ...counts,
+    journalMergedCount: counts.mergedCount,
     fixForwardCount,
     revertRatePerThousand: revertRatePerThousand(counts.revertCount, counts.mergedCount),
     fixForwardRatePerThousand: revertRatePerThousand(fixForwardCount, counts.mergedCount),

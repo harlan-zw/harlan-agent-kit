@@ -371,6 +371,12 @@ describe('collectAgentRetroEvidence empirical review metrics', () => {
     })
     store.close()
     expect(evidence.outcomeHealth.circuitBreaker._tag).toBe('Elevated')
+    expect(evidence.outcomeHealth.last7Days).toMatchObject({
+      mergedCount: 40,
+      journalMergedCount: 6,
+      humanCommitCount: 2,
+      humanCommitEscapeRate: 0.33,
+    })
     expect(evidence.outcomeHealth.last7Days.circuitBreaker._tag).toBe('Elevated')
   })
 })
