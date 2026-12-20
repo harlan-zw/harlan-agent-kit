@@ -1,6 +1,6 @@
 import type { ProviderState } from './agent-plugins.ts'
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -33,6 +33,55 @@ esac
     })).resolves.toMatchObject({
       stdout: expect.stringContaining('Synced'),
     })
+  }
+  finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('reports missing or stale installed Skills and ignores untracked files', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'plugin-drift-'))
+  const repo = join(dir, 'repo')
+  const source = join(repo, 'harlan-agent-kit')
+  const cache = join(dir, 'cache')
+  const skill = 'skills/pr/SKILL.md'
+  const exec = promisify(execFile)
+  const env = { HOME: dir, CODEX_HOME: cache, PATH: dir }
+  const runCheck = () => exec(process.execPath, [
+    join(import.meta.dirname, 'agent-plugins.ts'),
+    '--checkout',
+    repo,
+    '--check',
+  ], { env })
+  try {
+    const { stdout } = await exec('sh', ['-c', 'command -v git'])
+    await symlink(stdout.trim(), join(dir, 'git'))
+    await mkdir(join(source, '.codex-plugin'), { recursive: true })
+    await writeFile(join(source, '.codex-plugin/plugin.json'), '{"version":"1"}')
+    await mkdir(join(source, 'skills/pr'), { recursive: true })
+    await writeFile(join(source, skill), 'current')
+    await exec('git', ['init', '-q', repo], { env })
+    await exec('git', ['-C', repo, 'add', 'harlan-agent-kit'], { env })
+    const cached = join(cache, 'plugins/cache/harlan-agent-kit/harlan-agent-kit/1')
+    await cp(source, cached, { recursive: true })
+    await writeFile(join(dir, 'codex'), `#!/bin/sh
+case "$*" in
+  "--version") echo codex ;;
+  "plugin marketplace list --json") echo '{"marketplaces":[{"name":"harlan-agent-kit","root":"${repo}"}]}' ;;
+  "plugin list --json --marketplace harlan-agent-kit") echo '{"installed":[{"pluginId":"harlan-agent-kit@harlan-agent-kit","enabled":true}]}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 })
+    await writeFile(join(source, 'untracked'), 'ignored')
+    await expect(runCheck()).resolves.toMatchObject({ stdout: '' })
+    const drift = {
+      code: 1,
+      stdout: expect.stringContaining(skill),
+    }
+    await rm(join(cached, skill))
+    await expect(runCheck()).rejects.toMatchObject(drift)
+    await writeFile(join(cached, skill), 'old guidance')
+    await expect(runCheck()).rejects.toMatchObject(drift)
   }
   finally {
     await rm(dir, { recursive: true, force: true })
