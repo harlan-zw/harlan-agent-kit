@@ -238,6 +238,7 @@ describe('pulldemon assessments', () => {
     })
     const at = '2026-08-14T11:00:00.000Z'
     const pr = pullRequestItem({
+      body: 'Current scope',
       headSha: 'a'.repeat(40),
       baseSha: 'b'.repeat(40),
     })
@@ -291,6 +292,8 @@ repositories: []
     }
     const offline = {
       status: 'assessed',
+      title: pr.title,
+      body: pr.body,
       repository: pr.repository,
       prNumber: pr.number,
       headSha: pr.headSha,
@@ -299,6 +302,8 @@ repositories: []
       assessment,
     }
     const revision = revisionIdFor(pr)
+    expect(() => send(revision, { ...offline, title: 'Previous title' })).toThrow()
+    expect(() => send(revision, { ...offline, body: 'Previous scope' })).toThrow()
     expect(send(revision, offline)).toMatchObject({ revisionId: revision, stored: true })
     expect(send(revision, {
       ...offline,

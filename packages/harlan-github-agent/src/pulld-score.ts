@@ -62,6 +62,10 @@ function project(item: GitHubItem, result: Record<string, unknown>): DashboardAs
     || !item.baseRef || !/^[a-f0-9]{40}$/.test(item.baseSha) || !/^[a-f0-9]{40}$/.test(item.headSha)) {
     throw new Error('The pull request changed or does not match the review.')
   }
+  if (result.status === 'assessed'
+    && (result.title !== item.title || typeof result.body !== 'string' || result.body !== item.body)) {
+    throw new Error('The pull request title or description does not match the offline assessment.')
+  }
   const score = record(result.assessment)
   return {
     ...axes(score),

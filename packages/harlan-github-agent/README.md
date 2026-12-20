@@ -314,6 +314,7 @@ Save its `revisionId` before scoring. Only import trusted local results. Never u
 For a saved result, run `harlan-github-agent import-score --config "$config" --revision "$revisionId" --file "$result"`.
 To deliver one result directly, pipe the JSON into `harlan-github-agent import-score --revision "$revisionId" --stdin`.
 On Hogwild, the [offline PR procedure](../../harlan-agent-kit/skills/pr/references/offline-review.md) sends the assessment for a pinned item automatically.
+The CLI also checks the pinned title and description against the Journal before storing an offline assessment.
 An offline assessment fills an empty score. If a score exists, the command returns `stored: false`.
 A full review can replace that assessment. A score never counts as approval.
 The offline procedure uses Pulldemon’s default worth. Treat the resulting value as provisional.

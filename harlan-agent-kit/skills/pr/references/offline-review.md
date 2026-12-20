@@ -83,6 +83,8 @@ function pinDashboardItem() {
       revisionId: item.revisionId,
       repository,
       number: pr.number,
+      title: pr.title,
+      body: pr.body ?? '',
       baseRef: pr.base.ref,
       headSha
     }
@@ -146,6 +148,8 @@ if (dashboard) {
     status: 'assessed',
     repository,
     prNumber: number,
+    title: dashboard.title,
+    body: dashboard.body,
     baseRef,
     baseSha: BASE_SHA,
     headSha,
