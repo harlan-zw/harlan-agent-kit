@@ -555,7 +555,8 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
     repositoryMapping({ github: 'harlan-zw/nuxtseo.com' }),
   ], new AbortController().signal)
 
-  expect(accesses).toEqual(['read', 'read'])
+  // Each repository gets one fresh grant before GraphQL falls back to REST.
+  expect(accesses).toEqual(['read', 'read', 'read', 'read'])
   expect(telemetry.status).toBe('complete')
   expect(telemetry.records).toMatchObject([
     {

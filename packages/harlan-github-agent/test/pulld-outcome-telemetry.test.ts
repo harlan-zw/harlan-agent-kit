@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { collectAgentRetroEvidence } from '../src/agent-retro.ts'
+import { createGitHubRateLimitGate } from '../src/github-rate-limit.ts'
 import { collectPulldOutcomeTelemetryFromGitHub } from '../src/pulld-outcome-telemetry.ts'
-import { ok } from '../src/result.ts'
+import { err, ok } from '../src/result.ts'
 import { openJournalStore } from '../src/store.ts'
 
 const now = new Date('2026-12-20T00:00:00Z')
@@ -43,6 +44,122 @@ function collect(fetch: typeof globalThis.fetch, repositories = ['owner/project'
 }
 
 describe('pulldemon outcome evidence', () => {
+  it('distinguishes a first push from opening and zero rounds from a review', async () => {
+    const result = await collect(async () => page([first]))
+    const store = openJournalStore(':memory:')
+    try {
+      const report = collectAgentRetroEvidence(store, now, {
+        ...result,
+        records: result.records.map(record => ({ ...record, reviewRounds: 0 })),
+      })
+      expect(report.dxFunnel.last7Days).toMatchObject({
+        reviewedPullRequests: 0,
+        medianHoursOpenToMerge: null,
+        medianHoursFirstPushToMerge: 24,
+      })
+    }
+    finally {
+      store.close()
+    }
+  })
+
+  it('replaces a rejected grant once and reuses it for later pages', async () => {
+    const seen: string[] = []
+    let invalidations = 0
+    const result = await collectPulldOutcomeTelemetryFromGitHub({
+      now: () => now,
+      repositories: ['owner/project'],
+      signal: new AbortController().signal,
+      tokens: {
+        getToken: async () => ok({
+          token: invalidations ? 'fresh' : 'stale',
+          expiresAt: now.toISOString(),
+        }),
+        invalidate: () => { invalidations++ },
+      },
+      fetch: async (_, init) => {
+        seen.push(new Headers(init?.headers).get('authorization') ?? '')
+        return seen.length === 1
+          ? new Response(null, { status: 401 })
+          : page([first], seen.length === 2)
+      },
+    })
+    expect(seen).toEqual(['Bearer stale', 'Bearer fresh', 'Bearer fresh'])
+    expect(invalidations).toBe(1)
+    expect(result.status).toBe('complete')
+  })
+
+  it.each([403, 429])('reports a %i quota hold before REST fallback and keeps failure reasons safe', async (status) => {
+    let requests = 0
+    const holds: unknown[] = []
+    let invalidations = 0
+    const result = await collectPulldOutcomeTelemetryFromGitHub({
+      now: () => now,
+      repositories: ['owner/private', 'owner/limited'],
+      signal: new AbortController().signal,
+      tokens: {
+        getToken: async repository => repository === 'owner/private'
+          ? err({ repository, message: 'private-error' })
+          : ok({
+              token: 'controller-secret',
+              expiresAt: now.toISOString(),
+            }),
+        invalidate: () => { invalidations++ },
+        rateLimited: (repo, limit) => holds.push([repo, limit]),
+      },
+      fetch: async () => {
+        requests++
+        return new Response('private-body', {
+          status,
+          headers: { 'retry-after': '75' },
+        })
+      },
+    })
+    expect(holds).toEqual([
+      [
+        'owner/limited',
+        { _tag: 'Secondary', retryAfterSeconds: 75 },
+      ],
+    ])
+    expect(requests).toBe(1)
+    expect(invalidations).toBe(0)
+    expect(result.status).toBe('unavailable')
+    expect(result.reason).toMatch(/owner\/private.*grant.*owner\/limited.*rate limit/i)
+    expect(JSON.stringify(result)).not.toMatch(/private-error|controller-secret|private-body/)
+  })
+
+  it('reports the shared quota hold on later repositories without another request', async () => {
+    const gate = createGitHubRateLimitGate({
+      now: () => now,
+    })
+    const tokens = gate.guard({
+      getToken: async () => ok({
+        token: 'controller-secret',
+        expiresAt: now.toISOString(),
+      }),
+      invalidate: () => undefined,
+    }, () => ({ _tag: 'Installation', owner: 'owner' }))
+    let requests = 0
+    const result = await collectPulldOutcomeTelemetryFromGitHub({
+      now: () => now,
+      repositories: ['owner/first', 'owner/second'],
+      signal: new AbortController().signal,
+      tokens,
+      fetch: async () => {
+        requests++
+        return new Response(null, {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': String(now.getTime() / 1000 + 90),
+          },
+        })
+      },
+    })
+    expect(requests).toBe(1)
+    expect(result.reason).toMatch(/owner\/first rate limited.*owner\/second rate limited/)
+  })
+
   it('keeps the configured repository spelling and the read grant when deduplicating', async () => {
     const grants: string[] = []
     const result = await collectPulldOutcomeTelemetryFromGitHub({
@@ -144,6 +261,7 @@ describe('pulldemon outcome evidence', () => {
     }, ['owner/other', 'owner/project'])
     expect(telemetry.status).toBe('incomplete')
     expect(telemetry.records).toHaveLength(1)
+    expect(telemetry.reason).toMatch(/owner\/other.*auth/i)
     expect(JSON.stringify(telemetry)).not.toContain('controller-secret')
     const unavailable = await collect(async () => new Response(null, { status: 403 }))
     expect(unavailable.status).toBe('unavailable')

@@ -124,6 +124,7 @@ export interface DxFunnelMetrics {
   reviewRoundsP50: number | null
   reviewRoundsP95: number | null
   medianHoursOpenToMerge: number | null
+  medianHoursFirstPushToMerge?: number | null
   medianHoursFirstReviewToMerge: number | null
 }
 
@@ -551,10 +552,11 @@ function liveFunnel(records: OutcomeRecord[]): DxFunnelMetrics {
   const metrics = computeDxFunnelMetrics(records)
   return {
     mergedPullRequests: metrics.mergedCount,
-    reviewedPullRequests: records.filter(record => record.reviewRounds !== undefined).length,
+    reviewedPullRequests: records.filter(record => (record.reviewRounds ?? 0) > 0).length,
     reviewRoundsP50: metrics.reviewRoundsP50,
     reviewRoundsP95: metrics.reviewRoundsP95,
-    medianHoursOpenToMerge: metrics.firstPushToMergeMedianHours,
+    medianHoursOpenToMerge: null,
+    medianHoursFirstPushToMerge: metrics.firstPushToMergeMedianHours,
     medianHoursFirstReviewToMerge: null,
   }
 }
