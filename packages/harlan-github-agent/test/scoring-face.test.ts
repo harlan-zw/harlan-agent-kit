@@ -1,6 +1,6 @@
-import type { IssueScore, RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
+import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
-import { BUILTIN_REVIEW_POLICIES } from 'pulldemon/presets'
+import { assessPullRequest, BUILTIN_REVIEW_POLICIES, evaluateIssueScore, evaluateMergeRiskFloor } from 'pulldemon/presets'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
 import {
@@ -14,7 +14,6 @@ import {
   scoringAxisTone,
   scoringFaceFromIssueScore,
   scoringFaceFromPullRequestAssessment,
-  snapToValueGrid,
   sortByScoringKey,
   verdictServiceLabel,
   verdictTone,
@@ -111,19 +110,6 @@ function triageTask(evidence: Record<string, unknown>, overrides: Partial<Dashbo
   } as DashboardTask
 }
 
-describe('snapToValueGrid', () => {
-  it('enforces the strict 20-step grid from V0 to V100 and fails closed on invalid numbers', () => {
-    expect(snapToValueGrid(0)).toBe(0)
-    expect(snapToValueGrid(19)).toBe(20)
-    expect(snapToValueGrid(65)).toBe(60)
-    expect(snapToValueGrid(75)).toBe(80)
-    expect(snapToValueGrid(140)).toBe(100)
-    expect(snapToValueGrid(-10)).toBe(0)
-    expect(snapToValueGrid(Number.NaN)).toBe(0)
-    expect(snapToValueGrid(Number.POSITIVE_INFINITY)).toBe(0)
-  })
-})
-
 describe('verdict labels and tones', () => {
   it('maps Reject to Dismissal recommended and keeps canonical Glossary verdicts', () => {
     expect(verdictServiceLabel('Reject')).toBe('Dismissal recommended')
@@ -203,141 +189,58 @@ describe('resolveRepositoryProfile', () => {
   })
 })
 
-describe('structured assessment and issue score conversion', () => {
-  it('preserves strict 20-step grid, Reconsider V60 cap, and Dismissal recommended label', () => {
-    const reconsiderFace = scoringFaceFromPullRequestAssessment({
-      verdict: 'Review',
-      value: 100,
-      worth: 5,
-      confidence: 95,
-      ease: 5,
-      visionFit: 'Reconsider',
-      reason: 'Confirm direction before merging.',
-    })
-    expect(reconsiderFace.verdict).toBe('Review')
-    expect(reconsiderFace.value).toBe(60)
-    expect(reconsiderFace.face).toBe('Review · V60')
-
-    const rejectedFace = scoringFaceFromPullRequestAssessment({
-      verdict: 'Reject',
-      value: 100,
-      worth: 5,
-      confidence: 95,
-      ease: 5,
-      visionFit: 'Misaligned',
-      reason: 'Outside VISION.md.',
-    })
-    expect(rejectedFace.verdict).toBe('Reject')
-    expect(rejectedFace.label).toBe('Dismissal recommended')
-    expect(rejectedFace.value).toBe(0)
-    expect(rejectedFace.face).toBe('Dismissal recommended · V0')
-    expect(rejectedFace.tone).toBe('error')
-  })
-
-  it('converts IssueScore cleanly into Verdict · V##', () => {
-    const score: IssueScore = {
-      route: 'READY_TO_IMPLEMENT',
-      shortLabel: 'Ready',
-      value: 100,
-      face: 'Ready · V100',
-      worth: 5,
-      visionFit: 'Aligned',
-      confidence: 95,
-      ease: 4,
-      needsYouDecision: false,
-      reason: 'Clear context and bounded implementation scope.',
-    }
-    const face = scoringFaceFromIssueScore(score, resolveRepositoryProfile(repo({ preset: 'strict' })))
-    expect(face.face).toBe('Ready · V100')
-    expect(face.tone).toBe('success')
-    expect(face.sortKey).toEqual({ value: 100, fleetPriority: 3, ease: 4 })
-  })
+const policy = BUILTIN_REVIEW_POLICIES.balanced
+const floor = evaluateMergeRiskFloor([
+  {
+    path: 'README.md',
+    previousFilename: null,
+    additions: 1,
+    deletions: 1,
+    status: 'modified',
+  },
+], policy.mergeRisk)
+const assessment = assessPullRequest({
+  policy,
+  floor,
+  value: 73,
+  ciStatus: 'passing',
+  isProseOnly: true,
 })
+const issueScore = evaluateIssueScore({
+  kind: 'bug',
+  worth: 4,
+  confidence: 95,
+  ease: 4,
+  hasSufficientContext: true,
+})
+const target = {
+  repository: 'harlan-zw/nuxt-seo',
+  number: 412,
+  revisionId: 'rev-a',
+  headSha: 'abc1234',
+}
 
-describe('graceful snapshot derivation', () => {
-  it('derives Review, Delicate, Blocked, Pending, Unproven, Dismissal recommended, and structured Fast faces', () => {
-    const readyReview = reviewAgent({
-      pullRequestNumber: 10,
-      outcome: { _tag: 'Ready', confidence: 95 },
+describe('pulldemon assessments', () => {
+  it('shows the package value and uses its full precision for sorting', () => {
+    const face = scoringFaceFromPullRequestAssessment(assessment)
+    expect(face.value).toBe(73)
+    expect(face.sortKey.value).toBe(73)
+    expect(face.verdict).toBe(assessment.verdict)
+    const rejected = assessPullRequest({
+      policy,
+      floor,
+      value: 95,
+      ciStatus: 'passing',
+      scopeFit: 'WrongPremise',
     })
-    const delicateReview = reviewAgent({
-      pullRequestNumber: 11,
-      outcome: { _tag: 'Ready', confidence: 92 },
-      gates: {
-        merge: { _tag: 'Failed', reason: 'Branch has merge conflicts.', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Passed', evidence: [] },
-      },
-    })
-    const dismissalReview = reviewAgent({
-      pullRequestNumber: 12,
-      outcome: { _tag: 'Blocked' },
-      findings: [
-        {
-          _tag: 'Open',
-          summary: 'Wrong premise.',
-          nextAction: 'Dismiss.',
-          resolution: 'Dismissal',
-        },
-      ],
-    })
-    const pendingReview = reviewAgent({
-      pullRequestNumber: 13,
-      outcome: { _tag: 'Pending' },
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Pending', reason: 'Checks still running.', evidence: [] },
-      },
-    })
-    const failingCiReview = reviewAgent({
-      pullRequestNumber: 14,
-      outcome: { _tag: 'Ready', confidence: 88 },
-      gates: {
-        merge: { _tag: 'Passed', evidence: [] },
-        review: { _tag: 'Passed', evidence: [] },
-        ci: { _tag: 'Failed', reason: 'Tests failed.', evidence: [] },
-      },
-    })
-
-    const snapshot = dashboardSnapshot({
-      repositories: [
-        repo(),
-      ],
-      agents: [
-        readyReview,
-        delicateReview,
-        dismissalReview,
-        pendingReview,
-        failingCiReview,
-      ],
-    })
-
-    expect(derivePullRequestScoringFace({
-      repository: 'harlan-zw/nuxt-seo',
-      number: 10,
-      assessment: {
-        verdict: 'Fast',
-        value: 80,
-        worth: 4,
-        confidence: 95,
-        ease: 5,
-      },
-    }, snapshot)?.face).toBe('Fast · V80')
-    const readyFace = derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 10 }, snapshot)
-    expect(readyFace?.face).toBe('Review · V60')
-    expect(readyFace?.breakdown.visionFit).toBeUndefined()
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 11 }, snapshot)?.face).toBe('Delicate · V60')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 12 }, snapshot)?.face).toBe('Dismissal recommended · V0')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 13 }, snapshot)?.face).toBe('Pending · V60')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 14 }, snapshot)?.face).toBe('Unproven · V60')
-    expect(derivePullRequestScoringFace({ repository: 'harlan-zw/nuxt-seo', number: 999 }, snapshot)).toBeUndefined()
+    expect(scoringFaceFromPullRequestAssessment(rejected).face).toBe('Dismissal recommended · V0')
+    expect(scoringFaceFromIssueScore(issueScore).face).toBe(issueScore.face)
   })
 
-  it('derives issue faces from completed issue_triage tasks and inverts difficulty to Ease', () => {
+  it('leaves an unscored review and issue triage without a verdict', () => {
     const snapshot = dashboardSnapshot({
-      repositories: [
-        repo({ github: 'unjs/unhead', preset: 'strict' }) as RepositoryStatus,
+      agents: [
+        reviewAgent(),
       ],
       tasks: [
         triageTask({
@@ -348,124 +251,68 @@ describe('graceful snapshot derivation', () => {
           needsCodebaseReview: false,
           summary: 'Breaks KeepAlive title updates.',
           nextAction: 'Fix lifecycle hook.',
-        }, { issueNumber: 1112 }),
-        triageTask({
-          _tag: 'READY_TO_SPEC',
-          impact: 4,
-          difficulty: 5,
-          hasReproduction: false,
-          needsCodebaseReview: true,
-          summary: 'Needs RBAC design.',
-          nextAction: 'Draft spec.',
-        }, { id: 'task-triage-2', issueNumber: 1113 }),
-        triageTask({
-          _tag: 'WAIT_TO_IMPLEMENT',
-          impact: 1,
-          difficulty: 5,
-          hasReproduction: false,
-          needsCodebaseReview: false,
-          summary: 'Outside scope.',
-          nextAction: 'Dismiss.',
-        }, { id: 'task-triage-3', issueNumber: 1114 }),
+        }),
       ],
     })
-
-    const ready = deriveIssueScoringFace({ repository: 'unjs/unhead', number: 1112 }, snapshot)
-    expect(ready?.face).toBe('Ready · V100')
-    expect(ready?.breakdown.ease).toBe(4)
-    expect(ready?.profile.label).toBe('Strict')
-
-    const spec = deriveIssueScoringFace({ repository: 'unjs/unhead', number: 1113 }, snapshot)
-    expect(spec?.face).toBe('Spec · V80')
-    expect(spec?.breakdown.ease).toBe(1)
-
-    const rejected = deriveIssueScoringFace({ repository: 'unjs/unhead', number: 1114 }, snapshot)
-    expect(rejected?.face).toBe('Dismissal recommended · V0')
-    expect(rejected?.tone).toBe('error')
-
-    expect(deriveIssueScoringFace({ repository: 'unjs/unhead', number: 9999 }, snapshot)).toBeUndefined()
+    expect(derivePullRequestScoringFace(target, snapshot)).toBeUndefined()
+    expect(deriveIssueScoringFace({ repository: 'unjs/unhead', number: 1112 }, snapshot)).toBeUndefined()
   })
 
-  it('keeps V## off Done card faces while exposing it for slideovers', () => {
-    const review = reviewAgent()
-    const snapshot = dashboardSnapshot({
-      agents: [review],
-    })
+  it('never reuses an assessment from a different head or base revision', () => {
+    const agent = {
+      ...reviewAgent(),
+      assessment,
+    }
+    const item = {
+      ...pullRequestItem(target),
+      revisionId: target.revisionId,
+      observedAt: agent.completedAt,
+      dismissed: false,
+      approval: { _tag: 'NotRequired' as const },
+      assessment,
+    }
+    for (const snapshot of [
+      dashboardSnapshot({
+        agents: [agent],
+      }),
+      dashboardSnapshot({
+        items: [item],
+      }),
+    ]) {
+      expect(derivePullRequestScoringFace(target, snapshot)?.value).toBe(73)
+      expect(derivePullRequestScoringFace({ ...target, headSha: 'new-head' }, snapshot)).toBeUndefined()
+      expect(derivePullRequestScoringFace({ ...target, revisionId: 'new-base' }, snapshot)).toBeUndefined()
+    }
     const doneCard = {
       _tag: 'Done' as const,
-      key: review.id,
+      key: agent.id,
       record: {
         _tag: 'Review' as const,
-        key: review.id,
-        at: review.completedAt,
-        agent: review,
+        key: agent.id,
+        at: agent.completedAt,
+        agent,
       },
     }
-
+    const snapshot = dashboardSnapshot({
+      agents: [agent],
+    })
     expect(deriveBoardCardScoringFace(doneCard, snapshot)).toBeUndefined()
-    expect(deriveBoardCardScoringFace(doneCard, snapshot, { includeDone: true })?.face).toBe('Review · V60')
+    expect(deriveBoardCardScoringFace(doneCard, snapshot, { includeDone: true })?.value).toBe(73)
   })
 
-  it('derives scoring faces for open pull requests and issues on Watching', () => {
-    const review = reviewAgent({
-      repository: 'harlan-zw/nuxt-seo',
-      pullRequestNumber: 412,
-    })
-    const openPr = {
-      ...pullRequestItem({
-        repository: 'harlan-zw/nuxt-seo',
-        number: 412,
-        headSha: review.headSha,
-        mergeState: 'clean',
-      }),
-      revisionId: review.revisionId,
-      observedAt: '2026-08-14T11:00:00.000Z',
-      dismissed: false,
-      approval: { _tag: 'NotRequired' as const },
-    }
-    const conflictingPr = {
-      ...pullRequestItem({
-        repository: 'harlan-zw/nuxt-seo',
-        number: 413,
-        headSha: review.headSha,
-        mergeState: 'conflicting',
-      }),
-      revisionId: 'rev-conflict',
-      observedAt: '2026-08-14T11:00:00.000Z',
-      dismissed: false,
-      approval: { _tag: 'NotRequired' as const },
-    }
-    const conflictingReview = reviewAgent({
-      ...review,
-      id: 'review-conflict',
-      pullRequestNumber: 413,
-      revisionId: 'rev-conflict',
-    })
-    const openIssue = {
+  it('uses issue scores only on the matching revision', () => {
+    const issue = {
       ...issueItem({ repository: 'unjs/unhead', number: 1112 }),
       revisionId: 'rev-i',
       observedAt: '2026-08-14T11:00:00.000Z',
       dismissed: false,
+      issueScore,
     }
     const snapshot = dashboardSnapshot({
-      agents: [review, conflictingReview],
-      items: [openPr, conflictingPr, openIssue],
-      tasks: [
-        triageTask({
-          _tag: 'NEEDS_INFO',
-          impact: 3,
-          difficulty: 3,
-          hasReproduction: false,
-          needsCodebaseReview: false,
-          summary: 'Missing repro.',
-          nextAction: 'Ask for repro.',
-        }),
-      ],
+      items: [issue],
     })
-
-    expect(deriveItemScoringFace(openPr, snapshot)?.face).toBe('Review · V60')
-    expect(deriveItemScoringFace(conflictingPr, snapshot)?.face).toBe('Delicate · V60')
-    expect(deriveItemScoringFace(openIssue, snapshot)?.face).toBe('Needs info · V60')
+    expect(deriveItemScoringFace(issue, snapshot)?.face).toBe(issueScore.face)
+    expect(deriveIssueScoringFace({ repository: issue.repository, number: issue.number, revisionId: 'other' }, snapshot)).toBeUndefined()
   })
 })
 
@@ -537,7 +384,7 @@ describe('cross-repo sorting (Value desc, FleetPriority desc, Ease desc)', () =>
           revisionId: 'r3',
           headSha: 'sha3',
         }),
-      ],
+      ].map(agent => ({ ...agent, assessment })),
       queue: [
         queueEntry({
           position: 1,
