@@ -640,6 +640,35 @@ describe('git publication remote', () => {
       : 'Err')
   })
 
+  it('holds a conflict fix with failed checks if the pull request acquired the auto-merge label', async () => {
+    const { bare, command, root } = fixture()
+    let autoMerge = false
+    const remote = createGitPublicationRemote({
+      github: {
+        getPullRequest: async () => ok(pullRequestItem({
+          autoMerge,
+          number: 1,
+          headSha: command.expectedHeadSha,
+          headRef: command.headRef,
+        })),
+        hasOpenPullRequestForBranch: async () => ok(false),
+        isBranchProtected: async () => ok(false),
+      },
+      remoteUrl: () => bare,
+      root,
+      tokens: {
+        getToken: async () => ok({ token: 'unused', expiresAt: '2026-08-13T02:00:00.000Z' }),
+        invalidate: () => undefined,
+      },
+    })
+    const signal = new AbortController().signal
+    const failing = { ...command, conflictChecksFailed: true as const }
+    expect(await remote.validateAuthority(failing, signal)).toEqual(ok(undefined))
+    autoMerge = true
+    expect(await remote.validateAuthority(failing, signal)).toEqual(err(expect.stringContaining('auto-merge')))
+    expect(await remote.validateAuthority(command, signal)).toEqual(ok(undefined))
+  })
+
   it('publishes an approved repair to a modifiable contributor branch', async () => {
     const { bare, command, root } = fixture()
     const headRepository = 'contributor/example'

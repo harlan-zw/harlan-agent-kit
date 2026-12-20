@@ -955,6 +955,7 @@ interface TaskRow {
 }
 
 interface PublicationRow {
+  conflict_checks_failed: number
   id: string
   task_id: string
   task_kind: 'resolve_conflict' | 'review_fix' | 'baseline_repair' | 'issue_work'
@@ -7353,6 +7354,7 @@ export function openJournalStore(
           publication_commands.id,
           publication_commands.task_id,
           tasks.kind AS task_kind,
+          (tasks.kind = 'resolve_conflict' AND tasks.evidence IS NOT NULL) AS conflict_checks_failed,
           repositories.github AS repository,
           subjects.github_number,
           publication_commands.commit_sha,
@@ -7471,6 +7473,9 @@ export function openJournalStore(
         taskKind: row.task_kind,
         pullRequestNumber: row.github_number,
         headRepository: row.head_repository,
+        ...(row.conflict_checks_failed
+          ? { conflictChecksFailed: true as const }
+          : {}),
       }
     }
     catch (error) {

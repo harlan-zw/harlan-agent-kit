@@ -1746,6 +1746,8 @@ export function createGitPublicationRemote(options: GitPublicationRemoteOptions)
         const pullRequest = await options.github.getPullRequest(command.repositoryMapping, command.pullRequestNumber, signal)
         if (pullRequest._tag === 'Err')
           return err(pullRequest.error.message)
+        if (command.conflictChecksFailed && pullRequest.value.autoMerge)
+          return err('Local checks failed. Remove the auto-merge label before publishing this conflict fix.')
         const ownedHead = pullRequest.value.headRepository.toLowerCase() === command.repository.toLowerCase()
         const canWriteHead = ownedHead
           || ((command.taskKind === 'review_fix' || command.taskKind === 'resolve_conflict') && pullRequest.value.maintainerCanModify === true)

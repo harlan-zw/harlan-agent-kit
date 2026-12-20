@@ -463,7 +463,8 @@ Otherwise the controller pushes the merge through the same verification, authori
 The canonical comment of the pushed head names the failing checks in one sentence.
 CI, a fresh Review, and head CI Repair then follow, as for any head. The controller never queues Repair itself.
 While a required check fails on GitHub, that head reads BLOCKED.
-If any check failed locally, leave the Auto merge label off and report the failure to Harlan.
+If any check failed locally, report the failure to Harlan. Leave the Auto merge label off.
+Before pushing that resolution, check the live pull request again. If the label remains, block publication.
 
 The Agent returns `blocked` for everything else: a conflict it could not resolve, an edit outside the merge, a failure whose fix needs a path the merge changed, or any doubt.
 

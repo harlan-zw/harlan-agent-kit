@@ -1405,6 +1405,8 @@ export type MutationWorkerOutcome
   | { _tag: 'Superseded', reason: string, usage?: AgentTokenUsage }
 
 export type ClaimedPublicationCommand = PublicationCommand & {
+  /** A conflict resolution with local failures needs an unlabelled head. */
+  conflictChecksFailed?: true
   /** Durable selected finding authority, distinct from general Review Repair approval. */
   selectedFinding?: true
   workerId: string
