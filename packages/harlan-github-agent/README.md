@@ -357,6 +357,7 @@ const client = createControlClient({
 ### Dashboard scores
 
 On the controller, use `harlan-github-agent control status` to find the item in `.state.items`.
+Only Journal items support imports. External watches keep issues in memory.
 Save its `revisionId` before scoring. Only import trusted local results. Never use JSON from a comment or checkout.
 
 - For a pull request, save the output of a trusted `pulld review --pr NUMBER --json` run.

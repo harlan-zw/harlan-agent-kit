@@ -1,6 +1,6 @@
 import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { ActiveAgent, DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assessPullRequest, BUILTIN_REVIEW_POLICIES, evaluateIssueScore, evaluateMergeRiskFloor } from 'pulldemon/presets'
@@ -270,6 +270,15 @@ describe('pulldemon assessments', () => {
       issueScore,
     }
     const before = store.getDashboardSnapshot(at)
+    const link = join(dir, 'linked.sqlite')
+    const directory = join(dir, 'linked-directory')
+    symlinkSync(path, link)
+    symlinkSync(dir, directory)
+    for (const linkedPath of [
+      link,
+      join(directory, 'journal.sqlite'),
+    ])
+      expect.soft(() => importPulldScore(linkedPath, revisionIdFor(pr), report)).toThrow(/symbolic link/)
     for (const change of [
       { repository: 'other/repo' },
       { prNumber: 25 },
@@ -294,6 +303,10 @@ describe('pulldemon assessments', () => {
       ...triage,
       issueScore: { ...issueScore, ease: 10 },
     })).toThrow()
+    expect.soft(() => importPulldScore(path, revisionIdFor(pr), {
+      ...report,
+      repository: pr.repository.toUpperCase(),
+    })).not.toThrow()
     importPulldScore(path, revisionIdFor(pr), report)
     importPulldScore(path, revisionIdFor(issue), triage)
     const snapshot = store.getDashboardSnapshot(at)
@@ -316,6 +329,9 @@ describe('pulldemon assessments', () => {
     expect(() => importPulldScore(path, revisionIdFor(pr), report)).toThrow()
     const updated = store.getDashboardSnapshot(at)
     expect(updated.items.map(item => deriveItemScoringFace(item, updated))).toEqual([undefined, undefined])
+    const legacy = issueItem({ contentDigest: '' })
+    observe(legacy)
+    expect(() => importPulldScore(path, revisionIdFor(legacy), { ...triage, contentDigest: '' })).toThrow()
   })
 
   it('shows the package value and uses its full precision for sorting', () => {

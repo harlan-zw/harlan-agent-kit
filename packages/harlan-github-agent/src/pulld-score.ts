@@ -1,7 +1,7 @@
 import type { IssueScore, PullRequestAssessment } from 'pulldemon/presets'
 import type { GitHubItem } from './types.ts'
-import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
+import { checkJournalPath } from './journal-path.ts'
 
 type Axes = 'value' | 'worth' | 'ease' | 'confidence' | 'visionFit' | 'reason'
 export type DashboardAssessment = Pick<PullRequestAssessment, Axes | 'verdict' | 'scopeFit'>
@@ -40,10 +40,10 @@ function axes(score: Record<string, unknown>): Pick<IssueScore, Axes> {
 }
 
 function project(item: GitHubItem, result: Record<string, unknown>): DashboardAssessment | DashboardIssueScore {
-  if (item.state !== 'open' || result.repository !== item.repository)
+  if (item.state !== 'open' || typeof result.repository !== 'string' || result.repository.toLowerCase() !== item.repository.toLowerCase())
     throw new Error('Expected an open item in the same repository.')
   if (item.kind === 'issue') {
-    if (result.issueNumber !== item.number || result.contentDigest !== item.contentDigest)
+    if (result.issueNumber !== item.number || !/^[a-f0-9]{64}$/.test(item.contentDigest) || result.contentDigest !== item.contentDigest)
       throw new Error('The issue changed or does not match the result.')
     const score = record(result.issueScore)
     return {
@@ -85,8 +85,7 @@ function project(item: GitHubItem, result: Record<string, unknown>): DashboardAs
 
 /** Only the running controller may migrate the Journal. A local import must leave all workflow state alone. */
 export function importPulldScore(path: string, revisionId: string, result: unknown): void {
-  if (!existsSync(path))
-    throw new Error('The Journal does not exist.')
+  checkJournalPath(path, 'existing')
   const database = new DatabaseSync(path)
   try {
     database.exec('PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE')
