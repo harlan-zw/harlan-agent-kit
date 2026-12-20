@@ -131,6 +131,67 @@ class ExportSessionsTest(unittest.TestCase):
             self.assertEqual(stats['journal']['state'], 'Completed')
             self.assertEqual(stats['journal']['task'], task_id)
 
+    def test_resumed_codex_session_tracks_each_worktree_and_counts_usage_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            journal = home / '.local/share/harlan-github-agent/state.sqlite'
+            journal.parent.mkdir(parents=True)
+            paths = []
+            with sqlite3.connect(journal) as database:
+                database.execute('''CREATE TABLE tasks (
+                    id TEXT, kind TEXT, revision_id TEXT, updated_at TEXT,
+                    state_tag TEXT, reason TEXT, attempts INTEGER,
+                    recovery_attempts INTEGER, fence INTEGER
+                )''')
+                database.execute('CREATE TABLE task_transitions (task_id TEXT, to_tag TEXT, reason TEXT, created_at TEXT)')
+                for task, revision, state in [('first', 'a' * 12, 'Superseded'), ('last', 'b' * 12, 'Completed')]:
+                    lease = hashlib.sha256(f'{task}:1'.encode()).hexdigest()[:12]
+                    paths.append(f'/tmp/repo.harlan-agent-pull-42-{revision}-{lease}')
+                    database.execute('INSERT INTO tasks VALUES (?, ?, ?, ?, ?, NULL, 1, 0, 1)',
+                                     (task, 'resolve_conflict', revision, '2026-10-06', state))
+
+            sessions = home / '.codex/sessions'
+            sessions.mkdir(parents=True)
+            events = [
+                ('session_meta', dict(id='resumed', cwd=paths[0])),
+                ('turn_context', dict(cwd=paths[0])),
+                ('turn_context', dict(cwd=paths[0] + '/src')),
+                ('turn_context', dict(cwd=paths[1])),
+                ('turn_context', dict(model='fixture')),
+                ('event_msg', dict(type='token_count', info=dict(total_token_usage=dict(input_tokens=42)))),
+                ('event_msg', dict(type='task_complete')),
+            ]
+            now = int(time.time()) - len(events)
+            (sessions / 'log.jsonl').write_text('\n'.join(
+                json.dumps(dict(timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now + i)), type=kind, payload=payload))
+                for i, (kind, payload) in enumerate(events)
+            ))
+            output = self.export_fixture(home, 'Other session', directory='/tmp/other')
+            group = output / 'resolve_conflict'
+            rows = [json.loads(line) for line in (group / 'INDEX.md').read_text().splitlines() if line.startswith('{')]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['tokens_in'], 42)
+            self.assertEqual(rows[0]['journal']['state'], 'Completed')
+            self.assertEqual(rows[0]['subject'], '42-bbbbbbbbbbbb')
+            self.assertEqual([(w['start_seconds'], w['journal']['task']) for w in rows[0]['worktrees']],
+                             [(1, 'first'), (3, 'last')])
+            transcript = (group / 'resumed.md').read_text()
+            self.assertIn('Superseded', transcript)
+            self.assertIn('Completed', transcript)
+
+            # A final turn outside the Task has no claim on its outcome.
+            with (sessions / 'log.jsonl').open('a') as log:
+                log.write('\n' + json.dumps(dict(
+                    timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                    type='turn_context', payload=dict(cwd='/tmp/interactive'),
+                )))
+            subprocess.run([sys.executable, str(SCRIPT), str(home / 'second')],
+                           env={**os.environ, 'HOME': str(home)}, capture_output=True, text=True, check=True)
+            index = (home / 'second/other/INDEX.md').read_text()
+            resumed = next(json.loads(line) for line in index.splitlines() if line.startswith('{') and 'resumed' in line)
+            self.assertIsNone(resumed['journal'])
+            self.assertEqual(resumed['subject'], '/tmp/interactive')
+
     def test_sample_includes_largest_repeat_even_when_older(self):
         with tempfile.TemporaryDirectory() as directory:
             home = Path(directory)

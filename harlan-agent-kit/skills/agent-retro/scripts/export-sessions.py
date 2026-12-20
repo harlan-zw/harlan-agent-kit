@@ -234,6 +234,21 @@ def journal_outcome(goal, sess):
     return dict(source='tasks', task=task_label, state=row['state_tag'], reason=row['reason'], attempts=row['attempts'], recovery_attempts=row['recovery_attempts'], fence=row['fence'], last_transitions=[f"{t['to_tag']}: {t['reason']}" for t in transitions])
 
 
+def task_worktrees(sess):
+    """Keep one session and one usage total across successive Task leases."""
+    worktrees = []
+    previous = None
+    turns = sess.get('turn_directories', [])
+    for turn in turns:
+        lease = TASK_LEASE_SLUG.search(turn['directory'])
+        if lease and lease['lease'] != previous:
+            worktrees.append(turn)
+        previous = lease['lease'] if lease else None
+    if worktrees and previous is None:
+        worktrees.append(turns[-1])
+    return worktrees
+
+
 def render(goal, sess):
     if sess.get('provider') == 'codex':
         exported = json.loads(subprocess.run(
@@ -255,7 +270,15 @@ def render(goal, sess):
         sess['end_reason'] = exported['session'].get('end_reason')
     lines = []
     dur = (sess['time_updated'] - sess['time_created']) / 1000
-    outcome = journal_outcome(goal, sess)
+    worktrees = []
+    for turn in sess.get('worktrees', []):
+        directory = turn['directory']
+        worktrees.append(dict(
+            start_seconds=round((turn['time'] - sess['time_created']) / 1000, 3),
+            subject=subject_of(directory),
+            journal=journal_outcome(goal_of(directory), dict(id=sess['id'], directory=directory)),
+        ))
+    outcome = worktrees[-1]['journal'] if worktrees else journal_outcome(goal, sess)
     lines.append(f"# session {sess['id']}")
     lines.append(f"provider: {sess.get('provider', 'opencode')}")
     lines.append(f"title: {sess['title']}")
@@ -264,6 +287,8 @@ def render(goal, sess):
     lines.append(f"started: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(sess['time_created'] / 1000))} duration_min: {dur / 60:.1f}")
     lines.append(f"tokens: input={sess['tokens_input']} output={sess['tokens_output']} reasoning={sess['tokens_reasoning']} cache_read={sess['tokens_cache_read']}")
     lines.append(f"journal: {json.dumps(outcome)}")
+    if len(worktrees) > 1:
+        lines.append(f"worktrees: {json.dumps(worktrees)}")
     tool_counts = collections.Counter()
     tool_seconds = collections.Counter()
     cmd_counts = collections.Counter()
@@ -341,7 +366,10 @@ def render(goal, sess):
         lines.append('repeated bash commands: ' + json.dumps(dup)[:2000])
     if edits:
         lines.append('edited files: ' + json.dumps(sorted(edits)))
-    return redact('\n'.join(lines)), dict(tools=dict(tool_counts), tool_seconds={k: round(v) for k, v in tool_seconds.items()}, duration_min=round(dur / 60, 1), end_reason=end_reason, journal=outcome)
+    summary = dict(tools=dict(tool_counts), tool_seconds={k: round(v) for k, v in tool_seconds.items()}, duration_min=round(dur / 60, 1), end_reason=end_reason, journal=outcome)
+    if len(worktrees) > 1:
+        summary['worktrees'] = worktrees
+    return redact('\n'.join(lines)), summary
 
 
 sessions = json.loads(subprocess.run(
@@ -353,6 +381,10 @@ sessions.sort(key=lambda session: session['time_created'], reverse=True)
 os.makedirs(out, exist_ok=True)
 groups = collections.defaultdict(list)
 for s in sessions:
+    worktrees = task_worktrees(s)
+    if worktrees:
+        s['worktrees'] = worktrees
+        s['directory'] = worktrees[-1]['directory']
     groups[goal_of(s['directory'])].append(s)
 
 index = []
