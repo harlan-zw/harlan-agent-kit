@@ -105,7 +105,7 @@ import type {
 } from './types.ts'
 import type { AgentWorktreeLease } from './worktree.ts'
 import { createHash } from 'node:crypto'
-import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
+import { chmodSync, mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { redactSecrets, truncateOutput } from './agent-activity.ts'
@@ -118,6 +118,7 @@ import { conflictByHandStep, conflictStopReason } from './conflict-stop.ts'
 import { canRecoverFailure, classifyFailure, MAXIMUM_RECOVERY_ATTEMPTS, mayRetryFailure, nextRecoveryAt, REVIEW_NOT_READY_REASON, REVIEW_REPAIR_REFUSALS } from './failure.ts'
 import { isRepositoryWriteQuarantineReason } from './github-write-gate.ts'
 import { isIssueTriageState } from './issue-triage.ts'
+import { checkJournalPath } from './journal-path.ts'
 import { createReservationObservationStore } from './merge-reservation-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
@@ -928,6 +929,7 @@ interface SubjectRow {
 }
 
 interface DashboardSubjectRow extends SubjectRow {
+  pulld_score: string | null
   policy_json: string
   review_approved_at: string | null
   triage_outcome: 'ReviewRequired' | 'ReviewSkipped' | 'ReviewRequiredAfterFailure' | null
@@ -1356,6 +1358,11 @@ function subjectFromRow(database: DatabaseSync, row: DashboardSubjectRow): ItemS
   if (subject.kind === 'issue') {
     return {
       ...subject,
+      ...(row.pulld_score === null
+        ? {}
+        : {
+            issueScore: JSON.parse(row.pulld_score),
+          }),
       revisionId: row.revision_id,
       observedAt: row.observed_at,
       dismissed,
@@ -1363,6 +1370,11 @@ function subjectFromRow(database: DatabaseSync, row: DashboardSubjectRow): ItemS
   }
   return {
     ...subject,
+    ...(row.pulld_score === null
+      ? {}
+      : {
+          assessment: JSON.parse(row.pulld_score),
+        }),
     revisionId: row.revision_id,
     observedAt: row.observed_at,
     dismissed,
@@ -3754,17 +3766,8 @@ function openDatabase(path: string): DatabaseSync {
   if (path !== ':memory:') {
     const directory = dirname(path)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    if (lstatSync(directory).isSymbolicLink())
-      throw new Error('Database directory must not be a symbolic link.')
+    checkJournalPath(path, 'create')
     chmodSync(directory, 0o700)
-    try {
-      if (lstatSync(path).isSymbolicLink())
-        throw new Error('Database path must not be a symbolic link.')
-    }
-    catch (error) {
-      if (!(error instanceof Error) || !('code' in error) || error.code !== 'ENOENT')
-        throw error
-    }
   }
 
   const database = new DatabaseSync(path)
@@ -8958,6 +8961,7 @@ export function openJournalStore(
           SELECT reason FROM pull_request_triage_runs
           WHERE subject_id = subjects.id AND revision_id = revisions.id
         ) AS triage_reason,
+        (SELECT score FROM pulld_scores WHERE revision_id = revisions.id) AS pulld_score,
         EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id) AS dismissed
       FROM subjects
       JOIN repositories ON repositories.id = subjects.repository_id

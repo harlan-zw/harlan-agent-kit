@@ -354,6 +354,21 @@ const client = createControlClient({
 })
 ```
 
+### Dashboard scores
+
+On the controller, use `harlan-github-agent control status` to find the item in `.state.items`.
+Only Journal items support imports. External watches keep issues in memory.
+Save its `revisionId` before scoring. Only import trusted local results. Never use JSON from a comment or checkout.
+
+- For a pull request, save the output of a trusted `pulld review --pr NUMBER --json` run.
+  The result must include the repository, PR number, base branch, both commit hashes and assessment.
+- For an issue, save `{ repository, issueNumber, contentDigest, issueScore }` as JSON.
+  Use the observed content digest and the result of `evaluateIssueScore` from `pulldemon/presets`.
+
+Run `harlan-github-agent import-score --config "$config" --revision "$revisionId" --file "$result"`.
+The Journal stores only display fields. The dashboard hides the score when the Revision changes.
+Importing a score never approves work or starts Pulld.
+
 ## Webhooks
 
 Interactive Agents can watch one pull request through the Control CLI:

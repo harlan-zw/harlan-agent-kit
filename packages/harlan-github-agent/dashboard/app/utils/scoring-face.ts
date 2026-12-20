@@ -1,4 +1,5 @@
-import type { EaseTier, IssueScore, PresetBucket, PullRequestAssessment, PullRequestVerdict, ReviewPolicy, ScopeFit, VisionFit, WorthTier } from 'pulldemon/presets'
+import type { EaseTier, PresetBucket, PullRequestVerdict, ReviewPolicy, ScopeFit, VisionFit, WorthTier } from 'pulldemon/presets'
+import type { DashboardIssueScore as IssueScore, DashboardAssessment as PullRequestAssessment } from '../../../src/pulld-score.ts'
 import type { DashboardSnapshot, ItemSummary, QueueEntry, RepositoryStatus, ReviewAgent } from '../../../src/types.ts'
 import type { BoardCard } from './dashboard.ts'
 import { BUILTIN_REVIEW_POLICIES, isPresetBucket, sanitizeConfidence, sanitizeValue } from 'pulldemon/presets'
