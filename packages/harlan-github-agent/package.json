@@ -60,6 +60,7 @@
     "image-size": "catalog:",
     "node-pty": "catalog:",
     "octokit": "catalog:",
+    "pulldemon": "catalog:",
     "saxes": "catalog:",
     "semver": "catalog:",
     "srvx": "catalog:",

@@ -1,11 +1,10 @@
+import type { OutcomeRecord } from 'pulldemon'
 import type { AutoMergeHoldGroupRow, MergedPullRequestFunnelRecord, OutcomeWindowCounts } from './agent-retro-store.ts'
 import type { PulldOutcomeTelemetry, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 import type { RoutineYieldRun } from './routine-yield-store.ts'
 import type { JournalStore } from './store.ts'
+import { computeDxFunnelMetrics, evaluateOutcomeCircuitBreaker as evaluatePulldOutcomes } from 'pulldemon'
 import { redactSecrets } from './agent-activity.ts'
-
-export { aggregatePulldOutcomeTelemetry, collectPulldOutcomeTelemetryFromGitHub, unavailablePulldOutcomeTelemetry } from './pulld-outcome-telemetry.ts'
-export type { PulldOutcomeTelemetry, PulldPullRequestSnapshot, PulldTelemetrySignalCoverage, PulldTelemetryStatus } from './pulld-outcome-telemetry.ts'
 
 const failureGroupLimit = 150
 const detailedGroupLimit = 20
@@ -511,18 +510,8 @@ function routineYieldRows(runs: readonly RoutineYieldRun[]) {
     .map(entry => [...entry.row, entry.stalled, entry.requests] as const)
 }
 
-function mergeOutcomeWindowCounts(local: OutcomeWindowCounts, live: OutcomeWindowCounts): OutcomeWindowCounts {
-  return {
-    mergedCount: Math.max(local.mergedCount, live.mergedCount),
-    revertCount: Math.max(local.revertCount, live.revertCount),
-    revertedAutoMergedCount: Math.max(local.revertedAutoMergedCount, live.revertedAutoMergedCount),
-    humanCommitCount: Math.max(local.humanCommitCount, live.humanCommitCount),
-    closedUnmergedCount: Math.max(local.closedUnmergedCount, live.closedUnmergedCount),
-    fixForwardCount: Math.max(local.fixForwardCount ?? 0, live.fixForwardCount ?? 0),
-  }
-}
-
-function combineWindowCircuitBreakers(breakers: readonly OutcomeCircuitBreaker[]): OutcomeCircuitBreaker {
+function combineWindowCircuitBreakers(local: OutcomeCircuitBreaker, live: OutcomeCircuitBreaker): OutcomeCircuitBreaker {
+  const breakers = [local, live]
   const tripped = [
     ...new Set(breakers.filter(breaker => breaker._tag === 'Tripped').flatMap(breaker => breaker.reasons)),
   ]
@@ -533,42 +522,44 @@ function combineWindowCircuitBreakers(breakers: readonly OutcomeCircuitBreaker[]
   ]
   if (elevated.length > 0)
     return { _tag: 'Elevated', reasons: elevated }
-  if (breakers.some(breaker => breaker._tag === 'Ok'))
-    return { _tag: 'Ok', reasons: [] }
-  const unavailable = [
-    ...new Set(breakers.filter(breaker => breaker._tag === 'Unavailable').flatMap(breaker => breaker.reasons)),
-  ]
-  return { _tag: 'Unavailable', reasons: unavailable }
+  // A clean historical sample cannot fill a gap in live coverage.
+  return live
 }
 
-function summarizeCombinedOutcomeWindow(input: {
-  since: string
-  until: string
-  local: OutcomeWindowCounts
-  live?: OutcomeWindowCounts
-  liveMergeCoverageComplete?: boolean
-}): OutcomeWindowHealth {
-  if (input.live === undefined)
-    return summarizeOutcomeWindow({ since: input.since, until: input.until, counts: input.local })
-  const mergedCounts = mergeOutcomeWindowCounts(input.local, input.live)
-  const merged = summarizeOutcomeWindow({
-    since: input.since,
-    until: input.until,
-    counts: mergedCounts,
-  })
-  const liveMergeCoverageComplete = input.liveMergeCoverageComplete ?? true
-  const localBreaker = evaluateOutcomeCircuitBreaker(input.local)
-  const liveBreaker = evaluateOutcomeCircuitBreaker(input.live, { mergeCoverageComplete: liveMergeCoverageComplete })
-  const mergedBreaker = evaluateOutcomeCircuitBreaker(mergedCounts, { mergeCoverageComplete: liveMergeCoverageComplete })
+/** Pulldemon owns live merge outcomes. The Journal alone records human follow-ups and unmerged closures. */
+function liveWindow(records: OutcomeRecord[], local: OutcomeWindowHealth, complete: boolean): OutcomeWindowHealth {
+  const result = evaluatePulldOutcomes(records)
+  const measured = result.totalMerged > 0 && complete
+  const breaker: OutcomeCircuitBreaker = result.autoMergedEscapes || measured
+    ? result._tag === 'Ok'
+      ? { _tag: 'Ok', reasons: [] }
+      : { _tag: result._tag, reasons: result.reasons }
+    : {
+        _tag: 'Unavailable',
+        reasons: ['No complete merge population for this window.'],
+      }
+
   return {
-    ...merged,
-    // Evaluate local and live populations independently so higher live merge volume never
-    // dilutes a known local warning, and gate fleet rate thresholds on complete merge coverage.
-    circuitBreaker: combineWindowCircuitBreakers([
-      mergedBreaker,
-      localBreaker,
-      liveBreaker,
-    ]),
+    ...local,
+    mergedCount: result.totalMerged,
+    revertCount: result.reverts,
+    revertedAutoMergedCount: records.filter(record => record.autoMerged && record.outcome === 'reverted').length,
+    fixForwardCount: result.fixForwards,
+    revertRatePerThousand: measured ? result.revertsPerThousand : null,
+    fixForwardRatePerThousand: measured ? result.fixForwardsPerThousand : null,
+    circuitBreaker: combineWindowCircuitBreakers(local.circuitBreaker, breaker),
+  }
+}
+
+function liveFunnel(records: OutcomeRecord[]): DxFunnelMetrics {
+  const metrics = computeDxFunnelMetrics(records)
+  return {
+    mergedPullRequests: metrics.mergedCount,
+    reviewedPullRequests: records.filter(record => record.reviewRounds !== undefined).length,
+    reviewRoundsP50: metrics.reviewRoundsP50,
+    reviewRoundsP95: metrics.reviewRoundsP95,
+    medianHoursOpenToMerge: metrics.firstPushToMergeMedianHours,
+    medianHoursFirstReviewToMerge: null,
   }
 }
 
@@ -588,70 +579,41 @@ export function collectAgentRetroEvidence(
   const incidents = store.listIncidents()
   const routineYield = routineYieldRows(store.listRoutineYieldRuns({ since }))
 
-  const rawPulldStatus: PulldTelemetryStatus = pulldTelemetry?.status ?? 'unavailable'
-  const hasLiveTelemetry = pulldTelemetry !== undefined && rawPulldStatus !== 'unavailable'
-  const liveMergeCoverageComplete = rawPulldStatus === 'complete'
-    || pulldTelemetry?.signalCoverage?.mergeCoverage === 'complete'
-  const humanCommitsComplete = rawPulldStatus === 'complete'
-    && (pulldTelemetry?.signalCoverage?.humanCommits ?? 'complete') === 'complete'
-  const reviewHistoryComplete = rawPulldStatus === 'complete'
-    && (pulldTelemetry?.signalCoverage?.reviewHistory ?? 'complete') === 'complete'
-  const effectivePulldStatus: PulldTelemetryStatus = rawPulldStatus === 'complete' && (!humanCommitsComplete || !reviewHistoryComplete)
-    ? 'incomplete'
-    : rawPulldStatus
-  const outcomeHealthStatus: PulldTelemetryStatus = rawPulldStatus === 'complete' && !humanCommitsComplete
-    ? 'incomplete'
-    : rawPulldStatus
-
-  const store7d = store.readOutcomeWindowCounts({ since, until })
-  const store30d = store.readOutcomeWindowCounts({ since: since30Days, until })
-  const outcome7d = summarizeCombinedOutcomeWindow({
-    since,
-    until,
-    local: store7d,
-    ...(hasLiveTelemetry
-      ? { live: pulldTelemetry.last7Days, liveMergeCoverageComplete }
-      : {}),
-  })
-  const outcome30d = summarizeCombinedOutcomeWindow({
-    since: since30Days,
-    until,
-    local: store30d,
-    ...(hasLiveTelemetry
-      ? { live: pulldTelemetry.last30Days, liveMergeCoverageComplete }
-      : {}),
-  })
+  const status = pulldTelemetry?.status ?? 'unavailable'
+  const records = status === 'unavailable'
+    ? undefined
+    : pulldTelemetry?.records
+  const complete = status === 'complete'
+  const localFunnel = records
+    ? []
+    : store.listMergedPullRequestFunnel({ since: since30Days, until })
+  function window(start: string) {
+    const counts = store.readOutcomeWindowCounts({ since: start, until })
+    const local = summarizeOutcomeWindow({ since: start, until, counts })
+    const selected = records?.filter(record => Date.parse(record.mergedAt) >= Date.parse(start) && Date.parse(record.mergedAt) < now.getTime())
+    if (selected) {
+      return {
+        health: liveWindow(selected, local, complete),
+        funnel: liveFunnel(selected),
+      }
+    }
+    return {
+      health: local,
+      funnel: computeDxFunnel(localFunnel.filter(row => row.mergedAt >= start).slice(0, dxFunnelLimit)),
+    }
+  }
+  const week = window(since)
+  const month = window(since30Days)
   const outcomeHealth = summarizeOutcomeHealth(
+    { last7Days: week.health, last30Days: month.health },
     {
-      last7Days: outcome7d,
-      last30Days: outcome30d,
-    },
-    {
-      pulldTelemetryStatus: outcomeHealthStatus,
-      ...(pulldTelemetry?.reason === undefined
-        ? {}
-        : { reason: pulldTelemetry.reason }),
+      pulldTelemetryStatus: status,
+      ...(pulldTelemetry?.reason && { reason: pulldTelemetry.reason }),
     },
   )
-
-  const storeHoldRows = store.listAutoMergeHoldGroups({ since, until })
-  const holdRows = hasLiveTelemetry && pulldTelemetry.holdGroups !== undefined
-    ? [
-        ...storeHoldRows,
-        ...pulldTelemetry.holdGroups,
-      ]
-    : storeHoldRows
+  const holdRows = store.listAutoMergeHoldGroups({ since, until })
   const autoMergeHoldBlockers = aggregateAutoMergeHolds(holdRows.slice(0, autoMergeHoldLimit))
-
-  const storeFunnelRows = store.listMergedPullRequestFunnel({ since: since30Days, until })
-  const funnelRows = hasLiveTelemetry && (effectivePulldStatus === 'complete' || pulldTelemetry.funnelRecords.length > 0)
-    ? pulldTelemetry.funnelRecords
-    : storeFunnelRows
-  const boundedFunnelRows = funnelRows.slice(0, dxFunnelLimit)
-  const dxFunnel = {
-    last7Days: computeDxFunnel(boundedFunnelRows.filter(record => record.mergedAt >= since)),
-    last30Days: computeDxFunnel(boundedFunnelRows),
-  }
+  const dxFunnel = { last7Days: week.funnel, last30Days: month.funnel }
 
   return {
     observedAt: until,
@@ -669,16 +631,17 @@ export function collectAgentRetroEvidence(
         ? 'incomplete' as const
         : 'complete' as const,
       omittedIncidents: Math.max(0, incidents.length - incidentLimit),
-      outcomeHealth: humanCommitsComplete
+      outcomeHealth: complete && records?.length
         ? 'complete' as const
         : 'incomplete' as const,
-      autoMergeHolds: effectivePulldStatus === 'complete' && pulldTelemetry?.holdGroups !== undefined && holdRows.length <= autoMergeHoldLimit
+      autoMergeHolds: 'incomplete' as const,
+      humanCommits: 'journal only' as const,
+      firstReviewToMerge: records ? 'unavailable' as const : 'journal only' as const,
+      closedUnmerged: 'journal only' as const,
+      dxFunnel: complete && records?.length && records.every(record => record.reviewRounds !== undefined && record.firstPushAt)
         ? 'complete' as const
         : 'incomplete' as const,
-      dxFunnel: reviewHistoryComplete && funnelRows.length <= dxFunnelLimit
-        ? 'complete' as const
-        : 'incomplete' as const,
-      pulldTelemetry: effectivePulldStatus,
+      pulldTelemetry: status,
       ...(pulldTelemetry?.reason === undefined || pulldTelemetry.reason.trim() === ''
         ? {}
         : {

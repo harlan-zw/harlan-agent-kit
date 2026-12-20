@@ -142,6 +142,7 @@ catalog:
   nuxt-skew-protection: ^2.0.5
   obuild: ^0.4.45
   octokit: ^5.0.5
+  pulldemon: 0.26.0
   saxes: ^6.0.0
   semver: ^7.8.6
   srvx: ^1.0.8
