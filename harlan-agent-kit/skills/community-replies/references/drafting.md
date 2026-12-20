@@ -21,8 +21,8 @@ Help first. Write the reply a knowledgeable peer would write.
 - Use `?ref=<platform>-<campaign>`, for example `?ref=reddit-techseo`. Keep it short and readable.
 - Check that the product strips the parameter after it records it. gscdump.com does.
 - Where a sub bans referral links, use the bare URL.
-- At most 1 Reddit comment with a link per day, across all subs. Count today's links in the [posting log](../SKILL.md#posting-log) first.
-- Space Reddit link posts 2 to 3 days apart. Use the log's last link date per sub. Write fresh text for each sub.
+- Check the [posting log](../SKILL.md#posting-log) before adding links. Apply the daily limit to linked comments across all subs.
+- Apply the 2 to 3 day spacing to standalone link posts per sub. Write fresh text for each sub.
 - When the budget is spent, keep the draft, drop the link, or hold it. Give the earliest date it fits.
 
 ## Facts
@@ -48,7 +48,7 @@ Help first. Write the reply a knowledgeable peer would write.
 
 ## Format checks
 
-- X reply: weighted length under 280. A URL counts as 23. An emoji counts as 2. A newline counts as 1. See [tweet](../../tweet/SKILL.md) Gotchas.
+- Keep X replies within the weighted limit in [tweet](../../tweet/SKILL.md). Count links and emoji as that Skill specifies.
 - Reddit: draft for the Markdown editor. Put a blank line between paragraphs.
 - Reddit: put line-separated items in a list. Single line breaks collapse.
 

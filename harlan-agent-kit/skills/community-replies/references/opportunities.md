@@ -6,7 +6,8 @@ Find threads where Harlan's reply adds something the thread lacks.
 
 - Search the target subs' newest posts and Reddit search for each topic, sorted by new, past week.
 - Search X with `f=live` and `f=top` for each topic.
-- Read each candidate thread in full: the post and the top comments.
+- Read the post and top comments. Search all replies for Harlan's handle before recommending the thread.
+- If replies are incomplete, flag the gap and withhold the recommendation until you can exclude a duplicate.
 
 ## Keep a thread when
 

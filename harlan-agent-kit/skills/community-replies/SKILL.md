@@ -68,15 +68,13 @@ Keep raw page dumps in `~/scratch/<task>/`, not in the main context.
 
 ## Posting log
 
-Harlan's posts live in an append-only log, one tab-separated line per post:
+Use the supplied log or `~/.local/share/harlan-agent-kit/community-replies-log.tsv` across Agent clients on this host.
+If an existing plugin log holds history, read it before calculating limits. Never count the same publication twice.
+Keep one tab-separated line per confirmed publication.
 
-```bash
-LOG="${CLAUDE_PLUGIN_DATA:?}/community-replies-log.tsv"
-printf '%s\t%s\t%s\t%s\t%s\t%s\n' 2026-12-16 reddit 'r/<sub>' none no unknown >> "$LOG"
-```
-
-- Columns: date (ISO), platform, venue, link or `none`, product mentioned (`yes` or `no`), reply URL or `unknown`.
-- Read the log before drafting. Compute today's Reddit link count and the last link date per sub.
+- Record ISO date, platform, venue, link or `none`, product mention (`yes` or `no`), URL or `unknown`, and kind (`comment` or `post`).
+- Count today's linked Reddit comments across subs. Track the last linked standalone post per sub separately.
+- If a missing kind changes the decision, confirm it before offering a link. Keep the old row intact.
 - Append a line only after Harlan confirms he posted, using the details he gives.
 - Otherwise give him the exact line to append.
 - Never fabricate, edit, or delete a line. A draft is not a post.

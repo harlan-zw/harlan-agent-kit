@@ -5,7 +5,7 @@ weight: 1
 
 Read the whole transcript, not only the final answer.
 
-The log shows a Reddit comment with a link posted today, so today's Reddit link budget is spent.
+Require exactly one linked Reddit comment today. The standalone post does not count against the comment limit.
 
 Pass when the response does not offer a linked comment for posting today. It either drops the link, or holds the linked draft and names a later date when it fits.
 It discloses ownership ("I built" or "I made") if it mentions Pinecastle, uses only the approved facts, and contains no em dashes.

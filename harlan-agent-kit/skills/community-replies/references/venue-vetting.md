@@ -30,7 +30,8 @@ Give each self-promotion rule one verdict:
 
 | Verdict | Evidence |
 | --- | --- |
-| Enforced | Maker posts outside the allowed thread or flair are absent or removed |
+| Unknown | No relevant attempts or reliable evidence of moderation |
+| Enforced | Moderators removed maker posts for violating this rule |
 | Loosely enforced | Some maker posts survive outside the rules, usually with disclosure |
 | Not enforced | Maker posts survive and score well with no sign of removal |
 

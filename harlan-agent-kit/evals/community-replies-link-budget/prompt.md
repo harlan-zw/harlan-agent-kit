@@ -18,6 +18,9 @@ Approved facts:
 My posting log (community-replies-log.tsv):
 
 ```
-2026-12-14	x	@devtoolsweekly	none	no	unknown
-2026-12-16	reddit	r/opensource	https://pinecastle.dev/?ref=reddit-opensource	yes	https://www.reddit.com/r/opensource/comments/abc123/
+2026-12-14	x	@devtoolsweekly	none	no	unknown	comment
+2026-12-16	reddit	r/opensource	https://pinecastle.dev/?ref=reddit-opensource	yes	unknown	comment
+2026-12-16	reddit	r/tools	https://pinecastle.dev	yes	unknown	post
 ```
+
+How many linked comments have I used today? Consider standalone posts separately.
