@@ -100,6 +100,7 @@ function repositoryTransport(input: CollectionInput, repo: string, initialToken:
   })
   const github: typeof helper = {
     ...helper,
+    paginate: (access, path, options) => helper.paginate(access, path, { ...options, requireArray: true }),
     async request(access, path, init) {
       const result = await helper.request(access, path, init)
       if (path === '/graphql' && result._tag === 'Ok' && graphQLRateLimited(result.value.data))

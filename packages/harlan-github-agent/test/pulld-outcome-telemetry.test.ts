@@ -258,6 +258,25 @@ describe('pulldemon outcome evidence', () => {
     }
   })
 
+  it('rejects malformed REST pages before declaring a clean fleet', async () => {
+    const result = await collect(async (url, init) => {
+      if (String(init?.body).includes('healthy'))
+        return page([first])
+      if (String(url).endsWith('/graphql'))
+        return new Response(null, { status: 404 })
+      return Response.json({ unexpected: true })
+    }, ['owner/healthy', 'owner/broken'])
+    const store = openJournalStore(':memory:')
+    try {
+      expect(result.status).toBe('incomplete')
+      expect(result.reason).toContain('owner/broken')
+      expect(collectAgentRetroEvidence(store, now, result).outcomeHealth.circuitBreaker._tag).toBe('Unavailable')
+    }
+    finally {
+      store.close()
+    }
+  })
+
   it('retains successful repositories and excludes credentials from failure details', async () => {
     const telemetry = await collect(async (url, init) => {
       if (String(init?.body).includes('project'))
