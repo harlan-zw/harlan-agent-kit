@@ -1,5 +1,8 @@
 import type { RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { ActiveAgent, DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { assessPullRequest, BUILTIN_REVIEW_POLICIES, evaluateIssueScore, evaluateMergeRiskFloor } from 'pulldemon/presets'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
@@ -18,7 +21,9 @@ import {
   verdictServiceLabel,
   verdictTone,
 } from '../dashboard/app/utils/scoring-face.ts'
-import { dashboardSnapshot, issueItem, pullRequestItem } from './fixtures.ts'
+import { importPulldScore } from '../src/pulld-score.ts'
+import { openJournalStore, revisionIdFor } from '../src/store.ts'
+import { dashboardSnapshot, issueItem, pullRequestItem, repositoryMapping } from './fixtures.ts'
 
 function repo(overrides: Partial<RepositoryWithPolicy> = {}): RepositoryWithPolicy {
   return {
@@ -221,6 +226,98 @@ const target = {
 }
 
 describe('pulldemon assessments', () => {
+  it('imports only current Pulldemon scores and drops them when either revision changes', ({ onTestFinished }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'pulld-score-'))
+    const path = join(dir, 'journal.sqlite')
+    const store = openJournalStore(path)
+    onTestFinished(() => {
+      store.close()
+      rmSync(dir, { recursive: true, force: true })
+    })
+    const at = '2026-08-14T11:00:00.000Z'
+    const pr = pullRequestItem({
+      headSha: 'a'.repeat(40),
+      baseSha: 'b'.repeat(40),
+    })
+    const issue = issueItem()
+    store.syncRepositories([
+      repositoryMapping(),
+    ], at)
+    function observe(subject: typeof pr | typeof issue) {
+      store.recordObservation({
+        externalId: revisionIdFor(subject),
+        source: 'poll',
+        observedAt: at,
+        subject,
+      })
+    }
+    observe(pr)
+    observe(issue)
+    const report = {
+      status: 'reviewed',
+      repository: pr.repository,
+      prNumber: pr.number,
+      headSha: pr.headSha,
+      baseSha: pr.baseSha,
+      baseRef: pr.baseRef,
+      assessment: { ...assessment, privateNote: 'omit this' },
+      renderedMarkdown: 'omit this',
+    }
+    const triage = {
+      repository: issue.repository,
+      issueNumber: issue.number,
+      contentDigest: issue.contentDigest,
+      issueScore,
+    }
+    const before = store.getDashboardSnapshot(at)
+    for (const change of [
+      { repository: 'other/repo' },
+      { prNumber: 25 },
+      { status: 'no_changes' },
+      { headSha: pr.baseSha },
+      { baseSha: pr.headSha },
+      { baseRef: 'other' },
+      {
+        assessment: { ...assessment, value: 101 },
+      },
+      {
+        assessment: { ...assessment, verdict: 'Ready' },
+      },
+    ]) {
+      expect(() => importPulldScore(path, revisionIdFor(pr), {
+        ...report,
+        ...change,
+      })).toThrow()
+    }
+    expect(() => importPulldScore(path, revisionIdFor(issue), { ...triage, contentDigest: 'stale' })).toThrow()
+    expect(() => importPulldScore(path, revisionIdFor(issue), {
+      ...triage,
+      issueScore: { ...issueScore, ease: 10 },
+    })).toThrow()
+    importPulldScore(path, revisionIdFor(pr), report)
+    importPulldScore(path, revisionIdFor(issue), triage)
+    const snapshot = store.getDashboardSnapshot(at)
+    expect(snapshot.tasks).toEqual(before.tasks)
+    expect(JSON.stringify(snapshot)).not.toContain('omit this')
+    for (const item of snapshot.items) {
+      expect(deriveItemScoringFace(item, snapshot)).toEqual(item.kind === 'issue'
+        ? scoringFaceFromIssueScore(issueScore)
+        : scoringFaceFromPullRequestAssessment(assessment))
+    }
+    expect(snapshot.items).toHaveLength(2)
+    observe({
+      ...pr,
+      baseSha: 'c'.repeat(40),
+    })
+    observe({
+      ...issue,
+      contentDigest: '1'.repeat(64),
+    })
+    expect(() => importPulldScore(path, revisionIdFor(pr), report)).toThrow()
+    const updated = store.getDashboardSnapshot(at)
+    expect(updated.items.map(item => deriveItemScoringFace(item, updated))).toEqual([undefined, undefined])
+  })
+
   it('shows the package value and uses its full precision for sorting', () => {
     const face = scoringFaceFromPullRequestAssessment(assessment)
     expect(face.value).toBe(73)

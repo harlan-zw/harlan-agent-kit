@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import type { ControlClient } from './control-client.ts'
 import type { Result } from './result.ts'
+import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import process from 'node:process'
@@ -17,6 +18,7 @@ import { loadDashboardPassword } from './dashboard-password.ts'
 import { parseIncidentResolutionRequest } from './incident-resolution.ts'
 import { privateDetailsFor } from './public-text.ts'
 import { parsePullRequestWatchTarget } from './pull-request-watch.ts'
+import { importPulldScore } from './pulld-score.ts'
 import { discoverLocalCheckouts } from './repository-discovery.ts'
 import { parseHandoffQuery, parsePostHandoff } from './repository-handoff-types.ts'
 import { err } from './result.ts'
@@ -602,6 +604,23 @@ const controlCommand = defineCommand({
   },
 })
 
+const importScore = defineCommand({
+  meta: { name: 'import-score', description: 'Import one trusted Pulldemon result for the dashboard.' },
+  args: {
+    config: configArgument,
+    revision: { type: 'string', required: true, description: 'Current Journal Revision ID.' },
+    file: { type: 'string', required: true, description: 'Local Pulldemon JSON result.' },
+  },
+  async run({ args }) {
+    const config = await loadConfig(resolve(args.config))
+    if (config._tag === 'Err')
+      throw new Error(config.error.map(issue => `${issue.path}: ${issue.message}`).join('\n'))
+    const report: unknown = JSON.parse(readFileSync(args.file, 'utf8'))
+    importPulldScore(config.value.storage.path, args.revision, report)
+    writeJson({ revisionId: args.revision }, process.stdout)
+  },
+})
+
 const sweepWorktrees = defineCommand({
   meta: {
     name: 'sweep-worktrees',
@@ -761,6 +780,7 @@ const pair = defineCommand({
 })
 
 const rootSubCommandNames = [
+  'import-score',
   'check-config',
   'combine-service-state',
   'sweep-worktrees',
@@ -776,6 +796,7 @@ const command = defineCommand({
   },
   args: rootArguments,
   subCommands: {
+    'import-score': importScore,
     'check-config': checkConfig,
     'combine-service-state': combineState,
     'sweep-worktrees': sweepWorktrees,

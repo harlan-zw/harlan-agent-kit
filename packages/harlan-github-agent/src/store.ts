@@ -928,6 +928,7 @@ interface SubjectRow {
 }
 
 interface DashboardSubjectRow extends SubjectRow {
+  pulld_score: string | null
   policy_json: string
   review_approved_at: string | null
   triage_outcome: 'ReviewRequired' | 'ReviewSkipped' | 'ReviewRequiredAfterFailure' | null
@@ -1356,6 +1357,11 @@ function subjectFromRow(database: DatabaseSync, row: DashboardSubjectRow): ItemS
   if (subject.kind === 'issue') {
     return {
       ...subject,
+      ...(row.pulld_score === null
+        ? {}
+        : {
+            issueScore: JSON.parse(row.pulld_score),
+          }),
       revisionId: row.revision_id,
       observedAt: row.observed_at,
       dismissed,
@@ -1363,6 +1369,11 @@ function subjectFromRow(database: DatabaseSync, row: DashboardSubjectRow): ItemS
   }
   return {
     ...subject,
+    ...(row.pulld_score === null
+      ? {}
+      : {
+          assessment: JSON.parse(row.pulld_score),
+        }),
     revisionId: row.revision_id,
     observedAt: row.observed_at,
     dismissed,
@@ -8958,6 +8969,7 @@ export function openJournalStore(
           SELECT reason FROM pull_request_triage_runs
           WHERE subject_id = subjects.id AND revision_id = revisions.id
         ) AS triage_reason,
+        (SELECT score FROM pulld_scores WHERE revision_id = revisions.id) AS pulld_score,
         EXISTS (SELECT 1 FROM item_dismissals WHERE subject_id = subjects.id) AS dismissed
       FROM subjects
       JOIN repositories ON repositories.id = subjects.repository_id

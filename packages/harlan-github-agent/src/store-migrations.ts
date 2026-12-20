@@ -3606,7 +3606,17 @@ export function installSchema(database: DatabaseSync): void {
     `)
     version = 118
   }
-  if (version === 118)
+  if (version === 118) {
+    applyMigration(database, `
+      CREATE TABLE IF NOT EXISTS pulld_scores (
+        revision_id TEXT PRIMARY KEY REFERENCES revisions(id) ON DELETE CASCADE,
+        score TEXT NOT NULL
+      );
+      PRAGMA user_version = 119;
+    `)
+    version = 119
+  }
+  if (version === 119)
     return
   throw new Error(`Unsupported database schema version: ${version}.`)
 }

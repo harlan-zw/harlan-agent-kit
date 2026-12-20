@@ -7,6 +7,7 @@ import type { ReservationObservation } from './merge-reservation-observation.ts'
 import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-release.ts'
 import type { PaybackPricing } from './payback.ts'
 import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
+import type { DashboardAssessment, DashboardIssueScore } from './pulld-score.ts'
 import type { RoutineName } from './routines/index.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
@@ -370,13 +371,14 @@ export type ItemDismissalResult
     | { _tag: 'Rejected', reason: { _tag: 'ItemNotFound' } }
 
 type PullRequestItemSummary = GitHubPullRequestItem & ItemSummaryBase & {
+  assessment?: DashboardAssessment
   approval: PullRequestApprovalState
   /** The Pull request triage decision for this exact Revision, when one is recorded. */
   triage?: { outcome: 'ReviewRequired' | 'ReviewSkipped' | 'ReviewRequiredAfterFailure', reason: string }
 }
 
 export type ItemSummary
-  = | GitHubIssueItem & ItemSummaryBase
+  = | GitHubIssueItem & ItemSummaryBase & { issueScore?: DashboardIssueScore }
     | PullRequestItemSummary
 
 export interface ReviewEvidence {
