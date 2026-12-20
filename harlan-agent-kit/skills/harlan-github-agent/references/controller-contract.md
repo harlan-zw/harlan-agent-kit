@@ -459,12 +459,8 @@ If the merge is resolved, every check ran, and a failing check's fix needs a pat
 It names each failed check's exact command and the paths its fix needs, relative to the repository root.
 The controller accepts it only when no check is unavailable and every failed check names its paths.
 If any named path is one the merge changed, the controller stops as for `blocked`. The Agent may edit that path.
-Otherwise the controller pushes the merge through the same verification, authority, and publication checks as a resolved merge.
-The canonical comment of the pushed head names the failing checks in one sentence.
-CI, a fresh Review, and head CI Repair then follow, as for any head. The controller never queues Repair itself.
-While a required check fails on GitHub, that head reads BLOCKED.
-If any check failed locally, report the failure to Harlan. Leave the Auto merge label off.
-Before pushing that resolution, check the live pull request again. If the label remains, block publication.
+For failures outside the merge, verify the resolution and record each failed command and path.
+Mark Action required. Never publish a conflict fix with failed checks, regardless of labels or merge policy.
 
 The Agent returns `blocked` for everything else: a conflict it could not resolve, an edit outside the merge, a failure whose fix needs a path the merge changed, or any doubt.
 

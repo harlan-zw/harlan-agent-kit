@@ -6,7 +6,7 @@ import type { GitHubSource } from './github.ts'
 import type { Result } from './result.ts'
 import type { JournalStore } from './store.ts'
 import type { ClaimedConflictResolutionTask, MutationWorkerOutcome, RepositoryMapping } from './types.ts'
-import type { ConflictCheckFailure, ConflictMergeWithFailingChecks, ConflictWorktreeManager, PreparedConflictWorktree } from './worktree.ts'
+import type { ConflictCheckFailure, ConflictWorktreeManager, PreparedConflictWorktree } from './worktree.ts'
 import { redactSecrets } from './agent-activity.ts'
 import { CHECK_SCOPES, checkBudgetLines, findRepositoryMemory, repositoryMemoryLine, TOOLCHAIN_LINES } from './agent-context.ts'
 import { agentPhase } from './agent-progress.ts'
@@ -52,10 +52,8 @@ interface CheckReport {
  * command and error instead of a blocker Harlan has to decode.
  *
  * `ResolvedWithFailures` is a resolved merge whose checks all ran, where a
- * failing check needs a fix outside the merge. Such merges used to stop for a
- * merge by hand, which threw the resolution away. The controller now pushes
- * it, and CI, a fresh Review, and head CI Repair answer the failure, as for
- * any other head.
+ * failing check needs a fix outside the merge. The controller reports the
+ * failures before a new commit can enter any repository's merge workflow.
  */
 type AgentResult
   = | { _tag: 'Resolved', summary: string, checks: CheckReport[], commitMessage: string }
@@ -186,7 +184,7 @@ Unchanged tests and call sites can fail because the merge changed their dependen
 If the resolution breaks a test or call site that the base branch moved, fix that file too. The controller accepts edits to files the merge touched.
 If a failing check's fix needs a listed path, fix it. If you cannot, return outcome blocked.
 If a check ran and failed, and its fix needs a path outside the listed paths, return outcome resolved_with_failures.
-Resolve every conflict first. Do not edit the unlisted path. The controller pushes the merge, and CI and Repair handle the failure.
+Resolve every conflict first. Do not edit the unlisted path. The controller reports the failed checks and stops before publication.
 In failures, give one entry per failed check: its exact command, and every path its fix needs.
 Write commands and paths relative to the repository root. Give paths without line numbers.
 
@@ -508,11 +506,17 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
         }
       }
 
-      // A resolved merge and one with failing checks outside it pass the same
-      // verification, authority, and commit steps before any push.
       const verified = await options.worktrees.verify(currentTask, worktree, signal)
       if (verified._tag === 'Err')
         return verified
+      if (result._tag === 'ResolvedWithFailures') {
+        return ok({
+          _tag: 'ActionRequired',
+          reason: conflictStopReason({ _tag: 'FailureOutsideMerge', command: result.failures[0]!.command }, validated.value, current.value),
+          evidence: JSON.stringify(result),
+          usage: turn.value.usage,
+        })
+      }
       const checksPassed = reportProgress(agentPhase('Checked', 'Conflict fix checked'))
       if (checksPassed._tag === 'Err')
         return checksPassed
@@ -552,15 +556,6 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
       if (commitReady._tag === 'Err')
         return commitReady
       const baseRef = currentTask.pullRequest.baseRef ?? task.repositoryMapping.defaultBranch
-      // The Review of the pushed head reads this, so its comment names the failing checks.
-      const failingChecks: ConflictMergeWithFailingChecks | null = result._tag === 'ResolvedWithFailures'
-        ? {
-            _tag: 'MergedWithFailingChecks',
-            commitSha: committed.value.commitSha,
-            baseRef,
-            failures: result.failures,
-          }
-        : null
       return ok({
         _tag: 'Publish',
         usage: turn.value.usage,
@@ -578,11 +573,6 @@ export function createConflictWorker(options: ConflictWorkerOptions): ConflictWo
           patchDigest: committed.value.digest,
           changedFiles: committed.value.changedFiles,
         },
-        ...(failingChecks === null
-          ? {}
-          : {
-              evidence: JSON.stringify(failingChecks),
-            }),
       })
     },
   }

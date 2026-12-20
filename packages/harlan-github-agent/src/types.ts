@@ -1382,11 +1382,7 @@ export type MutationWorkerOutcome
     _tag: 'Publish'
     publication: PreparedPublication
     usage?: AgentTokenUsage
-    /**
-     * The Completed evidence a conflict resolution keeps once GitHub accepts its push.
-     *
-     * It names the checks the pushed merge still fails. Absent, the publisher's own evidence stands.
-     */
+    /** A staged conflict fix carrying failed check evidence cannot be pushed. */
     evidence?: string
   }
   | { _tag: 'ActionRequired', reason: string, evidence: string, usage?: AgentTokenUsage }
@@ -1405,7 +1401,7 @@ export type MutationWorkerOutcome
   | { _tag: 'Superseded', reason: string, usage?: AgentTokenUsage }
 
 export type ClaimedPublicationCommand = PublicationCommand & {
-  /** A conflict resolution with local failures needs an unlabelled head. */
+  /** Also guard conflict fixes staged before the worker started holding all failed checks. */
   conflictChecksFailed?: true
   /** Durable selected finding authority, distinct from general Review Repair approval. */
   selectedFinding?: true

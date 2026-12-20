@@ -19,9 +19,9 @@ export type ConflictStop
      * The agent resolved the merge, but a failing check needs a file the merge changed.
      *
      * The agent may edit that file, so the failure belongs to the resolution.
-     * Only a fix outside the merge lets the Service push a failing merge.
      */
     | { _tag: 'FailureInsideMerge', command: string, path: string }
+    | { _tag: 'FailureOutsideMerge', command: string }
     /** The agent found ambiguous intent, or could not resolve the merge. */
     | { _tag: 'AgentBlocked', summary: string }
 
@@ -61,6 +61,8 @@ export function conflictStopReason(stop: ConflictStop, mapping: RepositoryMappin
         + `The Service does not push a merge whose required check did not run. ${byHand}`
     case 'FailureInsideMerge':
       return `The agent resolved the merge conflict, but ${cleanLine(stop.command)} fails, and its fix needs ${cleanLine(stop.path)}, which the merge changed. ${byHand}`
+    case 'FailureOutsideMerge':
+      return `${cleanLine(stop.command)} failed. Fix the failure outside the merge before publishing. ${byHand}`
     case 'AgentBlocked':
       return `${sentence(stop.summary)} ${byHand}`
     case 'Boundary':

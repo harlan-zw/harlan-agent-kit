@@ -125,6 +125,8 @@ Install the configured GitHub App only on selected repositories. `github.allowed
 
 Pulldemon owns pull request reviews and merge decisions. Configure its policy in the repository’s root `.pulld.yaml`.
 Follow [the kit’s label rules](../../harlan-agent-kit/references/auto-merge.md).
+If a local check fails during conflict resolution, the controller reports the failure and stops before publication.
+This applies even when the fix needs a file outside the merge.
 
 The service supplies repository read grants to the `pulldemon` package for Agent Retro.
 Pulldemon attributes outcomes to merged pull requests. Agent Retro reports incomplete scans and preserves Journal warnings.

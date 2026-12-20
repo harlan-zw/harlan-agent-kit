@@ -640,7 +640,7 @@ describe('git publication remote', () => {
       : 'Err')
   })
 
-  it('holds a conflict fix with failed checks if the pull request acquired the auto-merge label', async () => {
+  it('holds staged conflict fixes with failed checks regardless of the repository merge policy', async () => {
     const { bare, command, root } = fixture()
     let autoMerge = false
     const remote = createGitPublicationRemote({
@@ -663,9 +663,9 @@ describe('git publication remote', () => {
     })
     const signal = new AbortController().signal
     const failing = { ...command, conflictChecksFailed: true as const }
-    expect(await remote.validateAuthority(failing, signal)).toEqual(ok(undefined))
+    expect(await remote.validateAuthority(failing, signal)).toEqual(err(expect.stringContaining('checks failed')))
     autoMerge = true
-    expect(await remote.validateAuthority(failing, signal)).toEqual(err(expect.stringContaining('auto-merge')))
+    expect(await remote.validateAuthority(failing, signal)).toEqual(err(expect.stringContaining('checks failed')))
     expect(await remote.validateAuthority(command, signal)).toEqual(ok(undefined))
   })
 
