@@ -1,5 +1,6 @@
 import type { IssueScore, RepositoryWithPolicy } from '../dashboard/app/utils/scoring-face.ts'
 import type { DashboardTask, QueueEntry, RepositoryStatus, ReviewAgent } from '../src/types.ts'
+import { BUILTIN_REVIEW_POLICIES } from 'pulldemon/presets'
 import { describe, expect, it } from 'vitest'
 import { boardColumns } from '../dashboard/app/utils/dashboard.ts'
 import {
@@ -8,7 +9,6 @@ import {
   deriveIssueScoringFace,
   deriveItemScoringFace,
   derivePullRequestScoringFace,
-  formatTriangleWeights,
   repoProfileLabel,
   resolveRepositoryProfile,
   scoringAxisTone,
@@ -19,7 +19,6 @@ import {
   verdictServiceLabel,
   verdictTone,
 } from '../dashboard/app/utils/scoring-face.ts'
-import { BUILTIN_REVIEW_POLICIES } from '../src/scoring-policy.ts'
 import { dashboardSnapshot, issueItem, pullRequestItem } from './fixtures.ts'
 
 function repo(overrides: Partial<RepositoryWithPolicy> = {}): RepositoryWithPolicy {
@@ -172,11 +171,8 @@ describe('resolveRepositoryProfile', () => {
       preset: 'balanced',
       label: 'Balanced',
       fleetPriority: 4,
-      triangle: BUILTIN_REVIEW_POLICIES.balanced.triangle,
-      multiAgentPool: false,
       configured: false,
     })
-    expect(formatTriangleWeights(profile.triangle)).toBe('S40 · M45 · B15')
   })
 
   it('reads configured Strict, Balanced, Frugal, and Rapid policies including custom names', () => {
@@ -191,7 +187,6 @@ describe('resolveRepositoryProfile', () => {
     }))
     expect(strict.label).toBe('Strict')
     expect(strict.fleetPriority).toBe(3)
-    expect(strict.multiAgentPool).toBe(true)
     expect(strict.configured).toBe(true)
 
     const custom = resolveRepositoryProfile(repo({

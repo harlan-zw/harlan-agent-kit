@@ -1,8 +1,7 @@
 import type { AgentProviderName } from './agent-provider.ts'
 import type { PaybackPricing, PaybackRate } from './payback.ts'
 import type { Result } from './result.ts'
-import type { AutoMergePolicy, CustomPresetConfig, GenericPresetLabels, ReviewModelTier, ReviewPolicy, RiskTriangle, SpecialistRole, VerifyAfterMergePolicy } from './scoring-policy.ts'
-import type { AgentConfig, AgentRole, AgentSessionsCodexMode, ClassificationConfig, CodexReasoningEffort, CompletionSmokeAssertion, CompletionSmokeCheck, ExternalRepositoryWatch, GitHubAccount, IssueDiscussionRoute, RepositoryAutoMergeScope, RepositoryMapping, RepositoryOwnership, RoleReasoningEfforts, ServiceTrigger, ServiceUpdateSchedule, TakeOwnershipConfig, ValidatedAgentConfig, WebhookConfig } from './types.ts'
+import type { AgentConfig, AgentRole, AgentSessionsCodexMode, ClassificationConfig, CodexReasoningEffort, CompletionSmokeAssertion, CompletionSmokeCheck, ExternalRepositoryWatch, GitHubAccount, IssueDiscussionRoute, RepositoryMapping, RepositoryOwnership, RoleReasoningEfforts, ServiceTrigger, ServiceUpdateSchedule, TakeOwnershipConfig, ValidatedAgentConfig, WebhookConfig } from './types.ts'
 import { execFile } from 'node:child_process'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -13,7 +12,6 @@ import { AGENT_ROLES, REASONING_EFFORTS } from './agent-profile.ts'
 import { parsePackageReleaseConfig } from './package-release-config.ts'
 import { DASHBOARD_LOCAL_HOST } from './public-text.ts'
 import { err, ok } from './result.ts'
-import { BUILTIN_REVIEW_POLICIES, isPresetBucket, resolvePresetBucket, resolveReviewPolicy } from './scoring-policy.ts'
 
 export interface ConfigIssue {
   path: string
@@ -97,37 +95,6 @@ function stringArray(source: UnknownRecord, key: string, path: string, issues: C
     return value.map(item => (item as string).trim())
 
   issues.push({ path: `${path}.${key}`, message: 'Expected a list of non-empty strings.' })
-}
-
-/** Auto merge is off unless the configuration turns it on. */
-function autoMergePolicy(source: UnknownRecord, issues: ConfigIssue[]): AutoMergePolicy | undefined {
-  const value = source.auto_merge
-  if (value === undefined)
-    return { _tag: 'Disabled' }
-  if (!isRecord(value)) {
-    issues.push({ path: '$.auto_merge', message: 'Expected an object.' })
-    return undefined
-  }
-
-  const enabled = requiredBoolean(value, 'enabled', '$.auto_merge', issues)
-  const confidenceValue = value.minimum_confidence ?? 100
-  const minimumConfidence = typeof confidenceValue === 'number' && Number.isInteger(confidenceValue) && confidenceValue >= 0 && confidenceValue <= 100
-    ? confidenceValue
-    : undefined
-  if (minimumConfidence === undefined)
-    issues.push({ path: '$.auto_merge.minimum_confidence', message: 'Expected an integer from 0 to 100.' })
-  const methodValue = value.method ?? 'squash'
-  const method = methodValue === 'merge' || methodValue === 'rebase' || methodValue === 'squash'
-    ? methodValue
-    : undefined
-  if (method === undefined)
-    issues.push({ path: '$.auto_merge.method', message: 'Expected merge, rebase, or squash.' })
-
-  if (enabled === undefined || minimumConfidence === undefined || method === undefined)
-    return undefined
-  return enabled
-    ? { _tag: 'Enabled', minimumConfidence, method }
-    : { _tag: 'Disabled' }
 }
 
 function nonNegativeNumber(value: unknown): number | undefined {
@@ -223,528 +190,6 @@ function serviceUpdateSchedule(source: UnknownRecord, issues: ConfigIssue[]): Se
   if (time === null || timeZone === undefined)
     return undefined
   return { minuteOfDay: Number(time[1]) * 60 + Number(time[2]), timeZone }
-}
-
-/** Defaults a repository inherits when it names a Merge risk limit it does not set. */
-const DEFAULT_MERGE_RISK_FILES = 12
-const DEFAULT_MERGE_RISK_LINES = 300
-
-function globList(source: UnknownRecord, key: string, path: string, issues: ConfigIssue[]): readonly string[] | undefined {
-  const value = source[key]
-  if (value === undefined)
-    return []
-  if (!Array.isArray(value) || value.some(entry => typeof entry !== 'string' || entry === '')) {
-    issues.push({ path: `${path}.${key}`, message: 'Expected an array of path patterns.' })
-    return undefined
-  }
-  return value as string[]
-}
-
-function wholeNumber(source: UnknownRecord, key: string, fallback: number, path: string, issues: ConfigIssue[]): number | undefined {
-  const value = source[key]
-  if (value === undefined)
-    return fallback
-  if (typeof value === 'number' && Number.isInteger(value) && value > 0)
-    return value
-  issues.push({ path: `${path}.${key}`, message: 'Expected a whole number above zero.' })
-  return undefined
-}
-
-const SPECIALIST_ROLES: readonly SpecialistRole[] = [
-  'correctness',
-  'security',
-  'regression',
-  'perf',
-]
-const REVIEW_MODEL_TIERS: readonly ReviewModelTier[] = ['flagship', 'standard', 'fast']
-const VERIFY_AFTER_MERGE_MODES: readonly VerifyAfterMergePolicy['mode'][] = [
-  'release-and-smoke',
-  'deploy-and-smoke',
-  'ci-only',
-  'light-smoke',
-]
-const FORBIDDEN_PRESET_NAMES = new Set(['__proto__', 'constructor', 'prototype'])
-
-interface ResolvedPresetSelection {
-  policy: ReviewPolicy
-  explicit: boolean
-}
-
-function parseRiskTriangle(value: unknown, path: string, issues: ConfigIssue[]): RiskTriangle | undefined {
-  if (!isRecord(value)) {
-    issues.push({ path, message: 'Expected an object with speed, must_work, and budget.' })
-    return undefined
-  }
-  const before = issues.length
-  const allowedKeys = new Set([
-    'speed',
-    'must_work',
-    'mustWork',
-    'budget',
-  ])
-  for (const key of Object.keys(value)) {
-    if (!allowedKeys.has(key))
-      issues.push({ path: `${path}.${key}`, message: 'Expected speed, must_work, or budget.' })
-  }
-  if (value.must_work !== undefined && value.mustWork !== undefined)
-    issues.push({ path: `${path}.must_work`, message: 'Specify must_work once.' })
-
-  const speed = nonNegativeNumber(value.speed)
-  if (speed === undefined)
-    issues.push({ path: `${path}.speed`, message: 'Expected a non-negative finite number.' })
-  const rawMustWork = value.must_work !== undefined
-    ? value.must_work
-    : value.mustWork
-  const mustWork = nonNegativeNumber(rawMustWork)
-  if (mustWork === undefined)
-    issues.push({ path: `${path}.must_work`, message: 'Expected a non-negative finite number.' })
-  const budget = nonNegativeNumber(value.budget)
-  if (budget === undefined)
-    issues.push({ path: `${path}.budget`, message: 'Expected a non-negative finite number.' })
-
-  if (issues.length > before || speed === undefined || mustWork === undefined || budget === undefined)
-    return undefined
-  const triangle: RiskTriangle = { speed, mustWork, budget }
-  const resolved = resolvePresetBucket(triangle)
-  if (resolved._tag === 'Err') {
-    issues.push({ path, message: resolved.error })
-    return undefined
-  }
-  return triangle
-}
-
-function specialistRoleList(value: unknown, path: string, issues: ConfigIssue[]): SpecialistRole[] | undefined {
-  if (!Array.isArray(value) || value.length === 0) {
-    issues.push({ path, message: `Expected a non-empty list of roles: ${SPECIALIST_ROLES.join(', ')}.` })
-    return undefined
-  }
-  const roles: SpecialistRole[] = []
-  for (const item of value) {
-    const role = SPECIALIST_ROLES.find(candidate => candidate === item)
-    if (role === undefined) {
-      issues.push({ path, message: `Expected one of: ${SPECIALIST_ROLES.join(', ')}.` })
-      return undefined
-    }
-    if (!roles.includes(role))
-      roles.push(role)
-  }
-  return roles
-}
-
-function parseCustomPresetEntry(value: unknown, path: string, issues: ConfigIssue[]): CustomPresetConfig | undefined {
-  if (!isRecord(value)) {
-    issues.push({ path, message: 'Expected an object.' })
-    return undefined
-  }
-  const before = issues.length
-  const result: CustomPresetConfig = {}
-
-  if (value.extends !== undefined) {
-    if (typeof value.extends === 'string' && isPresetBucket(value.extends))
-      result.extends = value.extends
-    else
-      issues.push({ path: `${path}.extends`, message: 'Expected strict, balanced, frugal, or rapid.' })
-  }
-
-  if (value.triangle !== undefined) {
-    const triangle = parseRiskTriangle(value.triangle, `${path}.triangle`, issues)
-    if (triangle !== undefined)
-      result.triangle = triangle
-  }
-
-  if (value.reviewers !== undefined) {
-    const reviewers = specialistRoleList(value.reviewers, `${path}.reviewers`, issues)
-    if (reviewers !== undefined)
-      result.reviewers = reviewers
-  }
-
-  const rawAddReviewers = value.add_reviewers ?? value.addReviewers
-  if (rawAddReviewers !== undefined) {
-    const addReviewers = specialistRoleList(rawAddReviewers, `${path}.add_reviewers`, issues)
-    if (addReviewers !== undefined)
-      result.addReviewers = addReviewers
-  }
-
-  const rawModelTier = value.model_tier ?? value.modelTier
-  if (rawModelTier !== undefined) {
-    if (!isRecord(rawModelTier)) {
-      issues.push({ path: `${path}.model_tier`, message: 'Expected an object.' })
-    }
-    else {
-      const modelTier: Partial<ReviewPolicy['modelTier']> = {}
-      for (const key of ['default', 'stage1', 'elevated'] as const) {
-        if (rawModelTier[key] !== undefined) {
-          const tier = REVIEW_MODEL_TIERS.find(candidate => candidate === rawModelTier[key])
-          if (tier === undefined)
-            issues.push({ path: `${path}.model_tier.${key}`, message: `Expected one of: ${REVIEW_MODEL_TIERS.join(', ')}.` })
-          else
-            modelTier[key] = tier
-        }
-      }
-      result.modelTier = modelTier
-    }
-  }
-
-  const rawFastMerge = value.fast_merge ?? value.fastMerge
-  if (rawFastMerge !== undefined) {
-    if (!isRecord(rawFastMerge)) {
-      issues.push({ path: `${path}.fast_merge`, message: 'Expected an object.' })
-    }
-    else {
-      const fastMerge: Partial<ReviewPolicy['fastMerge']> = {}
-      const minEase = rawFastMerge.min_ease ?? rawFastMerge.minEase
-      if (minEase !== undefined) {
-        if (minEase === 3 || minEase === 4 || minEase === 5)
-          fastMerge.minEase = minEase
-        else
-          issues.push({ path: `${path}.fast_merge.min_ease`, message: 'Expected 3, 4, or 5.' })
-      }
-      const minConfidence = rawFastMerge.min_confidence ?? rawFastMerge.minConfidence
-      if (minConfidence !== undefined) {
-        if (typeof minConfidence === 'number' && Number.isInteger(minConfidence) && minConfidence >= 0 && minConfidence <= 100)
-          fastMerge.minConfidence = minConfidence
-        else
-          issues.push({ path: `${path}.fast_merge.min_confidence`, message: 'Expected an integer from 0 to 100.' })
-      }
-      const allowSanityProof = rawFastMerge.allow_sanity_proof ?? rawFastMerge.allowSanityProof
-      if (allowSanityProof !== undefined) {
-        if (typeof allowSanityProof === 'boolean')
-          fastMerge.allowSanityProof = allowSanityProof
-        else
-          issues.push({ path: `${path}.fast_merge.allow_sanity_proof`, message: 'Expected true or false.' })
-      }
-      const docsAndDepsOnly = rawFastMerge.docs_and_deps_only ?? rawFastMerge.docsAndDepsOnly
-      if (docsAndDepsOnly !== undefined) {
-        if (typeof docsAndDepsOnly === 'boolean')
-          fastMerge.docsAndDepsOnly = docsAndDepsOnly
-        else
-          issues.push({ path: `${path}.fast_merge.docs_and_deps_only`, message: 'Expected true or false.' })
-      }
-      const requireTestChange = rawFastMerge.require_test_change ?? rawFastMerge.requireTestChange
-      if (requireTestChange !== undefined) {
-        if (typeof requireTestChange === 'boolean')
-          fastMerge.requireTestChange = requireTestChange
-        else
-          issues.push({ path: `${path}.fast_merge.require_test_change`, message: 'Expected true or false.' })
-      }
-      result.fastMerge = fastMerge
-    }
-  }
-
-  const rawDelicateMaxEase = value.delicate_max_ease ?? value.delicateMaxEase
-  if (rawDelicateMaxEase !== undefined) {
-    if (rawDelicateMaxEase === 1 || rawDelicateMaxEase === 2 || rawDelicateMaxEase === 3)
-      result.delicateMaxEase = rawDelicateMaxEase
-    else
-      issues.push({ path: `${path}.delicate_max_ease`, message: 'Expected 1, 2, or 3.' })
-  }
-
-  const rawIssueSpecMaxEase = value.issue_spec_max_ease ?? value.issueSpecMaxEase
-  if (rawIssueSpecMaxEase !== undefined) {
-    if (rawIssueSpecMaxEase === 1 || rawIssueSpecMaxEase === 2 || rawIssueSpecMaxEase === 3)
-      result.issueSpecMaxEase = rawIssueSpecMaxEase
-    else
-      issues.push({ path: `${path}.issue_spec_max_ease`, message: 'Expected 1, 2, or 3.' })
-  }
-
-  const sensitivePathsKey = value.sensitive_paths_add !== undefined
-    ? 'sensitive_paths_add'
-    : value.sensitivePathsAdd !== undefined
-      ? 'sensitivePathsAdd'
-      : undefined
-  if (sensitivePathsKey !== undefined) {
-    const patterns = globList(value, sensitivePathsKey, path, issues)
-    if (patterns !== undefined)
-      result.sensitivePathsAdd = patterns
-  }
-
-  const containedPathsKey = value.contained_paths !== undefined
-    ? 'contained_paths'
-    : value.containedPaths !== undefined
-      ? 'containedPaths'
-      : undefined
-  if (containedPathsKey !== undefined) {
-    const patterns = globList(value, containedPathsKey, path, issues)
-    if (patterns !== undefined)
-      result.containedPaths = patterns
-  }
-
-  const rawRepairMaxRounds = value.repair_max_rounds ?? value.repairMaxRounds
-  if (rawRepairMaxRounds !== undefined) {
-    if (typeof rawRepairMaxRounds === 'number' && Number.isInteger(rawRepairMaxRounds) && rawRepairMaxRounds >= 1 && rawRepairMaxRounds <= 10)
-      result.repairMaxRounds = rawRepairMaxRounds
-    else
-      issues.push({ path: `${path}.repair_max_rounds`, message: 'Expected an integer from 1 to 10.' })
-  }
-
-  if (value.labels !== undefined) {
-    if (!isRecord(value.labels)) {
-      issues.push({ path: `${path}.labels`, message: 'Expected an object.' })
-    }
-    else {
-      const labels: Partial<GenericPresetLabels> = {}
-      const labelKeys: ReadonlyArray<[keyof GenericPresetLabels, string, string]> = [
-        ['ready', 'ready', 'ready'],
-        ['spec', 'spec', 'spec'],
-        ['needsInfo', 'needs_info', 'needsInfo'],
-        ['autoMerge', 'auto_merge', 'autoMerge'],
-        ['delicate', 'delicate', 'delicate'],
-      ]
-      for (const [targetKey, snakeKey, camelKey] of labelKeys) {
-        const rawLabel = value.labels[snakeKey] ?? value.labels[camelKey]
-        if (rawLabel !== undefined) {
-          if (typeof rawLabel === 'string' && rawLabel.trim().length > 0)
-            labels[targetKey] = rawLabel.trim()
-          else
-            issues.push({ path: `${path}.labels.${snakeKey}`, message: 'Expected a non-empty string.' })
-        }
-      }
-      result.labels = labels
-    }
-  }
-
-  const rawVerify = value.verify_after_merge ?? value.verifyAfterMerge
-  if (rawVerify !== undefined) {
-    if (!isRecord(rawVerify)) {
-      issues.push({ path: `${path}.verify_after_merge`, message: 'Expected an object.' })
-    }
-    else {
-      const verifyAfterMerge: Partial<VerifyAfterMergePolicy> = {}
-      if (rawVerify.mode !== undefined) {
-        const mode = VERIFY_AFTER_MERGE_MODES.find(candidate => candidate === rawVerify.mode)
-        if (mode === undefined)
-          issues.push({ path: `${path}.verify_after_merge.mode`, message: `Expected one of: ${VERIFY_AFTER_MERGE_MODES.join(', ')}.` })
-        else
-          verifyAfterMerge.mode = mode
-      }
-      const skip = rawVerify.skip_revision_on_skipped_deploy ?? rawVerify.skipRevisionOnSkippedDeploy
-      if (skip !== undefined) {
-        if (typeof skip === 'boolean')
-          verifyAfterMerge.skipRevisionOnSkippedDeploy = skip
-        else
-          issues.push({ path: `${path}.verify_after_merge.skip_revision_on_skipped_deploy`, message: 'Expected true or false.' })
-      }
-      const accept = rawVerify.accept_superseded_deploy ?? rawVerify.acceptSupersededDeploy
-      if (accept !== undefined) {
-        if (typeof accept === 'boolean')
-          verifyAfterMerge.acceptSupersededDeploy = accept
-        else
-          issues.push({ path: `${path}.verify_after_merge.accept_superseded_deploy`, message: 'Expected true or false.' })
-      }
-      const failLoud = rawVerify.fail_loud_on_skipped_deploy ?? rawVerify.failLoudOnSkippedDeploy
-      if (failLoud !== undefined) {
-        if (typeof failLoud === 'boolean')
-          verifyAfterMerge.failLoudOnSkippedDeploy = failLoud
-        else
-          issues.push({ path: `${path}.verify_after_merge.fail_loud_on_skipped_deploy`, message: 'Expected true or false.' })
-      }
-      result.verifyAfterMerge = verifyAfterMerge
-    }
-  }
-
-  return issues.length > before
-    ? undefined
-    : result
-}
-
-function parseCustomPresetsMap(source: UnknownRecord, issues: ConfigIssue[]): Record<string, CustomPresetConfig> | null | undefined {
-  const value = source.presets
-  if (value === undefined)
-    return null
-  if (!isRecord(value)) {
-    issues.push({ path: '$.presets', message: 'Expected an object of named presets.' })
-    return undefined
-  }
-  const before = issues.length
-  const presets: Record<string, CustomPresetConfig> = Object.create(null) as Record<string, CustomPresetConfig>
-  for (const [name, entry] of Object.entries(value)) {
-    const entryPath = `$.presets.${name}`
-    if (FORBIDDEN_PRESET_NAMES.has(name) || !/^[a-z0-9][\w-]*$/i.test(name)) {
-      issues.push({ path: entryPath, message: 'Expected a safe preset name.' })
-      continue
-    }
-    const parsed = parseCustomPresetEntry(entry, entryPath, issues)
-    if (parsed !== undefined)
-      presets[name] = parsed
-  }
-  return issues.length > before
-    ? undefined
-    : presets
-}
-
-function resolveScopeReviewPolicy(
-  source: UnknownRecord,
-  path: string,
-  presets: Record<string, CustomPresetConfig> | null | undefined,
-  fallback: ResolvedPresetSelection,
-  issues: ConfigIssue[],
-): ResolvedPresetSelection | undefined {
-  const preset = optionalString(source, 'preset', path, issues)
-  const triangle = source.triangle === undefined
-    ? null
-    : parseRiskTriangle(source.triangle, `${path}.triangle`, issues)
-  if (preset === undefined || triangle === undefined)
-    return undefined
-  if (preset === null && triangle === null)
-    return fallback
-
-  const resolved = resolveReviewPolicy({
-    ...(preset === null
-      ? {}
-      : { preset }),
-    ...(triangle === null
-      ? {}
-      : { triangle }),
-    ...(presets === null || presets === undefined
-      ? {}
-      : { presets }),
-  })
-  if (resolved._tag === 'Err') {
-    issues.push({
-      path: preset !== null
-        ? `${path}.preset`
-        : `${path}.triangle`,
-      message: resolved.error,
-    })
-    return undefined
-  }
-  return { policy: resolved.value, explicit: true }
-}
-
-/**
- * Auto merge covers what Merge risk calls Contained.
- *
- * Every limit has a default, so a repository that opts in without tuning gets
- * the conservative one rather than an unbounded one. When a repository selects
- * a ReviewPolicy via `preset:` or `triangle:`, omitted Merge risk limits inherit
- * from `reviewPolicy.mergeRisk`.
- */
-function containedAutoMergeScope(
-  value: UnknownRecord,
-  scopePath: string,
-  repositoryOwnership: RepositoryOwnership | undefined,
-  pullRequestReview: boolean | undefined,
-  inheritedReviewPolicy: ReviewPolicy | undefined,
-  issues: ConfigIssue[],
-): RepositoryAutoMergeScope | undefined {
-  const confidenceValue = value.minimum_confidence === undefined && inheritedReviewPolicy !== undefined
-    ? inheritedReviewPolicy.fastMerge.minConfidence
-    : value.minimum_confidence
-  const minimumConfidence = typeof confidenceValue === 'number' && Number.isInteger(confidenceValue) && confidenceValue >= 0 && confidenceValue <= 100
-    ? confidenceValue
-    : undefined
-  if (minimumConfidence === undefined)
-    issues.push({ path: `${scopePath}.minimum_confidence`, message: 'Expected an integer from 0 to 100.' })
-  if (repositoryOwnership !== 'owned')
-    issues.push({ path: `${scopePath}.pull_requests`, message: 'Auto merge for a Contained pull request requires an owned repository.' })
-  if (pullRequestReview !== true)
-    issues.push({ path: `${scopePath}.pull_requests`, message: 'Auto merge for a Contained pull request requires pull request review.' })
-
-  const riskValue = value.merge_risk === undefined
-    ? {}
-    : value.merge_risk
-  if (!isRecord(riskValue)) {
-    issues.push({ path: `${scopePath}.merge_risk`, message: 'Expected an object.' })
-    return undefined
-  }
-  const riskPath = `${scopePath}.merge_risk`
-  const defaultFiles = inheritedReviewPolicy?.mergeRisk.maximumChangedFiles ?? DEFAULT_MERGE_RISK_FILES
-  const defaultLines = inheritedReviewPolicy?.mergeRisk.maximumChangedLines ?? DEFAULT_MERGE_RISK_LINES
-  const defaultSensitivePaths = inheritedReviewPolicy?.mergeRisk.sensitivePaths ?? []
-  const defaultContainedPaths = inheritedReviewPolicy?.mergeRisk.containedPaths ?? []
-  const defaultRequireTestChange = inheritedReviewPolicy?.mergeRisk.requireTestChange ?? false
-
-  const maximumChangedFiles = wholeNumber(riskValue, 'max_changed_files', defaultFiles, riskPath, issues)
-  const maximumChangedLines = wholeNumber(riskValue, 'max_changed_lines', defaultLines, riskPath, issues)
-  const sensitivePaths = riskValue.sensitive_paths === undefined
-    ? [...defaultSensitivePaths]
-    : globList(riskValue, 'sensitive_paths', riskPath, issues)
-  const containedPaths = riskValue.contained_paths === undefined
-    ? [...defaultContainedPaths]
-    : globList(riskValue, 'contained_paths', riskPath, issues)
-  const requireTestChangeValue = riskValue.require_test_change
-  const requireTestChange = requireTestChangeValue === undefined
-    ? defaultRequireTestChange
-    : requireTestChangeValue
-  if (typeof requireTestChange !== 'boolean')
-    issues.push({ path: `${riskPath}.require_test_change`, message: 'Expected true or false.' })
-  const labelOverridesRiskValue = riskValue.label_overrides_risk
-  const labelOverridesRisk = labelOverridesRiskValue === undefined
-    ? true
-    : labelOverridesRiskValue
-  if (typeof labelOverridesRisk !== 'boolean')
-    issues.push({ path: `${riskPath}.label_overrides_risk`, message: 'Expected true or false.' })
-
-  if (minimumConfidence === undefined || repositoryOwnership !== 'owned' || pullRequestReview !== true)
-    return undefined
-  if (maximumChangedFiles === undefined || maximumChangedLines === undefined || sensitivePaths === undefined || containedPaths === undefined)
-    return undefined
-  if (typeof requireTestChange !== 'boolean' || typeof labelOverridesRisk !== 'boolean')
-    return undefined
-  return {
-    _tag: 'Contained',
-    labelOverridesRisk,
-    minimumConfidence,
-    policy: {
-      containedPaths,
-      maximumChangedFiles,
-      maximumChangedLines,
-      requireTestChange,
-      sensitivePaths,
-    },
-  }
-}
-
-/** Auto merge takes labelled pull requests only, unless the repository widens it to every pull request. */
-function repositoryAutoMergeScope(
-  source: UnknownRecord,
-  path: string,
-  repositoryOwnership: RepositoryOwnership | undefined,
-  pullRequestReview: boolean | undefined,
-  inheritedReviewPolicy: ReviewPolicy | undefined,
-  issues: ConfigIssue[],
-): RepositoryAutoMergeScope | undefined {
-  const value = source.auto_merge
-  if (value === undefined)
-    return { _tag: 'Labelled', minimumConfidence: null }
-  const scopePath = `${path}.auto_merge`
-  if (!isRecord(value)) {
-    issues.push({ path: scopePath, message: 'Expected an object.' })
-    return undefined
-  }
-
-  const pullRequests = requiredString(value, 'pull_requests', scopePath, issues)
-  if (pullRequests === undefined)
-    return undefined
-  if (pullRequests === 'labelled') {
-    const labelledValue = value.minimum_confidence
-    if (labelledValue === undefined)
-      return { _tag: 'Labelled', minimumConfidence: null }
-    if (typeof labelledValue === 'number' && Number.isInteger(labelledValue) && labelledValue >= 0 && labelledValue <= 100)
-      return { _tag: 'Labelled', minimumConfidence: labelledValue }
-    issues.push({ path: `${scopePath}.minimum_confidence`, message: 'Expected an integer from 0 to 100.' })
-    return undefined
-  }
-  if (pullRequests === 'contained')
-    return containedAutoMergeScope(value, scopePath, repositoryOwnership, pullRequestReview, inheritedReviewPolicy, issues)
-  if (pullRequests !== 'every') {
-    issues.push({ path: `${scopePath}.pull_requests`, message: 'Expected labelled, contained, or every.' })
-    return undefined
-  }
-
-  const confidenceValue = value.minimum_confidence
-  const minimumConfidence = typeof confidenceValue === 'number' && Number.isInteger(confidenceValue) && confidenceValue >= 0 && confidenceValue <= 100
-    ? confidenceValue
-    : undefined
-  if (minimumConfidence === undefined)
-    issues.push({ path: `${scopePath}.minimum_confidence`, message: 'Expected an integer from 0 to 100.' })
-  if (repositoryOwnership !== 'owned')
-    issues.push({ path: `${scopePath}.pull_requests`, message: 'Auto merge for every pull request requires an owned repository.' })
-  if (pullRequestReview !== true)
-    issues.push({ path: `${scopePath}.pull_requests`, message: 'Auto merge for every pull request requires pull request review.' })
-  if (minimumConfidence === undefined || repositoryOwnership !== 'owned' || pullRequestReview !== true)
-    return undefined
-  return { _tag: 'Every', minimumConfidence }
 }
 
 function ownership(source: UnknownRecord, path: string, issues: ConfigIssue[]): RepositoryOwnership | undefined {
@@ -1326,8 +771,6 @@ function githubAccount(value: unknown, path: string, issues: ConfigIssue[]): Git
 function repositoryMapping(
   value: unknown,
   index: number,
-  presets: Record<string, CustomPresetConfig> | null | undefined,
-  defaultPreset: ResolvedPresetSelection,
   issues: ConfigIssue[],
 ): RepositoryMapping | undefined {
   const path = `$.repositories[${index}]`
@@ -1377,10 +820,6 @@ function repositoryMapping(
   const pullRequestReview = requiredBoolean(value, 'pr_review', path, issues)
   const conflictResolution = requiredBoolean(value, 'conflict_resolution', path, issues)
   const ownershipConfig = takeOwnership(value, path, repositoryOwnership, issues)
-  const resolvedPreset = resolveScopeReviewPolicy(value, path, presets, defaultPreset, issues)
-  const inheritedReviewPolicy = resolvedPreset?.explicit ? resolvedPreset.policy : undefined
-  const autoMerge = repositoryAutoMergeScope(value, path, repositoryOwnership, pullRequestReview, inheritedReviewPolicy, issues)
-
   if (github !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(github))
     issues.push({ path: `${path}.github`, message: 'Expected owner/repository.' })
   if (checkout !== undefined && !isAbsolute(checkout))
@@ -1414,8 +853,6 @@ function repositoryMapping(
     || pullRequestReview === undefined
     || conflictResolution === undefined
     || ownershipConfig === undefined
-    || resolvedPreset === undefined
-    || autoMerge === undefined
   ) {
     return undefined
   }
@@ -1451,8 +888,6 @@ function repositoryMapping(
     pullRequestReview,
     conflictResolution,
     takeOwnership: ownershipConfig,
-    autoMerge,
-    reviewPolicy: resolvedPreset.policy,
   }
 }
 
@@ -1588,7 +1023,6 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     : undefined
   if (mutationsEnabled === undefined)
     issues.push({ path: '$.mutations_enabled', message: 'Expected a boolean.' })
-  const autoMerge = autoMergePolicy(document.value, issues)
   const payback = paybackPricing(document.value, issues)
   const openPullRequestsValue = document.value.max_open_pull_requests ?? 8
   const maxOpenPullRequests = typeof openPullRequestsValue === 'number' && Number.isInteger(openPullRequestsValue) && openPullRequestsValue >= 1 && openPullRequestsValue <= 100
@@ -1655,19 +1089,9 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     ? { owner: releaseDefaultsOwner, checkoutRoot: releaseDefaultsRoot, policy: releaseDefaultsPolicy.value }
     : undefined
 
-  const presets = parseCustomPresetsMap(document.value, issues)
-  const defaultPreset = resolveScopeReviewPolicy(
-    document.value,
-    '$',
-    presets,
-    { policy: BUILTIN_REVIEW_POLICIES.balanced, explicit: false },
-    issues,
-  )
-
   const repositoriesValue = document.value.repositories
-  const effectiveDefaultPreset = defaultPreset ?? { policy: BUILTIN_REVIEW_POLICIES.balanced, explicit: false }
   const repositories = Array.isArray(repositoriesValue)
-    ? repositoriesValue.map((value, index) => repositoryMapping(value, index, presets, effectiveDefaultPreset, issues)).filter(mapping => mapping !== undefined)
+    ? repositoriesValue.map((value, index) => repositoryMapping(value, index, issues)).filter(mapping => mapping !== undefined)
     : undefined
   if (repositories === undefined)
     issues.push({ path: '$.repositories', message: 'Expected a list.' })
@@ -1718,15 +1142,12 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     || storagePath === undefined
     || pollIntervalSeconds === undefined
     || mutationsEnabled === undefined
-    || autoMerge === undefined
     || payback === undefined
     || maxOpenPullRequests === undefined
     || issueCutoff === undefined
     || issueBatches === undefined
     || pathRuleShadow === undefined
     || serviceUpdate === undefined
-    || presets === undefined
-    || defaultPreset === undefined
     || externalRepositories === undefined
     || repositories === undefined
   ) {
@@ -1755,7 +1176,6 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     storage: { path: storagePath },
     trustedCheckoutRoots,
     mutationsEnabled,
-    autoMerge,
     payback,
     maxOpenPullRequests,
     issueBatches,
@@ -1769,12 +1189,6 @@ export function parseConfigText(text: string): Result<AgentConfig, ConfigIssue[]
     ...(releaseDefaults === undefined
       ? {}
       : { releaseDefaults }),
-    ...(presets === null
-      ? {}
-      : { presets }),
-    ...(defaultPreset.explicit
-      ? { reviewPolicy: defaultPreset.policy }
-      : {}),
     repositories,
   })
 }

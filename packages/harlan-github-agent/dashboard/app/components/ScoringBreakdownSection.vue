@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RepoProfilePresentation, ScoringFace, ScoringTone } from '../utils/scoring-face.ts'
-import { formatTriangleWeights, scoringAxisTone } from '../utils/scoring-face.ts'
+import { scoringAxisTone } from '../utils/scoring-face.ts'
 
 /**
  * Detail slideover section showing the repository profile (`Strict | Balanced | Frugal | Rapid`)
@@ -39,8 +39,6 @@ const easeTone = computed(() => face === undefined
         <span class="font-medium text-highlighted">
           {{ profile.label }}<span v-if="profile.customName" class="font-normal text-muted"> ({{ profile.customName }})</span>
         </span>
-        <span class="font-mono text-dimmed">{{ formatTriangleWeights(profile.triangle) }}</span>
-        <span v-if="profile.multiAgentPool" class="rounded border border-default px-1.5 py-0.5 font-mono text-[11px] text-muted">3-agent pool</span>
         <span v-if="!profile.configured" class="text-dimmed">default</span>
       </div>
     </div>

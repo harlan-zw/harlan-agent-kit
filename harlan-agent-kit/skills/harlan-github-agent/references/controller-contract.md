@@ -8,32 +8,10 @@ Require an explicit configuration file. Start from `config.example.yml` only whe
 
 Use `github.allowed_owners` before GitHub access. Ignore installations and personal-account repositories from every other GitHub owner. Scan only immediate directories under `~/pkg` and `~/sites` to find trusted local checkouts. Treat configured repositories as policy overrides. Never act on a checkout without matching its GitHub origin and discovered authentication.
 
-For every tracked pull request authored by `harlan-zw`, run Pull request triage at observation time, before any Task is queued. The path rule decides first.
-If one changed path is outside the prose set, require an adversarial Review without a model call. The prose set is `*.md`, `*.mdx`, `*.txt`, `LICENSE*`, `CHANGELOG*`, and `docs/**`.
-Treat every Protected path as behaviour, not prose. It always requires Review. The Protected paths are `**/SKILL.md`, `**/AGENTS.md`, `**/CLAUDE.md`, `**/GLOSSARY.md`, `**/REVIEW.md`, `**/.github/**`, `**/.claude/**`, `**/.codex*/**`, `**/agent-context/**`, `CODEOWNERS`, `docs/CODEOWNERS`, `**/.gitattributes`, and `.gitmodules`.
-If every changed path is prose, reuse the stored decision for the same head commit. If none exists, ask the Classification service with the title and changed paths only.
-Classification skips only clearly judgment-free prose, formatting, or comment-only changes, and a skip needs confidence at or above 0.7. Uncertainty or failure requires Review.
-Store the decision source in the reason. A stored reason starts with `rule: ` or `model: `.
-Stamp `harlan-agent-review-skipped` when Review is skipped.
-Write no label when Pull request triage requires Review. The canonical comment says that Review runs.
-When a fresh Review starts, remove the verdict and route labels of earlier heads.
-When Review finishes, stamp `harlan-agent-ready` or `harlan-agent-blocked`. A `PENDING` outcome writes no label. Stamp `harlan-agent-pending` only while Review waits on a Baseline repair.
-Never stamp `harlan-agent-running` for Review or Repair. Their canonical comment reports that work.
+Pulldemon owns pull request triage, review, and merge policy. Read the repository’s root `.pulld.yaml`.
+Follow [the label rules](../../../references/auto-merge.md). A label never authorizes a manual merge.
+Use published review evidence for repair work. Leave missing evidence unresolved.
 
-Treat `harlan-agent-review` as a manual override that always requires adversarial Review for the exact current head commit. For an outside contributor, create one fixed, self-identified instruction comment. Name the exact head commit. Require `harlan-agent-review` before review.
-If signed webhooks are ready, offer `Review and repair` in the paused comment.
-Only Harlan's isolated checkbox click adds that label.
-Store its exact head and target branch before adding it.
-Consume a checkbox-added label once. Reject it if the head or target branch changed.
-Match the recorded comment, current head commit, and target branch before adding it.
-Reject clicks from other accounts and stale or modified comments.
-Bind Approval to the exact head commit; never let the label approve a head commit twice.
-
-Review every tracked pull request, whatever its labels. Merge one pull request automatically only when it carries `harlan-agent-auto-merge`, `auto_merge.enabled` is true, the repository is owned, the author is trusted, and review returned `READY` at or above `auto_merge.minimum_confidence`. A repository block with `auto_merge.pull_requests: every` drops the label condition and uses its own `minimum_confidence`. Never merge a pull request that changes a Protected path, in any scope. The label and Merge risk never override this. Before the merge, compare the last observed base commit with the exact head commit, by SHA. If the comparison is unavailable, empty, or may be incomplete, hold. Hold when the observed base commit moves away from the compared one. Recheck the head commit at merge time. Everything else waits for Harlan.
-
-Auto merge targets the default branch only. If a stack's exact parent merged there, retarget the child before the next observation.
-
-When Auto merge holds a candidate head that has a published `READY` Review, record one `auto_merge_hold` workflow event for that head and reason. Store the fixed reason name, never the reason text. Record nothing for a merge or for a pull request outside Auto merge. The weekly trial report counts these holds.
 Keep independent Issue work on the default branch, even when another pull request changes the same file.
 If the default branch advances normally, publish the existing verified patch. Fresh Review and GitHub checks evaluate the current base.
 
@@ -206,23 +184,18 @@ Enable the global mutation switch only after repository mappings and publication
 Use the exact issue state or pull request head commit for every dispatch.
 
 - New issue: select one Issue triage route. Post its result and matching route label through the controller.
-- Open pull request: run Pull request triage first. If it requires Review, the controller applies `../../adversarial-review/SKILL.md` completely. Give the Review Agent only the compact disproof contract. Do not make it reload controller authority, gates, status, publication, or Repair rules.
+- For an open pull request, use Pulldemon’s review of the current head commit. Never start a second review.
 - PR metadata: apply `../../pr/SKILL.md`. Preserve its AI disclosure.
 - Work item lifecycle: apply `../../take-ownership/SKILL.md` after eligibility passes.
 - Regression repair: apply `../../unit-tests/SKILL.md` before the fix.
 
-Keep one implementation Agent for an issue and its resulting pull request. Start one fresh Review Agent per head SHA.
+Keep one implementation Agent for an issue and its resulting pull request.
 
-Preflight Repair authority before Review. Keep Review read only, and reject a Review worktree that changed.
-
-Use GitHub Actions CI for every repository-wide test, lint, typecheck, and build result. Review Agents may run only focused checks for changed files, their direct dependants, or one material finding. Never let a Review Agent run a full suite, repository typecheck, build, dev server, site crawl, or Lighthouse audit.
-
-Record every evidence-backed finding with impact from 0 to 100. Never cap the finding count.
-Log scores of 80 or below. Give Repair only findings above 80.
+Before Repair, check authority for this head. Use published findings for this commit only.
 
 Start Repair as a fresh Agent session. Require each failing regression test before its fix. Let Repair choose its fix, checks, and commit message.
 
-After publication, start a fresh Review Agent against the exact new head SHA. Never reuse evidence from the prior head.
+After publication, wait for fresh review evidence. Never reuse evidence from the prior head.
 
 If default branch CI fails, do not repair the reviewed pull request. Queue one Baseline repair for the exact failing base commit. Open its fix as a separate pull request.
 
@@ -490,12 +463,11 @@ Otherwise the controller pushes the merge through the same verification, authori
 The canonical comment of the pushed head names the failing checks in one sentence.
 CI, a fresh Review, and head CI Repair then follow, as for any head. The controller never queues Repair itself.
 While a required check fails on GitHub, that head reads BLOCKED.
-Auto merge never merges that head, even when CI passes and its Review reads READY, because CI may never run the failing command.
-It holds with the `MergedWithFailingChecks` reason. A later head commit clears the hold.
+If any check failed locally, leave the Auto merge label off and report the failure to Harlan.
 
 The Agent returns `blocked` for everything else: a conflict it could not resolve, an edit outside the merge, a failure whose fix needs a path the merge changed, or any doubt.
 
-After the push, invalidate old evidence and run `adversarial-review` again against the new remote SHA.
+After the push, invalidate old evidence and wait for Pulldemon to review the new remote SHA.
 
 ## Safety boundary
 

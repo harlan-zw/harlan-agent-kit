@@ -77,7 +77,7 @@ did not cover it.
 | Status line | first visible line of every comment | Controller | One per comment | none |
 | Stuck | canonical comment Status line | Controller | One comment state | Stuck |
 | Auto merge | `harlan-agent-auto-merge` label | GitHub | One per pull request | auto-merge |
-| Protected path | `isProtectedPath`, fixed in code | Controller | Any one changed holds Auto merge for that head commit | protected path |
+| Protected path | [Label rules](../../harlan-agent-kit/references/auto-merge.md) | Agent | One changed path requires human judgement | protected path |
 | Publication | `review_publications` | Journal | N to 1 Review run | automated review |
 | Approval | `pull_request_approvals` or `tasks.kind = issue_work` | Controller | N to 1 Revision | approval |
 | Contributor analysis | `contributor_analysis_runs` | Controller | Private Issue triage or pull request review from a public snapshot | none |
@@ -808,15 +808,8 @@ A new external Revision requires new Approval. A controller-published repair com
 
 ### Auto merge
 
-One GitHub label, `harlan-agent-auto-merge`, that hands a pull request to GitHub's own auto-merge.
-
-Only a user with write access can label a pull request, so the label cannot come from an outside contributor. Without it, the pull request waits for Harlan.
-
-After a published `READY` Review outcome at or above the configured confidence, the service enables GitHub's auto-merge at the exact head SHA. **GitHub performs the merge**, once GitHub's own branch protection is satisfied. A new push cancels it, because GitHub cancels auto-merge on a moved head SHA.
-
-Auto merge never changes whether a pull request is reviewed. Automated review runs either way.
-
-A repository block may widen the scope with `auto_merge.pull_requests: every` and its own `minimum_confidence`. Then every trusted-author pull request in that repository is a candidate, label or not. The default scope is `labelled`.
+The `harlan-agent-auto-merge` label lets Pulldemon apply the repository’s merge policy.
+GitHub enforces the required checks. The label never authorizes a manual merge.
 
 Write GitHub's feature as "auto-merge", hyphenated. Do not use self merge, automatic approval, automerge, or merge tier.
 
@@ -870,19 +863,15 @@ If the Service will check on its next operation, it says so in plain words.
 
 What a wrong merge of one pull request would cost, if nobody read it first. One of `Contained`, `Reviewable`, or `Sensitive`.
 
-It routes the merge and never the Review. A Review runs on every tracked pull request whatever the Merge risk says, so it is not a review waiver and never an exemption.
-
-Two independent answers produce it. The controller computes a floor from the changed paths and their counts, and the Review Agent returns a claim from the diff. The more dangerous of the two wins, so `Contained` needs both to agree.
+Historical Reviews can include this value. Pulldemon owns the current merge decision.
 
 Use Merge risk. Do not use risk level, merge tier, risk score, or risk rating.
 
 ### Protected path
 
-A changed path that Auto merge never merges, in any scope. The label never overrides it. A `Contained` Merge risk never overrides it either.
-
-It covers agent instruction files, every file under `.github/`, `CODEOWNERS`, `.gitattributes`, and `.gitmodules`. The list is fixed in code, so a repository cannot change it. Merge risk always marks a Protected path `Sensitive`.
-
-A repository's `sensitive_paths` is a different list. It marks Merge risk `Sensitive`, and the label can still override that. The terminal's `protectedPaths` setting is unrelated: it names local paths the terminal sandbox hides.
+A changed path that needs human judgement. Never add the Auto merge label for these changes.
+See [Protected paths](../../harlan-agent-kit/references/auto-merge.md#protected-paths) for the list.
+The terminal’s `protectedPaths` setting names local paths the terminal sandbox hides.
 
 Use Protected path. Do not use protected file or locked path.
 

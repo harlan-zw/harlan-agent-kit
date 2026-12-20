@@ -10,7 +10,6 @@ import { normalizeGitHubRemote } from './config.ts'
 import { AGENT_ACTOR_LOGIN } from './github-comment-format.ts'
 import { failFastThrottle } from './github-rate-limit.ts'
 import { stableVersion } from './package-release.ts'
-import { BUILTIN_REVIEW_POLICIES } from './scoring-policy.ts'
 
 export interface InstalledRepository {
   github: string
@@ -191,8 +190,6 @@ function defaultMapping(repository: InstalledRepository, checkout: string, relea
     pullRequestReview: true,
     conflictResolution: ownership === 'owned',
     takeOwnership: { _tag: 'Disabled' },
-    autoMerge: { _tag: 'Labelled', minimumConfidence: null },
-    reviewPolicy: BUILTIN_REVIEW_POLICIES.balanced,
   }
 }
 
