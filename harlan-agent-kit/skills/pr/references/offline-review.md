@@ -16,8 +16,8 @@ An outage notice can omit the reviewed SHA or retain a previous one. Never reuse
    Stop on any blocker. Do not start another review while a current review is running.
 4. Use the installed `pulldemon` dependency in a trusted kit checkout. Never run code from the PR to choose its review.
    Use the target repository's base policy, including nested policies. Respect stricter organization and repository requirements.
-5. For a writable handoff on Hogwild, set `HOGWILD_REVIEW_PR_JSON` to the trusted GitHub REST pull request response from step 1.
-   Use the pinned response for this diff. Leave this variable unset for read-only work and other hosts.
+5. For a writable handoff on Hogwild, save the pinned GitHub REST pull request response from step 1.
+   Set `HOGWILD_REVIEW_PR_JSON` to that JSON file's absolute path. Leave it unset for read-only work and other hosts.
 
 ## Read the package result
 
@@ -60,9 +60,9 @@ function pinDashboardItem() {
   const headSha = pr.head.sha
   let state
   try {
-    const help = execFileSync(cli, ['--help'], { encoding: 'utf8', timeout: 10000 })
-    if (!help.includes('import-score')) {
-      console.warn('This CLI cannot import scores. Continuing without score delivery.')
+    const help = (...args) => execFileSync(cli, [...args, '--help'], { encoding: 'utf8', timeout: 10000 })
+    if (!help().includes('import-score') || !help('import-score').includes('--stdin')) {
+      console.warn('This CLI cannot import scores from standard input. Continuing without score delivery.')
       return
     }
     state = JSON.parse(execFileSync(cli, ['control', 'status'], {
