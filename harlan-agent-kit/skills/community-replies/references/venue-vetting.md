@@ -30,12 +30,12 @@ Give each self-promotion rule one verdict:
 
 | Verdict | Evidence |
 | --- | --- |
-| Unknown | No relevant attempts or reliable evidence of moderation |
+| Unknown | No clear violations in the sample, including samples of compliant posts only |
 | Enforced | Moderators removed maker posts for violating this rule |
-| Loosely enforced | Some maker posts survive outside the rules, usually with disclosure |
-| Not enforced | Maker posts survive and score well with no sign of removal |
+| Loosely enforced | Moderators removed some violations of this rule and left others visible |
+| No enforcement observed | Clear violations of this rule remain visible with no observed moderator action |
 
-State the sample size behind each verdict.
+State the sample size behind each verdict. Always follow the written rule.
 
 ## Posting windows
 
