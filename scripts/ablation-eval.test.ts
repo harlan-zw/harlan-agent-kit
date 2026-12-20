@@ -473,17 +473,29 @@ describe('discoverEvalCases and buildAblationPlan', () => {
   })
 
   it.each([
-    'ci-review',
-    'seo-review',
-    'vitals-review',
-    'improve-ts-pkg-architecture',
-  ])('rejects unrelated cases for %s', (component) => {
+    ['ci-review', 'ci-review-baseline-failure'],
+    ['seo-review', 'seo-review-missing-scan'],
+    ['vitals-review', 'vitals-review-incomparable-samples'],
+    ['improve-ts-pkg-architecture', 'improve-ts-pkg-architecture-public-subpath'],
+    ['nuxt-improve-codebase-architecture', 'nuxt-improve-codebase-architecture-request-state'],
+    ['pkg-conform', 'pkg-conform-published-entry'],
+    ['sentry-checkin', 'sentry-checkin-ambiguous-project'],
+    ['harlan-github-agent', 'harlan-github-agent-interrupted-watch'],
+    ['hogwild', 'hogwild-account-choice'],
+    ['overserve', 'overserve-missing-runbook'],
+    ['content-refresh', 'content-refresh-unverified-claim'],
+    ['daily-checkin', 'daily-checkin-stale-archive'],
+  ])('selects the relevant scenario for %s', (component, scenario) => {
     const cases = discoverEvalCases(realEvalsDir)
     if (cases._tag === 'Err')
       throw new Error(cases.error.message)
     expect(buildAblationPlan(cases.value, { component })).toMatchObject({
-      _tag: 'Err',
-      error: { code: 'no-matching-cases' },
+      _tag: 'Ok',
+      value: {
+        selectedCases: [
+          { name: scenario },
+        ],
+      },
     })
   })
 
@@ -491,7 +503,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     ['nuxt-frontend-design', 'frontend-design-*'],
     ['nuxt-frontend-review', 'frontend-review-*'],
     ['adversarial-review', 'review-changed-head'],
-    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-ship-it}'],
+    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-offline-contained,pr-offline-rejected,pr-offline-stale,pr-offline-uncertain,pr-ship-it}'],
   ])('limits the %s command to its own cases', (component, caseGlob) => {
     const cases = discoverEvalCases(realEvalsDir)
     if (cases._tag === 'Err')

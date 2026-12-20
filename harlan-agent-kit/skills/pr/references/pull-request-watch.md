@@ -47,6 +47,8 @@ Skip this command when `harlan-github-agent` does not track the repository or wh
 
 An empty CI run list for the head is not a pass. Follow [missing CI runs](../../adversarial-review/references/review-contract.md#missing-ci-runs) first.
 
+If the daemon is offline or the review lane is paused, follow [Offline review](../SKILL.md#offline-review).
+An offline handoff cannot start an automatic merge watch. Recheck the latest run before waiting.
 After CI and `pulld / review` pass, resolve the merge path under [Auto merge](../../../references/auto-merge.md).
 
 - If the current head qualifies for automatic merge, keep a foreground watch through merge and Completion.

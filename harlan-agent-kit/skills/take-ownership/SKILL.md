@@ -84,10 +84,11 @@ Record the user's exact action authority for the resolved target.
 
 Complete local work with the relevant domain Skills and `check` verification.
 
-Use `pr` to open or update the pull request, wait for CI and `pulld / review`, and address blocking findings.
+Use `pr` to open or update the pull request, verify CI and review, and address blocking findings.
+If Pulld is offline, follow [Offline review](../pr/SKILL.md#offline-review) before handoff. Preserve the merge authority contract.
 Leave collapsed Pulld follow-ups untouched unless the user requests them.
 
-Restart CI and `pulld / review` checks whenever the remote head changes.
+Recheck CI and the review decision whenever the remote head changes.
 Never reuse CI or review evidence from an older commit.
 
 Do not report `VERIFIED` before all applicable delivery and smoke stages complete.
