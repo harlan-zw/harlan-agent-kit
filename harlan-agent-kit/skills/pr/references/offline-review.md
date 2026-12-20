@@ -7,7 +7,9 @@ An outage notice can omit the reviewed SHA or retain a previous one. Never reuse
 
 ## Establish the inputs
 
-1. Pin the repository, PR number, base SHA and head SHA. Fetch both commits in the target checkout.
+1. Pin the repository, PR number, target branch and head SHA. Resolve the live target branch tip separately.
+   Use the authorized GitHub reader for `repos/OWNER/REPO/branches/BRANCH`. Set `BASE_SHA` to its `commit.sha`.
+   The pull request's `base.sha` can lag behind the branch. Fetch both commits in the target checkout.
 2. Read the PR's `changed_files` and every page of `pulls/NUMBER/files` with the authorized GitHub reader.
    Verify the count, both sides of renames, and the complete diff. Treat missing patches and binary changes as uncertain.
 3. Confirm required CI, approvals, unresolved findings and thread responses separately.
@@ -52,12 +54,17 @@ function pinDashboardItem() {
   if (!process.env.HOGWILD_REVIEW_PR_JSON)
     return
   const pr = JSON.parse(readFileSync(process.env.HOGWILD_REVIEW_PR_JSON, 'utf8'))
-  if (pr.base.sha !== BASE_SHA || pr.state !== 'open' || pr.merged)
-    throw new Error('The pull request is closed or its base changed.')
+  if (pr.state !== 'open' || pr.merged)
+    throw new Error('The pull request is closed.')
   const repository = pr.base.repo.full_name
   const headSha = pr.head.sha
   let state
   try {
+    const help = execFileSync(cli, ['--help'], { encoding: 'utf8', timeout: 10000 })
+    if (!help.includes('import-score')) {
+      console.warn('This CLI cannot import scores. Continuing without score delivery.')
+      return
+    }
     state = JSON.parse(execFileSync(cli, ['control', 'status'], {
       encoding: 'utf8',
       timeout: 30000,
@@ -80,6 +87,7 @@ function pinDashboardItem() {
       headSha
     }
   }
+  console.warn('No matching Journal revision. Continuing without score delivery.')
 }
 const dashboard = pinDashboardItem()
 const { hasTargetedTest, scopeFit, findings, verifiedLinkedRefs, isFork, isUntrustedAuthor } = evidence
