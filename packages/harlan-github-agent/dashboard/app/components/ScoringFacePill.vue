@@ -5,7 +5,7 @@ import type { ScoringFace, ScoringTone } from '../utils/scoring-face.ts'
  * Compact `[dot] Verdict · V##` face pill.
  *
  * Uses 3-state colour on the dot and verdict word, plus a neutral `4ch`
- * tabular-mono Value token on the strict 20-step grid (`V0..V100`).
+ * tabular-mono Value token showing Pulldemon's value (`V0..V100`).
  * Never renders a repository profile on card faces.
  */
 const { face } = defineProps<{
