@@ -244,7 +244,7 @@ def task_worktrees(sess):
         if lease and lease['lease'] != previous:
             worktrees.append(turn)
         previous = lease['lease'] if lease else None
-    if worktrees and previous is None:
+    if turns and previous is None:
         worktrees.append(turns[-1])
     return worktrees
 
