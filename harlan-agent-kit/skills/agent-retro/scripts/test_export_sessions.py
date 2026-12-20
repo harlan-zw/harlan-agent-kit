@@ -13,6 +13,18 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name('export-sessions.py')
 
 
+def write_codex_session(home, events):
+    sessions = home / '.codex/sessions'
+    sessions.mkdir(parents=True)
+    now = int(time.time()) - len(events)
+    path = sessions / 'log.jsonl'
+    path.write_text('\n'.join(
+        json.dumps(dict(timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now + i)), type=kind, payload=payload))
+        for i, (kind, payload) in enumerate(events)
+    ))
+    return path
+
+
 class ExportSessionsTest(unittest.TestCase):
     def export_fixture(self, home, payload, extra_args=(), directory='/tmp/repo.harlan-agent-baseline-cccccccccccc-dddddddddddd', parts=None):
         database_path = home / '.local/share/opencode/opencode.db'
@@ -130,6 +142,99 @@ class ExportSessionsTest(unittest.TestCase):
             stats = json.loads((output / 'review_fix/INDEX.md').read_text().splitlines()[-1])
             self.assertEqual(stats['journal']['state'], 'Completed')
             self.assertEqual(stats['journal']['task'], task_id)
+
+    def test_resumed_codex_session_tracks_each_worktree_and_counts_usage_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            journal = home / '.local/share/harlan-github-agent/state.sqlite'
+            journal.parent.mkdir(parents=True)
+            paths = []
+            with sqlite3.connect(journal) as database:
+                database.execute('''CREATE TABLE tasks (
+                    id TEXT, kind TEXT, revision_id TEXT, updated_at TEXT,
+                    state_tag TEXT, reason TEXT, attempts INTEGER,
+                    recovery_attempts INTEGER, fence INTEGER
+                )''')
+                database.execute('CREATE TABLE task_transitions (task_id TEXT, to_tag TEXT, reason TEXT, created_at TEXT)')
+                for task, revision, state in [('first', 'a' * 12, 'Superseded'), ('last', 'b' * 12, 'Completed')]:
+                    lease = hashlib.sha256(f'{task}:1'.encode()).hexdigest()[:12]
+                    paths.append(f'/tmp/repo.harlan-agent-pull-42-{revision}-{lease}')
+                    database.execute('INSERT INTO tasks VALUES (?, ?, ?, ?, ?, NULL, 1, 0, 1)',
+                                     (task, 'resolve_conflict', revision, '2026-10-06', state))
+
+            path = write_codex_session(home, [
+                ('session_meta', dict(id='resumed', cwd=paths[0])),
+                ('turn_context', dict(cwd=paths[0])),
+                ('turn_context', dict(cwd=paths[0] + '/src')),
+                ('turn_context', dict(cwd=paths[1])),
+                ('turn_context', dict(model='fixture')),
+                ('event_msg', dict(type='token_count', info=dict(total_token_usage=dict(input_tokens=42)))),
+                ('event_msg', dict(type='task_complete')),
+            ])
+            output = self.export_fixture(home, 'Other session', directory='/tmp/other')
+            group = output / 'resolve_conflict'
+            rows = [json.loads(line) for line in (group / 'INDEX.md').read_text().splitlines() if line.startswith('{')]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['tokens_in'], 42)
+            self.assertEqual(rows[0]['journal']['state'], 'Completed')
+            self.assertEqual(rows[0]['subject'], '42-bbbbbbbbbbbb')
+            self.assertEqual([(w['start_seconds'], w['journal']['task']) for w in rows[0]['worktrees']],
+                             [(1, 'first'), (3, 'last')])
+            transcript = (group / 'resumed.md').read_text()
+            self.assertIn('Superseded', transcript)
+            self.assertIn('Completed', transcript)
+
+            # A final turn outside the Task has no claim on its outcome.
+            with path.open('a') as log:
+                log.write('\n' + json.dumps(dict(
+                    timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                    type='turn_context', payload=dict(cwd='/tmp/interactive'),
+                )))
+            subprocess.run([sys.executable, str(SCRIPT), str(home / 'second')],
+                           env={**os.environ, 'HOME': str(home)}, capture_output=True, text=True, check=True)
+            index = (home / 'second/other/INDEX.md').read_text()
+            resumed = next(json.loads(line) for line in index.splitlines() if line.startswith('{') and 'resumed' in line)
+            self.assertIsNone(resumed['journal'])
+            self.assertEqual(resumed['subject'], '/tmp/interactive')
+
+    def test_resumed_review_uses_the_final_directory_without_a_task_lease(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            journal = home / '.local/share/harlan-github-agent/state.sqlite'
+            journal.parent.mkdir(parents=True)
+            with sqlite3.connect(journal) as database:
+                database.execute('''CREATE TABLE review_runs (
+                    id TEXT, session_id TEXT, revision_id TEXT, outcome_tag TEXT, confidence INTEGER, findings TEXT, completed_at TEXT
+                )''')
+                database.executemany('INSERT INTO review_runs VALUES (?, ?, ?, ?, ?, ?, ?)', [
+                    ('1', 'review', 'aaaaaaaaaaaa01', 'BLOCKED', 90, '[]', '2026-10-05'),
+                    ('2', 'review', 'aaaaaaaaaaaa01', 'READY', 95, '[]', '2026-10-06'),
+                    ('3', 'other', 'bbbbbbbbbbbb02', 'READY', 98, '[]', '2026-10-07'),
+                ])
+            review = '/tmp/repo.harlan-agent-review-42-aaaaaaaaaaaa'
+            write_codex_session(home, [
+                ('session_meta', dict(id='review', cwd=review)),
+                ('turn_context', dict(cwd=review)),
+                ('turn_context', dict(cwd=review + '/src')),
+                ('turn_context', dict(cwd='/tmp/repo.harlan-agent-review-42-bbbbbbbbbbbb')),
+                ('turn_context', dict(cwd='/tmp/repo.harlan-agent-routine-daily-checkin')),
+                ('turn_context', dict(cwd='/tmp/interactive')),
+            ])
+            output = self.export_fixture(home, 'Other session', directory='/tmp/other')
+            index = (output / 'other/INDEX.md').read_text()
+            rows = [json.loads(line) for line in index.splitlines() if line.startswith('{')]
+            self.assertEqual([(s['subject'], s['journal']) for s in rows if s['id'] == 'review'],
+                             [('/tmp/interactive', None)])
+            history = next(s for s in rows if s['id'] == 'review')['worktrees']
+            self.assertEqual([(entry['start_seconds'], entry['subject']) for entry in history], [
+                (1, '42-aaaaaaaaaaaa'),
+                (3, '42-bbbbbbbbbbbb'),
+                (4, '/tmp/repo.harlan-agent-routine-daily-checkin'),
+                (5, '/tmp/interactive'),
+            ])
+            self.assertEqual(history[0]['journal']['outcome'], 'READY')
+            self.assertEqual(history[1]['journal']['outcome'], 'no review run recorded for this revision')
+            self.assertIn('READY', (output / 'other/review.md').read_text())
 
     def test_sample_includes_largest_repeat_even_when_older(self):
         with tempfile.TemporaryDirectory() as directory:
