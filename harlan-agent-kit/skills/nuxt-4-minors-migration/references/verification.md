@@ -10,11 +10,12 @@ Redirect long output to a log file. A pipe into `tail` hides the exit code.
 
 ## Gates
 
-Run all of them after the migration. Each must pass, or carry a written reason in the pull request.
+Record the import check with the full Nuxt 4 list. Run the remaining checks after the migration.
+Each must pass, or carry a written reason in the pull request.
 
 | Gate | Command | Pass |
 | --- | --- | --- |
-| Server imports | `node --experimental-strip-types <skill>/scripts/explicit-server-imports.ts --root .` | `Would change 0 of N files`, exit 0 |
+| Server imports | [Run the codemod](server-imports.md#run-it) before removing the temporary override. | `Would change 0 of N files`, exit 0 |
 | Lint | the repository's lint script | exit 0 |
 | Typecheck | `nuxt typecheck`, or the repository's script | exit 0 |
 | Tests | the repository's test script | exit 0, or the same failures as the baseline |
