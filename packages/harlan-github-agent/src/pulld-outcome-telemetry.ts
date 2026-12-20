@@ -33,6 +33,12 @@ interface CollectionInput {
   fetch?: typeof globalThis.fetch
 }
 
+function graphQLRateLimited(data: unknown): boolean {
+  if (!data || typeof data !== 'object' || !('errors' in data) || !Array.isArray(data.errors))
+    return false
+  return data.errors.some(error => error?.type === 'RATE_LIMITED' || error?.extensions?.code === 'RATE_LIMITED')
+}
+
 /** Observe each HTTP response before Pulldemon can fall back from GraphQL to REST. */
 function repositoryTransport(input: CollectionInput, repo: string, initialToken: string) {
   const send = input.fetch ?? globalThis.fetch
@@ -40,6 +46,17 @@ function repositoryTransport(input: CollectionInput, repo: string, initialToken:
   let retried = false
   let stopped = false
   let failure = 'collection failed'
+  // The collector requests one page at a time. Keep the headers for its parsed GraphQL result.
+  let responseHeaders: Record<string, string> = {}
+  function holdQuota(status: number, message: string) {
+    const limit = parseRateLimitResponse(status, responseHeaders, message)
+    if (!limit)
+      return false
+    input.tokens.rateLimited?.(repo, limit)
+    failure = 'rate limited'
+    stopped = true
+    return true
+  }
   const request: typeof globalThis.fetch = async (url, init) => {
     if (stopped)
       throw new Error(failure)
@@ -48,18 +65,14 @@ function repositoryTransport(input: CollectionInput, repo: string, initialToken:
       const headers = new Headers(init?.headers)
       headers.set('authorization', `Bearer ${token}`)
       const response = await send(url, { ...init, headers })
+      responseHeaders = Object.fromEntries(response.headers)
       if (response.ok)
         return response
       const message = response.status === 403
         ? await response.clone().text()
         : ''
-      const limit = parseRateLimitResponse(response.status, Object.fromEntries(response.headers), message)
-      if (limit) {
-        input.tokens.rateLimited?.(repo, limit)
-        failure = 'rate limited'
-        stopped = true
+      if (holdQuota(response.status, message))
         return response
-      }
       if (!isAuthenticationRejection(response.status)) {
         failure = `HTTP ${response.status}`
         return response
@@ -79,8 +92,23 @@ function repositoryTransport(input: CollectionInput, repo: string, initialToken:
       token = fresh.value.token
     }
   }
+  const helper = createGitHubRestHelper({
+    repository: repo,
+    token: initialToken,
+    signal: input.signal,
+    fetch: request,
+  })
+  const github: typeof helper = {
+    ...helper,
+    async request(access, path, init) {
+      const result = await helper.request(access, path, init)
+      if (path === '/graphql' && result._tag === 'Ok' && graphQLRateLimited(result.value.data))
+        holdQuota(429, 'GraphQL rate limit')
+      return result
+    },
+  }
   return {
-    request,
+    github,
     failure: () => failure,
     stopped: () => stopped,
   }
@@ -117,15 +145,9 @@ export async function collectPulldOutcomeTelemetryFromGitHub(input: CollectionIn
       continue
     }
     const transport = repositoryTransport(input, repo, grant.value.token)
-    const github = createGitHubRestHelper({
-      repository: repo,
-      token: grant.value.token,
-      signal: input.signal,
-      fetch: transport.request,
-    })
     const result = await collectGitHubOutcomeRecords({
       repo,
-      github,
+      github: transport.github,
       now,
       windowDays: 30,
       maxPages: 3,

@@ -124,7 +124,6 @@ export interface DxFunnelMetrics {
   reviewRoundsP50: number | null
   reviewRoundsP95: number | null
   medianHoursOpenToMerge: number | null
-  medianHoursFirstPushToMerge?: number | null
   medianHoursFirstReviewToMerge: number | null
 }
 
@@ -555,8 +554,9 @@ function liveFunnel(records: OutcomeRecord[]): DxFunnelMetrics {
     reviewedPullRequests: records.filter(record => (record.reviewRounds ?? 0) > 0).length,
     reviewRoundsP50: metrics.reviewRoundsP50,
     reviewRoundsP95: metrics.reviewRoundsP95,
-    medianHoursOpenToMerge: null,
-    medianHoursFirstPushToMerge: metrics.firstPushToMergeMedianHours,
+    // Pulldemon 0.26 maps GitHub PR createdAt (REST created_at) to firstPushAt.
+    // The collector has no branch push timestamp. Keep this as opening time.
+    medianHoursOpenToMerge: metrics.firstPushToMergeMedianHours,
     medianHoursFirstReviewToMerge: null,
   }
 }

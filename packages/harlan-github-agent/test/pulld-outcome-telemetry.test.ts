@@ -44,7 +44,7 @@ function collect(fetch: typeof globalThis.fetch, repositories = ['owner/project'
 }
 
 describe('pulldemon outcome evidence', () => {
-  it('distinguishes a first push from opening and zero rounds from a review', async () => {
+  it('reports PR creation to merge from the GitHub collector without inferring a push or review', async () => {
     const result = await collect(async () => page([first]))
     const store = openJournalStore(':memory:')
     try {
@@ -54,9 +54,9 @@ describe('pulldemon outcome evidence', () => {
       })
       expect(report.dxFunnel.last7Days).toMatchObject({
         reviewedPullRequests: 0,
-        medianHoursOpenToMerge: null,
-        medianHoursFirstPushToMerge: 24,
+        medianHoursOpenToMerge: 24,
       })
+      expect(report.dxFunnel.last7Days).not.toHaveProperty('medianHoursFirstPushToMerge')
     }
     finally {
       store.close()
@@ -128,7 +128,7 @@ describe('pulldemon outcome evidence', () => {
     expect(JSON.stringify(result)).not.toMatch(/private-error|controller-secret|private-body/)
   })
 
-  it('reports the shared quota hold on later repositories without another request', async () => {
+  it.each(['http', 'graphql'])('holds later repositories on a shared %s quota without another request', async (kind) => {
     const gate = createGitHubRateLimitGate({
       now: () => now,
     })
@@ -147,16 +147,21 @@ describe('pulldemon outcome evidence', () => {
       tokens,
       fetch: async () => {
         requests++
-        return new Response(null, {
-          status: 403,
-          headers: {
-            'x-ratelimit-remaining': '0',
-            'x-ratelimit-reset': String(now.getTime() / 1000 + 90),
-          },
-        })
+        const headers = {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(now.getTime() / 1000 + 90),
+        }
+        return kind === 'http'
+          ? new Response(null, { status: 403, headers })
+          : Response.json({
+              errors: [
+                { type: 'RATE_LIMITED' },
+              ],
+            }, { headers })
       },
     })
     expect(requests).toBe(1)
+    expect(gate.read()[0]?.kind).toBe('Primary')
     expect(result.reason).toMatch(/owner\/first rate limited.*owner\/second rate limited/)
   })
 
