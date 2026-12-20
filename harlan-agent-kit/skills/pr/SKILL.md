@@ -131,11 +131,13 @@ Re-read the remote body before an update and reconcile concurrent edits. For lon
 
 Read [references/artifacts.md](references/artifacts.md). Attach only what the reviewer must see that the diff and description cannot show:
 
-- Visible UI result: screenshots of the real app at the head (never a PR Lens diagram, never invented UI).
-- Cross-boundary data or control flow with no visible result: optional single PR Lens view authored with [pr-lens](../pr-lens/SKILL.md).
-- Everything else: nothing.
+- Service Workers never publish. Follow the [Controller contract](../harlan-github-agent/references/controller-contract.md#safety-boundary) for every write, including attachments.
+- Keep a single useful screenshot, short output or small table inline after the why and before the disclosure.
+- Prefer GitHub's Artifacts tab for a walkthrough, a detailed comparison or a report that needs its own view.
+- Capture real UI at the head. Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
+- Skip routine proof. Never duplicate an artifact in a comment.
 
-Place artifacts in the description after the why and before the AI disclosure, never in a trailing comment.
+Keep the decision and any unresolved risk clear in the description even when readers cannot see the preview.
 
 ## Step 4: Verify
 
@@ -169,6 +171,8 @@ For stacked work, pass `--base PARENT_BRANCH` to `gh pr create`, link with `gh s
 
 Record the pull request URL. GitHub Actions (`pull_request` events) triggers **Pulld** automatically on every push using `.pulld.yaml` when present. Do not add a manual review-request label.
 
+For a standalone PR with write authority, [publish the selected report](references/artifacts.md#publish-a-report) now. Repeat only with fresh evidence.
+
 Run the [review threads](references/review-threads.md) sweep after each push so comments from other reviewers never wait silently.
 
 ### Auto-merge
@@ -178,6 +182,8 @@ Add `harlan-agent-auto-merge` only for changes needing no human judgement (depen
 Read [auto-merge.md](../../references/auto-merge.md) for protected paths, merge risk, and exact conditions. Pulld and GitHub auto-merge complete the merge once `pulld / review` and required checks pass. Harlan repositories keep `autoMergeLabel: harlan-agent-auto-merge` in root `.pulld.yaml` per [pulld-defaults.md](../../references/pulld-defaults.md). Remove the label with `gh pr edit NUMBER --remove-label harlan-agent-auto-merge` if scope grows beyond safe changes.
 
 ### Verification comments
+
+If a report already covers the evidence, skip the comment. Keep material gaps visible.
 
 Keep routine checks (passing tests, fixtures, parser checks) in the session. Post a short, self-identified Agent comment only when concrete evidence or a gap materially affects the merge decision (for example, a migration rehearsal or real screenshot). Update that comment when evidence changes. On repositories Harlan does not maintain, draft the comment for the user instead. Follow [references/media.md](references/media.md) for verification media.
 

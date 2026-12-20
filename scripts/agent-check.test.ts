@@ -92,7 +92,13 @@ it('installs an executable command that preserves the child exit', async () => {
     resolve('scripts/sync-agent-context.sh'),
     'local',
   ], {
-    env: { ...process.env, HARLAN_AGENT_CONTEXT_HOME: root },
+    env: {
+      ...process.env,
+      HARLAN_AGENT_CONTEXT_HOME: root,
+      HARLAN_AGENT_CONTEXT_SKIP_MEMORY: '1',
+      HARLAN_AGENT_CONTEXT_SITES_FILE: join(root, 'no-sites'),
+      HARLAN_AGENT_PLUGIN_CHECKOUT: resolve('.'),
+    },
     encoding: 'utf8',
   })
   expect(sync.status, sync.stderr).toBe(0)
@@ -116,7 +122,13 @@ it('installs Check for host and worker use and rejects failing checks', async ()
     resolve('scripts/sync-agent-context.sh'),
     'local',
   ], {
-    env: { ...process.env, HARLAN_AGENT_CONTEXT_HOME: root },
+    env: {
+      ...process.env,
+      HARLAN_AGENT_CONTEXT_HOME: root,
+      HARLAN_AGENT_CONTEXT_SKIP_MEMORY: '1',
+      HARLAN_AGENT_CONTEXT_SITES_FILE: join(root, 'no-sites'),
+      HARLAN_AGENT_PLUGIN_CHECKOUT: resolve('.'),
+    },
     encoding: 'utf8',
   })
   expect(sync.status, sync.stderr).toBe(0)
@@ -138,6 +150,7 @@ it('installs Check for host and worker use and rejects failing checks', async ()
         encoding: 'utf8',
       })
       expect(result.error).toBeUndefined()
+      expect(result.stdout).not.toContain(String.fromCharCode(27))
       expect(result.status, result.stderr).toBe(exit === 0
         ? 0
         : 1)
@@ -146,4 +159,33 @@ it('installs Check for host and worker use and rejects failing checks', async ()
         : 'Check fixture ran')
     }
   }
+})
+
+it.each([
+  ['invalid JSON', '{'],
+  ['empty input', ''],
+  ['multiple objects', '{}{}'],
+  ['invalid manifest', '[]'],
+  ['invalid command', '{"scripts":{"test":42}}'],
+  ['invalid scripts', '{"scripts":"test"}'],
+])('reports %s instead of skipping all checks', async (_, manifest) => {
+  const root = await fixture()
+  await writeFile(join(root, 'package.json'), manifest)
+  const result = spawnSync(resolve('bin/check'), { cwd: root, encoding: 'utf8' })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('package.json')
+})
+
+it('fails when Check cannot create its log directory', async () => {
+  const root = await fixture()
+  const result = spawnSync(resolve('bin/check'), {
+    cwd: root,
+    env: {
+      ...process.env,
+      TMPDIR: join(root, 'missing'),
+    },
+    encoding: 'utf8',
+  })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('mktemp')
 })

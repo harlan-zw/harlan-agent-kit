@@ -6,7 +6,7 @@
 
 <h1>harlan-agent-kit</h1>
 
-> 🤖 My agent kit for Nuxt and TypeScript work. 36 Skills, 12 hooks, and a service that works my [GitHub](https://github.com) repos on its own.
+> 🤖 My agent kit for Nuxt and TypeScript work. Skills, Hooks, and a service that works my [GitHub](https://github.com) repos on its own.
 
 It installs as a [Claude Code](https://claude.com/code) plugin. Codex reads the
 same directory and picks up the Skills.
@@ -31,12 +31,12 @@ same directory and picks up the Skills.
 - 📦 **Package conformance**: One pass over workspace catalogs, [ESLint](https://eslint.org), [Vitest](https://vitest.dev), CI, and playgrounds
 - ✍️ **Writing**: PRs, changelogs, tweets. Plus a pass that strips the AI tells back out
 - 📋 **Triage**: Issues, open pull requests, [Sentry](https://sentry.io), and the inbox
-- 🪝 **Hooks**: [pnpm](https://pnpm.io) only. Lint on save. Checks before every push
+- 🪝 **Hooks** keep agents on [pnpm](https://pnpm.io) and [Worktrunk](https://github.com/max-sixty/worktrunk). Claude Code also lints files after edits.
 - 🤖 **GitHub agent**: A local service that opens the work on issues and PRs while I do something else
 
 ## How I use it
 
-My main checkout stays clean, I never work in it. Every task gets its own worktree with [worktrunk](https://github.com/max-sixty/worktrunk). The agent works in there and it can't commit or push until [`check`](./bin/check) passes, so lint, typecheck and tests. Then the [`pr` Skill](./harlan-agent-kit/skills/pr/SKILL.md) opens the pull request. The [hooks](./harlan-agent-kit/hooks) block the command if any of that gets skipped, which is good, because I skip things when I'm tired.
+I keep my main checkout clean. Every task gets its own worktree with [Worktrunk](https://github.com/max-sixty/worktrunk). The [`pr` Skill](./harlan-agent-kit/skills/pr/SKILL.md) tells the agent to run [`check`](./bin/check) before pushing. It runs lint, typecheck and tests in parallel. The Plugin does not block a commit or push if the agent skips `check`.
 
 The other part runs on its own. I've got [a service](./packages/harlan-github-agent/README.md) on my machine that checks my repos, finds an issue or pull request that's been sitting there, and gives it to [Codex](https://developers.openai.com/codex/sdk/) or [opencode](https://opencode.ai). It reviews the thing but [can't touch the code](./harlan-agent-kit/skills/adversarial-review/SKILL.md). If it finds something real, a second agent does the fix, then the whole thing gets reviewed again. I don't want the same agent marking its own homework.
 
@@ -71,6 +71,28 @@ codex plugin add harlan-agent-kit@harlan-agent-kit
 The plugin carries the Skills. Codex copies it into its cache, and `pnpm sync:context` refreshes that copy.
 The guards run as user hooks from `~/.codex/hooks.json`, which `pnpm sync:context` writes. Trust them once in `/hooks`, or in **Settings > Hooks** in the desktop app.
 Codex trusts a plugin hook against the whole plugin, so a plugin hook would need review after every kit change. A user hook keeps its trust until its definition changes.
+
+### GitHub Copilot app
+
+Run `pnpm sync:context` from this checkout on the machine running the app.
+It links the personal Skills from the stable checkout at `~/pkg/harlan-agent-kit`
+into `~/.copilot/skills` and renders the shared CLI instructions into
+`~/.copilot/copilot-instructions.md`. It refuses conflicting Skills or an
+unmanaged instructions file instead of replacing them. Run `pnpm check:context`
+to check for drift. Removed Skills' old links are not deleted automatically.
+The sync migrates the marked snapshot installed before this sync was available.
+
+The app also discovers portable Skills installed in `~/.agents/skills` by
+`pnpm sync:skills`. Start a new session to pick up changed instructions; reload
+Skills or start a new session after changes. App instructions in **Settings >
+Sessions** are separate; verify CLI instruction discovery in a new app session.
+The sync targets the default `~/.copilot` location,
+not a custom `COPILOT_HOME`, and applies to local sessions on that host.
+Cloud and remote sessions need their own configuration. Copilot hooks are not
+installed: the Claude and Codex hook protocols are different. The Git hook and
+PATH shims installed by `sync:context` still apply where the host uses them.
+See GitHub's [app customization](https://docs.github.com/en/copilot/how-tos/github-copilot-app/customize-github-copilot-app)
+and [CLI instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions) documentation.
 
 ## Skills
 
@@ -142,8 +164,6 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 ## Hooks
 
 Claude Code reads the hooks from [`.claude-plugin/plugin.json`](./harlan-agent-kit/.claude-plugin/plugin.json).
-That manifest is the only place a hook is registered. The install script, the drift
-check, and the opencode plugin all derive their lists from it.
 Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 [`hooks/codex.json`](./harlan-agent-kit/hooks/codex.json).
 `pnpm test:codex-hooks` fails when its Bash guards differ from the Claude manifest.
@@ -151,7 +171,7 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | Event | Hook | Description |
 |-------|------|-------------|
 | SessionStart | [`session-start.sh`](./harlan-agent-kit/hooks/session-start.sh) | Detect the project type, print the Git state |
-| PreToolUse (Bash) | [`pnpm-only.sh`](./harlan-agent-kit/hooks/pnpm-only.sh) | Block [npm](https://npmjs.com), yarn, and npx |
+| PreToolUse (Bash) | [`pnpm-only.sh`](./harlan-agent-kit/hooks/pnpm-only.sh) | Rewrite leading `npm` and `yarn` to `pnpm`, and `npx` to `pnpm dlx` |
 | PreToolUse (Bash) | [`wt-only.sh`](./harlan-agent-kit/hooks/wt-only.sh) | Keep every worktree owned by `wt` |
 | WorktreeCreate | [`wt-worktree-create.sh`](./harlan-agent-kit/hooks/wt-worktree-create.sh) | Create Claude Code worktrees with `wt`, from the caller's HEAD |
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |

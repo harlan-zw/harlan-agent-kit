@@ -185,6 +185,18 @@ describe('outcome revert rate and circuit breaker', () => {
     expect(revertRatePerThousand(reverts, merges)).toBe(expected)
   })
 
+  it('uses the Pulldemon warning threshold for Journal reverts', () => {
+    const counts = {
+      mergedCount: 1000,
+      revertCount: 3,
+      revertedAutoMergedCount: 0,
+      humanCommitCount: 0,
+      closedUnmergedCount: 0,
+    }
+    expect(evaluateOutcomeCircuitBreaker(counts)._tag).toBe('Ok')
+    expect(evaluateOutcomeCircuitBreaker({ ...counts, mergedCount: 250, revertCount: 1 })._tag).toBe('Elevated')
+  })
+
   it('stays Ok when merges are clean or revert rate stays within baseline', () => {
     expect(evaluateOutcomeCircuitBreaker({
       mergedCount: 1000,

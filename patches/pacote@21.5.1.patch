@@ -1,0 +1,67 @@
+diff --git a/lib/dir.js b/lib/dir.js
+index 04846eb8a6e2210553723480142a81fbe7a78cbf..35d829933e84c2193a0e31597affb95e0124c0b2 100644
+--- a/lib/dir.js
++++ b/lib/dir.js
+@@ -2,6 +2,7 @@ const { resolve } = require('node:path')
+ const packlist = require('npm-packlist')
+ const runScript = require('@npmcli/run-script')
+ const tar = require('tar')
++const { Readable } = require('node:stream')
+ const { Minipass } = require('minipass')
+ const Fetcher = require('./fetcher.js')
+ const FileFetcher = require('./file.js')
+@@ -78,7 +79,7 @@ class DirFetcher extends Fetcher {
+         }
+         return packlist(this.tree, { path: this.resolved, prefix, workspaces })
+       })
+-      .then(files => tar.c(tarCreateOptions(this.package), files)
++      .then(files => Readable.fromWeb(tar.c(tarCreateOptions(this.package), files))
+         .on('error', er => stream.emit('error', er)).pipe(stream))
+       .catch(er => stream.emit('error', er))
+     return stream
+diff --git a/lib/fetcher.js b/lib/fetcher.js
+index 8324f46f1f30783c5740a32e989f12b6d8542f87..a718907f0eb24105c9426bf32141cc47ec5423fe 100644
+--- a/lib/fetcher.js
++++ b/lib/fetcher.js
+@@ -381,28 +381,19 @@ class FetcherBase {
+     return this.#toFile(dest)
+   }
+ 
+-  #extract (dest, tarball) {
+-    const extractor = tar.x(this.#tarxOptions({ cwd: dest }))
+-    const p = new Promise((resolve, reject) => {
+-      extractor.on('end', () => {
+-        resolve({
+-          resolved: this.resolved,
+-          integrity: this.integrity && String(this.integrity),
+-          from: this.from,
+-        })
+-      })
+-
+-      extractor.on('error', er => {
+-        log.warn('tar', er.message)
+-        log.silly('tar', er)
+-        reject(er)
+-      })
+-
+-      tarball.on('error', er => reject(er))
+-    })
+-
+-    tarball.pipe(extractor)
+-    return p
++  async #extract (dest, tarball) {
++    try {
++      await tar.x({ ...this.#tarxOptions({ cwd: dest }), input: tarball })
++    } catch (er) {
++      log.warn('tar', er.message)
++      log.silly('tar', er)
++      throw er
++    }
++    return {
++      resolved: this.resolved,
++      integrity: this.integrity && String(this.integrity),
++      from: this.from,
++    }
+   }
+ 
+   // always ensure that entries are at least as permissive as our configured

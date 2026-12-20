@@ -6,7 +6,7 @@ Harlan's personal Pulld defaults live here instead of inside `harlan-zw/pulld`.
 
 ## Repository `.pulld.yaml`
 
-Set `autoMergeLabel` at the top level of each Harlan repository's root `.pulld.yaml`. This keeps Pulld aligned with `harlan-github-agent` and [auto-merge.md](auto-merge.md).
+Set `autoMergeLabel` in each repository’s root `.pulld.yaml`. Follow [the kit’s label rules](auto-merge.md).
 
 ```yaml
 version: 1

@@ -54,7 +54,7 @@ If you see a live secret anyway, report it as urgent and redact the local copy b
 4. Synthesise with `references/report-contract.md`. Merge the group reports into one ranked list. A pattern that appears in three or more groups outranks a single-group saving of the same size. Put loops, secret leaks, and an `Elevated` or `Tripped` revert-rate circuit breaker first whatever their saving.
 
    Check three empirical signals in every synthesis:
-   - **Revert-rate circuit breaker:** Read `outcomeHealth` across the 7-day and 30-day windows (reverts per 1,000 merged pull requests, reverted auto-merged pull requests, human-commit follow-ups, and closed-unmerged pull requests). When `circuitBreaker` is `Elevated` or `Tripped`, propose concrete policy or classifier tightening for Harlan to approve.
+   - Read `outcomeHealth` for seven and thirty days. Pulldemon attributes live outcomes to the original merge within each repository. The Journal supplies human follow-ups and unmerged closures. Use `journalMergedCount` for the follow-up rate. Check coverage before quoting rates. Missing review times mean unknown. If `circuitBreaker` is `Elevated` or `Tripped`, propose policy changes for Harlan to approve.
    - **Two-way coding-standards loop:** Cluster recurring review findings and failure groups across sessions and repositories. For each repeated bug class, propose a concrete `AGENTS.md` rule, `eslint-plugin-harlanzw` lint rule, or Skill update so the defect stops upstream.
    - **Blast-radius isolation radar:** Read `autoMergeHoldBlockers` and `dxFunnel` (`reviewRoundsP50`, `reviewRoundsP95`, and median hours to merge). Use top `auto_merge_hold` causes and repositories to propose concrete blast-radius isolation refactors that unblock 0-human auto-merge.
 

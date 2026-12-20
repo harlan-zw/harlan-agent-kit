@@ -121,6 +121,7 @@ import { isIssueTriageState } from './issue-triage.ts'
 import { createReservationObservationStore } from './merge-reservation-store.ts'
 import { createPackageReleaseStore } from './package-release-store.ts'
 import { createPaybackStore } from './payback-store.ts'
+import { createPullRequestReadRetries } from './pull-request-read-retries.ts'
 import { createRepositoryHandoffStore } from './repository-handoff-store.ts'
 import { canRepairBaseline, canRepairPullRequestHead, canWorkIssues, conflictWriteBoundary, requiresConflictOnlyApproval } from './repository-policy.ts'
 import { parseRunLogEntry, routineReportCommand } from './routine-report-controller.ts'
@@ -689,6 +690,7 @@ export interface JournalStore extends AgentRetroStore, BatchStore, PackageReleas
   /** Whether the routines table names one issue as a Routine's tracking issue. */
   isRoutineTrackingIssue: (github: string, issueNumber: number) => boolean
   /** Pull requests absent from the next open snapshot need one exact final GitHub read. */
+  pollPullRequestRetries: ReturnType<typeof createPullRequestReadRetries>
   listOpenPullRequestNumbers: (github: string) => number[]
   /** Old inferred closures need one exact read before GitHub becomes final truth. */
   listUnverifiedClosedPullRequestNumbers: (github: string, limit?: number) => number[]
@@ -953,6 +955,7 @@ interface TaskRow {
 }
 
 interface PublicationRow {
+  conflict_checks_failed: number
   id: string
   task_id: string
   task_kind: 'resolve_conflict' | 'review_fix' | 'baseline_repair' | 'issue_work'
@@ -1076,12 +1079,6 @@ export function reviewPolicyDigest(mapping: RepositoryMapping): string {
     defaultBranch: mapping.defaultBranch,
     writablePullRequestAuthors: mapping.writablePullRequestAuthors,
     writablePullRequestHeadPrefixes: mapping.writablePullRequestHeadPrefixes,
-    // Absent, not null: JSON.stringify drops undefined keys, so a repository
-    // that never opted in keeps its pre-upgrade digest and no fleet-wide
-    // re-review starts on first deploy. A Contained policy still adds the key.
-    mergeRiskPolicy: mapping.autoMerge._tag === 'Contained'
-      ? mapping.autoMerge.policy
-      : undefined,
   }))
 }
 
@@ -7357,6 +7354,7 @@ export function openJournalStore(
           publication_commands.id,
           publication_commands.task_id,
           tasks.kind AS task_kind,
+          (tasks.kind = 'resolve_conflict' AND tasks.evidence IS NOT NULL) AS conflict_checks_failed,
           repositories.github AS repository,
           subjects.github_number,
           publication_commands.commit_sha,
@@ -7475,6 +7473,9 @@ export function openJournalStore(
         taskKind: row.task_kind,
         pullRequestNumber: row.github_number,
         headRepository: row.head_repository,
+        ...(row.conflict_checks_failed
+          ? { conflictChecksFailed: true as const }
+          : {}),
       }
     }
     catch (error) {
@@ -11001,6 +11002,7 @@ export function openJournalStore(
     recordVerifiedPullRequestClosure,
     ...batchStore,
     ...packageReleaseStore,
+    pollPullRequestRetries: createPullRequestReadRetries(database, 'poll'),
     listOpenAgentPullRequests,
     listActiveTaskLeases,
     listRunningTaskItems,

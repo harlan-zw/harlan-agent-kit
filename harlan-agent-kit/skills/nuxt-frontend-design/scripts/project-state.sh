@@ -29,7 +29,7 @@ echo "HAS_THEME=$HAS_THEME"
 
 [ -f DESIGN.md ] && echo "HAS_GUIDELINES=true" || echo "HAS_GUIDELINES=false"
 
-command -v dev-browser >/dev/null 2>&1 && echo "DEV_BROWSER=true" || echo "DEV_BROWSER=false"
+command -v agent-browser >/dev/null 2>&1 && echo "HAS_AGENT_BROWSER=true" || echo "HAS_AGENT_BROWSER=false"
 
 PAGES=$(find app/pages -name "*.vue" 2>/dev/null | head -10)
 [ -n "$PAGES" ] && echo "$PAGES" || echo "NO_PAGES"

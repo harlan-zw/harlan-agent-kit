@@ -1,3 +1,4 @@
+import type { AgentTurnRequest } from './agent-provider.ts'
 import { constants } from 'node:fs'
 import { access, lstat, opendir, realpath } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -67,8 +68,8 @@ export async function loadAgentSkillCatalog(roots: readonly AgentSkillRoot[]): P
 }
 
 /** Give each model one bounded pointer instead of repeating the full catalog. */
-export function agentSkillCatalogPrompt(prompt: string, path: string | undefined): string {
-  return path === undefined
+export function agentSkillCatalogPrompt(prompt: string, path: string | undefined, catalog?: AgentTurnRequest['skillCatalog']): string {
+  return path === undefined || catalog === 'omit'
     ? prompt
     : `Read ${path} for exact installed Skill paths. Use listed files. Report a required missing Skill. Do not search other home directories.\n\n${prompt}`
 }

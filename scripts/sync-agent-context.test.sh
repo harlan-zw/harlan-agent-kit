@@ -4,6 +4,7 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo_root=$(cd "$script_dir/.." && pwd)
+export HARLAN_AGENT_PLUGIN_CHECKOUT="$repo_root"
 test_root=$(mktemp -d)
 trap 'rm -rf "$test_root"' EXIT
 
@@ -33,7 +34,8 @@ printf '%s\n' '# Sites' '- example.com' > "$sites_fixture"
 export HARLAN_AGENT_CONTEXT_SITES_FILE="$sites_fixture"
 
 mkdir -p "$test_home/.t3/userdata/providers/antigravity/instance-1/config" \
-  "$test_home/.gemini/config/plugins/harlan-agent-kit/rules"
+  "$test_home/.gemini/config/plugins/harlan-agent-kit/rules" "$test_home/.copilot/skills/unrelated"
+printf 'personal\n' > "$test_home/.copilot/skills/unrelated/SKILL.md"
 printf '%s\n' 'NEVER commit to git unless explicitly asked.' > "$test_home/.gemini/GEMINI.md"
 printf '%s\n' '# Legacy duplicate plugin rules' > "$test_home/.gemini/config/plugins/harlan-agent-kit/rules/AGENTS.md"
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/sync-agent-context.sh" local >/dev/null
@@ -66,7 +68,7 @@ if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
 fi
-jq -e --arg kit "$HOME/pkg/harlan-agent-kit/harlan-agent-kit/skills" \
+jq -e --arg kit "$repo_root/harlan-agent-kit/skills" \
   --arg skilld "$test_home/.local/share/harlan-agent-kit/skilld/skills" \
   --arg agents "$test_home/.agents/skills" '
   (.entries | map(.path)) == [$kit, $skilld, $agents]
@@ -107,7 +109,7 @@ if [ -e "$agy_dir/rules/AGENTS.md" ]; then
   printf '%s\n' 'The sync kept the legacy Antigravity plugin rules copy.' >&2
   exit 1
 fi
-jq -e --arg kit "$HOME/pkg/harlan-agent-kit/harlan-agent-kit/skills" \
+jq -e --arg kit "$repo_root/harlan-agent-kit/skills" \
   --arg skilld "$test_home/.local/share/harlan-agent-kit/skilld/skills" \
   --arg agents "$test_home/.agents/skills" '
   (.entries | map(.path)) == [$kit, $skilld, $agents]
@@ -125,6 +127,12 @@ fi
 cmp "$expected_context" "$test_home/.claude/CLAUDE.md"
 cmp "$expected_context" "$test_home/.codex/AGENTS.md"
 cmp "$expected_context" "$test_home/.gemini/GEMINI.md"
+tail -n +2 "$test_home/.copilot/copilot-instructions.md" | cmp "$expected_context" -
+for source in "$repo_root"/harlan-agent-kit/skills/*/SKILL.md; do
+  name=$(basename "$(dirname "$source")")
+  test "$(readlink "$test_home/.copilot/skills/$name")" = "$repo_root/harlan-agent-kit/skills/$name"
+  test -f "$test_home/.copilot/skills/$name/SKILL.md"
+done
 cmp "$expected_worker" "$test_home/.local/share/harlan-agent-kit/worker.md"
 cmp "$repo_root/scripts/github-public.sh" "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh"
 [ -x "$test_home/.local/share/harlan-agent-kit/github-bin/agent-gh" ]
@@ -156,10 +164,6 @@ HARLAN_AGENT_CONTEXT_HOME="$preserve_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 ba
 test "$(readlink -f "$preserve_home/.local/share/harlan-agent-kit/tools/bin/gh")" = "$(readlink -f "$test_root/real-mail/gh-bin")"
 test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" himalaya --version)" = 'preserved-himalaya:--version'
 test "$(env -i PATH="$preserve_home/.local/bin:/usr/bin:/bin" HOME="$preserve_home" gh --version)" = 'preserved-gh:--version'
-# dev-browser 0.2 ships idle cleanup disabled, so every task browser stays alive
-# until the daemon dies. The managed config turns cleanup on for each host.
-cmp "$repo_root/scripts/dev-browser-config.json" "$test_home/.dev-browser/config.json"
-jq -e '.idleTimeout | type == "string" and . != "0"' "$test_home/.dev-browser/config.json" >/dev/null
 if rg -F '{{>' "$test_home/.claude/CLAUDE.md" "$test_home/.codex/AGENTS.md" "$test_home/.gemini/GEMINI.md" "$test_home/.local/share/harlan-agent-kit/worker.md" >/dev/null; then
   printf '%s\n' 'Installed Agent instructions contain a template tag.' >&2
   exit 1
@@ -169,6 +173,87 @@ if rg -F 'Once work turns long with no name assigned' "$test_home/.claude/CLAUDE
   exit 1
 fi
 HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+test "$(cat "$test_home/.copilot/skills/unrelated/SKILL.md")" = personal
+test -f "$test_home/.copilot/skills/pkg-conform/../../references/root-docs.md"
+mv "$test_home/.copilot/copilot-instructions.md" "$test_home/copilot-instructions-backup.md"
+ln -s "$test_home/copilot-instructions-backup.md" "$test_home/.copilot/copilot-instructions.md"
+if HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null 2>&1; then
+  printf '%s\n' 'The drift check accepted unmanaged instructions as a symlink.' >&2
+  exit 1
+fi
+rm "$test_home/.copilot/copilot-instructions.md"
+mv "$test_home/copilot-instructions-backup.md" "$test_home/.copilot/copilot-instructions.md"
+rm "$test_home/.copilot/skills/pr"
+if HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null 2>&1; then
+  printf '%s\n' 'The drift check missed a removed Copilot Skill.' >&2
+  exit 1
+fi
+HARLAN_AGENT_CONTEXT_HOME="$test_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$test_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+
+for conflict in instructions skill shared; do
+  conflict_home="$test_root/copilot-$conflict"
+  mkdir -p "$conflict_home/.copilot/skills" "$conflict_home/.agents/skills"
+  case "$conflict" in
+    instructions) path="$conflict_home/.copilot/copilot-instructions.md"; printf 'personal\n' > "$path" ;;
+    skill) path="$conflict_home/.copilot/skills/pr"; printf 'personal\n' > "$path" ;;
+    shared) path="$conflict_home/.agents/skills/pr"; printf 'personal\n' > "$path" ;;
+  esac
+  if HARLAN_AGENT_CONTEXT_HOME="$conflict_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+    printf 'The sync accepted an unmanaged Copilot %s conflict.\n' "$conflict" >&2
+    exit 1
+  fi
+  test "$(cat "$path")" = personal
+done
+
+snapshot_home="$test_root/copilot-snapshot-home"
+snapshot="$snapshot_home/.local/share/harlan-agent-kit/copilot-snapshot.b8e92b3ba.Nhyspq"
+mkdir -p "$snapshot/harlan-agent-kit/skills" "$snapshot_home/.copilot/skills"
+ln -s "$snapshot/harlan-agent-kit/skills/pr" "$snapshot_home/.copilot/skills/pr"
+ln -s "$snapshot/harlan-agent-kit/skills/browser" "$snapshot_home/.copilot/skills/browser"
+ln -s "$test_root/personal-skill" "$snapshot_home/.copilot/skills/unrelated"
+if HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted an unmarked snapshot link.' >&2
+  exit 1
+fi
+printf '%s\n' 'Harlan Agent Kit Copilot snapshot b8e92b3ba' > "$snapshot/.harlan-copilot-snapshot"
+rm "$snapshot_home/.copilot/skills/browser"
+ln -s "$test_root/personal-skill" "$snapshot_home/.copilot/skills/browser"
+if HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null 2>&1; then
+  printf '%s\n' 'The sync accepted a changed snapshot link.' >&2
+  exit 1
+fi
+test "$(readlink "$snapshot_home/.copilot/skills/pr")" = "$snapshot/harlan-agent-kit/skills/pr"
+test "$(readlink "$snapshot_home/.copilot/skills/browser")" = "$test_root/personal-skill"
+rm "$snapshot_home/.copilot/skills/browser"
+ln -s "$snapshot/harlan-agent-kit/skills/browser" "$snapshot_home/.copilot/skills/browser"
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+test "$(readlink "$snapshot_home/.copilot/skills/pr")" = "$repo_root/harlan-agent-kit/skills/pr"
+test "$(readlink "$snapshot_home/.copilot/skills/browser")" = "$repo_root/harlan-agent-kit/skills/browser"
+test "$(readlink "$snapshot_home/.copilot/skills/unrelated")" = "$test_root/personal-skill"
+test -f "$snapshot/.harlan-copilot-snapshot"
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" bash "$script_dir/check-agent-context.sh" >/dev/null
+HARLAN_AGENT_CONTEXT_HOME="$snapshot_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 bash "$script_dir/sync-agent-context.sh" local >/dev/null
+
+refresh_home="$test_root/refresh-home"
+refresh_checkout="$test_root/refresh-checkout"
+mkdir -p "$refresh_home" "$refresh_checkout/.git" "$refresh_checkout/harlan-agent-kit" "$test_root/refresh-bin"
+cp -a "$repo_root/harlan-agent-kit/skills" "$refresh_checkout/harlan-agent-kit/skills"
+rm "$refresh_checkout/harlan-agent-kit/skills/pr/SKILL.md"
+cat > "$test_root/refresh-bin/node" <<'NODE'
+#!/usr/bin/env bash
+set -euo pipefail
+cp "$HARLAN_AGENT_TEST_SKILL_SOURCE" "$HARLAN_AGENT_TEST_PLUGIN_CHECKOUT/harlan-agent-kit/skills/pr/SKILL.md"
+printf 'refreshed\n' > "$HARLAN_AGENT_TEST_REFRESH_LOG"
+NODE
+chmod +x "$test_root/refresh-bin/node"
+HOME="$refresh_home" HARLAN_AGENT_CONTEXT_HOME="$refresh_home" HARLAN_AGENT_CONTEXT_SKIP_MEMORY=1 \
+  HARLAN_AGENT_PLUGIN_CHECKOUT="$refresh_checkout" HARLAN_AGENT_PLUGINS_UPDATE=1 \
+  HARLAN_AGENT_TEST_PLUGIN_CHECKOUT="$refresh_checkout" HARLAN_AGENT_TEST_SKILL_SOURCE="$repo_root/harlan-agent-kit/skills/pr/SKILL.md" \
+  HARLAN_AGENT_TEST_REFRESH_LOG="$test_root/refresh.log" PATH="$test_root/refresh-bin:$PATH" \
+  bash "$script_dir/sync-agent-context.sh" local >/dev/null
+test "$(cat "$test_root/refresh.log")" = refreshed
+test -f "$refresh_home/.copilot/skills/pr/SKILL.md"
 
 # Every hook plugin.json registers, plus the files they source. The list comes
 # from the same derivation the sync script uses, so a new hook needs no edit
@@ -232,7 +317,6 @@ printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-publi
 printf '%s %s\n' /home/harlan/.local/bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/gh" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' himalaya "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/himalaya" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
-printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$opencode_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$opencode_hashes"
@@ -362,9 +446,6 @@ worker_target=/home/harlan/.local/share/harlan-agent-kit/worker.md
 grep -F "hogwild:$worker_target.next" "$calls" >/dev/null
 grep -E "mv '$worker_target.next\.[0-9.]+' '$worker_target'" "$calls" >/dev/null
 grep -E "chmod 644 '$worker_target.next\.[0-9.]+'" "$calls" >/dev/null
-dev_browser_target=/home/harlan/.dev-browser/config.json
-grep -F "hogwild:$dev_browser_target.next" "$calls" >/dev/null
-grep -E "chmod 644 '$dev_browser_target.next\.[0-9.]+' && mv '$dev_browser_target.next\.[0-9.]+' '$dev_browser_target'" "$calls" >/dev/null
 worker_agent_gh_target=/home/harlan/.local/share/harlan-agent-kit/github-bin/agent-gh
 grep -F "hogwild:$worker_agent_gh_target.next" "$calls" >/dev/null
 grep -E "chmod 755 '$worker_agent_gh_target.next\.[0-9.]+' && mv '$worker_agent_gh_target.next\.[0-9.]+' '$worker_agent_gh_target'" "$calls" >/dev/null
@@ -383,12 +464,13 @@ mkdir -p "$fixture/scripts" "$fixture/harlan-agent-kit/hooks" \
   "$fixture/harlan-agent-kit/plugins/antigravity/scripts" "$fixture/.skills"
 mkdir -p "$fixture/bin"
 cp "$repo_root/bin/check" "$fixture/bin/check"
-cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$repo_root/scripts/dev-browser-config.json" "$fixture/scripts/"
+cp "$repo_root/scripts/sync-agent-context.sh" "$repo_root/scripts/agent-context-hooks.sh" "$repo_root/scripts/copilot-context.sh" "$repo_root/scripts/github-public.sh" "$repo_root/scripts/agent-check.ts" "$repo_root/scripts/agent-tools.ts" "$repo_root/scripts/agent-plugins.ts" "$fixture/scripts/"
 mkdir -p "$fixture/scripts/agent-shims"
 cp "$repo_root/scripts/agent-shims/gh" "$repo_root/scripts/agent-shims/himalaya" "$fixture/scripts/agent-shims/"
 cp "$repo_root/scripts/agent-cli.ts" "$repo_root/scripts/agent-cli-plan.ts" "$fixture/scripts/"
 mkdir -p "$fixture/harlan-agent-kit/skills/hogwild/scripts"
 cp "$repo_root/harlan-agent-kit/skills/hogwild/scripts/"*.ts "$fixture/harlan-agent-kit/skills/hogwild/scripts/"
+cp "$repo_root/harlan-agent-kit/skills/hogwild/SKILL.md" "$fixture/harlan-agent-kit/skills/hogwild/SKILL.md"
 cp -r "$repo_root/agent-context" "$fixture/agent-context"
 cp "$repo_root/harlan-agent-kit/hooks/"*.sh "$repo_root/harlan-agent-kit/hooks/codex.json" "$fixture/harlan-agent-kit/hooks/"
 cp "$repo_root/harlan-agent-kit/plugins/opencode/harlan-hooks.ts" "$fixture/harlan-agent-kit/plugins/opencode/"
@@ -441,7 +523,6 @@ printf '%s %s\n' agent-gh "$(/usr/bin/sha256sum "$repo_root/scripts/github-publi
 printf '%s %s\n' /home/harlan/.local/bin/gh "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/gh" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' himalaya "$(/usr/bin/sha256sum "$repo_root/scripts/agent-shims/himalaya" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-tools.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-tools.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
-printf '%s %s\n' config.json "$(/usr/bin/sha256sum "$repo_root/scripts/dev-browser-config.json" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-plugins.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-plugins.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' agent-check.ts "$(/usr/bin/sha256sum "$repo_root/scripts/agent-check.ts" | cut -d' ' -f1)" >> "$fixture_hashes"
 printf '%s %s\n' check "$(/usr/bin/sha256sum "$repo_root/bin/check" | cut -d' ' -f1)" >> "$fixture_hashes"

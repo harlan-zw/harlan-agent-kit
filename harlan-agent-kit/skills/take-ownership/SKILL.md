@@ -46,7 +46,7 @@ Read these completely when they apply:
 4. `../unit-tests/SKILL.md` before repairing behavior or validation.
 5. `../../references/worktree-isolation.md` before local mutation or cleanup.
 
-Follow repository instructions and delivery configuration. Use `dev-browser` for browser smoke tests.
+Follow repository instructions and delivery configuration. Use `agent-browser` for browser smoke tests.
 
 Before browser work, read [browser](../browser/SKILL.md).
 Verify the intended Chrome profile and the target site's signed-in identity.
@@ -79,7 +79,6 @@ Keep the exact commit and delivery targets attached to ownership.
 
 Record the user's exact action authority for the resolved target.
 
-Pass that evidence to mutation authority. Ownership and completion requests alone never grant merge authority.
 
 ## Complete and review
 

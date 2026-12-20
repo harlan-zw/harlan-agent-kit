@@ -89,9 +89,7 @@ jobs:
       # notes-viewer is a deployed service; its vitepress build has no other gate.
       - run: pnpm --filter notes-viewer build
 
-  # This job mirrors `pnpm test`, plus the hook suites that aggregate leaves out.
-  # Add a new suite here when you add one to `package.json`.
-  test:
+  suites:
     needs: changes
     if: needs.changes.outputs.instructions == 'true'
     runs-on: ubuntu-24.04
@@ -130,7 +128,7 @@ jobs:
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$BUBBLEWRAP_DEB" \
             "https://archive.ubuntu.com/ubuntu/pool/main/b/bubblewrap/$BUBBLEWRAP_DEB"
           echo "$BUBBLEWRAP_SHA256  $RUNNER_TEMP/$BUBBLEWRAP_DEB" | sha256sum --check
-          sudo apt-get install -y "$RUNNER_TEMP/$BUBBLEWRAP_DEB"
+          sudo apt-get install -y ripgrep "$RUNNER_TEMP/$BUBBLEWRAP_DEB"
           # Hosted Ubuntu blocks private loopback setup through its AppArmor gate.
           # Permit namespace creation on this disposable runner. Worker capabilities stay dropped.
           if [ -f /proc/sys/kernel/unprivileged_userns_clone ]; then
@@ -162,54 +160,11 @@ jobs:
           systemd-run --user --scope --quiet --collect \
             --property=MemoryMax=64M --property=MemorySwapMax=0 /usr/bin/true
 
-      - name: Release preview
-        run: pnpm test:release
+      # Share the local suite list. The runner has no installed instructions,
+      # so test:context renders them into a temporary home.
+      - name: Project tests
+        run: pnpm test
 
-      # `pnpm check:context` stays out of this workflow. It compares installed
-      # files in a home directory against tracked sources. A runner installs
-      # nothing, so it reports drift that does not exist. `pnpm test:context`
-      # renders the same sources into a temporary home and compares them there.
-      - name: Agent instructions
-        run: pnpm test:context
-
-      - name: Installed Agent commands
-        run: pnpm test:agent-cli
-
-      - name: Git hook
-        run: pnpm test:commit-hook
-
-      - name: Agent PATH shims
-        run: pnpm test:shims
-
-      - name: Browser identities
-        run: pnpm test:browser
-
-      - name: Opencode hooks
-        run: pnpm test:opencode-hooks
-
-      - name: Antigravity hooks
-        run: pnpm test:antigravity-hooks
-
-      - name: Hogwild CLI
-        run: pnpm test:hogwild
-
-      - name: Brundlefly Skills
-        run: pnpm test:skills
-
-      - name: Skill doc paths
-        run: pnpm test:skill-doc-paths
-
-      - name: Codex Bash Hook registration
-        run: pnpm test:codex-hooks
-
-      - name: CI change selection
-        run: pnpm test:ci-changes
-
-      - name: Hook hit summary
-        run: pnpm test:hook-hits
-
-      # These enforce the worktree and D1 routing rules. `pnpm test`
-      # does not run them.
       - name: Plugin hooks
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/plugin-hook-state
@@ -223,23 +178,28 @@ jobs:
       - name: Sentry check in
         run: pnpm test:sentry-checkin
 
-      - name: Agent retro exporter
-        run: pnpm test:agent-retro
-
-      - name: Service scripts
-        run: pnpm test:service
-
-      - name: Lockfile vite graph
-        run: pnpm test:lockfile
-
-      - name: Classification package
-        run: pnpm --filter advocaat test:run
-
-      - name: Service package
-        run: pnpm --filter harlan-github-agent test:run
-
       - name: Native terminal bindings
         run: pnpm --filter ghostty-terminal-bindings test:run
 
-      - name: Notes viewer build smoke
-        run: pnpm test:notes-viewer
+  # GitHub accepts skipped required jobs. Only prose may skip the suites.
+  test:
+    needs: [changes, suites]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check suite result
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          INSTRUCTIONS: ${{ needs.changes.outputs.instructions }}
+          SUITES: ${{ needs.suites.result }}
+        run: |
+          case "$CHANGES:$CODE:$INSTRUCTIONS:$SUITES" in
+            success:false:false:skipped) echo "Only prose changed." ;;
+            success:true:true:success|success:false:true:success) echo "Project tests passed." ;;
+            *)
+              echo "::error::Unexpected results. changes=$CHANGES code=$CODE instructions=$INSTRUCTIONS suites=$SUITES"
+              exit 1
+              ;;
+          esac

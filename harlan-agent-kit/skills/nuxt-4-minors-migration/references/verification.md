@@ -40,7 +40,7 @@ On 2026-10-06 the trial on a copy of harlanzw.com returned 200 for `/`, `/feed.x
 
 ## Browser Pass
 
-Load the `browser` Skill. Run `dev-browser --headless` against the preview.
+Load the `browser` Skill. Run a task-named `agent-browser` session against the preview.
 
 Open these pages and check the console for errors:
 

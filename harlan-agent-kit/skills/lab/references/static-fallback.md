@@ -7,4 +7,4 @@ Use this fallback only when the target repository has no Nuxt or web dev server.
 3. Show `Today` alongside variants `A`, `B`, `C` with short reply handles (`A`, `B`, `C` or `1A`, `1B`), concept notes, honest trade-offs, and a mark on your pick.
 4. Show the full design at rest (no scroll reveals) and respect `prefers-reduced-motion`.
 5. If drawing on a `<canvas>`, watch `<html>` theme changes with a `MutationObserver`.
-6. Open the file once with `dev-browser --headless` to verify light and dark screenshots, console errors, and card overflow, then reply with the local file path and your picks.
+6. Open the `file://` URL once with a task-named `agent-browser` session to verify light and dark screenshots, console errors, and card overflow, then reply with the local file path and your picks.

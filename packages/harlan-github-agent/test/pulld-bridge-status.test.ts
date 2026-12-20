@@ -246,6 +246,8 @@ describe('pulld bridge status probe', () => {
             },
             { kind: 'codex', id: 'local:codex', ready: true },
           ],
+          pausedLanes: ['review', 'patch', 'review', 'unknown'],
+          pauseReason: '  All ready providers reached their usage limit.  ',
           connectedAt: 1_765_000_000_000,
         },
         {
@@ -322,6 +324,8 @@ describe('pulld bridge status probe', () => {
         },
         { kind: 'codex', id: 'local:codex', ready: true },
       ],
+      pausedLanes: ['review', 'patch'],
+      pauseReason: 'All ready providers reached their usage limit.',
     })
     // 2 active jobs (running before queued) + 15 newest terminal jobs = 17 total
     expect(status.jobs).toHaveLength(17)

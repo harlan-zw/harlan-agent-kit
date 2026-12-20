@@ -1,9 +1,9 @@
+import type { EaseTier, PresetBucket, ReviewPolicy, ScopeFit, VisionFit, WorthTier } from 'pulldemon/presets'
 import type { IssueTriageState } from '../../../src/issue-triage.ts'
-import type { EaseTier, PresetBucket, ReviewPolicy, RiskTriangle, ScopeFit, VisionFit, WorthTier } from '../../../src/scoring-policy.ts'
 import type { DashboardSnapshot, ItemSummary, QueueEntry, RepositoryStatus, ReviewAgent } from '../../../src/types.ts'
 import type { BoardCard } from './dashboard.ts'
+import { BUILTIN_REVIEW_POLICIES, isPresetBucket, sanitizeConfidence, worthToValue } from 'pulldemon/presets'
 import { parseStoredIssueTriage } from '../../../src/issue-triage.ts'
-import { BUILTIN_REVIEW_POLICIES, isPresetBucket, sanitizeConfidence, worthToValue } from '../../../src/scoring-policy.ts'
 
 export type IssueScoringRoute = IssueTriageState | 'DISCUSSION'
 
@@ -53,8 +53,6 @@ export interface RepositoryPolicyHint {
   preset: PresetBucket
   name?: string | undefined
   fleetPriority?: number | undefined
-  triangle?: RiskTriangle | undefined
-  multiAgentPool?: boolean | undefined
   delicateMaxEase?: ReviewPolicy['delicateMaxEase'] | undefined
   fastMerge?: Partial<ReviewPolicy['fastMerge']> | undefined
 }
@@ -71,8 +69,6 @@ export interface RepoProfilePresentation {
   label: RepoProfileLabel
   customName?: string | undefined
   fleetPriority: number
-  triangle: RiskTriangle
-  multiAgentPool: boolean
   /** True when read from repository policy metadata; false when defaulted before backend wiring. */
   configured: boolean
 }
@@ -159,8 +155,6 @@ export function resolveRepositoryProfile(repository?: RepositoryWithPolicy | nul
   const fleetPriority = hint?.fleetPriority !== undefined && Number.isFinite(hint.fleetPriority)
     ? hint.fleetPriority
     : base.fleetPriority
-  const triangle = hint?.triangle ?? base.triangle
-  const multiAgentPool = hint?.multiAgentPool ?? base.multiAgentPool
 
   return {
     preset,
@@ -169,8 +163,6 @@ export function resolveRepositoryProfile(repository?: RepositoryWithPolicy | nul
       ? {}
       : { customName }),
     fleetPriority,
-    triangle,
-    multiAgentPool,
     configured,
   }
 }
@@ -184,11 +176,6 @@ export function resolveRepositoryProfileForName(
     return undefined
   const match = repositories.find(repo => repo.github === repositoryName)
   return resolveRepositoryProfile(match)
-}
-
-/** Formats repository risk triangle weights as a compact mono summary (`S40 · M45 · B15`). */
-export function formatTriangleWeights(triangle: RiskTriangle): string {
-  return `S${Math.round(triangle.speed)} · M${Math.round(triangle.mustWork)} · B${Math.round(triangle.budget)}`
 }
 
 /** Maps a verdict to canonical Service copy (`Reject` -> `Dismissal recommended`). */

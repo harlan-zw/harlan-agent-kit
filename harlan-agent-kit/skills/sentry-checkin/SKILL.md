@@ -31,16 +31,16 @@ If no inventory exists, stop before spawning agents or editing repositories. Rep
 
 ## Verify Sentry access
 
-Prefer an installed `sentry-cli`. Otherwise use `pnpm dlx @sentry/cli`.
+Use the latest `@sentry/cli` 4.x through its `sentry` binary. The package ships two binaries, so name it: `pnpm dlx --package=@sentry/cli@4 sentry`. Version 3 is not supported.
 
 ```bash
-pnpm dlx @sentry/cli info
-pnpm dlx @sentry/cli organizations list
+pnpm dlx --package=@sentry/cli@4 sentry auth status
+pnpm dlx --package=@sentry/cli@4 sentry org list
 ```
 
 Use the sole organization when only one exists. If two or more exist and the request names none, ask which organization is in scope.
 
-Use `sentry-cli` for authentication, project discovery, and issue discovery. Sentry CLI 3.6 does not expose issue or stack details. The bundled `scripts/sentry_api.py` fills that gap. It uses the CLI token from `~/.sentryclirc` and redacts common secrets and personal data.
+Use the CLI for authentication, project discovery, and issue discovery. The bundled `scripts/sentry_api.py` snapshots issues with `sentry issue list --json`, and fetches issue and event details through the Sentry API. It reads the token from `SENTRY_AUTH_TOKEN`, `~/.sentryclirc`, or `sentry auth token`, and redacts common secrets and personal data.
 
 Every command in that script reads, except `resolve`. `resolve` reports its plan and writes only with `--apply`.
 
@@ -57,7 +57,7 @@ SENTRY_CHECKIN_RUN_DIR=$(mktemp -d "${XDG_STATE_HOME:-$HOME/.local/state}/sentry
 2. List current Sentry projects with the CLI:
 
    ```bash
-   pnpm dlx @sentry/cli projects list --org ORG
+   pnpm dlx --package=@sentry/cli@4 sentry project list ORG/
    ```
 
 3. Match each project to a site using the site's tracked Sentry configuration. Search for exact project slugs with `rg` or `git grep`.
@@ -67,7 +67,7 @@ SENTRY_CHECKIN_RUN_DIR=$(mktemp -d "${XDG_STATE_HOME:-$HOME/.local/state}/sentry
 
 ## Freeze the issue snapshot
 
-Create one stable JSON snapshot per project before spawning site agents. This helper invokes `sentry-cli`:
+Create one stable JSON snapshot per project before spawning site agents. This helper runs `sentry issue list --json`:
 
 ```bash
 python3 scripts/sentry_api.py --org ORG snapshot --project PROJECT \

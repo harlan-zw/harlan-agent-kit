@@ -23,6 +23,7 @@ if [ ! -f "$script_dir/agent-context-hooks.sh" ]; then
   exit 1
 fi
 source "$script_dir/agent-context-hooks.sh"
+source "$script_dir/copilot-context.sh"
 installed_hook_files=()
 # The stable paths the opencode plugin resolves the hooks and the manifest from.
 hooks_install_suffix='.local/share/harlan-agent-kit/hooks'
@@ -44,11 +45,6 @@ tools_sync="$script_dir/agent-tools.ts"
 tools_sync_suffix='.local/share/harlan-agent-kit/agent-tools.ts'
 plugins_sync="$script_dir/agent-plugins.ts"
 plugins_sync_suffix='.local/share/harlan-agent-kit/agent-plugins.ts'
-# dev-browser 0.2 ships idle cleanup disabled, so each task browser lives until
-# the daemon dies. The leak used every inotify instance on the desktop.
-# The daemon reads this file on each request, so no restart is needed.
-dev_browser_config="$script_dir/dev-browser-config.json"
-dev_browser_config_suffix='.dev-browser/config.json'
 # Plugins read one fixed checkout on every host. A run from a worktree or the service clone
 # must not move them, because wt removes worktrees and the service clone moves on deploy.
 plugin_checkout="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
@@ -115,7 +111,6 @@ require_sources() {
   [ -f "$tools_sync" ] || fail "The Agent tool sync is missing: $tools_sync"
   [ -f "$codex_hooks_source" ] || fail "The Codex hook file is missing: $codex_hooks_source"
   [ -f "$plugins_sync" ] || fail "The plugin sync is missing: $plugins_sync"
-  [ -f "$dev_browser_config" ] || fail "The dev-browser config is missing: $dev_browser_config"
   [ -f "$check_runner" ] || fail "The check command is missing: $check_runner"
   [ -f "$shared_check" ] || fail "Check is missing: $shared_check"
   for source in "$agent_cli" "$agent_cli_plan" "$hogwild_scripts/hw.ts" "$hogwild_scripts/plan.ts"; do
@@ -240,10 +235,17 @@ preserve_real_shim_target() {
 
 sync_local() {
   validate_local_home
+  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
+  # Refresh the stable checkout before validating sources for newly added Skills.
+  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
+    node --experimental-strip-types "$plugins_sync" --checkout "$plugin_checkout" --update-checkout
+  fi
+  copilot_context_preflight "$target_home" "$plugin_checkout" "$repo_root"
   mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini" \
     "$target_home/$(dirname "$worker_context_install_suffix")"
   local_staging=$(mktemp -d "$target_home/.agent-context.XXXXXX")
   render_sources "$local_staging"
+  copilot_context_install "$target_home" "$plugin_checkout" "$local_staging/AGENTS.md" "$local_staging" "$repo_root"
   chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md" "$local_staging/worker.md"
   mv "$local_staging/CLAUDE.md" "$target_home/.claude/CLAUDE.md"
   mv "$local_staging/AGENTS.md" "$target_home/.codex/AGENTS.md"
@@ -311,8 +313,6 @@ sync_local() {
   install -m 755 "$himalaya_shim" "$target_home/$himalaya_shim_suffix"
   install -m 644 "$tools_sync" "$target_home/$tools_sync_suffix"
   install -m 644 "$plugins_sync" "$target_home/$plugins_sync_suffix"
-  mkdir -p "$target_home/$(dirname "$dev_browser_config_suffix")"
-  install -m 644 "$dev_browser_config" "$target_home/$dev_browser_config_suffix"
   install -m 755 "$check_runner" "$target_home/$check_install_suffix"
   install -m 755 "$check_runner" "$target_home/$check_cli_suffix"
   install -m 755 "$shared_check" "$target_home/$shared_check_install_suffix"
@@ -339,10 +339,6 @@ sync_local() {
     && [ "${HARLAN_AGENT_TOOLS_UPDATE:-1}" = 1 ]; then
     (umask 077; flock -w 180 "$target_home/.local/share/harlan-agent-kit/tools.lock" node --experimental-strip-types "$target_home/$tools_sync_suffix")
   fi
-  # A temporary HOME must never change the real host's Claude Code or Codex plugins.
-  if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
-    node --experimental-strip-types "$target_home/$plugins_sync_suffix" --checkout "$plugin_checkout" --update-checkout
-  fi
   printf '%s\n' 'Synced local Agent instructions.'
 }
 
@@ -362,7 +358,6 @@ opencode_remote_targets() {
   printf '%s\n' "$hogwild_home/$himalaya_shim_suffix"
   printf '%s\n' "$hogwild_home/$tools_sync_suffix"
   printf '%s\n' "$hogwild_home/$plugins_sync_suffix"
-  printf '%s\n' "$hogwild_home/$dev_browser_config_suffix"
   printf '%s\n' "$hogwild_home/$check_install_suffix"
   printf '%s\n' "$hogwild_home/$check_cli_suffix"
   printf '%s\n' "$hogwild_home/$shared_check_install_suffix"
@@ -388,7 +383,6 @@ opencode_local_sources() {
   printf '%s\n' "$himalaya_shim"
   printf '%s\n' "$tools_sync"
   printf '%s\n' "$plugins_sync"
-  printf '%s\n' "$dev_browser_config"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$check_runner"
   printf '%s\n' "$shared_check"
@@ -410,7 +404,7 @@ sync_hogwild() {
   codex_hooks_hash=$(sha256sum "$local_staging/hooks.json" | cut -d' ' -f1)
 
   ssh -o BatchMode=yes "$hogwild_host" \
-    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/$shim_real_dir_suffix' '$hogwild_home/.local/share/harlan-agent-kit/tools/bin' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts' '$hogwild_home/$(dirname "$dev_browser_config_suffix")'"
+    "mkdir -p '$hogwild_home/.claude' '$hogwild_home/.codex' '$hogwild_home/.config/git/hooks' '$hogwild_home/$hooks_install_suffix' '$hogwild_home/$(dirname "$manifest_install_suffix")' '$hogwild_home/$(dirname "$plugin_install_suffix")' '$hogwild_home/$(dirname "$github_install_suffix")' '$hogwild_home/$shim_real_dir_suffix' '$hogwild_home/.local/share/harlan-agent-kit/tools/bin' '$hogwild_home/.local/bin' '$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts'"
   record_staged "$hogwild_home/.claude/CLAUDE.md.$stage_token"
   if ! scp "$local_staging/CLAUDE.md" "$hogwild_host:$hogwild_home/.claude/CLAUDE.md.$stage_token"; then
     fail 'Hogwild did not receive Claude instructions.'
@@ -439,7 +433,7 @@ sync_hogwild() {
       fail "Hogwild did not receive $(basename "$source")."
     fi
     case "$target" in
-      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$worker_context_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/$dev_browser_config_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
+      "$hogwild_home/$manifest_install_suffix" | "$hogwild_home/$worker_context_install_suffix" | "$hogwild_home/$plugin_install_suffix" | "$hogwild_home/$plugins_sync_suffix" | "$hogwild_home/.local/bin/agent-cli-plan.ts" | "$hogwild_home/.local/share/harlan-agent-kit/hogwild/scripts/"*) mode=644 ;;
       *) mode=755 ;;
     esac
     staged_list="$staged_list '$target.$stage_token'"

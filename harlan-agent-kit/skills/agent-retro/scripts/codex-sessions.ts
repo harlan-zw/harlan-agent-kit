@@ -12,6 +12,7 @@ interface CodexSession {
   provider: 'codex'
   title: string
   directory: string
+  turn_directories: { directory: string, time: number }[]
   model: string
   time_created: number
   time_updated: number
@@ -72,6 +73,7 @@ function codexParser(includeParts: boolean) {
         provider: 'codex',
         title: payload.id,
         directory: payload.cwd,
+        turn_directories: [],
         model: '{}',
         time_created: time,
         time_updated: time,
@@ -88,8 +90,12 @@ function codexParser(includeParts: boolean) {
     if (session === undefined)
       return
     session.time_updated = Math.max(time, session.time_updated)
-    if (line.type === 'turn_context' && typeof payload.model === 'string')
-      session.model = JSON.stringify({ id: payload.model })
+    if (line.type === 'turn_context') {
+      if (typeof payload.model === 'string')
+        session.model = JSON.stringify({ id: payload.model })
+      if (typeof payload.cwd === 'string' && payload.cwd.trim() && session.turn_directories.at(-1)?.directory !== payload.cwd)
+        session.turn_directories.push({ directory: payload.cwd, time })
+    }
     if (line.type === 'event_msg') {
       if (payload.type === 'task_started' || payload.type === 'turn_started')
         session.end_reason = 'incomplete'

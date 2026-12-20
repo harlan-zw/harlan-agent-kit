@@ -57,9 +57,15 @@ export async function readAfterGitHubRateLimit<T>(options: {
 
 /** Reads a rate limit out of a rejected request, or null for any other failure. */
 export function parseRateLimit(error: unknown): GitHubRateLimit | null {
-  if (!(error instanceof RequestError) || (error.status !== 403 && error.status !== 429))
+  if (!(error instanceof RequestError))
     return null
-  const headers = error.response?.headers ?? {}
+  return parseRateLimitResponse(error.status, error.response?.headers ?? {}, error.message)
+}
+
+/** Use the same quota rules for Octokit and fetch responses. */
+export function parseRateLimitResponse(status: number, headers: Record<string, unknown>, message: string): GitHubRateLimit | null {
+  if (status !== 403 && status !== 429)
+    return null
   const reset = Number(headers['x-ratelimit-reset'])
   if (headers['x-ratelimit-remaining'] === '0' && Number.isFinite(reset) && reset > 0) {
     return {
@@ -69,7 +75,7 @@ export function parseRateLimit(error: unknown): GitHubRateLimit | null {
   }
   const retryAfter = Number(headers['retry-after'])
   if (headers['retry-after'] !== undefined || headers['x-ratelimit-remaining'] === '0'
-    || error.status === 429 || /\b(?:rate limits?|abuse detection)\b/i.test(error.message)) {
+    || status === 429 || /\b(?:rate limits?|abuse detection)\b/i.test(message)) {
     return {
       _tag: 'Secondary',
       retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0

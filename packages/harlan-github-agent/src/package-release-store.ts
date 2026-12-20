@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PackageReleaseCommand, PackageReleasePlan, PackageReleaseRequest, ReleaseNoteApproval } from './package-release.ts'
 import { createHash } from 'node:crypto'
+import { createPullRequestReadRetries } from './pull-request-read-retries.ts'
 
 /** Read the literal draft from the exact comment the maintainer approved. */
 function displayedReleaseNote(body: string): string | null {
@@ -141,6 +142,7 @@ export function createPackageReleaseStore(database: DatabaseSync) {
       `).run(input.requestedBy, input.repository, input.pullRequestNumber, input.commentId, input.before, input.repository).changes === 1
   }
   return {
+    releasePullRequestRetries: createPullRequestReadRetries(database, 'release'),
     mayPublishPackageRelease(repository: string): boolean {
       return database.prepare('SELECT 1 FROM repositories WHERE github=? AND enabled=1 AND writes_enabled=1 AND paused=0')
         .get(repository) !== undefined

@@ -1,7 +1,7 @@
 # Pull request media
 
 This file covers evidence media in a verification comment.
-Images that show the result of a change belong in the description, and [artifacts](artifacts.md) chooses them.
+Use [artifacts](artifacts.md) for result images and walkthroughs. Never repeat a published report here.
 
 Apply the [verification comment rule](../SKILL.md#verification-comments) before sharing evidence.
 Capture the actual changed surface in the real app at the pull request head. Never build UI for a capture. Keep captures of routine checks in the session.

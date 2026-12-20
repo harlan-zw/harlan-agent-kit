@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 import { planAgentCli } from './agent-cli-plan.ts'
@@ -75,6 +75,7 @@ it('installs executable commands that work in a noninteractive shell', async () 
       HOME: home,
       HARLAN_AGENT_CONTEXT_HOME: home,
       HARLAN_AGENT_CONTEXT_SKIP_MEMORY: '1',
+      HARLAN_AGENT_PLUGIN_CHECKOUT: resolve('.'),
       HARLAN_GITHUB_AGENT_CHECKOUT: checkout,
     }
     await execute('bash', ['scripts/sync-agent-context.sh', 'local'], { env })

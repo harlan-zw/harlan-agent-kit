@@ -6,6 +6,7 @@ import type { ClaimedRoutineRun } from '../src/types.ts'
 import { describe, expect, it } from 'vitest'
 import { createAgentActivityLog } from '../src/agent-activity.ts'
 import { CODEX_AGENT_PROFILE, createAgentRuntimeSource } from '../src/agent-profile.ts'
+import { agentSkillCatalogPrompt } from '../src/agent-skill-catalog.ts'
 import { ok } from '../src/result.ts'
 import { createRoutineReportController } from '../src/routine-report-controller.ts'
 import { createRoutineScanWorker } from '../src/routine-worker.ts'
@@ -1158,7 +1159,7 @@ describe('agent retro scan publication', () => {
         recovery: { _tag: 'ActionRequired' },
         at: now().toISOString(),
       })
-      const capture = { prompts: [] as string[] }
+      const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[] }
       const result = await workerFor(store, scanning({
         report: `Incident ${incident.id} needs a repair.`,
         verdict: { severity: 'RED', coverage: 'incomplete' },
@@ -1170,6 +1171,8 @@ describe('agent retro scan publication', () => {
       expect(result._tag).toBe('Ok')
       expect(capture.prompts[0]).toContain(incident.id)
       expect(capture.prompts[0]).toContain('A fixture retry loop.')
+      const request = capture.requests[0]!
+      expect(agentSkillCatalogPrompt(request.prompt, '/run/agent/SKILLS.md', request.skillCatalog)).toContain('/run/agent/SKILLS.md')
       expect(store.listCandidates(`${repository}:agent-retro`)).toMatchObject([
         { target: 'packages/harlan-github-agent/src/store.ts' },
       ])
@@ -1215,7 +1218,7 @@ describe('trial report scan', () => {
         specSha: 'abc123',
         at: now().toISOString(),
       })
-      const capture = { prompts: [] as string[] }
+      const capture = { prompts: [] as string[], requests: [] as AgentTurnRequest[] }
       const report = '### 2. Stop repeating an unchanged Action required Task\n\nParked.'
       const task = claimStoredRun(store)
       const result = await workerFor(store, scanning({
@@ -1242,6 +1245,8 @@ describe('trial report scan', () => {
       })
       expect(capture.prompts[0]).toContain('"id":"daily-checkin-when-changed"')
       expect(capture.prompts[0]).toContain('"id":"retro-follow-through"')
+      const request = capture.requests[0]!
+      expect(agentSkillCatalogPrompt(request.prompt, '/run/agent/SKILLS.md', request.skillCatalog)).toBe(request.prompt)
       expect(capture.prompts[0]).not.toContain('Private controller issue')
       expect(store.listCandidates(`${repository}:trial-report`)).toEqual([])
       expect(store.claimNextCandidateIssue('publisher', now().toISOString(), 60_000)).toBeNull()
@@ -1308,28 +1313,18 @@ describe('agent retro Pulld outcome telemetry', () => {
             requestedRepos.push(...mappings.map(mapping => mapping.github))
             return {
               status: 'complete',
-              last7Days: {
-                mergedCount: 6,
-                revertCount: 0,
-                revertedAutoMergedCount: 0,
-                humanCommitCount: 0,
-                closedUnmergedCount: 0,
-                fixForwardCount: 0,
-              },
-              last30Days: {
-                mergedCount: 18,
-                revertCount: 0,
-                revertedAutoMergedCount: 0,
-                humanCommitCount: 0,
-                closedUnmergedCount: 1,
-                fixForwardCount: 0,
-              },
-              funnelRecords: [
+              records: [
                 {
-                  openedAt: '2026-08-26T05:00:00.000Z',
+                  repo: 'harlan-zw/harlan-agent-kit',
+                  prNumber: 42,
+                  headSha: 'a'.repeat(40),
+                  outcome: 'clean',
+                  autoMerged: false,
+                  reviewVerdict: 'Ready',
+                  mergeRisk: 'Contained',
+                  firstPushAt: '2026-08-26T05:00:00.000Z',
                   mergedAt: '2026-08-26T07:00:00.000Z',
                   reviewRounds: 1,
-                  firstReviewStartedAt: null,
                 },
               ],
             }

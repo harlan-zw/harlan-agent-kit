@@ -46,7 +46,7 @@ Report the gap.
 
 ## Steps
 
-1. **Access.** Load [browser](../browser/SKILL.md), then read [access](references/access.md). Use Harlan's signed-in main Chrome, read only.
+1. **Access.** Load [browser](../browser/SKILL.md), then read [access](references/access.md). Verify the required identity before private reads.
 2. **Vet venues.** Read [venue vetting](references/venue-vetting.md). Record written rules, real enforcement, gates, and posting windows for each sub.
 3. **Discover threads.** Read [opportunities](references/opportunities.md). Keep live threads where a reply adds something.
 4. **Draft.** Read [drafting](references/drafting.md). Help first. Check facts, voice, and format on every draft.
@@ -71,7 +71,7 @@ Keep raw page dumps in `~/scratch/<task>/`, not in the main context.
 Harlan's posts live in an append-only log, one tab-separated line per post:
 
 ```bash
-LOG="${CLAUDE_PLUGIN_DATA}/community-replies-log.tsv"
+LOG="${CLAUDE_PLUGIN_DATA:?}/community-replies-log.tsv"
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' 2026-12-16 reddit 'r/<sub>' none no unknown >> "$LOG"
 ```
 

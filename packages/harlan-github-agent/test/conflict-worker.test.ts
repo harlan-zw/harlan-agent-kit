@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { CODEX_AGENT_PROFILE, OPENCODE_AGENT_PROFILE } from '../src/agent-profile.ts'
 import { conflictResolutionPrompt, createConflictWorker } from '../src/conflict-worker.ts'
 import { err, ok } from '../src/result.ts'
-import { parseConflictMergeWithFailingChecks } from '../src/worktree.ts'
 import { agentRuntime, agentTurnLedger, pullRequestItem, repositoryMapping, stubProvider, turnEvents } from './fixtures.ts'
 
 const resolved = {
@@ -797,27 +796,17 @@ describe('conflict worker with a failing check outside the merge', () => {
     return { attempts, current, result: await worker.run(conflictTask(repository, current), new AbortController().signal) }
   }
 
-  it('publishes the resolved merge and records each failing check with the paths its fix needs', async () => {
-    const { attempts, current, result } = await run(withFailures)
+  it('stops before committing a failed merge and reports the command and affected paths', async () => {
+    const { attempts, result } = await run(withFailures)
 
     expect(result).toEqual(ok(expect.objectContaining({
-      _tag: 'Publish',
-      publication: expect.objectContaining({
-        _tag: 'UpdatePullRequest',
-        taskKind: 'resolve_conflict',
-        commitSha: 'commit',
-        expectedHeadSha: current.headSha,
-        headRef: current.headRef,
-      }),
+      _tag: 'ActionRequired',
+      reason: expect.stringContaining(renderCheck),
     })))
-    expect(attempts).toEqual(['verify', 'commit'])
-    const evidence = result._tag === 'Ok' && result.value._tag === 'Publish'
-      ? result.value.evidence ?? null
-      : null
-    expect(parseConflictMergeWithFailingChecks(evidence)).toEqual({
-      _tag: 'MergedWithFailingChecks',
-      commitSha: 'commit',
-      baseRef: 'main',
+    expect(attempts).toEqual(['verify'])
+    if (result._tag !== 'Ok' || result.value._tag !== 'ActionRequired')
+      throw new Error('Expected a stopped conflict resolution.')
+    expect(JSON.parse(result.value.evidence)).toMatchObject({
       failures: [
         {
           command: renderCheck,
@@ -994,7 +983,7 @@ describe('conflict worker with a failing check outside the merge', () => {
     expect(attempts).toEqual([])
   })
 
-  it('tells the agent when a failing check pushes the merge and when it blocks', () => {
+  it('tells the agent to report failures outside the merge', () => {
     const task = conflictTask()
     const prompt = conflictResolutionPrompt(task, {
       path: '/tmp/conflict-prompt',

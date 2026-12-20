@@ -79,6 +79,56 @@ function partialPoll(beforeFailure: () => void = () => undefined) {
   }
 }
 
+it('backs off an unlisted pull request after a detail 404 and accepts a later observation immediately', async () => {
+  const fixture = partialPoll()
+  const repository = repositoryMapping()
+  const store = openJournalStore(':memory:', true)
+  let now = new Date('2026-08-13T01:00:00Z')
+  const previous = pullRequestItem({ number: 24 })
+  store.syncRepositories([repository], now.toISOString())
+  store.recordPollObservation({
+    observedAt: now.toISOString(),
+    subject: previous,
+  })
+  const poll = () => reconcileRepository(repository, {
+    github: {
+      ...fixture.source,
+      listOpenItems: async () => ok([
+        pullRequestItem({ number: 25 }),
+      ]),
+    },
+    store,
+    now: () => now,
+  })
+  try {
+    expect((await poll())._tag).toBe('Ok')
+    now = new Date('2026-08-13T01:02:00Z')
+    expect((await poll())._tag).toBe('Ok')
+    expect(fixture.reads).toEqual([24])
+    expect(store.listOpenPullRequestNumbers(repository.github)).toEqual([24, 25])
+    expect(store.listIncidents()).toEqual([])
+
+    now = new Date('2026-08-13T02:02:00Z')
+    expect((await poll())._tag).toBe('Ok')
+    expect(fixture.reads).toEqual([24, 24])
+    fixture.failWith(null)
+    expect((await reconcileRepository(repository, {
+      github: fixture.source,
+      store,
+      now: () => now,
+    }))._tag).toBe('Ok')
+    expect(store.getPullRequestWatchState(repository.github, 24)).toMatchObject({
+      _tag: 'Open',
+      pullRequest: { headSha: 'head-24' },
+    })
+    fixture.failWith(403)
+    expect((await poll())._tag).toBe('Err')
+  }
+  finally {
+    store.close()
+  }
+})
+
 it('returns healthy pull snapshots and an explicit unavailable identity after one detail 404', async () => {
   const fixture = partialPoll()
   const result = await fixture.source.listOpenItems(repositoryMapping())

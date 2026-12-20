@@ -156,7 +156,8 @@ def main(args):
         if not readiness["headless"] and not headed:
             fail("The dedicated browser is visible. Close it, then run "
                  f"harlan-browser open {identity}. Use --headed only for requested visible work.")
-        os.execvp("dev-browser", ["dev-browser", "--browser", f"{identity}-{extra[0]}", "--connect", readiness["endpoint"]])
+        # The session stays attached after connect. --pin-tab keeps it on its own tab.
+        os.execvp("agent-browser", ["agent-browser", "--session", f"{identity}-{extra[0]}", "--pin-tab", "connect", readiness["endpoint"]])
         return
     for url in extra:
         if not url.startswith(("https://", "http://", "chrome://")):

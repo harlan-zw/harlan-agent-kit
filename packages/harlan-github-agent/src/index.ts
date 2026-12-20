@@ -43,8 +43,6 @@ export type { CronExpression, CronSchedule, DueRoutine } from './routine-schedul
 export { parseRoutineSpec, ROUTINE_MODES, ROUTINE_SPEC_PATH } from './routine-spec.ts'
 export { createRoutineScanWorker } from './routine-worker.ts'
 export { ROUTINE_NAMES } from './routines/index.ts'
-export { BUILTIN_REVIEW_POLICIES, BUILTIN_SENSITIVE_PATHS, DEFAULT_PRESET_LABELS, isPresetBucket, PRESET_ANCHORS, resolvePresetBucket, resolveReviewPolicy, sanitizeConfidence, worthToValue } from './scoring-policy.ts'
-export type { AutoMergeMethod, AutoMergePolicy, CustomPresetConfig, EaseTier, GenericPresetLabels, MergeRiskPolicy, PresetBucket, PresetSelectionConfig, ReviewModelTier, ReviewPolicy, RiskTriangle, ScopeFit, SpecialistRole, VerifyAfterMergePolicy, VisionFit, WorthTier } from './scoring-policy.ts'
 export { startAgentServer } from './server.ts'
 export { combineServiceState } from './service-state.ts'
 export type { CombinedServiceState, CombineServiceStateError, CombineServiceStateInput } from './service-state.ts'

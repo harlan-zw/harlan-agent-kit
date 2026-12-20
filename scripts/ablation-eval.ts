@@ -24,21 +24,6 @@ const GATED_TOOLS = new Set([
   'Write',
 ])
 
-const STOP_TOKENS = new Set([
-  'agent',
-  'and',
-  'for',
-  'harlan',
-  'hook',
-  'hooks',
-  'kit',
-  'nuxt',
-  'plugin',
-  'skill',
-  'skills',
-  'the',
-])
-
 export type Result<T, E> = { _tag: 'Ok', value: T } | { _tag: 'Err', error: E }
 
 export type AblationVerdict = 'REMOVE' | 'KEEP' | 'MIXED'
@@ -139,7 +124,6 @@ export interface DiscoveredEvalCase {
   llmGraderCount: number
   allowedTools: string[]
   tags: string[]
-  searchableText: string
 }
 
 export interface PlanOptions {
@@ -611,13 +595,12 @@ function parseFrontmatter(markdown: string): { frontmatter: Record<string, unkno
   }
 }
 
-function readGradersMeta(caseDir: string): { llmGraderCount: number, text: string } {
+function countLlmGraders(caseDir: string): number {
   const gradersDir = join(caseDir, 'graders')
   if (!existsSync(gradersDir))
-    return { llmGraderCount: 0, text: '' }
+    return 0
 
   let llmGraderCount = 0
-  const texts: string[] = []
   for (const entry of readdirSync(gradersDir, { withFileTypes: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.md'))
       continue
@@ -625,12 +608,8 @@ function readGradersMeta(caseDir: string): { llmGraderCount: number, text: strin
     const { frontmatter } = parseFrontmatter(raw)
     if (frontmatter.type === 'llm')
       llmGraderCount++
-    texts.push(raw)
   }
-  return {
-    llmGraderCount,
-    text: texts.join('\n'),
-  }
+  return llmGraderCount
 }
 
 function parseStringArray(value: unknown): string[] {
@@ -706,29 +685,13 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         ? execution.max_turns
         : 12
       const hasScaffold = Boolean(context && typeof context.scaffold_script === 'string' && context.scaffold_script.trim() !== '')
-      const prompt = execution && typeof execution.prompt === 'string'
-        ? execution.prompt
-        : ''
       const allowedTools = execution
         ? parseStringArray(execution.allowed_tools)
         : []
       const tags = parseStringArray(record.tags)
-      const graders = readGradersMeta(caseDir)
-      const inlineGraders = Array.isArray(record.graders)
-        ? record.graders
-        : []
-      let inlineLlmCount = 0
-      const inlineGraderText: string[] = []
-      for (const item of inlineGraders) {
-        if (!isRecord(item))
-          continue
-        if (item.type === 'llm')
-          inlineLlmCount++
-        if (typeof item.criteria === 'string')
-          inlineGraderText.push(item.criteria)
-        if (typeof item.name === 'string')
-          inlineGraderText.push(item.name)
-      }
+      const inlineLlmCount = Array.isArray(record.graders)
+        ? record.graders.filter(item => isRecord(item) && item.type === 'llm').length
+        : 0
 
       discovered.push({
         name,
@@ -737,17 +700,9 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         description,
         maxTurns,
         hasScaffold,
-        llmGraderCount: graders.llmGraderCount + inlineLlmCount,
+        llmGraderCount: countLlmGraders(caseDir) + inlineLlmCount,
         allowedTools,
         tags,
-        searchableText: [
-          name,
-          description,
-          tags.join(' '),
-          prompt,
-          graders.text,
-          ...inlineGraderText,
-        ].join('\n').toLowerCase(),
       })
       continue
     }
@@ -766,7 +721,6 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         : 12
       const allowedTools = parseStringArray(frontmatter.allowed_tools)
       const tags = parseStringArray(frontmatter.tags)
-      const graders = readGradersMeta(caseDir)
       const firstLine = body.trim().split('\n')[0]?.trim() ?? ''
 
       discovered.push({
@@ -776,15 +730,9 @@ export function discoverEvalCases(evalsDir: string): Result<DiscoveredEvalCase[]
         description: firstLine,
         maxTurns,
         hasScaffold: false,
-        llmGraderCount: graders.llmGraderCount,
+        llmGraderCount: countLlmGraders(caseDir),
         allowedTools,
         tags,
-        searchableText: [
-          entry.name,
-          tags.join(' '),
-          body,
-          graders.text,
-        ].join('\n').toLowerCase(),
       })
     }
   }
@@ -802,42 +750,13 @@ function normalizeComponentSlug(component: string): string {
   return cleaned
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
+function matchesComponent(evalCase: DiscoveredEvalCase, slug: string): boolean {
+  const tags = evalCase.tags.map(tag => tag.toLowerCase())
+  if (tags.some(tag => tag.startsWith('component:')))
+    return tags.includes(`component:${slug}`)
 
-function scoreCaseForComponent(evalCase: DiscoveredEvalCase, slug: string): number {
-  const lowerName = evalCase.name.toLowerCase()
-  if (lowerName === slug || lowerName.startsWith(`${slug}-`))
-    return 100
-
-  if (evalCase.tags.some(tag => tag.toLowerCase() === slug))
-    return 90
-
-  const slugPattern = new RegExp(`(^|[^a-z0-9-])${escapeRegExp(slug)}([^a-z0-9-]|$)`, 'i')
-  if (slugPattern.test(lowerName))
-    return 85
-  if (slugPattern.test(evalCase.searchableText))
-    return 70
-
-  const slugTokens = slug
-    .split(/[-_\s/]+/)
-    .filter(token => token.length >= 2 && !STOP_TOKENS.has(token))
-
-  if (slugTokens.length === 0)
-    return 0
-
-  const nameTokens = new Set(lowerName.split('-'))
-  let matchedNameTokens = 0
-  for (const token of slugTokens) {
-    if (nameTokens.has(token))
-      matchedNameTokens++
-  }
-
-  if (matchedNameTokens > 0)
-    return 30 + matchedNameTokens * 20
-
-  return 0
+  const name = evalCase.name.toLowerCase()
+  return name === slug || name.startsWith(`${slug}-`) || tags.includes(slug)
 }
 
 function compareByCheapest(a: DiscoveredEvalCase, b: DiscoveredEvalCase): number {
@@ -929,26 +848,14 @@ export function buildAblationPlan(
   let matchedCases: DiscoveredEvalCase[]
   if (options.component) {
     const slug = normalizeComponentSlug(options.component)
-    const scored = cases
-      .map(evalCase => ({
-        evalCase,
-        score: scoreCaseForComponent(evalCase, slug),
-      }))
-      .filter(entry => entry.score > 0)
-      .sort((a, b) => (b.score - a.score) || compareByCheapest(a.evalCase, b.evalCase))
-
-    if (scored.length === 0) {
+    matchedCases = cases.filter(entry => matchesComponent(entry, slug)).sort(compareByCheapest)
+    if (matchedCases.length === 0) {
       const available = cases.map(entry => entry.name).join(', ')
       return err({
         code: 'no-matching-cases',
         message: `No eval cases matched component "${options.component}". Available cases: ${available}.`,
       })
     }
-    const directMatches = scored.filter(entry => entry.score >= 70)
-    const relevant = directMatches.length > 0
-      ? directMatches
-      : scored
-    matchedCases = relevant.map(entry => entry.evalCase)
   }
   else {
     matchedCases = [...cases].sort(compareByCheapest)

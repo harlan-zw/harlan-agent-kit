@@ -35,11 +35,10 @@ export const PERSISTED_HOME_PATHS = [
   '.cargo/registry',
   '.cargo/git',
   '.cache/ms-playwright',
-  '.dev-browser',
   // pnpm versions that a repository's `packageManager` selects, and Rust toolchains.
   '.local/share/pnpm/package-manager-store',
   '.rustup',
-  // The browser setup receipt and the lock that serializes setup across turns.
+  // Kit state that outlasts one turn.
   '.local/state/harlan-agent-kit',
 ] as const
 

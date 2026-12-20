@@ -1,65 +1,53 @@
 # Visual Verification
 
-Two paths, in order of preference: `dev-browser` (scriptable, batched), then curl-only.
+Two paths, in order of preference: `agent-browser`, then curl-only.
 
-## With dev-browser
+## With agent-browser
 
-Batch checks into one `dev-browser --headless` script per route. Use `snapshotForAI()` for DOM checks and screenshots for visual evaluation.
-
-The heredoc below is unquoted so `$REVIEW_PORT` expands. Do not add JS `${...}` template literals without re-quoting and pre-computing the URL.
+Run `agent-browser skills get core` once per task. Use one task-named session per route.
+Save screenshots outside the worktree: `~/scratch/<task>/` on the desktop, or `/tmp/` in a worker.
 
 ```bash
-dev-browser --headless <<SCRIPT
-const page = await browser.getPage("review");
-const errors = [];
-page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
+S="review-{route}"
+URL="http://localhost:$REVIEW_PORT/{route}"
+SHOTS="$HOME/scratch/{task}"
+mkdir -p "$SHOTS"
 
-// 1. Desktop (1280px) light + dark (when supported)
-await page.setViewportSize({ width: 1280, height: 900 });
-await page.goto("http://localhost:$REVIEW_PORT/{route}");
-await page.waitForLoadState("networkidle");
-const snap = await page.snapshotForAI();
-await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-desktop-light");
+# 1. Desktop (1280px), light theme
+agent-browser --session "$S" batch --bail \
+  "set viewport 1280 900" \
+  "open $URL" \
+  "wait --load load" \
+  "screenshot --full $SHOTS/{route}-desktop-light.png"
+agent-browser --session "$S" eval "JSON.stringify({ hasNuxtError: document.documentElement.outerHTML.includes('nuxt-error'), hasContent: !!document.querySelector('#__nuxt') })"
+agent-browser --session "$S" snapshot -i
 
-const html = await page.content();
-const hasNuxtError = html.includes("nuxt-error");
-const hasContent = (await page.locator("#__nuxt").all()).length > 0;
+# 2. Desktop dark (skip if single-theme app)
+agent-browser --session "$S" eval "document.documentElement.classList.toggle('dark')"
+agent-browser --session "$S" batch --bail \
+  "wait 300" \
+  "screenshot --full $SHOTS/{route}-desktop-dark.png"
 
-// 2. Interactive elements: click visible buttons
-const clickResults = [];
-for (const btn of await page.locator("button:visible").all()) {
-  const text = await btn.textContent();
-  await btn.click();
-  await page.waitForTimeout(300);
-  clickResults.push(text?.trim().slice(0, 30));
-}
+# 3. Mobile (375px), dark then light
+agent-browser --session "$S" batch --bail \
+  "set viewport 375 812" \
+  "wait 400" \
+  "screenshot --full $SHOTS/{route}-mobile-dark.png"
+agent-browser --session "$S" eval "document.documentElement.scrollWidth > window.innerWidth"
+agent-browser --session "$S" eval "document.documentElement.classList.toggle('dark')"
+agent-browser --session "$S" batch --bail \
+  "wait 300" \
+  "screenshot --full $SHOTS/{route}-mobile-light.png"
 
-// 3. Desktop dark mode (skip if single-theme app)
-await page.evaluate(() => document.documentElement.classList.toggle("dark"));
-await page.waitForTimeout(300);
-await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-desktop-dark");
-
-// 4. Mobile (375px) dark + light
-await page.setViewportSize({ width: 375, height: 812 });
-await page.waitForTimeout(400);
-await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-mobile-dark");
-const overflows = await page.evaluate(() =>
-  document.documentElement.scrollWidth > window.innerWidth
-);
-await page.evaluate(() => document.documentElement.classList.toggle("dark"));
-await page.waitForTimeout(300);
-await saveScreenshot(await page.screenshot({ fullPage: true }), "{route}-mobile-light");
-
-console.log(JSON.stringify({
-  hasNuxtError, hasContent,
-  consoleErrors: errors,
-  buttonsClicked: clickResults,
-  mobileOverflows: overflows
-}, null, 2));
-SCRIPT
+# 4. Console and page errors
+agent-browser --session "$S" console
+agent-browser --session "$S" errors
 ```
 
-Adapt per route: forms get `page.fill()` plus submit; navigation gets route-change assertions. Translate `[C1]` criteria into assertions wherever possible.
+The mobile `eval` prints `true` when the page overflows horizontally.
+Interactive elements: click each control from `snapshot -i` with `click @eN`. Take a new `snapshot -i` after each click, because refs expire on navigation.
+Adapt per route: forms get `fill @eN <value>` plus submit; navigation gets `get url` assertions. Translate `[C1]` criteria into assertions wherever possible.
+After the last route, run `agent-browser --session "$S" close`.
 
 ## Screenshot Inspection Rubric
 
@@ -76,22 +64,13 @@ Open every captured desktop (`1280px`) and mobile (`375px`) screenshot across ea
 ## Accessibility
 
 ```bash
-dev-browser --headless <<SCRIPT
-const page = await browser.getPage("a11y");
-await page.goto("http://localhost:$REVIEW_PORT/{route}");
-await page.waitForLoadState("networkidle");
-await page.addScriptTag({ url: "https://cdn.jsdelivr.net/npm/axe-core@4/axe.min.js" });
-const results = await page.evaluate(async () => {
-  const r = await window.axe.run();
-  return { violations: r.violations.map(v => ({ id: v.id, impact: v.impact, description: v.description, nodes: v.nodes.length })) };
-});
-console.log(JSON.stringify(results, null, 2));
-SCRIPT
+agent-browser --session "$S" a11y "$URL" --json
 ```
 
+The audit runs the axe-core engine that agent-browser includes, so it needs no CDN request.
 Any `critical` or `serious` axe violation is a FAIL.
 
-## Without dev-browser
+## Without agent-browser
 
 1. Run all mechanical checks.
 2. `curl` each affected route; verify HTTP 200, expected SSR content, and clean HTML structure.
@@ -99,4 +78,4 @@ Any `critical` or `serious` axe violation is a FAIL.
 
 Verdict can never be `PASS` here. Flag explicitly in the report:
 
-> Visual verification was limited to HTML/SSR inspection (no browser tools available). UNVERIFIED: interactive behavior, client-side rendering, layout at breakpoints, accessibility (contrast, focus, tab order), mobile responsiveness. Install dev-browser (`npm install -g dev-browser && dev-browser install`) for a complete review.
+> Visual verification was limited to HTML/SSR inspection (no browser tools available). UNVERIFIED: interactive behavior, client-side rendering, layout at breakpoints, accessibility (contrast, focus, tab order), mobile responsiveness. Install agent-browser (`pnpm add -g agent-browser && agent-browser install`) for a complete review.

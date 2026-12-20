@@ -2,10 +2,10 @@ import type { Octokit } from 'octokit'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { GitHubResponseCache } from './github-response-cache.ts'
 import type { PackageReleaseSource } from './package-release-controller.ts'
-import type { PackageReleaseOffer } from './package-release.ts'
 import type { PublicTextGuard } from './public-text.ts'
 import type { GitHubRepositoryAccess, RepositoryMapping } from './types.ts'
 import { Buffer } from 'node:buffer'
+import { prerelease } from 'semver'
 import { parse } from 'yaml'
 import { createAuthenticatedClient } from './github-auth.ts'
 import { createGitHubResponseCache } from './github-response-cache.ts'
@@ -133,13 +133,17 @@ export function createPackageReleaseSource(options: {
       throw new Error(`Release file ${path} is unavailable.`)
     return Buffer.from(data.content, 'base64').toString('utf8')
   }
-  const manifest = async (path: string, sha: string): Promise<Manifest> => {
+  const readManifest = async (path: string, sha: string): Promise<Manifest> => {
     const value: unknown = JSON.parse(await content(path, sha))
-    if (typeof value !== 'object' || value === null || !('version' in value)
-      || typeof value.version !== 'string' || stableVersion(value.version) === null) {
-      throw new Error(`Release file ${path} needs a stable version.`)
-    }
+    if (typeof value !== 'object' || value === null || !('version' in value) || typeof value.version !== 'string')
+      throw new Error(`Release file ${path} needs a version.`)
     return value as Manifest
+  }
+  const manifest = async (path: string, sha: string): Promise<Manifest> => {
+    const value = await readManifest(path, sha)
+    if (stableVersion(value.version) === null)
+      throw new Error(`Release file ${path} needs a stable version.`)
+    return value
   }
   const releaseFiles = async (files: Array<{ filename: string, patch?: string, previous_filename?: string }>, before: string, after: string) => Promise.all(files.map(async (file) => {
     const patch = file.patch ?? ''
@@ -219,18 +223,31 @@ export function createPackageReleaseSource(options: {
       && checkRunPassed(check)))
   }
   const blocked = (reason: string) => ({ _tag: 'Blocked' as const, reason })
-  const inspect = async (number: number): Promise<PackageReleaseOffer> => {
-    const unavailable = (reason: string): PackageReleaseOffer => ({ _tag: 'Unavailable', reason })
+  const inspect: PackageReleaseSource['inspect'] = async (number) => {
+    const unavailable = (reason: string) => ({ _tag: 'Unavailable' as const, reason })
     if (!repository.writablePullRequestAuthors.some(author => author.toLowerCase() === actor.login.toLowerCase()))
       return unavailable('Release preparation requires a trusted publishing author.')
     const api = await client('read')
-    const pull = (await api.rest.pulls.get({ ...scope, pull_number: number })).data
+    const read = await api.rest.pulls.get({ ...scope, pull_number: number }).catch((error: unknown) => {
+      if (!signal.aborted && typeof error === 'object' && error !== null && 'status' in error && error.status === 404)
+        return { _tag: 'MissingPullRequest' as const, error }
+      throw error
+    })
+    if ('_tag' in read)
+      return read
+    const pull = read.data
     if (pull.base.ref !== repository.defaultBranch || pull.draft || (!pull.merged && pull.state !== 'open'))
       return unavailable('The pull request must be open or merged into the default branch.')
     if (!releaseTitle.test(pull.title))
       return unavailable('This pull request does not need a package release.')
     const sha = await sourceSha()
-    const pkg = await manifest(config.manifest, sha)
+    const pkg = await readManifest(config.manifest, sha)
+    if (stableVersion(pkg.version) === null) {
+      // semver also accepts a leading v and whitespace. Keep manifest syntax strict.
+      if (/^\d/.test(pkg.version) && pkg.version.trim() === pkg.version && prerelease(pkg.version))
+        return unavailable('Automatic releases require a stable version.')
+      throw new Error(`Release file ${config.manifest} needs a stable version.`)
+    }
     if (pkg.private || typeof pkg.name !== 'string' || !/^(?:@[\w.-]+\/)?[\w.-]+$/.test(pkg.name))
       return unavailable('The configured package is not a public npm package.')
     const npm = await registry(pkg.name)

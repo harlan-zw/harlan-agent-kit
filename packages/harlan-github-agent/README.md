@@ -123,17 +123,14 @@ Configure your normal global Git profile before starting. The controller uses it
 
 Install the configured GitHub App only on selected repositories. `github.allowed_owners` is the first remote boundary. The service ignores public installations from every other GitHub owner. It then matches allowed repositories to trusted checkouts under `~/pkg` and `~/sites`. Optional repository entries override default policy.
 
-Every tracked pull request authored by `harlan-zw` enters review without approval. An outside contributor receives one automated instruction comment. Adding `harlan-agent-review` approves only the named head commit. The service removes the label after saving the approval.
+Pulldemon owns pull request reviews and merge decisions. Configure its policy in the repository’s root `.pulld.yaml`.
+Follow [the kit’s label rules](../../harlan-agent-kit/references/auto-merge.md).
+If a local check fails during conflict resolution, the controller reports the failure and stops before publication.
+This applies even when the fix needs a file outside the merge.
 
-Every tracked pull request is reviewed. The `harlan-agent-auto-merge` label decides who merges the result. With the label, the service merges the pull request itself after a `READY` review at or above `auto_merge.minimum_confidence`. Without it, the pull request waits for Harlan. The agent that opens a pull request adds the label only when the change carries no judgement, for example a dependency bump. Auto merge stays off until `auto_merge.enabled` is true, and it covers owned repositories and trusted authors only. A repository block can set `auto_merge.pull_requests: every` with its own `minimum_confidence` to merge every trusted pull request without the label, for a demo site where a wrong merge costs little.
-
-A repository can instead set `auto_merge.pull_requests: contained`, which lets a low risk code change merge on evidence rather than on a label. Every Review returns a Merge risk: `Contained` when a mistake costs one revert commit, `Reviewable` when a person should read it, `Sensitive` when a mistake is expensive or hard to undo.
-
-Two independent answers produce it. The controller computes a floor from the changed paths and their counts, refusing to contain a pull request that is too large, that deletes or renames a file, or that touches a file an agent reads as instructions. The Review Agent returns its own claim from the diff, which is the only part that sees blast radius: three lines changing a shared default reach every consumer while every path looks small. The more dangerous of the two wins, so `Contained` needs both to agree and a wrong low needs two independent mistakes.
-
-The label keeps working alongside it. `merge_risk.label_overrides_risk: false` makes a `Sensitive` verdict beat a label somebody left on a pull request that has since grown. A labelled pull request still clears the service-wide `auto_merge.minimum_confidence`, never the lower bar a repository sets for Merge risk.
-
-Merge risk routes the merge and never the Review. Every tracked pull request is still reviewed, whatever it says.
+The service supplies repository read grants to the `pulldemon` package for Agent Retro.
+Pulldemon attributes outcomes to merged pull requests. Agent Retro reports incomplete scans and preserves Journal warnings.
+Human follow-up commits and unmerged closures use Journal evidence only.
 
 No new issue work starts above `max_open_pull_requests` open pull requests. Review, repair, and conflict fixes continue, because they shorten that queue.
 
@@ -529,11 +526,15 @@ The menu also shows the desktop's shared memory use and limit.
 Set the Actions autostart command in `~/.config/autostart/harlan-github-runner-indicator.desktop`:
 
 ```ini
-Exec=/usr/bin/env "HARLAN_GITHUB_RUNNER_HOSTS=Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service,Desktop=unix:///var/run/docker.sock|user:harlan-desktop-github-runner.service" /home/harlan/.local/bin/harlan-github-runner-indicator
+Exec=/usr/bin/env "HARLAN_GITHUB_RUNNER_HOSTS=Hogwild=ssh://hogwild-admin|system:hogwild-github-runner.service|status:hogwild-status,Desktop=unix:///var/run/docker.sock|user:harlan-desktop-github-runner.service" /home/harlan/.local/bin/harlan-github-runner-indicator
 ```
 
 Keep any existing `HARLAN_GITHUB_RUNNER_REPOSITORIES` setting in that command.
 The SSH account needs [Docker](https://docker.com) access and permission to control the runner service.
+`status:hogwild-status` names a forced-command SSH host that prints the runner snapshot.
+With it, the tray polls runners, jobs, and service state through that host only.
+The admin host runs only when you start or stop accepting jobs.
+Without it, every poll uses the admin host. A passphrase-protected admin key then fails each login, and sshd blocks the desktop's address.
 Restart the tray process after changing its environment. Running jobs continue.
 
 Use `Watch logs` from a running Agent or the tray to read live activity in Sessions. Automation continues.

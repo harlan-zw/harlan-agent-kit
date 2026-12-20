@@ -1,4 +1,5 @@
 schema_version: '1.0'
+tags: [component:pr, component:pr-lens]
 name: pr-artifacts-ui-change
 description: A UI change across four components gets screenshots or one honest line, never a PR Lens diagram.
 context:

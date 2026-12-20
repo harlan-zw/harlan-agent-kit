@@ -30,7 +30,7 @@ Where the two files disagree about a service word, the package glossary wins.
 | Agent instructions | `agent-context/CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `context.md` | Claude Code, Codex, Antigravity, at session start | 1 tracked source, 3 installed copies | "Agent instructions" |
 | Root docs | every repository root, `references/root-docs.md` | every Agent, on demand | 1 set per repository | "root docs" |
 | Brief | `docs/work/EXECUTE-<topic>.md` | every Agent, Harlan | 1 per open initiative | "brief" |
-| Check | `bin/check`, `harlan-agent-kit/hooks/check.sh` | `pre-commit-push.sh`, Harlan | 1 per commit or push | "`check`" |
+| Check | `bin/check`, `harlan-agent-kit/hooks/check.sh` | `pr` Skill, Harlan | 1 run per invocation | "`check`" |
 | Worktree | `<parent>/<repo>.<branch-slug>` | `wt`, `scripts/worktree-sweep.sh` | 1 per task-owned branch | "worktree" |
 | Commit scope | the `type(scope):` subject prefix | `agent-context/git-hooks/commit-msg` | 1 per commit, retired spellings in `## Scopes` | "scope" |
 | Service | `packages/harlan-github-agent`, systemd `harlan-github-agent` | Harlan, GitHub | 1 Dashboard, 1 Control API | "GitHub agent" |
@@ -146,8 +146,7 @@ and prose about what every agent reads at session start.
 
 ### Check
 **Is:** `bin/check`, which runs lint, typecheck, and tests in parallel.
-**Use for:** the command name, the `pre-commit-push.sh` gate, prose about what must pass
-before a commit or a push.
+**Use for:** the command name and the checks the `pr` Skill requires before a push.
 **Never:** CI, validation, verify, gate, preflight, quality check.
 **Casing:** `check` as the command, `Check` in prose.
 **Note:** GitHub's check run keeps its own word. See the package glossary.
@@ -207,7 +206,7 @@ the replacement when it refuses a commit.
 | `agent` | `github-agent` | Every frozen surface spells it `github-agent`; frequency favours `agent` and loses |
 | `conform` | `pkg-conform` | The Skill directory is `pkg-conform` |
 | `nuxt-frontend` | `nuxt-frontend-design` | Ambiguous, because `nuxt-frontend-review` is a separate Skill |
-| `pre-commit` | `hooks` | The file is `hooks/pre-commit-push.sh`, and git owns `pre-commit` |
+| `pre-commit` | `hooks` | Git owns `pre-commit`. Use `hooks` for Plugin changes. |
 | `webfetch` | `hooks` | It named one hook file, not the layer |
 | `worktrunk` | `worktrees` | Worktrunk is the tool; the concept is worktrees |
 

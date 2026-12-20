@@ -35,7 +35,7 @@ def parse_runner_hosts(value):
     for definition in value.split(','):
         name, separator, docker_host = definition.strip().partition('=')
         name = name.strip()
-        docker_host, control_separator, control_value = docker_host.strip().partition('|')
+        docker_host, *options = docker_host.strip().split('|')
         docker_host = docker_host.strip()
         if not separator or not name or not docker_host:
             raise ValueError('Each self-hosted runner location must use Name=Docker URL.')
@@ -43,11 +43,17 @@ def parse_runner_hosts(value):
             raise ValueError(f'Self-hosted runner location {name} appears more than once.')
         names.add(name)
         host = {'name': name, 'dockerHost': docker_host}
-        if control_separator:
-            scope, scope_separator, unit = control_value.strip().partition(':')
-            if scope not in ('system', 'user') or not scope_separator or not re.fullmatch(r'[A-Za-z0-9@_.-]+\.service', unit):
+        for option in options:
+            scope, scope_separator, value = option.strip().partition(':')
+            if scope == 'status':
+                # A forced-command SSH host that prints the runner snapshot. Polling never needs the admin identity.
+                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', value):
+                    raise ValueError(f'Self-hosted runner status for {name} must use status:SSH_HOST.')
+                host['statusHost'] = value
+                continue
+            if scope not in ('system', 'user') or not scope_separator or not re.fullmatch(r'[A-Za-z0-9@_.-]+\.service', value):
                 raise ValueError(f'Self-hosted runner control for {name} must use system:UNIT.service or user:UNIT.service.')
-            host['control'] = {'scope': scope, 'unit': unit}
+            host['control'] = {'scope': scope, 'unit': value}
         hosts.append(host)
     if not hosts:
         raise ValueError('Configure at least one self-hosted runner location.')
@@ -78,7 +84,44 @@ def host_systemctl_command(host, action):
     return [*prefix, *systemctl, action, control['unit']]
 
 
+def read_status_host(host, run):
+    completed = run(['ssh', '-o', 'BatchMode=yes', host['statusHost']], check=True, capture_output=True, text=True, timeout=8)
+    snapshot = json.loads(completed.stdout)
+    if not isinstance(snapshot, dict):
+        raise ValueError('The runner snapshot is invalid.')
+    return snapshot
+
+
+def status_host_runners(host, snapshot):
+    runners = []
+    for runner in snapshot.get('runners') or []:
+        tag = runner.get('activity')
+        activity = {'_tag': tag} if tag in ('Idle', 'Starting', 'Offline') else {'_tag': 'Unknown'}
+        if tag == 'Running':
+            activity = {'_tag': 'Running', 'job': runner.get('job') or 'job'}
+        if tag == 'Offline':
+            activity['detail'] = 'Runner offline'
+        runners.append({
+            'ID': runner.get('name', ''),
+            'Names': runner.get('name', ''),
+            'State': 'running',
+            'Activity': activity,
+            'RunnerLabels': {
+                'com.harlanzw.desktop-runner.repository': runner.get('repository', 'Unknown repository'),
+                'com.harlanzw.desktop-runner.pool': runner.get('pool', 'runner'),
+            },
+            'Host': host['name'],
+        })
+    return runners
+
+
 def request_host_control(host, run=subprocess.run):
+    if host.get('statusHost'):
+        snapshot = read_status_host(host, run)
+        updated_at = snapshot.get('updatedAt')
+        if isinstance(updated_at, (int, float)) and updated_at >= (time.time() - 60) * 1000:
+            return {'configuration': host['control'], 'status': 'active'}
+        return {'configuration': host['control'], 'status': 'unavailable', 'message': 'The runner snapshot is older than a minute'}
     command = host_systemctl_command(host, 'is-active')
     completed = run(command, check=False, capture_output=True, text=True, timeout=4)
     status = completed.stdout.strip()
@@ -108,6 +151,8 @@ def runner_activity(runner, logs):
 
 def request_runners(host, run=None):
     run = run or subprocess.run
+    if host.get('statusHost'):
+        return status_host_runners(host, read_status_host(host, run))
     docker = ['docker', '--host', host['dockerHost']]
     completed = run(
         [*docker, 'ps', '--all', '--filter', f'label={RUNNER_LABEL}', '--format', '{{json .}}'],
@@ -238,6 +283,8 @@ def merge_runner_source(previous, current, now=None):
 
 
 def request_runner_snapshot_raw(host, run):
+    if host.get('statusHost'):
+        return read_status_host(host, run)
     docker_url = urlparse(host['dockerHost'])
     system = host.get('control', {}).get('scope') == 'system'
     path = '/run/github-runner/harlan-desktop-github-runner/status.json' if system else str(

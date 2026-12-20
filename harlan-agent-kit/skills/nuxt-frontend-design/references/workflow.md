@@ -51,7 +51,7 @@ Build every requested page and component in the current session with consistent 
 Before browser work, read [browser](../../browser/SKILL.md). Verify against `http://localhost:$DEV_PORT/`:
 
 1. Confirm HTTP 200, expected SSR HTML, and a clean `$DEV_LOG`.
-2. Open affected routes in the browser (`dev-browser` or Chrome); verify zero console errors, broken images, or hydration warnings.
+2. Open affected routes in the browser (`agent-browser` or Chrome); verify zero console errors, broken images, or hydration warnings.
 3. Exercise key interactions (navigation, forms, toggles, modals, async loading, empty, and error states).
 4. Capture and visually inspect desktop (`1280px`) and mobile (`375px`) screenshots in every supported theme (light/dark). Check above-the-fold framing, horizontal overflow, readability, tap targets, and clean asset seams.
 5. Run the subtraction pass: remove any element without a clear job, then re-verify.

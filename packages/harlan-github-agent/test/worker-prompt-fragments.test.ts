@@ -172,6 +172,18 @@ describe('agent prompt fragments', () => {
     })
   }
 
+  it('checks declared inputs before starting focused tests in write turns', () => {
+    for (const worker of Object.values(prompts)) {
+      const prompt = worker.build()
+      if (worker.checkBudget === null) {
+        expect(prompt).not.toContain('Before the first focused check')
+        continue
+      }
+      expect(prompt).toContain('Before the first focused check, inspect package scripts and workflow steps for required inputs.')
+      expect(prompt).toContain('If Nuxt types, workspace exports or native outputs are missing, run only their declared prerequisites.')
+    }
+  })
+
   it('gives each check budget the scope its own work defines', () => {
     expect(conflictResolutionPrompt(conflictTask(), conflictWorktree)).not.toContain(CHECK_SCOPES.changedFiles)
     expect(prompts.issueWork.build()).not.toContain(CHECK_SCOPES.failingCheck)

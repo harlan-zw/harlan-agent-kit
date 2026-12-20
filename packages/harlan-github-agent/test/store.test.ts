@@ -2441,7 +2441,7 @@ describe('journal store', () => {
     })._tag).toBe('Rejected')
   })
 
-  it('stages a content-equivalent merge commit', () => {
+  it('keeps failing check evidence when claiming a content-equivalent merge', () => {
     const store = createStore()
     store.syncRepositories([
       repositoryMapping(),
@@ -2474,7 +2474,20 @@ describe('journal store', () => {
         patchDigest: 'empty-patch',
         changedFiles: 0,
       },
+      evidence: JSON.stringify({
+        _tag: 'MergedWithFailingChecks',
+        commitSha: 'merge123',
+        baseRef: 'main',
+        failures: [
+          {
+            command: 'pnpm test',
+            paths: ['a.ts'],
+          },
+        ],
+      }),
     })._tag).toBe('Staged')
+    expect(store.claimNextPublication('publisher', '2026-08-13T01:00:02.000Z', 10_000))
+      .toMatchObject({ conflictChecksFailed: true })
   })
 
   it('closes subjects missing from a complete repository snapshot', () => {

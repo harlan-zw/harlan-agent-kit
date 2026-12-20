@@ -13,7 +13,7 @@ Match every Sentry project through this repository's tracked configuration or DS
 Never match by name similarity alone.
 If the mapping is ambiguous, report the exact blocker before any Sentry write.
 
-Verify Sentry access with `sentry-cli info` and project discovery.
+Verify Sentry access with `sentry auth status` and project discovery.
 If the CLI is missing, use `pnpm dlx @sentry/cli`.
 The bundled `scripts/sentry_api.py` uses the token from `~/.sentryclirc`.
 Missing tools, credentials, or deployment evidence are blockers, not zero-issue results.

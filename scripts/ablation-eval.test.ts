@@ -472,6 +472,36 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     expect(unitPlan.value.command).not.toContain('--scaffold')
   })
 
+  it.each([
+    'ci-review',
+    'seo-review',
+    'vitals-review',
+    'improve-ts-pkg-architecture',
+  ])('rejects unrelated cases for %s', (component) => {
+    const cases = discoverEvalCases(realEvalsDir)
+    if (cases._tag === 'Err')
+      throw new Error(cases.error.message)
+    expect(buildAblationPlan(cases.value, { component })).toMatchObject({
+      _tag: 'Err',
+      error: { code: 'no-matching-cases' },
+    })
+  })
+
+  it.each([
+    ['nuxt-frontend-design', 'frontend-design-*'],
+    ['nuxt-frontend-review', 'frontend-review-*'],
+    ['adversarial-review', 'review-changed-head'],
+    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-ship-it}'],
+  ])('limits the %s command to its own cases', (component, caseGlob) => {
+    const cases = discoverEvalCases(realEvalsDir)
+    if (cases._tag === 'Err')
+      throw new Error(cases.error.message)
+    expect(buildAblationPlan(cases.value, { component, maxCases: 20 })).toMatchObject({
+      _tag: 'Ok',
+      value: { caseGlob },
+    })
+  })
+
   it('targets real repository eval cases for skills and caps at maxCases', () => {
     const discovered = discoverEvalCases(realEvalsDir)
     expect(discovered._tag).toBe('Ok')
@@ -559,7 +589,6 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         llmGraderCount: 1,
         allowedTools: [],
         tags: [],
-        searchableText: 'pr-a,b',
       },
     ], { component: 'pr' })
     expect(directPlan._tag).toBe('Err')
@@ -579,7 +608,6 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         llmGraderCount: 1,
         allowedTools: ['Bash(git:*)', 'Read'],
         tags: [],
-        searchableText: 'unit-tests-one',
       },
     ], {
       component: 'unit-tests',

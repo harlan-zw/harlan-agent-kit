@@ -64,17 +64,17 @@ class SentryHandler(BaseHTTPRequestHandler):
 
 
 class SentryApiTest(unittest.TestCase):
-    def test_snapshot_invokes_cli_and_writes_exact_ids(self):
+    def run_snapshot(self, issues, has_more=False):
+        """Run `snapshot` against a fake CLI that prints `sentry issue list --json`."""
         with tempfile.TemporaryDirectory() as directory:
+            argv_path = Path(directory) / "argv.json"
             fixture = Path(directory) / "fake_cli.py"
+            payload = json.dumps({"data": issues, "hasMore": has_more, "hasPrev": False})
             fixture.write_text(
-                """#!/usr/bin/env python3
-print('''+----------+----------+----------------------+-----------------------------+------------+-------+
-| Issue ID | Short ID | Title                | Last seen                   | Status     | Level |
-+----------+----------+----------------------+-----------------------------+------------+-------+
-| 123      | SITE-1   | A long title that... | 2026-08-13T00:00:00.000000Z | unresolved | error |
-+----------+----------+----------------------+-----------------------------+------------+-------+''')
-"""
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                f"open({str(argv_path)!r}, 'w').write(json.dumps(sys.argv[1:]))\n"
+                f"print({payload!r})\n"
             )
             output = Path(directory) / "snapshot.json"
             env = dict(os.environ)
@@ -96,91 +96,48 @@ print('''+----------+----------+----------------------+-------------------------
                 env=env,
                 text=True,
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            snapshot = json.loads(output.read_text())
-            self.assertEqual([issue["id"] for issue in snapshot["issues"]], ["123"])
-            self.assertTrue(snapshot["issues"][0]["title_truncated"])
+            snapshot = json.loads(output.read_text()) if output.exists() else None
+            argv = json.loads(argv_path.read_text()) if argv_path.exists() else None
+            return result, snapshot, argv
+
+    @staticmethod
+    def issue(issue_id, short_id, title="Title"):
+        return {
+            "id": issue_id,
+            "shortId": short_id,
+            "title": title,
+            "lastSeen": "2026-08-13T00:00:00Z",
+            "level": "error",
+            "status": "unresolved",
+        }
+
+    def test_snapshot_invokes_cli_and_writes_exact_ids(self):
+        result, snapshot, argv = self.run_snapshot([self.issue("123", "SITE-1", "A long title kept whole")])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(argv[:3], ["issue", "list", "test/site"])
+        self.assertIn("--json", argv)
+        self.assertEqual([issue["id"] for issue in snapshot["issues"]], ["123"])
+        self.assertEqual(snapshot["issues"][0]["title_hint"], "A long title kept whole")
+        self.assertFalse(snapshot["issues"][0]["title_truncated"])
+
+    def test_snapshot_refuses_a_truncated_listing(self):
+        result, snapshot, _ = self.run_snapshot([self.issue("123", "SITE-1")], has_more=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("truncated", result.stderr)
+        self.assertIsNone(snapshot)
 
     def test_snapshot_drops_duplicate_ids_and_reports_the_drop(self):
-        with tempfile.TemporaryDirectory() as directory:
-            fixture = Path(directory) / "fake_cli.py"
-            fixture.write_text(
-                """#!/usr/bin/env python3
-print('''+----------+----------+----------------------+-----------------------------+------------+-------+
-| Issue ID | Short ID | Title                | Last seen                   | Status     | Level |
-+----------+----------+----------------------+-----------------------------+------------+-------+
-| 500      | SITE-2   | Second               | 2026-08-13T00:00:00.000000Z | unresolved | error |
-| 123      | SITE-1   | First                | 2026-08-13T00:00:00.000000Z | unresolved | error |
-| 500      | SITE-2   | Second               | 2026-08-13T00:00:00.000000Z | unresolved | error |
-+----------+----------+----------------------+-----------------------------+------------+-------+''')
-"""
-            )
-            output = Path(directory) / "snapshot.json"
-            env = dict(os.environ)
-            env["SENTRY_CLI_COMMAND"] = f"{sys.executable} {fixture}"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    str(Path(__file__).with_name("sentry_api.py")),
-                    "--org",
-                    "test",
-                    "snapshot",
-                    "--project",
-                    "site",
-                    "--output",
-                    str(output),
-                ],
-                capture_output=True,
-                check=False,
-                env=env,
-                text=True,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            snapshot = json.loads(output.read_text())
-            self.assertEqual([issue["id"] for issue in snapshot["issues"]], ["123", "500"])
-            self.assertEqual(snapshot["issue_count"], 2)
-            self.assertEqual(snapshot["duplicate_ids_dropped"], ["500"])
+        result, snapshot, _ = self.run_snapshot(
+            [self.issue("500", "SITE-2"), self.issue("123", "SITE-1"), self.issue("500", "SITE-2")]
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([issue["id"] for issue in snapshot["issues"]], ["123", "500"])
+        self.assertEqual(snapshot["issue_count"], 2)
+        self.assertEqual(snapshot["duplicate_ids_dropped"], ["500"])
 
     def test_snapshot_checksum_ignores_cli_row_order(self):
-        digests = []
-        for rows in (
-            "| 123      | SITE-1   | First  | 2026-08-13T00:00:00.000000Z | unresolved | error |\n"
-            "| 500      | SITE-2   | Second | 2026-08-13T00:00:00.000000Z | unresolved | error |",
-            "| 500      | SITE-2   | Second | 2026-08-13T00:00:00.000000Z | unresolved | error |\n"
-            "| 123      | SITE-1   | First  | 2026-08-13T00:00:00.000000Z | unresolved | error |",
-        ):
-            with tempfile.TemporaryDirectory() as directory:
-                fixture = Path(directory) / "fake_cli.py"
-                fixture.write_text(
-                    "#!/usr/bin/env python3\nprint('''"
-                    "+----------+----------+--------+-----------------------------+------------+-------+\n"
-                    "| Issue ID | Short ID | Title  | Last seen                   | Status     | Level |\n"
-                    "+----------+----------+--------+-----------------------------+------------+-------+\n"
-                    f"{rows}\n"
-                    "+----------+----------+--------+-----------------------------+------------+-------+''')\n"
-                )
-                output = Path(directory) / "snapshot.json"
-                env = dict(os.environ)
-                env["SENTRY_CLI_COMMAND"] = f"{sys.executable} {fixture}"
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        str(Path(__file__).with_name("sentry_api.py")),
-                        "--org",
-                        "test",
-                        "snapshot",
-                        "--project",
-                        "site",
-                        "--output",
-                        str(output),
-                    ],
-                    capture_output=True,
-                    check=False,
-                    env=env,
-                    text=True,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                digests.append(json.loads(output.read_text())["issue_ids_sha256"])
+        first = [self.issue("123", "SITE-1"), self.issue("500", "SITE-2")]
+        digests = [self.run_snapshot(rows)[1]["issue_ids_sha256"] for rows in (first, list(reversed(first)))]
         self.assertEqual(digests[0], digests[1])
 
     def test_bundle_returns_requested_event_count(self):
@@ -346,6 +303,20 @@ print('''+----------+----------+----------------------+-------------------------
         self.assertEqual(result.returncode, 1)
         self.assertIn("numeric issue ID", result.stderr)
         self.assertEqual(SentryHandler.writes, [])
+
+
+class SentryCliCommandTest(unittest.TestCase):
+    # @sentry/cli 4 ships two binaries, so pnpm dlx must name `sentry`.
+    def test_fallback_runs_the_4x_sentry_binary(self):
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("sentry_api_under_test", Path(__file__).with_name("sentry_api.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("SENTRY_CLI_COMMAND", None)
+            self.assertEqual(module.sentry_cli_command(), ["pnpm", "dlx", "--silent", "--package=@sentry/cli@4", "sentry"])
 
 
 if __name__ == "__main__":

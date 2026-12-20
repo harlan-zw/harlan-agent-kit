@@ -345,7 +345,13 @@ function safeJob(job: FailedJobContext): FailedJobContext {
   }
 }
 
-export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubTokenProvider, now: () => Date, jobs: Pick<GitHubAgentSource, 'getFailedJobContext'>, createClient?: Parameters<typeof createAuthenticatedClient>[0]['createClient'] }): RoutineGitHubEvidenceSource {
+export function createRoutineGitHubEvidenceSource(options: {
+  tokens: GitHubTokenProvider
+  now: () => Date
+  jobs: Pick<GitHubAgentSource, 'getFailedJobContext'>
+  createClient?: Parameters<typeof createAuthenticatedClient>[0]['createClient']
+  outcomeFetch?: typeof globalThis.fetch
+}): RoutineGitHubEvidenceSource {
   const repositoryRead = (mapping: RepositoryMapping, signal: AbortSignal): Read => {
     const repository = mapping.github
     const clients = new Map<GitHubRepositoryAccess, Promise<Result<Octokit, string>>>()
@@ -441,34 +447,13 @@ export function createRoutineGitHubEvidenceSource(options: { tokens: GitHubToken
         },
       }
     },
-    async collectPulldOutcomes(mappings, signal) {
-      const readers = new Map<string, Read>()
-      const mappingByKey = new Map<string, RepositoryMapping>()
-      for (const mapping of mappings) {
-        const key = mapping.github.toLowerCase()
-        if (!mappingByKey.has(key))
-          mappingByKey.set(key, mapping)
-      }
-      return collectPulldOutcomeTelemetryFromGitHub({
-        repositories: [
-          ...mappingByKey.values(),
-        ].map(mapping => mapping.github),
-        now: options.now,
-        signal,
-        read: async (path, repository) => {
-          const key = repository.toLowerCase()
-          let reader = readers.get(key)
-          if (reader === undefined) {
-            const mapping = mappingByKey.get(key)
-            if (mapping === undefined)
-              return err(`No repository mapping found for ${repository}.`)
-            reader = repositoryRead(mapping, signal)
-            readers.set(key, reader)
-          }
-          return reader(path)
-        },
-      })
-    },
+    collectPulldOutcomes: (mappings, signal) => collectPulldOutcomeTelemetryFromGitHub({
+      repositories: mappings.map(mapping => mapping.github),
+      tokens: options.tokens,
+      now: options.now,
+      signal,
+      ...(options.outcomeFetch && { fetch: options.outcomeFetch }),
+    }),
   }
 }
 
