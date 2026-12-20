@@ -44,7 +44,7 @@ Keep long logs in `~/scratch/<rollout>/<site>.<step>`.
 
 ## 4. Upgrade
 
-- Pin the exact prerelease: `pnpm add nuxt@5.0.0-alpha.0`. Never a range.
+- Pin the requested prerelease exactly. For example, run `pnpm add --save-exact nuxt@5.0.0-alpha.0`.
 - Pin the Nitro release that Nuxt expects. `NUXT_B1023` names it. Port any custom Nitro patch to that release.
 - If a peer range rejects the prerelease, allow that exact version in `peerDependencyRules.allowedVersions`. Never a wildcard.
 - Run `pnpm exec nuxt prepare > prepare.log 2>&1`, then `rg -n "NUXT_[BE][0-9]+" prepare.log`.
@@ -143,9 +143,11 @@ Do not write status into the file. Query it: `npm view`, `agent-gh pr view`, and
 Merge only with the user's approval. Load the `take-ownership` Skill.
 
 1. Merge first the site with no patches and green CI.
-2. Watch its deploy workflow: `agent-gh run list -R <owner/repo> --workflow <deploy file> -L 1`.
-3. Check production: the home page, one cached route, one API route, and the WebSocket path.
-4. Then merge the next batch. Stop at the first failed deployment.
+2. Read the merge commit from the merged PR. Find the deployment for that commit in the site's workflow.
+   For public repositories, use `agent-gh run list -R OWNER/REPO --workflow FILE --commit MERGE_SHA --json databaseId,headSha,status,conclusion`.
+3. Verify the run targets production. Follow it with `agent-gh run watch RUN_ID -R OWNER/REPO --exit-status --interval 60 --compact`.
+   If the matching deployment is missing or failed, stop the batch. A newer run may deploy a different commit.
+4. Verify the deployed revision, home page, cached route, API route and WebSocket path before merging the next batch.
 
 ## Warning codes
 

@@ -200,16 +200,18 @@ Use exact prereleases for cross-repository integration if stable producers are n
 Recheck package graphs and tarballs after the final dependency versions resolve.
 
 A merged fix is not available to consumers. Read the release workflow trigger first: most release on a version tag, not on merge.
-Tag from the merge commit that holds the tested files.
+When the user authorizes a release, tag the merge commit that holds the tested files.
 A green publish workflow does not prove the package is installable. The registry can return 404 for several minutes after it.
 Before a consumer drops its patch, check the exact tarball:
 
 ```sh
-npm view <package>@<version> dist.tarball --prefer-online
-curl -sfI "$(npm view <package>@<version> dist.tarball --prefer-online)" | head -1
+archive_dir=$(mktemp -d)
+npm pack "$package@$version" --ignore-scripts --prefer-online --cache "$archive_dir/cache" --pack-destination "$archive_dir"
 ```
 
-Expect a URL, then `HTTP/2 200`. If either fails, keep the patch and check again later.
+Set `package` and `version` to the registry name and exact release before running the commands.
+The empty cache requires a fresh download. Inspect the packed files for the fix.
+If the download fails or the fix is absent, keep the patch.
 
 Report registry versions and CI evidence from queries, not a permanent prose status file.
 Do not claim end-to-end migration from lint or unit tests alone.
