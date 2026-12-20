@@ -138,11 +138,17 @@ def redact_data(value):
     return value
 
 
+def worktree_of(directory):
+    """Return the goal and worktree root even when the turn starts in a subdirectory."""
+    for goal, pattern in GOALS:
+        match = re.search(pattern + r'[^/]*', directory)
+        if match:
+            return goal, directory[:match.end()]
+    return 'other', None
+
+
 def goal_of(directory):
-    for g, pat in GOALS:
-        if re.search(pat, directory):
-            return g
-    return 'other'
+    return worktree_of(directory)[0]
 
 
 def subject_of(directory):
@@ -234,16 +240,16 @@ def journal_outcome(goal, sess):
     return dict(source='tasks', task=task_label, state=row['state_tag'], reason=row['reason'], attempts=row['attempts'], recovery_attempts=row['recovery_attempts'], fence=row['fence'], last_transitions=[f"{t['to_tag']}: {t['reason']}" for t in transitions])
 
 
-def task_worktrees(sess):
-    """Keep one session and one usage total across successive Task leases."""
+def session_worktrees(sess):
+    """Keep one session and one usage total across successive worktrees."""
     worktrees = []
     previous = None
     turns = sess.get('turn_directories', [])
     for turn in turns:
-        lease = TASK_LEASE_SLUG.search(turn['directory'])
-        if lease and lease['lease'] != previous:
-            worktrees.append(turn)
-        previous = lease['lease'] if lease else None
+        _, root = worktree_of(turn['directory'])
+        if root and root != previous:
+            worktrees.append(dict(turn, directory=root))
+        previous = root
     if turns and previous is None:
         worktrees.append(turns[-1])
     return worktrees
@@ -381,7 +387,7 @@ sessions.sort(key=lambda session: session['time_created'], reverse=True)
 os.makedirs(out, exist_ok=True)
 groups = collections.defaultdict(list)
 for s in sessions:
-    worktrees = task_worktrees(s)
+    worktrees = session_worktrees(s)
     if worktrees:
         s['worktrees'] = worktrees
         s['directory'] = worktrees[-1]['directory']

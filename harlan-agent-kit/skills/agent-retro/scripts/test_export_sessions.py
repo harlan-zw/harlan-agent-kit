@@ -211,6 +211,8 @@ class ExportSessionsTest(unittest.TestCase):
             write_codex_session(home, [
                 ('session_meta', dict(id='review', cwd=review)),
                 ('turn_context', dict(cwd=review)),
+                ('turn_context', dict(cwd=review + '/src')),
+                ('turn_context', dict(cwd='/tmp/repo.harlan-agent-routine-daily-checkin')),
                 ('turn_context', dict(cwd='/tmp/interactive')),
             ])
             output = self.export_fixture(home, 'Other session', directory='/tmp/other')
@@ -218,6 +220,14 @@ class ExportSessionsTest(unittest.TestCase):
             rows = [json.loads(line) for line in index.splitlines() if line.startswith('{')]
             self.assertEqual([(s['subject'], s['journal']) for s in rows if s['id'] == 'review'],
                              [('/tmp/interactive', None)])
+            history = next(s for s in rows if s['id'] == 'review')['worktrees']
+            self.assertEqual([(entry['start_seconds'], entry['subject']) for entry in history], [
+                (1, '42-aaaaaaaaaaaa'),
+                (3, '/tmp/repo.harlan-agent-routine-daily-checkin'),
+                (4, '/tmp/interactive'),
+            ])
+            self.assertEqual(history[0]['journal']['outcome'], 'READY')
+            self.assertIn('READY', (output / 'other/review.md').read_text())
 
     def test_sample_includes_largest_repeat_even_when_older(self):
         with tempfile.TemporaryDirectory() as directory:
