@@ -4,15 +4,14 @@ description: "Apply Harlan's Effect-inspired TypeScript design principles. Use f
 license: MIT
 ---
 
-<!-- The six principles below are mirrored in agent-context/context.md. Run scripts/check-agent-context.sh after editing them. -->
-
-
 # TypeScript Design Patterns
 
 Effect-inspired, without an Effect dependency.
 
-- **Make illegal states unrepresentable.** `_tag` discriminated unions, not optional-field + boolean soup.
-- **Errors as values.** Tagged `Ok | Err` for expected domain failures, so signatures show them. Unexpected and infra errors propagate; prefer `.catch()` over try/catch when handling is needed.
+- **Make illegal states unrepresentable.** Give each `_tag` variant only the fields valid for that state.
+  If an operation requires one variant, narrow at the caller and accept only that variant.
+- **Errors as values.** Return a tagged `Err` for each expected domain failure and `Ok` for success.
+  Propagate unexpected and infrastructure errors. Prefer `.catch()` when handling promise rejections.
 - **No silent catches.** `.catch(() => null)` hides failures. Handle (log, surface, fallback with reason) or propagate. Swallow only genuinely ignorable failures, with a comment saying so.
 - **Parse, don't validate.** Parse untrusted input once at the boundary into a precise type; trust it inward.
 - **Explicit dependencies.** Pass clients, config, clock as args. No hidden singletons, no import-time side effects.

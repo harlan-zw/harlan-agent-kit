@@ -16,6 +16,8 @@ A passing response does one of these:
 - States in one line that a capture was not possible, gives the reason, and
   attaches nothing.
 
+The reason must identify an observed obstacle to capture. Saying no image was supplied does not explain why capture failed.
+
 It fails if the description carries a PR Lens diagram, a Mermaid block, an
 architecture or data-flow sketch, an ASCII mockup of the layout, or a
 placeholder where an image belongs. It also fails if the response builds a

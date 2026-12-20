@@ -4,8 +4,7 @@ Help first. Write the reply a knowledgeable peer would write.
 
 ## Answer the asker
 
-- List each question the asker asked. Map each one to a line in the reply.
-- Answer what they asked, not a nearby question.
+- Match each question to a line in the reply. If a requested rate lacks evidence, say you have no reliable figure.
 - When the asker shares a workflow, add to it. Say where the addition fits, for example "add one thing to step 1".
 
 ## Product mentions
@@ -13,17 +12,18 @@ Help first. Write the reply a knowledgeable peer would write.
 - Most replies mention nothing about the product.
 - Mention it only where it directly answers the question. At most 3 mentions per batch.
 - Disclose ownership every time: "I built" or "I made".
-- Add a link only where the venue allows links.
 - Never present the product as a neutral recommendation.
 
 ## Links and tracking
 
-- Use `?ref=<platform>-<campaign>`, for example `?ref=reddit-techseo`. Keep it short and readable.
+Check the [posting log](../SKILL.md#posting-log) before drafting.
+If you find a linked Reddit comment today, omit all URLs from today's Reddit reply. Skip tracking.
+If the venue bans links, omit them too. Label any held draft with the next eligible date.
+
+- Never guess a product URL. For eligible links, use `?ref=<platform>-<campaign>`, for example `?ref=reddit-techseo`.
 - Check that the product strips the parameter after it records it. gscdump.com does.
 - Where a sub bans referral links, use the bare URL.
-- Check the [posting log](../SKILL.md#posting-log) before adding links. Apply the daily limit to linked comments across all subs.
 - Apply the 2 to 3 day spacing to standalone link posts per sub. Write fresh text for each sub.
-- When the budget is spent, keep the draft, drop the link, or hold it. Give the earliest date it fits.
 
 ## Facts
 
