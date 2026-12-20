@@ -208,7 +208,7 @@ export function createCodexProvider(options: CodexProviderOptions = {}): AgentPr
         const threadOptions: ThreadOptions = request.reasoningEffort === undefined
           ? baseOptions
           : { ...baseOptions, modelReasoningEffort: request.reasoningEffort as NonNullable<ThreadOptions['modelReasoningEffort']> }
-        const prompt = agentSkillCatalogPrompt(request.prompt, sandbox?.skillCatalogPath)
+        const prompt = agentSkillCatalogPrompt(request.prompt, sandbox?.skillCatalogPath, request.skillCatalog)
         const input: Input = media.paths.length === 0
           ? prompt
           : [

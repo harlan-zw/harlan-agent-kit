@@ -164,6 +164,9 @@ export function createRoutineScanWorker(options: RoutineScanWorkerOptions): Rout
         },
         {
           freshSession: true,
+          ...(task.name === 'trial-report'
+            ? { skillCatalog: 'omit' }
+            : {}),
           // A Routine answers a clock, so it belongs to no issue or pull
           // request. Nothing reads this number, because no session is saved.
           number: 0,

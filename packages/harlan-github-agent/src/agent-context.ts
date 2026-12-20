@@ -403,6 +403,9 @@ export function checkBudgetLines(scope: CheckScope): string {
     : ''
   return `Check budget: ${scope}
 ${fullSuiteRule}${lastResort}
+Before the first focused check, inspect package scripts and workflow steps for required inputs.
+If Nuxt types, workspace exports or native outputs are missing, run only their declared prerequisites.
+Keep preparation within the check budget. If no declaration covers a missing input, report the verification limit.
 Run checks serially. Use one test worker and disable file parallelism when the test runner supports it.
 Stop each dev server after its focused check. Do not leave builds or test runners running in the background.
 If you pipe test output, set pipefail in the same shell command and report the program's exit code.
