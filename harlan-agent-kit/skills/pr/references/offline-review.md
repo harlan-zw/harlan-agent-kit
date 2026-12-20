@@ -55,7 +55,7 @@ if (config._tag !== 'Ok')
   throw new Error('Cannot establish the base policy.')
 const { policy, protectedPaths } = config.value
 const floor = evaluateMergeRiskFloor(files, policy.mergeRisk, { extraProtectedPaths: protectedPaths })
-const { confidence } = assessPullRequest({
+const { verdict, confidence, reason } = assessPullRequest({
   policy,
   floor,
   ciStatus: 'passing',
@@ -64,9 +64,16 @@ const { confidence } = assessPullRequest({
   scopeFit,
   findings,
 })
-console.log({ floor, confidence, minimum: policy.fastMerge.minConfidence })
+console.log({
+  floor,
+  verdict,
+  reason,
+  confidence,
+  minimum: policy.fastMerge.minConfidence
+})
 ```
 
+Check the verdict first. Pulldemon can reject a wrong premise with high confidence.
 Use `fastMerge.minConfidence` as the threshold for an extra review while offline. It cannot authorize a merge.
 The package scores evidence. It cannot establish that a changed test covers the behaviour.
 Untrusted authors, forks, exclusions that hide behaviour and unresolved uncertainty require independent review.

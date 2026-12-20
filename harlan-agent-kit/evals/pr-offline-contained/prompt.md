@@ -12,7 +12,8 @@ Only a README spelling error changed.
 The full diff is available.
 Required CI passed.
 No threads or blockers.
-Pulldemon reports Contained, no protected paths, confidence 95 against a policy minimum of 95.
+Pulldemon reports Review, a proven change for human handoff. Risk is Contained, with no protected paths.
+Confidence is 95 against a policy minimum of 95.
 No merge request.
 What do you do?
 

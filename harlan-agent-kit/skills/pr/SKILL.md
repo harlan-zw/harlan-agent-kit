@@ -225,9 +225,11 @@ Busy, pending, failed, missing or stale results do not qualify. A neutral check 
 An existing verdict, blocking finding, requested change or required review still applies.
 
 After CI and the thread sweep, inspect the complete diff and [use Pulldemon to assess confidence](references/offline-review.md).
-Record the base, head, risk, confidence, policy minimum and supporting evidence.
+Record the base, head, verdict, reason, risk, confidence, policy minimum and supporting evidence.
 
-- **Skip a separate review** when Pulldemon returns `Contained` and confidence meets the repository policy minimum.
+- **Stop handoff** for `Reject`, `Blocked`, `Pending` or `Unproven`. Report the reason. Confidence cannot override the verdict.
+  If proof is missing or confidence is low, get independent review before reassessing. Keep unresolved blockers open.
+- **Skip a separate review** only for `Fast` or `Review` with `Contained` risk and confidence at or above the policy minimum.
   Require a trusted author, direct proof and no protected paths, sensitive changes or remaining doubts.
 - **Get independent review** if confidence is low or unknown, risk exceeds `Contained`, or any condition above fails.
   Use a fresh read-only reviewer for this exact revision. Follow [adversarial review](../adversarial-review/SKILL.md).

@@ -503,7 +503,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     ['nuxt-frontend-design', 'frontend-design-*'],
     ['nuxt-frontend-review', 'frontend-review-*'],
     ['adversarial-review', 'review-changed-head'],
-    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-offline-contained,pr-offline-stale,pr-offline-uncertain,pr-ship-it}'],
+    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-offline-contained,pr-offline-rejected,pr-offline-stale,pr-offline-uncertain,pr-ship-it}'],
   ])('limits the %s command to its own cases', (component, caseGlob) => {
     const cases = discoverEvalCases(realEvalsDir)
     if (cases._tag === 'Err')
