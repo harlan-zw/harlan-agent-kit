@@ -135,6 +135,8 @@ Read [references/artifacts.md](references/artifacts.md). Attach only what the re
 - Keep a single useful screenshot, short output or small table inline after the why and before the disclosure.
 - Prefer GitHub's Artifacts tab for a walkthrough, a detailed comparison or a report that needs its own view.
 - Capture real UI at the head. Reserve [PR Lens](../pr-lens/SKILL.md) for hidden flow across boundaries.
+  For a retry or handoff across modules, consult PR Lens before drafting. If the diff shows every branch, explain that in one line.
+  If rendering fails, report why and omit the diagram.
 - Skip routine proof. Never duplicate an artifact in a comment.
 
 Keep the decision and any unresolved risk clear in the description even when readers cannot see the preview.
@@ -200,9 +202,10 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
    - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
 3. Read the Pulld review outcome on `HEAD_SHA`:
    - Confirm the `pulld / review` check run completed on `HEAD_SHA`. For a confirmed outage, use [Offline review](#offline-review).
-   - Read the canonical Pulld overview comment (`<!-- pulld:overview:pr-<N> -->` with `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`) via `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
+   - Read the overview (`<!-- pulld:overview:pr-<N> -->`) with `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
    - Trust only overview comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
-   - Interpret the verdict:
+   - For an outage, match the overview link to the trusted check's run on `HEAD_SHA`. The reviewed SHA may be absent or stale.
+   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->` before interpreting it:
      - `🟢 Ready` or `⚪ Delicate` with 0 blocking findings: Pulld review passed.
      - `🟠 Blocked`: blocking findings require repair.
      - Collapsed `<details>` follow-ups: leave untouched unless the user requests them.

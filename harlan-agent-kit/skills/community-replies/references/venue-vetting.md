@@ -30,11 +30,12 @@ Give each self-promotion rule one verdict:
 
 | Verdict | Evidence |
 | --- | --- |
-| Unknown | No clear violations in the sample, including samples of compliant posts only |
-| Enforced | Moderators removed maker posts for violating this rule |
-| Loosely enforced | Moderators removed some violations of this rule and left others visible |
+| Unknown | No clear violations, or the evidence does not explain the moderator action |
+| Enforced | Moderators acted on every observed violation of this rule |
+| Loosely enforced | Moderators acted on some observed violations of this rule and left others alone |
 | No enforcement observed | Clear violations of this rule remain visible with no observed moderator action |
 
+Count a lock as enforcement only when a moderator links it to that rule. Record the action even when uncertain.
 State the sample size behind each verdict. Always follow the written rule.
 
 ## Posting windows
