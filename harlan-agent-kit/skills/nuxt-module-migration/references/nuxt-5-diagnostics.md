@@ -34,7 +34,8 @@ Nuxt falls back to the context for now. The fallback goes before Nuxt 5 is stabl
 Nuxt wraps module server code that imports Nitro 2 or h3 v1 APIs. The layer goes in Nuxt 6.
 
 - Detect: `rg -n "from '(nitropack(/runtime)?|h3|#imports)'" src/runtime/server`.
-- Fix: import from `nuxt/server`. Register the portable file next to the legacy one while the module supports Nitro 2.
+- Import portable handler helpers from `nuxt/server`. Share one handler when its imports work on both builders.
+- For cache, storage and plugin APIs, follow [Nitro-specific behavior](nuxt-apis.md#nitro-specific-behavior). Register variants where the implementations differ.
 - Tests that mock `useEvent` from Nitro 2 must mock `useRequest` instead.
 - Seen in four Nuxt SEO internal modules, `@nuxtjs/mcp-toolkit`, and `@nuxt/image`.
 

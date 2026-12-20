@@ -20,7 +20,7 @@ Every rule in [SKILL.md](../SKILL.md) still applies.
 
 ## 1. Inventory
 
-Read the release: `agent-gh release view v5.0.0-alpha.0 -R nuxt/nuxt`.
+Use the requested prerelease tag. Read its notes with `agent-gh release view "$tag" -R nuxt/nuxt`.
 Start from `~/sites/SITES.md`. Drop duplicate checkouts and existing worktrees.
 For each site, record these in `~/scratch/<rollout>/inventory.md`:
 
@@ -97,7 +97,8 @@ Nuxt 4 kept the query through a compatibility default. Nuxt 5 does not apply it.
 
 - Detect: `rg -n "cache:|swr:|isr:|defineCachedHandler|defineCachedEventHandler" nuxt.config.ts server`. For each match, check whether the handler reads the query.
 - Fix: list the keys, such as `cache: { maxAge: 600, allowQuery: ['slug'] }`. Use `allowQuery: true` only when every key matters.
-- Verify with a request that carries the query. A Worker test is best.
+- On the same Worker and path, request slugs A, B, then A before the cache expires.
+  Check that each response contains the requested slug. One successful request cannot prove the keys differ.
 
 ### WebSockets
 

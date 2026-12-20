@@ -202,14 +202,14 @@ Recheck package graphs and tarballs after the final dependency versions resolve.
 A merged fix is not available to consumers. Read the release workflow trigger first: most release on a version tag, not on merge.
 When the user authorizes a release, tag the merge commit that holds the tested files.
 A green publish workflow does not prove the package is installable. The registry can return 404 for several minutes after it.
-Before a consumer drops its patch, check the exact tarball:
+Before a consumer drops its patch, set `package` and `version` to the registry name and exact release.
+Download the published tarball into a new directory.
 
 ```sh
 archive_dir=$(mktemp -d)
 npm pack "$package@$version" --ignore-scripts --prefer-online --cache "$archive_dir/cache" --pack-destination "$archive_dir"
 ```
 
-Set `package` and `version` to the registry name and exact release before running the commands.
 The empty cache requires a fresh download. Inspect the packed files for the fix.
 If the download fails or the fix is absent, keep the patch.
 

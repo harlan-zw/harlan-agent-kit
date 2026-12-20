@@ -26,7 +26,7 @@ For the Nuxt 4.6.0 baseline:
 
 | Surface | Contract |
 | --- | --- |
-| Nuxt peer and module metadata | `^4.6.0 || ^5.0.0-0` |
+| Nuxt peer and module metadata | `^4.6.0 \|\| ^5.0.0-0` |
 | Build-time Kit dependency | `@nuxt/kit@^4.6.0`, declared in dependencies |
 | Node engine | `^22.22.3 || ^24.15.0 || >=26.0.0` |
 | Runtime Unhead | Audit against v3; Nuxt 4.6.0 installs `@unhead/vue@^3.4.2` |
