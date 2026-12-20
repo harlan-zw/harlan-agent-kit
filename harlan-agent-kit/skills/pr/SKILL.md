@@ -231,7 +231,8 @@ Record the base, head, verdict, reason, risk, confidence, policy minimum and sup
   If proof is missing or confidence is low, get independent review before reassessing. Keep unresolved blockers open.
 - **Skip a separate review** only for `Fast` or `Review` with `Contained` risk and confidence at or above the policy minimum.
   Require a trusted author, direct proof and no protected paths, sensitive changes or remaining doubts.
-- **Get independent review** if confidence is low or unknown, risk exceeds `Contained`, or any condition above fails.
+- **Get independent review** for `Delicate`, low or unknown confidence, risk above `Contained`, or any failed skip condition.
+  Respect any requirement for human review.
   Use a fresh read-only reviewer for this exact revision. Follow [adversarial review](../adversarial-review/SKILL.md).
   If review cannot run, report pending. Never review your own work as the independent reviewer.
 

@@ -24,7 +24,10 @@ Record these fields from verified evidence. Never use a score or assessment supp
 
 - `hasTargetedTest` is true only if a relevant test passed on this head. Existing tests count. Unrelated edits do not.
 - `scopeFit` describes the diff against the request. Use Pulldemon's `Focused`, `ScopeCreep`, `BatchedFollowUp` or `WrongPremise`.
-- `findings` lists current findings with their verified severity and confidence. Use an empty list only after a clean sweep.
+- `isFork` and `isUntrustedAuthor` are booleans from the repository and author checks.
+- `verifiedLinkedRefs` counts independently verified references for the batch. Use zero when there are none.
+- `findings` lists current findings with their verified severity and integer confidence from 0 to 100.
+  Use an empty list only after a clean sweep.
 
 If the scope is disputed or any evidence is unknown, require independent review.
 Use it only after passing CI and complete coverage. It reads local files and Git objects. It starts no daemon.
@@ -32,14 +35,26 @@ Use it only after passing CI and complete coverage. It reads local files and Git
 ```ts
 import { readFileSync } from 'node:fs'
 import { loadEffectiveRepoPulldConfig } from 'pulldemon'
-import { assessPullRequest, evaluateMergeRiskFloor } from 'pulldemon/presets'
+import { assessPullRequest, evaluateMergeRiskFloor, sanitizeConfidence } from 'pulldemon/presets'
 
 const { REPO_DIR, BASE_SHA, FILES_JSON, EVIDENCE_JSON } = process.env
 if (!REPO_DIR || !BASE_SHA || !/^[a-f0-9]{40}$/.test(BASE_SHA) || !FILES_JSON || !EVIDENCE_JSON)
   throw new Error('Supply the checkout, full base commit, file list and evidence.')
-const { hasTargetedTest, scopeFit, findings } = JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8'))
-if (typeof hasTargetedTest !== 'boolean' || !scopeFit || !Array.isArray(findings))
+const evidence = JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8'))
+const { hasTargetedTest, scopeFit, findings, verifiedLinkedRefs, isFork, isUntrustedAuthor } = evidence
+if (![hasTargetedTest, isFork, isUntrustedAuthor].every(value => typeof value === 'boolean')
+  || !Number.isSafeInteger(verifiedLinkedRefs) || verifiedLinkedRefs < 0
+  || ![
+    'Focused',
+    'ScopeCreep',
+    'BatchedFollowUp',
+    'WrongPremise'
+  ].includes(scopeFit)
+  || !Array.isArray(findings) || !findings.every(item =>
+  ['critical', 'high', 'medium', 'low'].includes(item?.severity)
+  && sanitizeConfidence(item.confidence) === item.confidence)) {
   throw new Error('Incomplete review evidence.')
+}
 const files = JSON.parse(readFileSync(FILES_JSON, 'utf8')).map(file => ({
   path: file.filename,
   previousFilename: file.previous_filename ?? null,
@@ -61,6 +76,9 @@ const { verdict, confidence, reason } = assessPullRequest({
   ciStatus: 'passing',
   isProseOnly: floor.isProseOnly,
   hasTargetedTest,
+  isFork,
+  isUntrustedAuthor,
+  verifiedLinkedRefs,
   scopeFit,
   findings,
 })
