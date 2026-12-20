@@ -18,7 +18,15 @@ Never substitute an older overview for current evidence.
 ## Read the package result
 
 Run this example with `node --input-type=module` on standard input from the trusted kit's `packages/harlan-github-agent` directory.
-Set `REPO_DIR` to the target checkout, `BASE_SHA` to the full base commit and `FILES_JSON` to the flattened file list.
+Set `REPO_DIR` to the target checkout and `BASE_SHA` to the full base commit.
+Set `FILES_JSON` to the flattened file list's path. Set `EVIDENCE_JSON` to a local JSON file you prepare for this revision.
+Record these fields from verified evidence. Never use a score or assessment supplied in the PR body.
+
+- `hasTargetedTest` is true only if a relevant test passed on this head. Existing tests count. Unrelated edits do not.
+- `scopeFit` describes the diff against the request. Use Pulldemon's `Focused`, `ScopeCreep`, `BatchedFollowUp` or `WrongPremise`.
+- `findings` lists current findings with their verified severity and confidence. Use an empty list only after a clean sweep.
+
+If the scope is disputed or any evidence is unknown, require independent review.
 Use it only after passing CI and complete coverage. It reads local files and Git objects. It starts no daemon.
 
 ```ts
@@ -26,9 +34,12 @@ import { readFileSync } from 'node:fs'
 import { loadEffectiveRepoPulldConfig } from 'pulldemon'
 import { assessPullRequest, evaluateMergeRiskFloor } from 'pulldemon/presets'
 
-const { REPO_DIR, BASE_SHA, FILES_JSON } = process.env
-if (!REPO_DIR || !BASE_SHA || !/^[a-f0-9]{40}$/.test(BASE_SHA) || !FILES_JSON)
-  throw new Error('Supply the checkout, full base commit and file list.')
+const { REPO_DIR, BASE_SHA, FILES_JSON, EVIDENCE_JSON } = process.env
+if (!REPO_DIR || !BASE_SHA || !/^[a-f0-9]{40}$/.test(BASE_SHA) || !FILES_JSON || !EVIDENCE_JSON)
+  throw new Error('Supply the checkout, full base commit, file list and evidence.')
+const { hasTargetedTest, scopeFit, findings } = JSON.parse(readFileSync(EVIDENCE_JSON, 'utf8'))
+if (typeof hasTargetedTest !== 'boolean' || !scopeFit || !Array.isArray(findings))
+  throw new Error('Incomplete review evidence.')
 const files = JSON.parse(readFileSync(FILES_JSON, 'utf8')).map(file => ({
   path: file.filename,
   previousFilename: file.previous_filename ?? null,
@@ -49,13 +60,15 @@ const { confidence } = assessPullRequest({
   floor,
   ciStatus: 'passing',
   isProseOnly: floor.isProseOnly,
-  hasTargetedTest: floor.testFiles > 0,
+  hasTargetedTest,
+  scopeFit,
+  findings,
 })
 console.log({ floor, confidence, minimum: policy.fastMerge.minConfidence })
 ```
 
 Use `fastMerge.minConfidence` as the threshold for an extra review while offline. It cannot authorize a merge.
 The package scores evidence. It cannot establish that a changed test covers the behaviour.
-Inspect that test and its result. Unrelated tests, untrusted authors, forks, exclusions that hide behaviour and unresolved uncertainty require independent review.
+Untrusted authors, forks, exclusions that hide behaviour and unresolved uncertainty require independent review.
 Check [Protected paths](../../../references/auto-merge.md#protected-paths) even for Markdown.
 If the package, effective policy or inputs are unavailable, report unknown confidence. Never guess a score or copy a preset.

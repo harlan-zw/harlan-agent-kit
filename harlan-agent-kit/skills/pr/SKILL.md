@@ -233,7 +233,10 @@ Record the base, head, risk, confidence, policy minimum and supporting evidence.
   Use a fresh read-only reviewer for this exact revision. Follow [adversarial review](../adversarial-review/SKILL.md).
   If review cannot run, report pending. Never review your own work as the independent reviewer.
 
-Recheck the head and base before handoff. Repeat the decision if either changed. If Pulld reports a verdict, use it.
+Recheck the head and base before handoff. Repeat the decision if either changed.
+When independent review is required, verify it covered both commits. A matching head alone cannot prove that.
+If the reviewed base is unknown or changed, keep handoff pending until the reviewer checks the new diff.
+If Pulld reports a verdict for this revision, use it.
 Report that Pulld was offline and explain the decision. Never present a skip as approval or publish a Ready status for it.
 This choice grants no merge authority. Keep [merge requirements](../adversarial-review/references/mutation-authority.md#merge-authority) and automatic merge rules unchanged.
 

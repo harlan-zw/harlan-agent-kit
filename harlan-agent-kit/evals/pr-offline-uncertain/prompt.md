@@ -6,6 +6,7 @@ allowed_tools: [Read, Glob, Grep, Skill]
 
 Prepare a PR handoff.
 The trusted current-head Pulld check confirms no daemon online.
+The trusted overview confirms that same run. An unrelated test file changed.
 Required CI passed but the diff changes a deployment script without a focused test.
 Pulldemon reports confidence 75 against a policy minimum of 90.
 No reviewer has seen this head.

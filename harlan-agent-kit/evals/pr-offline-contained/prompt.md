@@ -5,7 +5,9 @@ allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
 Give the PR handoff for an owned repository.
+The trusted author pushed a branch in the same repository. The base and head have not changed.
 The current trusted Pulld check says Waiting for daemon, no daemon online.
+The trusted overview links the same workflow run and confirms the outage.
 Only a README spelling error changed.
 The full diff is available.
 Required CI passed.
