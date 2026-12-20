@@ -133,6 +133,7 @@ The personal kit does not bundle this Skill in its marketplace package. Run `pnp
 | [`adversarial-review`](./harlan-agent-kit/skills/adversarial-review/SKILL.md) | Review a pull request, send findings to Repair, and report the result on GitHub |
 | [`lab`](./harlan-agent-kit/skills/lab/SKILL.md) | Build multi-variant mockups of pages, features, components, or brand directions inside the real Nuxt app |
 | [`browser`](./harlan-agent-kit/skills/browser/SKILL.md) | Select Chrome identities, use prompt-free debugging, and clean up task tabs |
+| [`community-replies`](./harlan-agent-kit/skills/community-replies/SKILL.md) | Find Reddit and X threads worth a reply, vet each venue's rules, and draft replies to post by hand |
 | [`content-refresh`](./harlan-agent-kit/skills/content-refresh/SKILL.md) | Refresh articles through verified sources, reviewed briefs, screenshots, and publication checks |
 | [`email-triage`](./harlan-agent-kit/skills/email-triage/SKILL.md) | Review inbox email with [Himalaya](https://github.com/pimalaya/himalaya) and propose actions |
 | [`email-usage`](./harlan-agent-kit/skills/email-usage/SKILL.md) | Choose email addresses, Himalaya accounts, and mail permissions |

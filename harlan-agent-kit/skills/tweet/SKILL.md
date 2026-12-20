@@ -9,6 +9,7 @@ license: MIT
 
 Find content opportunities, plan launch posts, and draft tweets. Add a visual when it helps the reader.
 Keep planning and polishing in this Skill.
+For replies to other people's threads, or posts on Reddit, use [community-replies](../community-replies/SKILL.md).
 
 ## Authority
 
