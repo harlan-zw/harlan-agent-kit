@@ -1313,28 +1313,18 @@ describe('agent retro Pulld outcome telemetry', () => {
             requestedRepos.push(...mappings.map(mapping => mapping.github))
             return {
               status: 'complete',
-              last7Days: {
-                mergedCount: 6,
-                revertCount: 0,
-                revertedAutoMergedCount: 0,
-                humanCommitCount: 0,
-                closedUnmergedCount: 0,
-                fixForwardCount: 0,
-              },
-              last30Days: {
-                mergedCount: 18,
-                revertCount: 0,
-                revertedAutoMergedCount: 0,
-                humanCommitCount: 0,
-                closedUnmergedCount: 1,
-                fixForwardCount: 0,
-              },
-              funnelRecords: [
+              records: [
                 {
-                  openedAt: '2026-08-26T05:00:00.000Z',
+                  repo: 'harlan-zw/harlan-agent-kit',
+                  prNumber: 42,
+                  headSha: 'a'.repeat(40),
+                  outcome: 'clean',
+                  autoMerged: false,
+                  reviewVerdict: 'Ready',
+                  mergeRisk: 'Contained',
+                  firstPushAt: '2026-08-26T05:00:00.000Z',
                   mergedAt: '2026-08-26T07:00:00.000Z',
                   reviewRounds: 1,
-                  firstReviewStartedAt: null,
                 },
               ],
             }

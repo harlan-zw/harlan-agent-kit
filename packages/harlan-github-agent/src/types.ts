@@ -8,7 +8,6 @@ import type { PackageReleaseConfig, PackageReleaseDefaults } from './package-rel
 import type { PaybackPricing } from './payback.ts'
 import type { PulldBridgeStatus } from './pulld-bridge-status.ts'
 import type { RoutineName } from './routines/index.ts'
-import type { AutoMergePolicy, CustomPresetConfig, MergeRiskPolicy, ReviewPolicy } from './scoring-policy.ts'
 import type { CompletionTask } from './take-ownership-store.ts'
 import type { TrustedContributor } from './trusted-contributors.ts'
 
@@ -37,28 +36,6 @@ export type TakeOwnershipConfig
     }
 
 export type RepositoryAuthentication = 'app' | 'user'
-
-/**
- * Which pull requests Auto merge may take in one repository.
- *
- * `Labelled` is the default: only a pull request carrying the
- * `harlan-agent-auto-merge` label, at or above the repository's own minimum
- * confidence, or the service-wide one when the repository names none. `Every` takes every trusted-author pull request at or above the
- * repository's own minimum confidence. It suits a repository where a wrong
- * merge costs little, such as a demo site, and never a repository Harlan would
- * want to read first.
- */
-export type RepositoryAutoMergeScope
-  = | { _tag: 'Labelled', minimumConfidence: number | null }
-    | { _tag: 'Every', minimumConfidence: number }
-    /**
-     * Auto merge covers a pull request the Merge risk calls Contained.
-     *
-     * The label still works alongside it. `labelOverridesRisk` decides whether
-     * a Sensitive verdict beats a label a person left on a pull request that
-     * has since grown.
-     */
-    | { _tag: 'Contained', minimumConfidence: number, policy: MergeRiskPolicy, labelOverridesRisk: boolean }
 
 export interface GitHubAccount {
   login: string
@@ -98,10 +75,6 @@ export interface RepositoryMapping {
   pullRequestReview: boolean
   conflictResolution: boolean
   takeOwnership: TakeOwnershipConfig
-  /** Which pull requests Auto merge may take here. Labelled unless the configuration widens it. */
-  autoMerge: RepositoryAutoMergeScope
-  /** Resolved review preset and risk policy for this repository. Defaults to `balanced`. */
-  reviewPolicy: ReviewPolicy
 }
 
 export interface ExternalRepositoryWatch {
@@ -231,7 +204,6 @@ export interface AgentConfig {
   }
   trustedCheckoutRoots: string[]
   mutationsEnabled: boolean
-  autoMerge: AutoMergePolicy
   /** Dated model rates and Harlan's hourly value, for Payback. */
   payback: PaybackPricing
   /** New issue work stops when open pull requests reach this limit. */
@@ -249,10 +221,6 @@ export interface AgentConfig {
   issueCutoff: string
   externalRepositories: ExternalRepositoryWatch[]
   releaseDefaults?: PackageReleaseDefaults
-  /** Optional named custom presets declared at the top level of config.yml. */
-  presets?: Record<string, CustomPresetConfig>
-  /** Optional service-wide ReviewPolicy inherited by repositories without their own preset or triangle. */
-  reviewPolicy?: ReviewPolicy
   repositories: RepositoryMapping[]
 }
 
@@ -1414,11 +1382,7 @@ export type MutationWorkerOutcome
     _tag: 'Publish'
     publication: PreparedPublication
     usage?: AgentTokenUsage
-    /**
-     * The Completed evidence a conflict resolution keeps once GitHub accepts its push.
-     *
-     * It names the checks the pushed merge still fails. Absent, the publisher's own evidence stands.
-     */
+    /** A staged conflict fix carrying failed check evidence cannot be pushed. */
     evidence?: string
   }
   | { _tag: 'ActionRequired', reason: string, evidence: string, usage?: AgentTokenUsage }
@@ -1437,6 +1401,8 @@ export type MutationWorkerOutcome
   | { _tag: 'Superseded', reason: string, usage?: AgentTokenUsage }
 
 export type ClaimedPublicationCommand = PublicationCommand & {
+  /** Also guard conflict fixes staged before the worker started holding all failed checks. */
+  conflictChecksFailed?: true
   /** Durable selected finding authority, distinct from general Review Repair approval. */
   selectedFinding?: true
   workerId: string

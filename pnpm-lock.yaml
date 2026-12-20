@@ -120,6 +120,9 @@ catalogs:
     octokit:
       specifier: ^5.0.5
       version: 5.0.5
+    pulldemon:
+      specifier: 0.26.0
+      version: 0.26.0
     saxes:
       specifier: ^6.0.0
       version: 6.0.0
@@ -331,6 +334,9 @@ importers:
       octokit:
         specifier: 'catalog:'
         version: 5.0.5
+      pulldemon:
+        specifier: 'catalog:'
+        version: 0.26.0
       saxes:
         specifier: 'catalog:'
         version: 6.0.0
@@ -7125,6 +7131,11 @@ packages:
 
   prosemirror-view@1.42.2:
     resolution: {integrity: sha512-Pdg0l5kXm8aLDquFAnQFTCITg0q44sLqBlHlpsVLD9segdOao8TOfQdAhCrCXyVgPSRr6UDDROOIWA3bIrN9YQ==}
+
+  pulldemon@0.26.0:
+    resolution: {integrity: sha512-F2YwF7oDMsQLk5+ZWrNRN+teczYVgLTCb+ZAgl9KcGPSFjUZjLjkBLkW9yXf8L+JdVPSRLbtXHj1rc1XVFal5g==}
+    engines: {node: '>=24.0.0'}
+    hasBin: true
 
   punycode@2.3.1:
     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
@@ -16486,6 +16497,10 @@ snapshots:
       prosemirror-model: 1.25.11
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.12.0
+
+  pulldemon@0.26.0:
+    dependencies:
+      yaml: 2.9.1
 
   punycode@2.3.1: {}
 

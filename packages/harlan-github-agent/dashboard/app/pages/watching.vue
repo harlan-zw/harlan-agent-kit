@@ -7,7 +7,6 @@ import ConfirmModal from '../components/ConfirmModal.vue'
 import { isTypingTarget, overlayOpen } from '../utils/keyboard.ts'
 import {
   deriveItemScoringFace,
-  formatTriangleWeights,
   resolveRepositoryProfile,
 } from '../utils/scoring-face.ts'
 import {
@@ -62,12 +61,11 @@ const enabling = ref<RepositoryStatus>()
 const repositories = computed(() => filterRepositories(snapshot.value.repositories, repositoryQuery.value))
 const repositoryRows = computed(() => repositories.value.map((repository) => {
   const profile = resolveRepositoryProfile(repository)
-  const pool = profile.multiAgentPool ? ' · 3-agent pool' : ''
   const suffix = profile.configured ? '' : ' (default)'
   return {
     repository,
     profile,
-    profileTitle: `${profile.label}${suffix}: ${formatTriangleWeights(profile.triangle)} · Priority ${profile.fleetPriority}${pool}`,
+    profileTitle: `${profile.label}${suffix}: Priority ${profile.fleetPriority}`,
   }
 }))
 const repositoriesEmptyReason = computed(() => repositoriesEmpty(snapshot.value.repositories.length, repositoryQuery.value))
@@ -208,7 +206,6 @@ useHead({
               :title="profileTitle"
             >
               <span class="text-default">{{ profile.label }}</span>
-              <span class="hidden font-mono text-xs text-dimmed 2xl:inline">{{ formatTriangleWeights(profile.triangle) }}</span>
             </span>
           </UiTableTd>
           <UiTableTd size="sm" visible-from="md">

@@ -8,7 +8,7 @@ license: MIT
 
 Turn the owned PR backlog into a ranked merge queue. Never merge.
 
-`harlan-github-agent` merges pull requests labelled `harlan-agent-auto-merge` on its own. This skill never does. See [auto merge](../../references/auto-merge.md).
+Pulldemon handles merge decisions. Follow [the label rules](../../references/auto-merge.md).
 
 ## Worktree isolation
 

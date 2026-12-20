@@ -527,56 +527,27 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
     jobs: {
       getFailedJobContext: async () => { throw new Error('Telemetry must not read job logs.') },
     },
-    createClient: options => new Octokit({
-      ...options,
-      request: {
-        fetch: async (url: string) => {
-          const parsed = new URL(url)
-          if (parsed.pathname.endsWith('/harlan-agent-kit/pulls')) {
-            return Response.json([
-              {
-                number: 101,
-                title: 'feat(github-agent): live telemetry',
-                body: '',
-                created_at: '2026-10-31T05:00:00Z',
-                updated_at: '2026-10-31T07:00:00Z',
-                closed_at: '2026-10-31T07:00:00Z',
-                merged_at: '2026-10-31T07:00:00Z',
-                auto_merge: null,
-                labels: [],
-              },
-            ])
-          }
-          if (parsed.pathname.endsWith('/pulls/101/commits')) {
-            return Response.json([
-              {
-                sha: 'aaaa101',
-                author: { login: 'harlan-zw', type: 'User' },
-                commit: {
-                  committer: { date: '2026-10-31T05:30:00Z' },
-                },
-              },
-            ])
-          }
-          if (parsed.pathname.endsWith('/commits/aaaa101/check-runs')) {
-            return Response.json({
-              total_count: 1,
-              check_runs: [
-                {
-                  name: 'pulld / review',
-                  status: 'completed',
-                  conclusion: 'success',
-                  started_at: '2026-10-31T06:00:00Z',
-                  completed_at: '2026-10-31T06:10:00Z',
-                  output: { title: 'Ready · V80' },
-                },
+    outcomeFetch: async (url, init) => {
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer controller-secret')
+      if (String(url).endsWith('/graphql'))
+        return new Response(null, { status: 403 })
+      const { pathname } = new URL(String(url))
+      return Response.json(pathname.endsWith('/harlan-agent-kit/pulls')
+        ? [
+            {
+              number: 101,
+              title: 'fix: use the recorded merge',
+              created_at: '2026-10-31T05:00:00Z',
+              updated_at: '2026-10-31T07:00:00Z',
+              merged_at: '2026-10-31T07:00:00Z',
+              auto_merge: null,
+              labels: [
+                { name: 'harlan-agent-auto-merge' },
               ],
-            })
-          }
-          return Response.json([])
-        },
-      },
-    } as never),
+            },
+          ]
+        : [])
+    },
   })
 
   const telemetry = await source.collectPulldOutcomes([
@@ -584,14 +555,15 @@ it('collects Pulld outcome telemetry using only the read grant across tracked re
     repositoryMapping({ github: 'harlan-zw/nuxtseo.com' }),
   ], new AbortController().signal)
 
-  expect(accesses.sort()).toEqual(['checks_read', 'read', 'read'])
+  // Each repository gets one fresh grant before GraphQL falls back to REST.
+  expect(accesses).toEqual(['read', 'read', 'read', 'read'])
   expect(telemetry.status).toBe('complete')
-  expect(telemetry.signalCoverage).toEqual({
-    mergeCoverage: 'complete',
-    humanCommits: 'complete',
-    reviewHistory: 'complete',
-  })
-  expect(telemetry.last7Days.mergedCount).toBe(1)
-  expect(telemetry.last30Days.mergedCount).toBe(1)
+  expect(telemetry.records).toMatchObject([
+    {
+      repo: 'harlan-zw/harlan-agent-kit',
+      prNumber: 101,
+      autoMerged: false,
+    },
+  ])
   expect(JSON.stringify(telemetry)).not.toContain('controller-secret')
 })
