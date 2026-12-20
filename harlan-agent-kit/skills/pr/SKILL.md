@@ -10,7 +10,7 @@ Create or update a pull request for the current branch. Safe to run at any stage
 
 Every change opens a pull request. Markdown changes follow the same rule, because a Skill or instruction file alters agent behavior across repositories. Never push directly to `origin/main`.
 
-A Markdown-only pull request may skip code CI jobs, leaving one passed `changes` check and skipped jobs. Count skipped checks as passed. Treat the Pulld review outcome as the required check.
+A Markdown-only pull request may skip code CI jobs after `changes` passes. Apply the review rules in Step 6 separately.
 
 ## When to invoke
 
@@ -189,7 +189,7 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
 
 ## Step 6: Wait for CI and Pulld review
 
-**Pulld** is the single canonical pull request review backend. Complete this step for the **current head SHA**. Never reuse CI or review evidence from an older head.
+Use Pulld for the **current head SHA**. Never reuse CI or review evidence from an older head.
 
 1. Read the current head SHA: `gh pr view NUMBER --json headRefOid --jq .headRefOid`.
 2. Watch GitHub Actions runs for `HEAD_SHA` (`gh run list --commit HEAD_SHA --limit 100`), including the `Pulld` workflow and `pulld / review` check run:
@@ -199,7 +199,7 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
    - For Markdown-only pull requests where code jobs skip beside `changes`, count skipped checks as passed.
    - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
 3. Read the Pulld review outcome on `HEAD_SHA`:
-   - Confirm the `pulld / review` check run completed on `HEAD_SHA`.
+   - Confirm the `pulld / review` check run completed on `HEAD_SHA`. For a confirmed outage, use [Offline review](#offline-review).
    - Read the canonical Pulld overview comment (`<!-- pulld:overview:pr-<N> -->` with `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`) via `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
    - Trust only overview comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
    - Interpret the verdict:
@@ -217,9 +217,30 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
 
 If a repository does not run Pulld (no `.github/workflows/pulld*.yml` and no `pulld / review` check run), verify CI and available reviewers, and report that Pulld review was unavailable.
 
+### Offline review
+
+Use this path only when the trusted run for this head confirms an offline daemon or paused review lane.
+Keep Pulld offline. Do not post commands, request a rerun or wait for a daemon.
+Busy, pending, failed, missing or stale results do not qualify. A neutral check alone proves nothing.
+An existing verdict, blocking finding, requested change or required review still applies.
+
+After CI and the thread sweep, inspect the complete diff and [use Pulldemon to assess confidence](references/offline-review.md).
+Record the base, head, risk, confidence, policy minimum and supporting evidence.
+
+- **Skip a separate review** when Pulldemon returns `Contained` and confidence meets the repository policy minimum.
+  Require a trusted author, direct proof and no protected paths, sensitive changes or remaining doubts.
+- **Get independent review** if confidence is low or unknown, risk exceeds `Contained`, or any condition above fails.
+  Use a fresh read-only reviewer for this exact revision. Follow [adversarial review](../adversarial-review/SKILL.md).
+  If review cannot run, report pending. Never review your own work as the independent reviewer.
+
+Recheck the head and base before handoff. Repeat the decision if either changed. If Pulld reports a verdict, use it.
+Report that Pulld was offline and explain the decision. Never present a skip as approval or publish a Ready status for it.
+This choice grants no merge authority. Keep [merge requirements](../adversarial-review/references/mutation-authority.md#merge-authority) and automatic merge rules unchanged.
+
 ### Hand back the ready pull request
 
-Report readiness only when current-head CI ran and passed (or is properly skipped for Markdown), `pulld / review` passes on `HEAD_SHA`, and no review thread is silent or blocking.
+Require passing current-head CI, including valid Markdown skips, and no silent or blocking threads.
+Require a passing Pulld verdict or a completed offline decision. Distinguish a handoff for human review from permission to merge.
 
 Check [auto-merge.md](../../references/auto-merge.md). If the current head qualifies for automatic merge, keep a foreground wait until merge (via GitHub checks or [pull request watching](references/pull-request-watch.md) when `harlan-github-agent` tracks the repo), then apply [take-ownership](../take-ownership/SKILL.md) in Completion mode for the merge commit.
 
