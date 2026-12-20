@@ -85,7 +85,7 @@ Keep one tab-separated line per confirmed publication.
 ## Output
 
 For a draft request, give any requested count, then the complete reply.
-If today's log contains a linked Reddit comment, verify today's draft contains zero URLs, including Markdown links.
+If today's log contains a linked Reddit comment, check that today's Reddit comment drafts contain no URLs, including Markdown links.
 For a discovery batch, write one note in `~/notes/` following [note](references/note.md).
 Nothing is posted. Mark every item that needs Harlan's confirmation.
 
