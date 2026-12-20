@@ -157,7 +157,7 @@ Merge only with the user's approval. Load the `take-ownership` Skill.
 | `NUXT_B8013` | The module's Nuxt range rejects the prerelease, such as `^5.0.0`. Kit skips the module. | Module: `^4.6.0 \|\| ^5.0.0-0`. |
 | `NUXT_B8028` | A Nitro virtual template calls `useNuxt()` after setup. Nuxt removes the fallback before 5.0.0. | Module: pass the `nuxt` instance in. |
 | `NUXT_B9001` | A Nitro 2 option that Nitro 3 ignores, such as `externals`. | Owner of the key: remove it on Nitro 3. |
-| `NUXT_B9003` | Server code imports `nitropack/runtime`, `h3`, or `#imports`, so Nuxt applies Nitro 2 compatibility. | Module or local module: import from `nuxt/server`. |
+| `NUXT_B9003` | Nuxt applies Nitro 2 compatibility to server imports. | Check each symbol. Use `nuxt/server` for portable helpers. Keep [builder-specific imports](../../nuxt-module-migration/references/nuxt-apis.md#nitro-specific-behavior) for Nitro APIs. |
 | `NUXT_B9005`, `NUXT_B9009` | Site server code uses Nitro 2 or h3 v1 APIs. | Site: import from `nuxt/server`. Read the request from `event.req`. |
 | `NUXT_B4034` | A `*` shares a route rule segment, such as `/**.md`. | Producer of the rule. |
 | `NUXT_B4035` | A route rule has a percent-encoded reserved character. | Producer of the rule. |

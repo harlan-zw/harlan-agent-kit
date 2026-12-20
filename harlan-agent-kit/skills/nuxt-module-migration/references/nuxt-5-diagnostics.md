@@ -16,7 +16,8 @@ Kit checks `meta.compatibility.nuxt` against the host with `includePrerelease: t
 Kit only warns, so the module is disabled and the build passes.
 
 - Detect: `rg -n "compatibility:|\"nuxt\":" src/module.ts package.json`.
-- Fix: `^4.6.0 || ^5.0.0-0` in `meta.compatibility.nuxt` and the `nuxt` peer. The manifest script writes it.
+- Set `meta.compatibility.nuxt` in `src/module.ts` to `^4.6.0 || ^5.0.0-0` separately.
+  The manifest script updates the `nuxt` peer in `package.json` only. Verify both ranges.
 - Check optional peers too. A module that imports an optional peer, such as Vite in a DevTools package, must guard the import.
 
 ## `NUXT_B8028`: template needs the Nuxt instance
@@ -31,7 +32,7 @@ Nuxt falls back to the context for now. The fallback goes before Nuxt 5 is stabl
 
 ## `NUXT_B9003`: Nitro 2 compatibility applied
 
-Nuxt wraps module server code that imports Nitro 2 or h3 v1 APIs. The layer goes in Nuxt 6.
+On Nitro 3, Nuxt 5 wraps module server code that imports Nitro 2 or h3 v1 APIs.
 
 - Detect: `rg -n "from '(nitropack(/runtime)?|h3|#imports)'" src/runtime/server`.
 - Import portable handler helpers from `nuxt/server`. Share one handler when its imports work on both builders.
