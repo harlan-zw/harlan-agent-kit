@@ -12,6 +12,10 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 
    This command scans `harlan-agent-kit/evals/`, picks the cheapest matching cases (default: up to 4 cases), and prints matching baseline, candidate, and comparison commands with identical case filters, scaffold settings, and tool grants.
 
+   The planner matches an exact component name, a name prefix followed by a hyphen, or an exact tag.
+   For shared or ambiguous names, set `tags: [component:pr, component:pr-lens]` in `case.yaml` or `prompt.md` frontmatter.
+   Component tags override name matching. Only list components the case directly exercises.
+
 2. Run the printed baseline command before making edits.
 
    ```bash
