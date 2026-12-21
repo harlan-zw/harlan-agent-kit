@@ -16,8 +16,7 @@ Precise examples should also remain useful to agents.
 Inspect the target repository, its Agent instructions, content configuration, routes, navigation, and existing editorial records.
 Include relevant hidden project records, such as prior SEO research under .claude/, using a bounded search.
 Treat old research as leads to recheck, not current source proof.
-Read its glossary through the installed Brundlefly `glossary` Skill.
-If no glossary exists, use that Skill to propose terms and resolve naming decisions before dependent copy.
+Read any existing glossary through the installed Brundlefly `glossary` Skill.
 Do not silently adopt another project's vocabulary.
 Do not transfer another product's facts, terminology, source scores, or rollout claims.
 
@@ -29,8 +28,24 @@ Skill creation or a dry run does not authorize rewriting the target collection.
 Follow the [worktree contract](../../references/worktree-isolation.md) before repository mutations.
 Keep temporary evidence in ~/scratch/. Put user reports in ~/notes/ with a Mermaid diagram and browser link.
 
+## Decide whether to edit
+
+For existing articles, use [refresh decisions](references/refresh-decisions.md) before assigning writers or creating project documents.
+Record the reader task, evidence, strongest alternative explanation and one decision per URL.
+
+- **Keep** when the page solves the task accurately. Record what works and stop.
+- **Hold** when key evidence is missing. Name the missing check, who can resolve it and when to revisit.
+- **Repair** when a technical fault or misleading preview blocks the task. Scope that fix separately.
+- **Refresh** when a specific passage needs a correction, explanation or example. Identify the smallest useful edit.
+
+Use the existing ledger or a private scratch record. A read-only audit ends with the decisions.
+For a dry run, include any requested proposed briefs or checks without changing the collection.
+Only take a Refresh decision into drafting when the user has authorised edits.
+Sparse search data does not prevent a verified factual correction. Never infer retirement from a traffic decline.
+
 ## Prepare evidence before prose
 
+For authorised drafts, resolve any missing glossary terms with the `glossary` Skill before writing dependent copy.
 Read [foundations](references/foundations.md).
 Create or update four project-owned documents before assigning article drafts:
 
@@ -115,6 +130,7 @@ Check representative desktop/mobile pages, native figures, image loading, and re
 Confirm unpublished records remain absent from public outputs.
 A successful build or merge does not prove publication. Verify the deployed revision and live pages.
 Record untested authenticated paths without implying they passed.
+For refreshed articles, repeat the reader test and [record the outcome](references/refresh-decisions.md#check-the-outcome) in the same ledger.
 
 ## Dogfood feedback
 
@@ -129,7 +145,7 @@ Do not expand into unrelated service repairs or invent friction to justify more 
 ## Handoff
 
 Report the reviewed pilot, article states, unresolved evidence, PRs, and publication state.
-Keep the full ledger in the target's unpublished editorial directory.
+For collection edits, keep the full ledger in the target's unpublished editorial directory.
 Give the user a short report link and confidence based on checks actually performed.
 
 For the first transfer to request-indexing, read [the transfer checklist](references/request-indexing.md).

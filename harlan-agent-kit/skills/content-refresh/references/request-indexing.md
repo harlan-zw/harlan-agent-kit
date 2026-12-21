@@ -34,10 +34,14 @@ Open and verify sources before adding any Documented claim. These addresses do n
 ## Suggested first run
 
 Invoke content-refresh for apps/marketing/content in the request-indexing repository.
-Inventory all nine current articles, build the foundations, then review one pilot before expanding.
+Enumerate the current published routes and compare them with the previous inventory.
+Record additions, removals and unknowns. The September count is historical.
+Apply the [refresh decisions](refresh-decisions.md) before choosing a pilot.
+If an article needs a rewrite and edits are authorised, prepare the foundations and review one pilot before expanding.
 A supported-use or first-request guide is a useful pilot because it exercises the central evidence boundary.
 Select it after source checks; retain existing URLs unless an explicit redirect is reviewed.
 Do not carry the Search Console pilot's heading sequence or screenshots into this product.
 
-For a dry run, produce only an unpublished inventory, evidence gaps, proposed brief, and check plan.
+For a dry run, record the inventory, decisions and evidence gaps privately.
+Include a proposed brief and check plan only for an appropriate candidate.
 No article rewrite, authenticated submission, paid research, or publication follows from a dry run.
