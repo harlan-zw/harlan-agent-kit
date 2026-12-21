@@ -1,13 +1,16 @@
 # Briefs and independent review
 
 Keep a collection ledger with file, route, reader question, claim IDs, owner, parent revision, review state, and PR.
-Use these states: sources needed, brief ready, brief reviewed, draft ready, article reviewed, published verified.
+For existing articles, start with the [refresh decision](refresh-decisions.md). Keep, Hold and Repair need no article draft.
+For new articles and authorised refreshes, track sources needed, brief ready, brief reviewed, draft ready, article reviewed and published verified.
 Each approval records reviewer, revision, evidence, and unresolved limitations.
 Do not advance a state from a worker's completion message alone.
 
 ## Minimal article brief
 
 - File and stable route; reader level; question; useful outcome; explicit exclusions.
+- For a refresh, identify the blocking passage, the smallest useful change and the useful material to preserve.
+- Specify how a reader can repeat the task and recognise success. Check the surrounding context of every proposed quote.
 - Current source URLs, claim IDs, dates, qualifications, contradictions, and missing evidence.
 - Search evidence and its locale/date, or an explicit absence of measured demand.
 - Contribution beyond existing sources: worked example, interpretation, comparison, or tested procedure.
