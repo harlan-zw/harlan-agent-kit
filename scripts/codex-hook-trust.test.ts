@@ -1,0 +1,105 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { readHookTrust } from './codex-hook-trust.ts'
+
+let home: string
+let codex: string
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), 'codex-hook-trust-'))
+  codex = join(home, 'codex')
+  mkdirSync(join(home, '.codex'))
+  writeFileSync(join(home, '.codex/hooks.json'), JSON.stringify({
+    hooks: {
+      PreToolUse: [
+        {
+          matcher: '^Bash$',
+          hooks: [
+            { command: '/kit/a.sh' },
+            { command: '/kit/b.sh' },
+          ],
+        },
+      ],
+    },
+  }))
+})
+afterEach(() => rmSync(home, { recursive: true, force: true }))
+
+/** Installs a codex that answers hooks/list with this message. */
+function fakeCodex(message: unknown): void {
+  writeFileSync(codex, `#!/usr/bin/env node
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id } = JSON.parse(line)
+  if (id === 1) console.log(JSON.stringify({ id, result: {} }))
+  if (id === 2) console.log(JSON.stringify({ id, ...${JSON.stringify(message)} }))
+})
+`)
+  chmodSync(codex, 0o755)
+}
+
+function listed(...hooks: { command: string, trustStatus: string, sourcePath?: string, enabled?: boolean }[]): unknown {
+  return {
+    result: {
+      data: [
+        {
+          hooks: hooks.map(hook => ({
+            sourcePath: join(home, '.codex/hooks.json'),
+            enabled: true,
+            ...hook,
+          })),
+        },
+      ],
+    },
+  }
+}
+
+it('reports no inactive Hooks when Codex trusts every one', async () => {
+  fakeCodex(listed({ command: '/kit/a.sh', trustStatus: 'trusted' }, { command: '/kit/b.sh', trustStatus: 'trusted' }))
+  expect(await readHookTrust(home, codex)).toEqual({ _tag: 'Ok', inactive: [] })
+})
+
+it.each(['modified', 'untrusted'])('reports a Hook that Codex marks %s', async (trustStatus) => {
+  fakeCodex(listed({ command: '/kit/a.sh', trustStatus: 'trusted' }, { command: '/kit/b.sh', trustStatus }))
+  expect(await readHookTrust(home, codex)).toEqual({
+    _tag: 'Ok',
+    inactive: ['b.sh'],
+  })
+})
+
+it('reports a Hook that Codex does not list, or lists only from another file', async () => {
+  fakeCodex(listed({ command: '/kit/a.sh', trustStatus: 'trusted' }, { command: '/kit/b.sh', trustStatus: 'trusted', sourcePath: '/elsewhere/hooks.json' }))
+  expect(await readHookTrust(home, codex)).toEqual({
+    _tag: 'Ok',
+    inactive: ['b.sh'],
+  })
+})
+
+it('reports a trusted Hook that is turned off', async () => {
+  fakeCodex(listed({ command: '/kit/a.sh', trustStatus: 'trusted' }, { command: '/kit/b.sh', trustStatus: 'trusted', enabled: false }))
+  expect(await readHookTrust(home, codex)).toEqual({
+    _tag: 'Ok',
+    inactive: ['b.sh'],
+  })
+})
+
+it('returns Err when Codex refuses the request', async () => {
+  fakeCodex({
+    error: { message: 'unknown method' },
+  })
+  expect(await readHookTrust(home, codex)).toEqual({ _tag: 'Err', reason: 'unknown method' })
+})
+
+it('returns Err when Codex never answers', async () => {
+  writeFileSync(codex, '#!/bin/sh\nexec sleep 30\n')
+  chmodSync(codex, 0o755)
+  expect(await readHookTrust(home, codex, 200)).toMatchObject({
+    _tag: 'Err',
+    reason: expect.stringContaining('timed out'),
+  })
+})
+
+it('returns NotInstalled without a codex command', async () => {
+  expect(await readHookTrust(home, join(home, 'missing'))).toEqual({ _tag: 'NotInstalled' })
+})

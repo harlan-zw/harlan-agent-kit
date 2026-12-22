@@ -70,7 +70,7 @@ codex plugin add harlan-agent-kit@harlan-agent-kit
 
 The plugin carries the Skills. Codex copies it into its cache, and `pnpm sync:context` refreshes that copy.
 The guards run as user hooks from `~/.codex/hooks.json`, which `pnpm sync:context` writes. Trust them once in `/hooks`, or in **Settings > Hooks** in the desktop app.
-Codex trusts a plugin hook against the whole plugin, so a plugin hook would need review after every kit change. A user hook keeps its trust until its definition changes.
+Codex trusts a plugin hook against the whole plugin, so a plugin hook would need review after every kit change. A user hook keeps its trust until its definition or position changes. `pnpm sync:context` and `pnpm check:context` name any hook that Codex skips.
 
 ### GitHub Copilot app
 

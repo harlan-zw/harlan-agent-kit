@@ -56,7 +56,7 @@
     "test:ablation-eval": "vitest run scripts/ablation-eval.test.ts",
     "hook-hits": "node --experimental-strip-types scripts/hook-hits.ts",
     "test:hook-hits": "vitest run scripts/hook-hits.test.ts",
-    "test:codex-hooks": "vitest run scripts/codex-hooks.test.ts",
+    "test:codex-hooks": "vitest run scripts/codex-hooks.test.ts scripts/codex-hook-trust.test.ts",
     "test:wt-worktree": "bash harlan-agent-kit/hooks/wt-worktree.test.sh"
   },
   "dependencies": {

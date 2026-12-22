@@ -181,6 +181,7 @@ if [ "$TARGET_HOME" = "$HOME" ]; then
   if [ -d "$plugin_checkout/.git" ]; then
     node --experimental-strip-types "$REPO_ROOT/scripts/agent-plugins.ts" --checkout "$plugin_checkout" --check || fail=1
   fi
+  node --experimental-strip-types "$REPO_ROOT/scripts/codex-hook-trust.ts" || fail=1
 fi
 
 # Rendered instructions expand all partials and keep the pointer to ts-design-patterns.

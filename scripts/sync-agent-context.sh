@@ -340,6 +340,10 @@ sync_local() {
     (umask 077; flock -w 180 "$target_home/.local/share/harlan-agent-kit/tools.lock" node --experimental-strip-types "$target_home/$tools_sync_suffix")
   fi
   printf '%s\n' 'Synced local Agent instructions.'
+  # Codex runs a new or moved Hook only after a person trusts it. Report that, but keep the finished sync.
+  if [ "$target_home" = "$HOME" ]; then
+    node --experimental-strip-types "$script_dir/codex-hook-trust.ts" || true
+  fi
 }
 
 # Remote paths the hook files land on, in the order sha256sum reads them.
