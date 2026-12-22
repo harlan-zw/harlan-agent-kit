@@ -7,7 +7,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 1. Plan a small targeted run for one Hook or Skill.
 
    ```bash
-   pnpm eval:ablation --plan --component pr-lens --model claude-opus-5-5
+   pnpm eval:ablation --plan --component pr-lens --model claude-opus-5-6
    ```
 
    This command scans `harlan-agent-kit/evals/`, picks the cheapest matching cases (default: up to 4 cases), and prints matching baseline, candidate, and comparison commands with identical case filters, scaffold settings, and tool grants.
@@ -19,7 +19,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 2. Run the printed baseline command before making edits.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --allow-tools Bash Edit Write --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-baseline.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-6 --runs 1 --scaffold --allow-tools Bash Edit Write --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-baseline.json
    ```
 
 3. Temporarily remove or trim the target Hook or Skill section in your Worktree.
@@ -27,7 +27,7 @@ Run an ablation pass after a model upgrade to find Hooks and Skill sections that
 4. Run the printed candidate command using the same case filter, scaffold mode, and tool grants.
 
    ```bash
-   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-5 --runs 1 --scaffold --allow-tools Bash Edit Write --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
+   claude plugin eval harlan-agent-kit --ablation none --no-publish --model claude-opus-5-6 --runs 1 --scaffold --allow-tools Bash Edit Write --case '{pr-artifacts-ui-change,pr-lens-multi-module,pr-lens-no-diagram-for-typo}' --json harlan-agent-kit/evals/results/ablation-pr-lens-candidate.json
    ```
 
 5. Run the printed comparison command.
