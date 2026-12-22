@@ -8,6 +8,7 @@ import {
   buildAblationPlan,
   compareAblation,
   discoverEvalCases,
+  formatPlanReport,
   parseCliArgs,
   parseEvalResult,
   parseEvalResultText,
@@ -382,6 +383,31 @@ describe('compareAblation', () => {
     ])
   })
 
+  it.each(['baseline', 'candidate'])('withholds a verdict when a %s run failed', (failedRun) => {
+    const passed = mustParse(makeEvalPayload([
+      { name: 'case-a', score: 1, passRate: 1 },
+    ]))
+    const failed = mustParse(makeEvalPayload([
+      {
+        name: 'case-a',
+        score: 1,
+        passRate: 1,
+        error: 'exit 1: the sandbox is not installed',
+      },
+    ]))
+    const result = failedRun === 'baseline'
+      ? compareAblation(failed, passed)
+      : compareAblation(passed, failed)
+
+    expect(result).toMatchObject({
+      _tag: 'Ok',
+      value: {
+        verdict: 'INCONCLUSIVE',
+        reason: expect.stringContaining('case-a'),
+      },
+    })
+  })
+
   it('rejects disjoint case sets and out-of-range minDelta', () => {
     const a = mustParse(makeEvalPayload([
       { name: 'alpha', score: 1, passRate: 1 },
@@ -452,8 +478,11 @@ describe('discoverEvalCases and buildAblationPlan', () => {
       return
 
     expect(prPlan.value.selectedCases.map(item => item.name)).toEqual(['pr-fast', 'pr-scaffold'])
-    expect(prPlan.value.caseGlob).toBe('pr-*')
+    expect(prPlan.value.caseFilter).toBe('--case \'pr-*\'')
     expect(prPlan.value.needsScaffold).toBe(true)
+    // A bare name resolves to the installed plugin, which hides Worktree edits.
+    expect(prPlan.value.command).toContain('claude plugin eval ./harlan-agent-kit ')
+    expect(prPlan.value.baselineCommand).toContain('claude plugin eval ./harlan-agent-kit ')
     expect(prPlan.value.command).toContain('--no-publish')
     expect(prPlan.value.command).toContain('--model claude-opus-5-5')
     expect(prPlan.value.command).toContain('--scaffold')
@@ -467,7 +496,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     if (unitPlan._tag !== 'Ok')
       return
 
-    expect(unitPlan.value.caseGlob).toBe('unit-tests-one')
+    expect(unitPlan.value.caseFilter).toBe('--case \'unit-tests-one\'')
     expect(unitPlan.value.needsScaffold).toBe(false)
     expect(unitPlan.value.command).not.toContain('--scaffold')
   })
@@ -500,18 +529,39 @@ describe('discoverEvalCases and buildAblationPlan', () => {
   })
 
   it.each([
-    ['nuxt-frontend-design', 'frontend-design-*'],
-    ['nuxt-frontend-review', 'frontend-review-*'],
-    ['adversarial-review', 'review-changed-head'],
-    ['pr', '{pr-artifacts-ui-change,pr-body-no-testing-section,pr-no-fire-on-question,pr-offline-contained,pr-offline-rejected,pr-offline-stale,pr-offline-uncertain,pr-ship-it}'],
-  ])('limits the %s command to its own cases', (component, caseGlob) => {
+    ['nuxt-frontend-design', '--case \'frontend-design-*\'', []],
+    ['nuxt-frontend-review', '--case \'frontend-review-*\'', []],
+    ['adversarial-review', '--case \'review-changed-head\'', []],
+    ['pr-lens', '--tag component:pr-lens', []],
+    [
+      'pr',
+      '--case \'pr-*\'',
+      ['pr-lens-multi-module', 'pr-lens-no-diagram-for-typo'],
+    ],
+  ])('picks the narrowest supported filter for %s', (component, caseFilter, extraCases) => {
     const cases = discoverEvalCases(realEvalsDir)
     if (cases._tag === 'Err')
       throw new Error(cases.error.message)
-    expect(buildAblationPlan(cases.value, { component, maxCases: 20 })).toMatchObject({
-      _tag: 'Ok',
-      value: { caseGlob },
-    })
+    const plan = buildAblationPlan(cases.value, { component, maxCases: 20 })
+    if (plan._tag === 'Err')
+      throw new Error(plan.error.message)
+    expect(plan.value.caseFilter).toBe(caseFilter)
+    expect(plan.value.command).toContain(` ${caseFilter} `)
+    // The CLI treats braces as plain text, so a brace list matches no cases.
+    expect(plan.value.command).not.toContain('{')
+    expect(plan.value.extraCases.map(entry => entry.name).sort()).toEqual(extraCases)
+  })
+
+  it('grants the tools and scaffold that extra cases need', () => {
+    const cases = discoverEvalCases(realEvalsDir)
+    if (cases._tag === 'Err')
+      throw new Error(cases.error.message)
+    const plan = buildAblationPlan(cases.value, { component: 'pr', maxCases: 2 })
+    if (plan._tag === 'Err')
+      throw new Error(plan.error.message)
+    expect(plan.value.extraCases.some(entry => entry.hasScaffold)).toBe(true)
+    expect(plan.value.command).toContain('--scaffold')
+    expect(formatPlanReport(plan.value)).toContain(`Filter also runs ${plan.value.extraCases.length} other case(s)`)
   })
 
   it('targets real repository eval cases for skills and caps at maxCases', () => {
@@ -527,7 +577,7 @@ describe('discoverEvalCases and buildAblationPlan', () => {
         'unit-tests-tautological',
         'unit-tests-behaviour-changed',
       ])
-      expect(unitPlan.value.caseGlob).toBe('unit-tests-*')
+      expect(unitPlan.value.caseFilter).toBe('--case \'unit-tests-*\'')
     }
 
     const prLensPlan = buildAblationPlan(discovered.value, { component: 'pr-lens' })
@@ -713,7 +763,7 @@ describe('ablation-eval CLI', () => {
     expect(planRun.status).toBe(0)
     const parsed = JSON.parse(planRun.stdout) as { selectedCases: Array<{ name: string }>, command: string }
     expect(parsed.selectedCases.map(item => item.name)).toContain('pr-lens-no-diagram-for-typo')
-    expect(parsed.command).toContain('claude plugin eval harlan-agent-kit')
+    expect(parsed.command).toContain('claude plugin eval ./harlan-agent-kit')
     expect(parsed.command).toContain('--no-publish')
   })
 
