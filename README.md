@@ -184,7 +184,8 @@ Two more scripts run outside the hook events:
 checks, and [`check-config.sh`](./harlan-agent-kit/hooks/check-config.sh) reads
 the per-project config the others source.
 
-Turn a hook off for one project with `.claude/hooks.json`:
+Turn a hook off for one project with `.claude/hooks.json`.
+This does not affect `irreversible-only`:
 
 ```json
 {

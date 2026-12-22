@@ -61,5 +61,23 @@ expect allow "git commit -m 'never git push --force or git reset --hard'"
 expect allow "rg -n 'git reset --hard' docs/"
 expect allow "$(printf 'cat > notes.md <<EOF\ngit reset --hard\nEOF\n')"
 
+# A comment passes nothing to the command.
+expect deny 'git clean -fd # not --dry-run or -n here'
+expect deny 'npm publish # skip --dry-run'
+expect allow 'git reset HEAD~1 # not --hard here'
+expect deny "$(printf 'git status # check\ngit reset --hard')"
+
+# A quoted option value never hides the subcommand.
+expect deny 'git -C "/my repo" -c "user.name=x y" reset --hard'
+expect deny 'pnpm --filter "my kit" publish'
+
+# A project cannot turn this guard off.
+project=$(mktemp -d)
+mkdir "$project/.claude"
+printf '{"disabled":["irreversible-only"]}' > "$project/.claude/hooks.json"
+cd "$project" || exit 1
+expect deny 'git reset --hard'
+cd / && rm -rf "$project"
+
 [ "$fail" -eq 0 ] && echo 'irreversible-only hook tests passed'
 exit "$fail"

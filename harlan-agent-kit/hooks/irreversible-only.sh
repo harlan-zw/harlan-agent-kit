@@ -4,14 +4,13 @@
 #
 # `git push --force-with-lease` stays allowed. It refuses to overwrite unseen commits.
 #
-# There is no inline override. An Agent that reads about one uses it.
+# There is no inline override, and `.claude/hooks.json` cannot turn this Hook off.
+# An Agent that reads about an override uses it.
 #
 # This stops accidents. It is not a security boundary: it reads command text only,
 # so a script, an alias, or `sh -c '...'` gets past it.
-source "$(dirname "$0")/check-config.sh"
 source "$(dirname "$0")/command-text.sh"
 source "$(dirname "$0")/hit-log.sh"
-is_hook_disabled "irreversible-only" && exit 0
 
 input=$(cat)
 command=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
@@ -29,7 +28,9 @@ end='([[:space:])]|$)'
 git_call="${lead}git[[:space:]]+((-[Cc][[:space:]]+[^[:space:]]+|-[^[:space:]]+)[[:space:]]+)*"
 package_call="${lead}(npm|pnpm|yarn)[[:space:]]+(((--filter|-F|-C|--dir)[[:space:]]+[^[:space:]]+|-[^[:space:]]+|npm)[[:space:]]+)*"
 
-IFS=';|&' read -r -a calls <<< "$(command_code "$command")"
+# A shell comment passes nothing to the command, so it drops out per command line.
+code=$(printf '%s\n' "$command" | drop_prose | sed -E 's/(^|[[:space:]])#.*$//' | tr '\n' ';')
+IFS=';|&' read -r -a calls <<< "$code"
 for call in "${calls[@]}"; do
   if [[ "$call" =~ ${git_call}reset[[:space:]](.*[[:space:]])?--hard${end} ]]; then
     deny 'git reset --hard discards uncommitted work. Commit first, or use git reset --keep.'
