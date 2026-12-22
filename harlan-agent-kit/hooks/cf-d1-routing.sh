@@ -34,9 +34,8 @@ command -v cf >/dev/null 2>&1 || exit 0
 [[ "$command" =~ (^|[^A-Za-z0-9_-])--preview([^A-Za-z0-9_-]|$) ]] && exit 0
 
 # Quoted spans drop out, so SQL text and prose never read as flags.
-# A shell comment passes nothing to wrangler, so it drops out per command line.
 source "$(dirname "$0")/command-text.sh"
-code=$(printf '%s\n' "$command" | drop_prose | sed -E 's/(^|[[:space:]])#.*$//' | tr '\n' ';')
+code=$(command_code "$command")
 lead_item='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|timeout[[:space:]]+[^[:space:]]+|do|then|else|!'
 runner='(pnpm([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*([[:space:]]+(exec|dlx))?|pnpx|npx([[:space:]]+-[^[:space:]]+)*|bunx|bun[[:space:]]+x|yarn)[[:space:]]+'
 call_re="^[[:space:]\(\`]*((${lead_item})[[:space:]]+)*(${runner})?([^[:space:]]*/)?wrangler(@[^[:space:]]+)?[[:space:]]+([^[:space:]]+[[:space:]]+)*d1[[:space:]]+execute([[:space:]]|$)"

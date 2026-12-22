@@ -28,9 +28,7 @@ end='([[:space:])]|$)'
 git_call="${lead}git[[:space:]]+((-[Cc][[:space:]]+[^[:space:]]+|-[^[:space:]]+)[[:space:]]+)*"
 package_call="${lead}(npm|pnpm|yarn)[[:space:]]+(((--filter|-F|-C|--dir)[[:space:]]+[^[:space:]]+|-[^[:space:]]+|npm)[[:space:]]+)*"
 
-# A shell comment passes nothing to the command, so it drops out per command line.
-code=$(printf '%s\n' "$command" | drop_prose | sed -E 's/(^|[[:space:]])#.*$//' | tr '\n' ';')
-IFS=';|&' read -r -a calls <<< "$code"
+IFS=';|&' read -r -a calls <<< "$(command_code "$command")"
 for call in "${calls[@]}"; do
   if [[ "$call" =~ ${git_call}reset[[:space:]](.*[[:space:]])?--hard${end} ]]; then
     deny 'git reset --hard discards uncommitted work. Commit first, or use git reset --keep.'

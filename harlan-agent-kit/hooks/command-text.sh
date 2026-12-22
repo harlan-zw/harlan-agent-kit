@@ -3,10 +3,10 @@
 # Source this in other hooks: source "$(dirname "$0")/command-text.sh"
 #
 # A hook matches a call only at a command position. Prose that names a command
-# is not a call, so heredoc bodies and quoted spans drop out first. Each command
+# is not a call, so comments, heredoc bodies and quoted spans drop out first. Each command
 # line becomes one output line, so every newline between them is a separator.
 
-# Prints what the shell would run, with every heredoc body and quoted span gone.
+# Prints what the shell would run, with every comment, heredoc body and quoted span gone.
 # One scanner reads the text character by character, so quotes, escapes and
 # heredoc openers all read the same state. A heredoc opener found inside a
 # quoted span is prose, and a body starts only once the command line ends.
@@ -41,6 +41,9 @@ drop_prose() {
           i++
           continue
         }
+        # A comment starts a word and runs to the end of its line. Quotes, heredoc
+        # openers and a trailing backslash inside it mean nothing to the shell.
+        if (c == "#" && (i > 1 ? substr(line, i - 1, 1) : (held == "" ? " " : substr(held, length(held)))) ~ /[[:space:];|&()]/) break
         if (c == "\047") { quote = 1; i++; continue }
         if (c == "\042") { quote = 2; i++; continue }
         # A here string carries no body, so it must not open one.
