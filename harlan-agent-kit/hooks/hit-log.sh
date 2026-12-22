@@ -21,16 +21,17 @@ hook_surface() {
   fi
 }
 
-# Succeeds once per Hook and tool call, keyed on stdin session_id and tool_use_id. mkdir is atomic, so
-# one of two parallel runs wins. A Hook registered twice, such as Codex user and Plugin Hooks, logs once.
+# Succeeds once per Hook and tool call, keyed on stdin session_id and tool_use_id. A Hook registered
+# twice, such as Codex user and Plugin Hooks, logs once. An exclusive create lets one of two parallel
+# runs win. Never use mkdir here: uutils mkdir 0.10.0 can report success to both.
 first_hook_run() {
   local seen="$1/hook-hits.seen" call
   call=$(printf '%s' "$2" | jq -r '[.session_id, .tool_use_id] | select(all(type == "string" and . != "")) | join(".")' 2>/dev/null)
   [ -n "$call" ] || return 0
   call="$(basename "$0").${call//[^A-Za-z0-9._-]/_}"
   mkdir -p "$seen" || return 0
-  find "$seen" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rmdir {} + 2>/dev/null
-  mkdir "$seen/${call:0:200}"
+  find "$seen" -mindepth 1 -maxdepth 1 -mmin +1440 -delete 2>/dev/null
+  (set -o noclobber && : > "$seen/${call:0:200}")
 }
 
 # Appends one line to the hit log. Usage: log_hook_hit <deny|rewrite> <reason> <stdin>

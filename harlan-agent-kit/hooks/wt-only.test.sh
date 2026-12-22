@@ -59,5 +59,15 @@ expect deny "$(printf 'cat > notes.md <<EOF\nharmless prose\nEOF\ngit worktree a
 # A quoted heredoc lookalike opens no body, so the next command stays visible.
 expect deny "$(printf 'echo "see cat <<EOF notes"\ngit worktree add /tmp/x b\n')"
 
+# A quote or a heredoc marker in a comment never hides the next command.
+expect deny "$(printf "# don't lose work\ngit worktree prune")"
+expect deny "$(printf "ls # it's fine\ngit worktree prune")"
+expect deny "$(printf 'ls;# say "hi\ngit worktree prune')"
+expect deny "$(printf '# see <<EOF notes\ngit worktree prune')"
+expect deny "$(printf '# ends with a backslash \\\ngit worktree prune')"
+# A hash inside a word starts no comment.
+expect deny 'echo a#b; git worktree prune'
+expect allow '# git worktree prune'
+
 [ "$fail" -eq 0 ] && echo 'wt-only hook tests passed'
 exit "$fail"

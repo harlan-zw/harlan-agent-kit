@@ -67,6 +67,16 @@ expect deny 'npm publish # skip --dry-run'
 expect allow 'git reset HEAD~1 # not --hard here'
 expect deny "$(printf 'git status # check\ngit reset --hard')"
 
+# A quote or a heredoc marker in a comment never hides the next command.
+expect deny "$(printf "# don't lose work\ngit reset --hard")"
+expect deny "$(printf "ls # it's fine\ngit reset --hard")"
+expect deny "$(printf 'ls;# say "hi\ngit reset --hard')"
+expect deny "$(printf '# see <<EOF notes\ngit reset --hard')"
+expect deny "$(printf '# ends with a backslash \\\ngit reset --hard')"
+# A hash inside a word starts no comment.
+expect deny 'echo a#b; git reset --hard'
+expect allow '# git reset --hard'
+
 # A quoted option value never hides the subcommand.
 expect deny 'git -C "/my repo" -c "user.name=x y" reset --hard'
 expect deny 'pnpm --filter "my kit" publish'
