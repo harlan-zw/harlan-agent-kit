@@ -12,7 +12,8 @@ const DEFAULT_MODEL = 'claude-opus-5-6'
 const DEFAULT_MAX_CASES = 4
 const DEFAULT_RUNS = 1
 const DEFAULT_EVAL_DIR = 'harlan-agent-kit/evals'
-const DEFAULT_PLUGIN_TARGET = 'harlan-agent-kit'
+// The ./ prefix selects this checkout. A bare name selects the installed plugin.
+const DEFAULT_PLUGIN_TARGET = './harlan-agent-kit'
 const EPSILON = 1e-9
 const VALID_CASE_NAME = /^[a-z0-9][\w.-]*$/i
 const SAFE_SHELL_TOKEN = /^[\w./:@%+=,-]+$/
@@ -26,7 +27,7 @@ const GATED_TOOLS = new Set([
 
 export type Result<T, E> = { _tag: 'Ok', value: T } | { _tag: 'Err', error: E }
 
-export type AblationVerdict = 'REMOVE' | 'KEEP' | 'MIXED'
+export type AblationVerdict = 'REMOVE' | 'KEEP' | 'MIXED' | 'INCONCLUSIVE'
 
 export type CaseStatus = 'improved' | 'regressed' | 'unchanged'
 
@@ -143,7 +144,9 @@ export interface AblationPlan {
   evalDir: string
   matchedCases: DiscoveredEvalCase[]
   selectedCases: DiscoveredEvalCase[]
-  caseGlob: string
+  caseFilter: string
+  /** Cases the filter runs beyond the selected ones. */
+  extraCases: DiscoveredEvalCase[]
   needsScaffold: boolean
   allowedTools: string[]
   baselineOutputPath: string
@@ -507,7 +510,12 @@ export function compareAblation(
 
   let verdict: AblationVerdict
   let reason: string
-  if (regressedCases.length > 0 && improvedCases.length > 0) {
+  if (errorCases.length > 0) {
+    // A run that never started scores the same in both files, which would read as REMOVE.
+    verdict = 'INCONCLUSIVE'
+    reason = `Runs failed on: ${errorCases.join(', ')}. Read the case errors, fix the cause, and run both evals again.`
+  }
+  else if (regressedCases.length > 0 && improvedCases.length > 0) {
     verdict = 'MIXED'
     reason = `${improvedCases.length} case(s) improved and ${regressedCases.length} case(s) regressed by at least ${minDelta}. Split or trim the component manually.`
   }
@@ -543,8 +551,6 @@ export function compareAblation(
     warnings.push(`Baseline skipped paid graders on: ${baselineSkippedNames.join(', ')}.`)
   if (candidateSkippedNames.length > 0)
     warnings.push(`Candidate skipped paid graders on: ${candidateSkippedNames.join(', ')}.`)
-  if (errorCases.length > 0)
-    warnings.push(`Provider or harness errors appeared on: ${errorCases.join(', ')}.`)
   if (baseline.model && candidate.model && baseline.model !== candidate.model)
     warnings.push(`Models differ: baseline used ${baseline.model}, candidate used ${candidate.model}.`)
 
@@ -766,30 +772,37 @@ function compareByCheapest(a: DiscoveredEvalCase, b: DiscoveredEvalCase): number
     || a.name.localeCompare(b.name)
 }
 
-function buildCaseGlob(selected: readonly DiscoveredEvalCase[], allCases: readonly DiscoveredEvalCase[]): string {
-  const names = selected.map(entry => entry.name).sort((a, b) => a.localeCompare(b))
-  if (names.length === 1)
-    return names[0]!
-
-  const firstParts = names[0]!.split('-')
-  let sharedPartsCount = firstParts.length
-  for (const name of names.slice(1)) {
-    const parts = name.split('-')
-    let matched = 0
-    while (matched < sharedPartsCount && matched < parts.length && parts[matched] === firstParts[matched])
-      matched++
-    sharedPartsCount = matched
+/**
+ * Picks the one CLI filter that covers every selected case and the fewest others.
+ * The CLI takes a single `--case` glob with `*` and `?` only, or a `--tag`.
+ */
+function buildCaseFilter(selected: readonly DiscoveredEvalCase[], allCases: readonly DiscoveredEvalCase[]): { filter: string, cases: DiscoveredEvalCase[] } {
+  const first = selected[0]!
+  if (selected.length === 1) {
+    return {
+      filter: `--case ${shellQuote(first.name, true)}`,
+      cases: [first],
+    }
   }
 
-  if (sharedPartsCount > 0) {
-    const prefix = `${firstParts.slice(0, sharedPartsCount).join('-')}-`
-    const selectedSet = new Set(names)
-    const prefixMatches = allCases.filter(entry => entry.name.startsWith(prefix))
-    if (prefixMatches.length === names.length && prefixMatches.every(entry => selectedSet.has(entry.name)))
-      return `${prefix}*`
-  }
-
-  return `{${names.join(',')}}`
+  const parts = first.name.split('-')
+  const prefixes = parts.map((_, index) => parts.slice(0, index).map(part => `${part}-`).join('')).reverse()
+  const options = [
+    ...prefixes.map(prefix => ({
+      filter: `--case ${shellQuote(`${prefix}*`, true)}`,
+      cases: allCases.filter(entry => entry.name.startsWith(prefix)),
+    })),
+    ...first.tags.map(tag => ({
+      filter: `--tag ${shellQuote(tag)}`,
+      cases: allCases.filter(entry => entry.tags.includes(tag)),
+    })),
+  ]
+  // The empty prefix covers every case, so one option always remains.
+  return options
+    .filter(option => selected.every(entry => option.cases.includes(entry)))
+    .reduce((best, option) => option.cases.length < best.cases.length
+      ? option
+      : best)
 }
 
 function sanitizeFilenameSlug(value: string): string {
@@ -862,9 +875,10 @@ export function buildAblationPlan(
   }
 
   const selectedCases = matchedCases.slice(0, Math.max(1, maxCases))
-  const caseGlob = buildCaseGlob(selectedCases, cases)
-  const needsScaffold = selectedCases.some(entry => entry.hasScaffold)
-  const allowedTools = collectGatedTools(selectedCases)
+  const { filter: caseFilter, cases: runCases } = buildCaseFilter(selectedCases, cases)
+  const extraCases = runCases.filter(entry => !selectedCases.includes(entry))
+  const needsScaffold = runCases.some(entry => entry.hasScaffold)
+  const allowedTools = collectGatedTools(runCases)
   const fileSlug = sanitizeFilenameSlug(options.component ?? 'suite')
   const baselineOutputPath = `${evalDir}/results/ablation-${fileSlug}-baseline.json`
   const outputPath = options.outputPath ?? `${evalDir}/results/ablation-${fileSlug}-candidate.json`
@@ -881,7 +895,7 @@ export function buildAblationPlan(
     sharedCommandParts.push('--scaffold')
   if (allowedTools.length > 0)
     sharedCommandParts.push(`--allow-tools ${allowedTools.map(tool => shellQuote(tool)).join(' ')}`)
-  sharedCommandParts.push(`--case ${shellQuote(caseGlob, true)}`)
+  sharedCommandParts.push(caseFilter)
 
   const baselineCommand = [...sharedCommandParts, `--json ${shellQuote(baselineOutputPath)}`].join(' ')
   const command = [...sharedCommandParts, `--json ${shellQuote(outputPath)}`].join(' ')
@@ -901,7 +915,8 @@ export function buildAblationPlan(
     evalDir,
     matchedCases,
     selectedCases,
-    caseGlob,
+    caseFilter,
+    extraCases,
     needsScaffold,
     allowedTools,
     baselineOutputPath,
@@ -1033,6 +1048,8 @@ export function formatPlanReport(plan: AblationPlan): string {
     ]),
   ]
   lines.push(formatTable(tableRows, new Set([2, 3])))
+  if (plan.extraCases.length > 0)
+    lines.push(`Filter also runs ${plan.extraCases.length} other case(s): ${plan.extraCases.map(entry => entry.name).join(', ')}`)
   lines.push('')
   lines.push('Baseline eval command (run before editing):')
   lines.push(`  ${plan.baselineCommand}`)
