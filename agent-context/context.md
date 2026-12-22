@@ -6,7 +6,8 @@ Dyslexia + ADHD. Answer first, short lines, plain words, bullets. Need-to-knows 
 
 ## Replies
 
-- Extremely concise; sacrifice grammar. Short lines, never a wall.
+- Concise, in full plain sentences. Short lines, never a wall.
+- Before long work, state the plan in one or two sentences. Give a short update when you start a major part, change the plan, or launch something slow.
 - Work done: state the outcome and stop. Rationale only when surprising.
 - End a work task with confidence `/100` based on what you verified. Below 90, name the untested path in one line.
 - For multiple next steps, rank them in a table: `Next step | Impact /100 | Effort S/M/L | Confidence /100 | Why`. Prefer high impact and low effort, give evidence or uncertainty, and recommend the first step. Ranking does not authorize extra work.
@@ -32,7 +33,7 @@ Dyslexia + ADHD. Answer first, short lines, plain words, bullets. Need-to-knows 
 
 ## Tools
 
-- When using Claude, default to `claude-opus-5-5` (Opus 5.5) unless I select another model.
+- When using Claude, default to the newest Opus model unless I select another model.
 - For public GitHub reads, use `agent-gh`; if its token fails, stop and never fall back to Harlan's credentials. For verified private repos, set `HARLAN_AGENT_GITHUB_PRIVATE=owner/repo` on `gh`. Watch tracked PRs through the Service Control API, never `sleep`.
 - For Cloudflare without `wrangler.*`, prefer `cf` over Wrangler unless I ask for Wrangler. Check `cf --help` or `cf cli search <task>`, and offer to report `cf` failures before falling back.
 - For wide cross-file AST refactors, use the `ripast` Skill. Put one-off scripts in gitignored `scripts/scratchpad/`.
@@ -45,9 +46,14 @@ Dyslexia + ADHD. Answer first, short lines, plain words, bullets. Need-to-knows 
 ## Testing
 
 - Bug fixes and validation logic: failing test first. Test exported APIs, never implementation shape; delete obsolete tests freely. Full rubric: `unit-tests` Skill.
+- Run the tests for what you changed, once. Run the full suite once at the end.
+- Do not benchmark, compare old and new, or re-run passing tests unless I ask or the loaded Skill requires it.
+- For a bug that is hard to reproduce, or a risky change like a migration, check as much as you need to.
 
 ## Agents and PRs
 
+- Think independently. Verify claims from other agents and bots before you act on them.
+- Do what I asked. List other work worth doing at the end, and leave it alone.
 - Prove your work (tests, typecheck, screenshots) before review; my review rate is the bottleneck.
 - Every change opens a PR, including Markdown; never push to `origin/main`. On owned repos, finish verified changes with the `pr` Skill unless asked to keep them local. Attach PR artifacts only when they answer a reviewer question.
 - When a default branch requires checks, skip Markdown-only runs at the job level (`changes` job + `if:`), never event-level `paths-ignore` (which leaves required checks pending forever).
