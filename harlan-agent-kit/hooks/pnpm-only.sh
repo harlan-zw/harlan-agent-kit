@@ -4,8 +4,15 @@ source "$(dirname "$0")/hit-log.sh"
 input=$(cat)
 command=$(echo "$input" | jq -r '.tool_input.command // empty')
 
+# On Claude Code an allow approves the whole command, including anything chained
+# after it. Without a decision, Claude Code applies its normal permission rules.
+# The other surfaces apply updatedInput only beside an allow.
 rewrite() {
-  jq -nc --arg cmd "$1" --arg reason "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"allow",permissionDecisionReason:$reason,updatedInput:{command:$cmd}}}'
+  local decision=""
+  case "$(hook_surface "$input")" in
+    codex | opencode | antigravity) decision=allow ;;
+  esac
+  jq -nc --arg cmd "$1" --arg reason "$2" --arg decision "$decision" '{hookSpecificOutput:({hookEventName:"PreToolUse",permissionDecisionReason:$reason,updatedInput:{command:$cmd}} + if $decision == "" then {} else {permissionDecision:$decision} end)}'
   log_hook_hit rewrite "$2" "$input"
   exit 0
 }

@@ -176,6 +176,7 @@ Codex reads `~/.codex/hooks.json`, which `pnpm sync:context` renders from
 | WorktreeCreate | [`wt-worktree-create.sh`](./harlan-agent-kit/hooks/wt-worktree-create.sh) | Create Claude Code worktrees with `wt`, from the caller's HEAD |
 | WorktreeRemove | [`wt-worktree-remove.sh`](./harlan-agent-kit/hooks/wt-worktree-remove.sh) | Remove them with `wt`, never with force |
 | PreToolUse (Bash) | [`cf-d1-routing.sh`](./harlan-agent-kit/hooks/cf-d1-routing.sh) | Send remote D1 queries to `cf`, which keeps its login when the wrangler login expires |
+| PreToolUse (Bash) | [`irreversible-only.sh`](./harlan-agent-kit/hooks/irreversible-only.sh) | Deny `git reset --hard`, `git clean -f`, stash deletion, forced pushes without a lease, and package publishing |
 | PostToolUse (Write, Edit) | [`eslint.sh`](./harlan-agent-kit/hooks/eslint.sh) | Autofix lint on the file that changed |
 
 Two more scripts run outside the hook events:
