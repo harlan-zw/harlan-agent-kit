@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 
 const DEFAULT_MIN_DELTA = 0.05
-const DEFAULT_MODEL = 'claude-opus-5-5'
+const DEFAULT_MODEL = 'claude-opus-5-6'
 const DEFAULT_MAX_CASES = 4
 const DEFAULT_RUNS = 1
 const DEFAULT_EVAL_DIR = 'harlan-agent-kit/evals'
