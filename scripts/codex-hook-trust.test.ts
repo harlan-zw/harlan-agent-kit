@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { readHookTrust } from './codex-hook-trust.ts'
 
@@ -102,4 +104,48 @@ it('returns Err when Codex never answers', async () => {
 
 it('returns NotInstalled without a codex command', async () => {
   expect(await readHookTrust(home, join(home, 'missing'))).toEqual({ _tag: 'NotInstalled' })
+})
+
+it('exits when a codex wrapper leaves a child holding the output', () => {
+  // An npm install of Codex is a wrapper that runs the real binary as a child.
+  writeFileSync(codex, '#!/bin/sh\nsleep 20 &\nwait\n')
+  chmodSync(codex, 0o755)
+  const script = `import { readHookTrust } from ${JSON.stringify(new URL('./codex-hook-trust.ts', import.meta.url).href)}
+console.log((await readHookTrust(${JSON.stringify(home)}, ${JSON.stringify(codex)}, 200))._tag)`
+  const run = spawnSync(process.execPath, [
+    '--experimental-strip-types',
+    '--input-type=module',
+    '-e',
+    script,
+  ], { encoding: 'utf8', timeout: 4_000 })
+  expect({
+    status: run.status,
+    output: run.stdout.trim(),
+  }).toEqual({ status: 0, output: 'Err' })
+})
+
+it('returns Err for a missing or invalid Hook file', async () => {
+  fakeCodex(listed())
+  writeFileSync(join(home, '.codex/hooks.json'), '{')
+  expect(await readHookTrust(home, codex)).toMatchObject({ _tag: 'Err' })
+  rmSync(join(home, '.codex/hooks.json'))
+  expect(await readHookTrust(home, codex)).toMatchObject({ _tag: 'Err' })
+})
+
+it.each([
+  { result: null },
+  {
+    result: { data: {} },
+  },
+  {
+    result: {
+      data: [{}],
+    },
+  },
+])('returns Err for the unexpected reply %j', async (message) => {
+  fakeCodex(message)
+  expect(await readHookTrust(home, codex)).toMatchObject({
+    _tag: 'Err',
+    reason: expect.stringContaining('unexpected'),
+  })
 })
