@@ -22,6 +22,12 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/cf-d1-routing.sh",
             "timeout": 10,
             "statusMessage": "Checking D1 query tool"
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/irreversible-only.sh",
+            "timeout": 10,
+            "statusMessage": "Checking for irreversible commands"
           }
         ]
       }

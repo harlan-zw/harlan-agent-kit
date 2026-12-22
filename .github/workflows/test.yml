@@ -169,7 +169,9 @@ jobs:
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/plugin-hook-state
         run: |
+          pnpm test:pnpm-only
           pnpm test:wt-only
+          pnpm test:irreversible-only
           pnpm test:cf-d1-routing
           pnpm test:hit-log
           pnpm test:wt-worktree
