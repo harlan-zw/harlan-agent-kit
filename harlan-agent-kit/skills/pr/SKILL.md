@@ -181,8 +181,8 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
    - Read the overview (`<!-- pulld:overview:pr-<N> -->`) with `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
    - Trust only overview comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
    - For an outage, match the overview link to the trusted check's run on `HEAD_SHA`. The reviewed SHA may be absent or stale.
-   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`. Then read the hidden result, never the visible words. Save the comment body to a file and run:
-     `sed -n 's/^<!-- pulld:result:v1:\(.*\) -->$/\1/p' BODY_FILE | base64 -d | jq '{result, partial, open: [.problems[] | select(.state == "open") | {severity, path, line, summary}]}'`
+   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`. Then read the first hidden result, never the visible words. Save the comment body to a file and run:
+     `sed -n 's/^<!-- pulld:result:v1:\(.*\) -->$/\1/p' BODY_FILE | head -1 | base64 -d | jq '{result, partial, open: [.problems[] | select(.state == "open") | {severity, path, line, summary}]}'`
      - `ready`, `review` or `delicate`, and `partial` is null: Pulld review passed.
      - `partial` is true: the review did not read the whole change. It has not passed.
      - `blocked` or `dismiss`: blocking findings require repair.
