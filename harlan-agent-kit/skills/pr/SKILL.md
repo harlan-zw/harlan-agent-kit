@@ -181,10 +181,14 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
    - Read the overview (`<!-- pulld:overview:pr-<N> -->`) with `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
    - Trust only overview comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
    - For an outage, match the overview link to the trusted check's run on `HEAD_SHA`. The reviewed SHA may be absent or stale.
-   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->` before interpreting it:
-     - `🟢 Ready` or `⚪ Delicate` with 0 blocking findings: Pulld review passed.
-     - `🟠 Blocked`: blocking findings require repair.
-     - Collapsed `<details>` follow-ups: leave untouched unless the user requests them.
+   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`. Then read the first hidden result, never the visible words. Save the comment body to a file and run:
+     `sed -n 's/^<!-- pulld:result:v1:\(.*\) -->$/\1/p' BODY_FILE | head -1 | base64 -d | jq '{result, partial, open: [.problems[] | select(.state == "open") | {severity, path, line, summary}]}'`
+     - `ready`, `review` or `delicate`, and `partial` is null: Pulld review passed.
+     - `partial` is true: the review did not read the whole change. It has not passed.
+     - `blocked` or `dismiss`: blocking findings require repair.
+     - Any other result: the review has not finished.
+     - No output: an older Pulldemon wrote the comment. `🟢 Ready`, `⚪ Review` or `⚪ Delicate` passed. `🟠 Blocked` requires repair.
+     - Collapsed `<details>` notes: leave untouched unless the user requests them.
    - Comment commands on owned repositories: post `@pulld review` to trigger an explicit review or `@pulld repair` to request a Pulld repair pass. Customize repo review behavior in `.pulld.yaml`.
 4. Run the [review threads](references/review-threads.md) sweep for the current head to cover every unresolved inline thread and top-level review comment.
 5. Repair CI failures and blocking findings:
