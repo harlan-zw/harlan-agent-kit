@@ -26,6 +26,7 @@ Read these before building any variant:
 - `DESIGN.md`: tokens, components, and the Avoid list.
 - `COPY.md` and `GLOSSARY.md`: use canonical product nouns and copy.
 - `VISION.md`: claims the product can make.
+- `docs/design-decisions.md`, or `## Design Decisions` in `DESIGN.md`: options the user already rejected. Do not rebuild one unless the user asks.
 - The target page or component, its Nuxt UI usage, and its real data shape.
 
 If a filter file is missing, read tokens from `app/assets/css/main.css` and `app.config.ts`. Note what was missing in `lab.ts`.
@@ -88,10 +89,21 @@ Read the `browser` Skill and ensure the dev server is running:
 
 Reply with `/_lab/<slug>`, your pick and one-line reason, the thesis, and short reply handles (`A`, `B`, `C`) plus next steps.
 
+## 8. Record the pick
+
+The lab files are never committed, so the pick and its reason exist only in chat until you log them.
+When the user picks a winner, append one dated entry to `docs/design-decisions.md` in the same worktree that implements it:
+
+- The winner and what it changes.
+- The user's reason, in their words. If they gave none, write "No reason given". Never invent a reason or present a variant's `summary` or `tradeoff` as theirs.
+- Each rejected variant in one line, with the user's reason when they gave one.
+
+If the pick changes a standing rule, edit that rule in `DESIGN.md` in one sentence. Follow the [root docs contract](../../references/root-docs.md#amendments).
+
 ## Gotchas
 
 - **Put labs inside `app/lab/`, not root `lab/`.** Tailwind v4, Nuxt UI, `#components`, and `~` aliases scan `app/` automatically.
-- **Never commit `app/lab/` files.** Lab runs are strictly local dev affordances (`@harlan-zw/nuxt-lab` auto-writes `app/lab/.gitignore` with `*`). When the user picks a winner, implement it cleanly in a new `wt` worktree without staging `app/lab/`.
+- **Never commit `app/lab/` files.** Lab runs are strictly local dev affordances (`@harlan-zw/nuxt-lab` auto-writes `app/lab/.gitignore` with `*`). When the user picks a winner, implement it cleanly in a new `wt` worktree without staging `app/lab/`, and [record the pick](#8-record-the-pick).
 - **Tag changed elements with `data-lab-changed`.** On copied full pages, untagged edits are easy to miss; never wrap elements in extra `<div>`s to highlight them.
 - **One broken variant will not crash the lab.** `@harlan-zw/nuxt-lab` wraps each variant in `<NuxtErrorBoundary>`, but fix any variant error before replying.
 - **Sticky headers in `page` mode.** Use "Hide bar" (`h`) or `/_lab/<slug>/<variant>` to inspect full-page sticky chrome without the lab toolbar.

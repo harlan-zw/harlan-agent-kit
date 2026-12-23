@@ -166,7 +166,7 @@ Commit to an aesthetic direction that serves the content before coding. Define o
 - [design-system.md](references/design-system.md): full setup guide (colors, fonts, tokens, component theming)
 - [themes/{name}.md](references/themes/): complete theme implementation files
 
-Available themes: frost, clay, blueprint, nebula, zen, neon, teenage-engineering, kinetic-paper, flow, devtool, monograph (the live list is injected above).
+Available themes: frost, clay, blueprint, nebula, zen, neon, teenage-engineering, kinetic-paper, flow, devtool, monograph.
 
 Read exactly one theme file: `${CLAUDE_SKILL_DIR}/references/themes/{chosen-theme}.md`. Reading several for comparison burns context without improving the choice. With no theme specified, default to `frost` for dark mode projects and `zen` for light mode; ask only when the choice is genuinely ambiguous.
 
@@ -240,7 +240,7 @@ Load only the reference matching what you are building; pull the next one when y
 
 ### When The User Asks For Variations
 
-Vary each option across at least three axes: **scale** (48px vs 96px vs 144px), **fill vs outline**, **layout structure** (stacked, split, asymmetric), **visual rhythm**, **type treatment**, **texture/layering**, or **density**. Start option 1 by the book, then escalate each next option on 1 to 2 axes (never swap only accent color). Expose variations via routes (`/pages/index-a.vue`) or `?variant=` query params for in-tab A/B switching.
+Vary each option across at least three axes: **scale** (48px vs 96px vs 144px), **fill vs outline**, **layout structure** (stacked, split, asymmetric), **visual rhythm**, **type treatment**, **texture/layering**, or **density**. Start option 1 by the book, then escalate each next option on 1 to 2 axes (never swap only accent color). Expose variations via routes (`/pages/index-a.vue`) or `?variant=` query params for in-tab A/B switching. When the user picks one, [record the pick](../lab/SKILL.md#8-record-the-pick).
 
 ### Build Gotchas
 
