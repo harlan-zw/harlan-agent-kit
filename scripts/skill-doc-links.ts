@@ -34,7 +34,7 @@ function headingTitles(markdown: string): string[] {
   return titles
 }
 
-// Matches the anchors GitHub generates, including the suffix on repeated headings.
+// Matches GitHub's anchors for plain text and inline code headings, including the suffix on repeated ones.
 function headingAnchors(titles: readonly string[]): Set<string> {
   const seen = new Map<string, number>()
   return new Set(titles.map((title) => {

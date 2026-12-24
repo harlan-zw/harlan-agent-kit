@@ -88,15 +88,16 @@ repositories still keep them under `## Design Decisions` in `DESIGN.md`.
 
 Read both places when both exist. A choice in either one is settled.
 
-Before you write the first entry to `docs/design-decisions.md`, move an existing
-`## Design Decisions` section in the same change, so the history stays in one file:
+Before you write to the log, check `DESIGN.md` for a `## Design Decisions` section.
+If it has one, move it in the same change, even when the log already has entries:
 
 1. Copy every entry word for word. Keep its date. Do not add a date it lacks.
 2. If an entry is also a rule that still applies, state that rule in one sentence
    in the matching `DESIGN.md` section, unless it is already there.
 3. Delete the old section. Link the log once from `DESIGN.md`.
 
-Follow the order the log already uses. Start a new log newest first.
+A moved section keeps its order, and new entries follow that order. If there is no
+earlier history, start the log newest first.
 
 ## Drift audit
 
