@@ -96,8 +96,9 @@ If it has one, move it in the same change, even when the log already has entries
    in the matching `DESIGN.md` section, unless it is already there.
 3. Delete the old section. Link the log once from `DESIGN.md`.
 
-A moved section keeps its order, and new entries follow that order. If there is no
-earlier history, start the log newest first.
+Follow the order the log already uses, and fit moved entries into it. If the log is
+new, keep the order of the moved section. If there is no earlier history, start
+newest first.
 
 ## Drift audit
 
