@@ -79,6 +79,15 @@ describe('preToolUse', () => {
     })
   })
 
+  it('keeps the denial of a hook that never reads its input', async () => {
+    const hooks = manifestWithoutScripts()
+    mkdirSync(hooks)
+    writeFileSync(join(hooks, manifestCommandHooks()[0]!), `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"no"}}'\n`)
+    // Larger than a pipe buffer, so the write always fails once the hook exits.
+    await expect(runCommandHook('x'.repeat(1024 * 1024), hooks)).resolves.toEqual({ decision: 'deny', reason: 'no' })
+    rmSync(dirname(hooks), { recursive: true, force: true })
+  })
+
   it('logs hits under the antigravity surface even when PLUGIN_ROOT is set', async () => {
     rmSync(hitLog, { force: true })
     vi.stubEnv('PLUGIN_ROOT', '/plugin')

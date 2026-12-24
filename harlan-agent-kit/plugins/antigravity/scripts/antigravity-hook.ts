@@ -207,7 +207,10 @@ async function runHook(
       }
       finish({ _tag: 'Err', reason: `${entry.file} exited ${code}: ${stderr.trim()}` })
     })
-    child.stdin.on('error', (error) => {
+    child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+      // A hook may answer without reading its input. The close event still reports its result.
+      if (error.code === 'EPIPE')
+        return
       finish({ _tag: 'Err', reason: `${entry.file} closed stdin: ${error.message}` })
     })
     child.stdin.end(JSON.stringify(stdinPayload))

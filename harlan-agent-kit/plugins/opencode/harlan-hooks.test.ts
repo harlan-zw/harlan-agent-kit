@@ -236,7 +236,7 @@ describe('tool.execute.after', () => {
     rmSync(project.directory, { recursive: true, force: true })
   })
 
-  it('appends additionalContext from a PostToolUseFailure Bash hook to the shell output', async () => {
+  it('keeps the answer of a hook that never reads its input', async () => {
     const root = mkdtempSync(join(tmpdir(), 'harlan-hooks-post-'))
     mkdirSync(join(root, 'hooks'))
     mkdirSync(join(root, '.claude-plugin'))
@@ -257,7 +257,12 @@ describe('tool.execute.after', () => {
       },
     }))
     const plugin = await loadPlugin(workingDirectory, join(root, 'hooks'))
-    const output = { title: 'bash', output: 'command failed', metadata: {} }
+    // Larger than a pipe buffer, so the write always fails once the hook exits.
+    const output = {
+      title: 'bash',
+      output: 'command failed'.padEnd(1024 * 1024, '.'),
+      metadata: {},
+    }
     await plugin['tool.execute.after']({
       tool: 'bash',
       sessionID: randomUUID(),
