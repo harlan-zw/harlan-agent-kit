@@ -26,7 +26,7 @@ Read these before building any variant:
 - `DESIGN.md`: tokens, components, and the Avoid list.
 - `COPY.md` and `GLOSSARY.md`: use canonical product nouns and copy.
 - `VISION.md`: claims the product can make.
-- `docs/design-decisions.md`, or `## Design Decisions` in `DESIGN.md`: options the user already rejected. Do not rebuild one unless the user asks.
+- The [decisions log](../../references/root-docs.md#decisions-log): options the user already rejected. Do not rebuild one unless the user asks.
 - The target page or component, its Nuxt UI usage, and its real data shape.
 
 If a filter file is missing, read tokens from `app/assets/css/main.css` and `app.config.ts`. Note what was missing in `lab.ts`.
@@ -92,7 +92,7 @@ Reply with `/_lab/<slug>`, your pick and one-line reason, the thesis, and short 
 ## 8. Record the pick
 
 The lab files are never committed, so the pick and its reason exist only in chat until you log them.
-When the user picks a winner, append one dated entry to `docs/design-decisions.md` in the same worktree that implements it:
+When the user picks a winner, add one dated entry to the [decisions log](../../references/root-docs.md#decisions-log) in the same worktree that implements it. Move an older `DESIGN.md` section first, as that contract describes. Record:
 
 - The winner and what it changes.
 - The user's reason, in their words. If they gave none, write "No reason given". Never invent a reason or present a variant's `summary` or `tradeoff` as theirs.

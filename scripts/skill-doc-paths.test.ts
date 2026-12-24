@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
-import { missingMarkdownLinks } from './skill-doc-links.ts'
+import { missingMarkdownLinks, missingMarkdownSections } from './skill-doc-links.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const skillsDir = join(repoRoot, 'harlan-agent-kit', 'skills')
@@ -44,6 +44,26 @@ it('resolves local Markdown links from Skills and References', () => {
   expect(missing).toEqual([])
 })
 
+it('resolves the sections that Skills and References name in local Markdown files', () => {
+  const missing: string[] = []
+  for (const directory of [
+    skillsDir,
+    join(repoRoot, 'harlan-agent-kit/references'),
+  ]) {
+    for (const entry of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+      const source = join(entry.parentPath, entry.name)
+      if (!entry.isFile() || !entry.name.endsWith('.md') || relative(directory, source).split(sep).includes('templates'))
+        continue
+      const readLinked = (path: string) => existsSync(path)
+        ? readFileSync(path, 'utf8')
+        : undefined
+      for (const section of missingMarkdownSections(readFileSync(source, 'utf8'), source, repoRoot, readLinked))
+        missing.push(`${relative(repoRoot, source)}: ${section}`)
+    }
+  }
+  expect(missing).toEqual([])
+})
+
 const nestedSkill = join(repoRoot, 'harlan-agent-kit/skills/example/SKILL.md')
 
 it('accepts link destinations with balanced parentheses', () => {
@@ -57,6 +77,32 @@ it('checks repository-root links from a nested Skill', () => {
   const markdown = '[Guide](/docs/guide.md) [Missing](/docs/missing.md) [Remote](//example.com/docs)'
 
   expect(missingMarkdownLinks(markdown, nestedSkill, repoRoot, path => path === file)).toEqual(['/docs/missing.md'])
+})
+
+it('reports anchors and quoted section names that the linked file lacks', () => {
+  const guide = join(repoRoot, 'harlan-agent-kit/skills/example/guide.md')
+  const markdown = [
+    '[Pick](guide.md#8-record-the-pick) [Gone](guide.md#old-name) [Local](#here) [Lost](#nowhere)',
+    '',
+    '"Record `the` pick" in [guide](guide.md) and "Old Ladder" in [guide](guide.md)',
+    '',
+    '## Here',
+  ].join('\n')
+  const readLinked = (path: string) => path === guide
+    ? '## 8. Record the pick\n\n## Record `the` pick'
+    : undefined
+
+  expect(missingMarkdownSections(markdown, nestedSkill, repoRoot, readLinked)).toEqual([
+    'guide.md#old-name',
+    '#nowhere',
+    '"Old Ladder" in guide.md',
+  ])
+})
+
+it('numbers the anchors of repeated headings', () => {
+  const markdown = '[One](#setup) [Two](#setup-1) [Three](#setup-2)\n\n## Setup\n\n## Setup'
+
+  expect(missingMarkdownSections(markdown, nestedSkill, repoRoot, () => undefined)).toEqual(['#setup-2'])
 })
 
 it('ignores links in inline and multiline HTML comments', () => {

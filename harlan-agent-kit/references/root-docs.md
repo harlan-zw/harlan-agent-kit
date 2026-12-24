@@ -81,6 +81,25 @@ A filter doc states the current rule only. It never carries a date, a
 Record the history in `docs/design-decisions.md` or an ADR, and link it once.
 If an exception binds one route, put it next to that route.
 
+## Decisions log
+
+`docs/design-decisions.md` holds the design choices the user confirmed. Some
+repositories still keep them under `## Design Decisions` in `DESIGN.md`.
+
+Read both places when both exist. A choice in either one is settled.
+
+Before you write to the log, check `DESIGN.md` for a `## Design Decisions` section.
+If it has one, move it in the same change, even when the log already has entries:
+
+1. Copy every entry word for word. Keep its date. Do not add a date it lacks.
+2. If an entry is also a rule that still applies, state that rule in one sentence
+   in the matching `DESIGN.md` section, unless it is already there.
+3. Delete the old section. Link the log once from `DESIGN.md`.
+
+Follow the order the log already uses, and fit moved entries into it. If the log is
+new, keep the order of the moved section. If there is no earlier history, start
+newest first.
+
 ## Drift audit
 
 Every backticked component, file, flag or composable in a filter doc must exist.
