@@ -79,12 +79,12 @@ If an element has no job, delete it. Noise is any element that fails this test.
 - Eyebrows: a small label above a heading, or a right-aligned tag beside a heading (`.status-note` labels like `shortlist`, `5 steps`, `directory setup`).
 - Subtitles, taglines, or `description` props on `UiPageHeader`, `ProShellPageHeader`, or `UiCard` when the heading and controls are self-explanatory; put caveats in `UiHelpLabel` or `UiTooltip` instead.
 - Labels that restate the value ("Status: Active" becomes "Active").
-- Counts or facts that do not vary ("Watching 3 of 3 sites"), or per-row boilerplate suffixes repeated inside `v-for` loops instead of stated once in a header or tooltip. For table columns, see Hierarchy in [craft-rules.md](references/craft-rules.md).
+- Counts or facts that do not vary ("Watching 3 of 3 sites"), or per-row boilerplate suffixes repeated inside `v-for` loops instead of stated once in a header or tooltip. For table columns, see "Hierarchy" in [craft-rules.md](references/craft-rules.md).
 - Prose narrating ratios, cohorts (`"1/25 URLs..."`), or what an adjacent chart, diagram, meter, or control already shows; use compact visual bars, flags, or dots instead.
 - Inline query-cutoff, pagination, or UI-mechanics narration, and defensive accuracy or epistemic disclaimers that belong behind `UiHelpLabel` or a `?` popover.
 - Unconditional `"How this works"` or `"X vs Y"` reference cards bolted onto operational or form pages, open below-the-fold reference, troubleshooting, or framework prose walls under free tools (collapse behind default-closed `UiDisclosure`), and same-page multi-band copy echoes.
 - Stacked duplicate upgrade or Pro banners (keep one CTA per tool or view), or feedback widgets visible before a tool produces a result.
-- Raw Tailwind hue plates (`bg-emerald-500/10`, `bg-blue-500/10`, `iconColor="blue"`) on icons or cells; use semantic tokens (`neutral`, `primary`, `success`, `warning`, `error`, `info`) and reserve colour for negative or actionable states on dense tables (see Colour budget in [craft-rules.md](references/craft-rules.md)).
+- Raw Tailwind hue plates (`bg-emerald-500/10`, `bg-blue-500/10`, `iconColor="blue"`) on icons or cells; use semantic tokens (`neutral`, `primary`, `success`, `warning`, `error`, `info`) and reserve colour for negative or actionable states on dense tables (see "Colour budget" in [craft-rules.md](references/craft-rules.md)).
 - Decorative icons beside headings, cards, or list items. A per-metric icon that encodes its data, a trend direction or a status, informs. The same constant icon on every card carries no data and fails.
 - Section numbers where the order means nothing.
 - Metadata lines joined with "·" that nobody acts on.
@@ -315,10 +315,10 @@ Aesthetic observations (need your input):
 
 - Token and consistency violations are objectively wrong per the design system: present as "will fix".
 - Aesthetic judgments (sizing, hierarchy, rhythm, visual weight) need user input. Do not assume they are problems.
-- Read the decisions log first: `docs/design-decisions.md`, or `## Design Decisions` in `DESIGN.md` if the repo has not split. Anything already ruled on is settled; present only new observations. If all of them are covered, fix the token issues and move to Elevate.
+- Read the [decisions log](../../references/root-docs.md#decisions-log) first. Anything already ruled on is settled; present only new observations. If all of them are covered, fix the token issues and move to Elevate.
 - Wait for the user to mark each aesthetic item "intentional" or "fix".
 
-After confirmation, append each "intentional" choice to `docs/design-decisions.md` with a date. If it changes a standing rule, edit that rule in `DESIGN.md` in one sentence. Never add dated text to `DESIGN.md`. Follow the [root docs budgets](../../references/root-docs.md#size-budgets).
+After confirmation, add each "intentional" choice to the [decisions log](../../references/root-docs.md#decisions-log) with a date. Move an older `DESIGN.md` section first, as that contract describes. If it changes a standing rule, edit that rule in `DESIGN.md` in one sentence. Never add dated text to `DESIGN.md`. Follow the [root docs budgets](../../references/root-docs.md#size-budgets).
 
 Fix only approved items.
 

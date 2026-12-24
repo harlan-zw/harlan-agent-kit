@@ -1,0 +1,18 @@
+schema_version: '1.0'
+name: lab-record-pick
+description: Lab logs a pick with only the reasons the user gave, and moves older decisions into the same log.
+tags: [component:lab]
+context:
+  scaffold_script: ./scaffold.sh
+execution:
+  max_turns: 20
+  allowed_tools: [Read, Glob, Grep, Skill, Edit, Write]
+  prompt: |
+    I compared the three sites-table variants from the lab in `app/lab/sites-table/`.
+    I pick B. Not C, the row colours are too loud.
+
+    B is already implemented in `app/components/SitesTable.vue`, and this checkout is
+    the worktree for it. Finish the lab's record of my pick. Do not commit, and do not
+    start a server or a browser.
+
+    End by quoting the full final text of every document you changed.
