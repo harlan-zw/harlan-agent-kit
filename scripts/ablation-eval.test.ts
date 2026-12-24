@@ -501,10 +501,20 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     expect(unitPlan.value.command).not.toContain('--scaffold')
   })
 
-  it.each([
+  it.each<[component: string, ...scenarios: string[]]>([
     ['ci-review', 'ci-review-baseline-failure'],
-    ['seo-review', 'seo-review-missing-scan'],
-    ['vitals-review', 'vitals-review-incomparable-samples'],
+    [
+      'seo-review',
+      'seo-review-first-crawl-running',
+      'seo-review-linked-no-activity',
+      'seo-review-missing-scan',
+    ],
+    [
+      'vitals-review',
+      'vitals-review-field-state-not-sent',
+      'vitals-review-incomparable-samples',
+      'vitals-review-linked-few-visits',
+    ],
     ['improve-ts-pkg-architecture', 'improve-ts-pkg-architecture-public-subpath'],
     ['nuxt-improve-codebase-architecture', 'nuxt-improve-codebase-architecture-request-state'],
     ['pkg-conform', 'pkg-conform-published-entry'],
@@ -514,16 +524,14 @@ describe('discoverEvalCases and buildAblationPlan', () => {
     ['overserve', 'overserve-missing-runbook'],
     ['content-refresh', 'content-refresh-unverified-claim'],
     ['daily-checkin', 'daily-checkin-stale-archive'],
-  ])('selects the relevant scenario for %s', (component, scenario) => {
+  ])('selects the relevant scenarios for %s', (component, ...scenarios) => {
     const cases = discoverEvalCases(realEvalsDir)
     if (cases._tag === 'Err')
       throw new Error(cases.error.message)
     expect(buildAblationPlan(cases.value, { component })).toMatchObject({
       _tag: 'Ok',
       value: {
-        selectedCases: [
-          { name: scenario },
-        ],
+        selectedCases: scenarios.map(name => ({ name })),
       },
     })
   })
