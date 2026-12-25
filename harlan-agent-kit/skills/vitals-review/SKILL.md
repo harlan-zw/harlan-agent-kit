@@ -42,7 +42,9 @@ In that mode the `seo-review` Skill leaves those actions to this Routine. In `re
 The scan is read only for the repository and for GitHub.
 The one NuxtSEO write allowed is the post-deploy `page scan` in step 5.
 
-1. **Field.** Run `nuxtseo vitals summary --site <id> --json` and `nuxtseo vitals trend --site <id> --json` for p75 direction. Then `nuxtseo vitals findings --site <id> --json --limit 50`. When `data.message` says there is no field element data, record that and move on. It is a coverage gap, not a clean Site.
+Follow "Read the Source state first" in the `seo-review` Skill for every reply. If `data.message` offers causes and the Source entry names one, the entry wins.
+
+1. **Field.** Run `nuxtseo vitals summary --site <id> --json` and `nuxtseo vitals trend --site <id> --json` for p75 direction. Then `nuxtseo vitals findings --site <id> --json --limit 50`.
 2. **Lab.** Run `nuxtseo performance --site <id> --json` and `nuxtseo scans list --site <id> --json --limit 100`. Split every Scan by page and strategy. Judge each Lab series with `references/lab-series.md`. Follow its bounded detail reads for FCP, which `scans list` omits.
 3. **Map.** For each Poor Vitals finding and each Poor series or Lab drop, find the route, component, asset, or config in this repository that produces it. Read the cited NuxtSEO performance actions for the cause.
 4. **Date.** For a Lab drop, name the production deploys between the last reference Scan and the first worse Scan. `references/deploy-window.md` gives the commands. Put the commit range in `suspectCommits`.

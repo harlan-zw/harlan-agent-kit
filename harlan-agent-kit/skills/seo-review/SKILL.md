@@ -60,6 +60,15 @@ Never run a command that mutates or spends:
 
 `feedback submit` is the one allowed write. Follow the CLI skill's rules for it.
 
+### Read the Source state first
+
+Read `meta.sources` in each reply before you read a number:
+
+- `ready` without `notices`: use the figures.
+- `ready` with `notices`: use the figures, and report `message` once.
+- Any other `view`, or one you do not know: report `message`, `fix`, and who can act, once. Claim nothing from the figures.
+- No field, or no entry for the Source: the state is unknown. Never guess that a Source is not connected.
+
 ### Triage each action
 
 Map the evidence to this repository. Read the route, the component, the content file, or the config that produces the URL.
@@ -118,7 +127,7 @@ List actions that are Already fixed with the commit or pull request that fixed t
 Name the next actor for each Operational and Needs a person action.
 
 Return an empty Candidate list when no Repository fix is established.
-Never call a Site healthy when a read failed, `available` is `false`, or `dataQuality.status` is `unavailable`. Report the coverage gap instead.
+Never call a Site healthy when a read failed, or when a Source that the claim needs is not `ready`. Report the coverage gap instead.
 Do not create issues, comments, or pull requests yourself. The controller handles Issue triage and publication.
 
 ## Implementation mode
