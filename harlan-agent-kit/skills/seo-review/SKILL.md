@@ -24,7 +24,7 @@ nuxtseo skill install --target "$NUXTSEO_SKILL_DIR" --yes --json
 Follow its protocol, its exit codes, and its dataset rules.
 This skill narrows its guardrails. Where the two differ, this skill wins.
 
-If `nuxtseo` is missing, or exits `3`, that is a blocker. Report it, and never report a clean Site.
+If `nuxtseo` is missing, exits `3`, or has no `open` command, that is a blocker. `open` needs CLI 0.23.0 or later. Report the blocker, and never report a clean Site.
 Use the controller-provided `NUXTSEO_TOKEN`, from repository credentials or private host configuration.
 Never print the token or copy its value into a file.
 
@@ -37,7 +37,7 @@ Match this repository to exactly one NuxtSEO Site.
 3. Pick the Site whose `url` has the same origin. Never match by name similarity.
 
 If no Site matches, or more than one matches, report the exact blocker and stop.
-Pass `--site <site-id>` to every later command.
+`open` takes the Site's host. Pass `--site <site-id>` to every other command.
 
 ## Scan mode
 
@@ -45,11 +45,10 @@ The scan is read only, for the repository and for NuxtSEO.
 
 Run these reads, in this order:
 
-1. `nuxtseo status --site <site-id> --json`. Record `dataQuality.status` and the Next Action.
-2. `nuxtseo actions list --site <site-id> --json`. Record every ranked action, its effort, and its evidence freshness.
-3. `nuxtseo actions show <action-id> --site <site-id> --json` for each action you judge.
-4. `nuxtseo page issues --action-id <action-id> --site <site-id> --json` when the action evidence does not name the exact URLs.
-5. `nuxtseo search cohorts --site <site-id> --json` when the verdict names indexing.
+1. `nuxtseo open <host> <host>:actions`. Record the `Data:` state, the next Action, and every ranked action with its effort. If the reply ends with `More:`, open the target that it names.
+2. `nuxtseo open <host>:actions/<id> <host>:actions/<id>`, with every action you judge in one call. Each reply has the full action ID, the evidence, the date it was collected, the check that found it, and any owner note.
+3. `nuxtseo open <host>:issues,actionId=<full-action-id>` when the action evidence does not name the exact URLs.
+4. `nuxtseo search cohorts --site <site-id> --json` when the verdict names indexing.
 
 Judge at most 15 actions per scan, in rank order. Name the rest in the report as not judged.
 
@@ -62,12 +61,12 @@ Never run a command that mutates or spends:
 
 ### Read the Source state first
 
-Read `meta.sources` in each reply before you read a number:
+Read the state of each Source before you read a number. `open` prints it as a sentence under the target, with the place to fix it, and only when a Source needs attention. Report that sentence once, and claim nothing from figures that it puts in doubt. The sentence is the whole cause, and its link is the next step. Add no other cause or repair, also when a line below it suggests one. A JSON reply has the state in `meta.sources`:
 
 - `ready` without `notices`: use the figures.
 - `ready` with `notices`: use the figures, and report `message` once.
 - Any other `view`, or one you do not know: report `message`, `fix`, and who can act, once. Claim nothing from the figures.
-- No field, or no entry for the Source: the state is unknown. Never guess that a Source is not connected.
+- `state unknown` in text, or no field or entry in JSON: the state is unknown. Never guess that a Source is not connected.
 
 ### Triage each action
 
@@ -79,16 +78,16 @@ Sort each action into one disposition:
 | --- | --- | --- |
 | Repository fix | A change in this repository removes the cause. For example a redirect for a 404, a canonical, a title, or a render-blocking asset. | Yes |
 | Already fixed | The default branch already removes the cause. The action waits for a deploy or a re-scan. | No |
-| Aged evidence | `evidence.freshness.verdict` is `aged`, and a live `curl` of a sample URL no longer shows the defect. | No |
+| Aged evidence | The evidence was collected more than 3 days ago, and a live `curl` of a sample URL no longer shows the defect. | No |
 | Operational | The fix is outside the code: Search Console, DNS, Cloudflare, or a NuxtSEO setting. | No |
-| Needs a person | A content or product decision, such as which page should rank for a query. | No |
+| Needs a person | A content or product decision, such as which page should rank for a query. An owner note that questions the action also belongs here. Quote it. | No |
 | Not this repository | The URL belongs to another app or Site. | No |
 | Owned by vitals-review | A performance action, and this repository runs `vitals-review` in `propose` mode. | No |
 
 ### Boundary with vitals-review
 
 The `vitals-review` Routine owns performance on a Site whose repository runs it in `propose` mode.
-That covers the action types `cwv-poor`, `cwv-element`, `cwv-regression`, `poor-cwv-pages`, `poor-homepage-lighthouse`, `lcp-not-preloaded`, `render-blocking-resources`, `js-transfer-weight`, `payload-too-heavy`, `perf-waste`, and `third-party-bloat`.
+The `Verification:` line of an action names its type in backticks. The boundary covers the types `cwv-poor`, `cwv-element`, `cwv-regression`, `poor-cwv-pages`, `poor-homepage-lighthouse`, `lcp-not-preloaded`, `render-blocking-resources`, `js-transfer-weight`, `payload-too-heavy`, `perf-waste`, and `third-party-bloat`.
 Read `.github/routines.yml` on the default branch. If it enables `vitals-review` with `mode: propose`, mark those actions Owned by vitals-review, list them in the report, and judge them no further.
 If it does not, or `vitals-review` only reports, judge them here like any other action. A reporting Routine files nothing, so deferring to it would drop the action.
 
@@ -119,7 +118,7 @@ Keep the Markdown report within 20,000 characters.
 Start the report with:
 
 - The Site ID and origin, and how you matched them.
-- `dataQuality.status`, the verdict summary, and the Next Action.
+- The `Data:` state, the verdict summary, and the Next Action.
 - Coverage: how many actions exist, how many you judged, and why the rest were not judged.
 
 Then list every judged action with its ID, diagnosis, disposition, and one line of evidence.
@@ -134,7 +133,7 @@ Do not create issues, comments, or pull requests yourself. The controller handle
 
 Load the CLI skill first, as above.
 
-1. Re-read the cited actions with `actions show`. If an action is gone, or its evidence no longer names the URLs, return blocked with that evidence.
+1. Re-read the cited actions with `nuxtseo open <host>:actions/<id>`. If an action is gone, or its evidence no longer names the URLs, return blocked with that evidence.
 2. Reproduce the defect against the current code. Use a test, a local build, or a local preview.
 3. Fix the cause. Prefer one rule over a list of cases: a redirect pattern over one line per URL.
 4. Prove the fix with the command from the issue, and put its output in the pull request body.
