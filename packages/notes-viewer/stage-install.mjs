@@ -10,10 +10,12 @@ if (!source || !target) {
 
 const workspaceRoot = resolve(source, '../..')
 
-mkdirSync(join(target, '.vitepress'), { recursive: true })
+mkdirSync(join(target, '.vitepress', 'theme'), { recursive: true })
 copyFileSync(join(source, 'package.json'), join(target, 'package.json'))
 copyFileSync(join(source, 'start.mjs'), join(target, 'start.mjs'))
+copyFileSync(join(source, 'visits.mjs'), join(target, 'visits.mjs'))
 copyFileSync(join(source, '.vitepress', 'config.mjs'), join(target, '.vitepress', 'config.mjs'))
+copyFileSync(join(source, '.vitepress', 'theme', 'index.mjs'), join(target, '.vitepress', 'theme', 'index.mjs'))
 
 // The standalone viewer has no build tools that use the workspace archive patches.
 // Keep each tar override with its adapter. pnpm rejects unused patches.

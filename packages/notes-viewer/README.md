@@ -13,6 +13,8 @@ Run the installer again after pulling viewer changes. The installed service does
 Add Markdown files and relative images to `~/notes/`. The viewer refreshes every two seconds.
 Find a note at `https://notes.localhost/notes/<filename-without-md>`. Nested directories keep their paths.
 The home page lists notes by modification time. Search indexes the full text. Mermaid fences render diagrams.
+The viewer records each open in `~/.local/state/harlan-agent-kit/note-visits.jsonl`, with the time and the device type.
+The home page shows how often a person opened each note. Opens from headless browsers do not count there.
 
 Only Markdown, images, and PDFs enter the viewer. Hidden files and symbolic links do not enter it.
 Keep credentials, temporary files, and evidence in `~/scratch/`. The viewer binds to loopback only.
