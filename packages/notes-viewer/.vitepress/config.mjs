@@ -1,4 +1,5 @@
 import { MermaidMarkdown, MermaidPlugin } from 'vitepress-plugin-mermaid'
+import { noteVisits } from '../visits.mjs'
 
 export default {
   title: 'Notes',
@@ -17,6 +18,7 @@ export default {
   vite: {
     plugins: [
       MermaidPlugin({ securityLevel: 'strict' }),
+      noteVisits(),
     ],
     optimizeDeps: {
       include: ['mermaid'],

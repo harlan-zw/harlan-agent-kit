@@ -3,13 +3,29 @@ import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promi
 import { homedir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readOpens, visitLogPath } from './visits.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const source = process.env.NOTES_DIR || join(homedir(), 'notes')
 const target = join(root, '.content')
 const accepted = /\.(?:md|png|jpe?g|gif|webp|svg|pdf)$/i
+const visitLog = visitLogPath()
 const fingerprints = new Map()
 let previousIndex
+let opens = new Map()
+let opensModified
+
+async function refreshOpens() {
+  const modified = (await stat(visitLog).catch((error) => {
+    if (error.code === 'ENOENT')
+      return
+    throw error
+  }))?.mtimeMs
+  if (modified === opensModified)
+    return
+  opens = await readOpens(visitLog)
+  opensModified = modified
+}
 
 async function sync(build = false) {
   const files = []
@@ -51,12 +67,16 @@ async function sync(build = false) {
     }
     fingerprints.set(file.name, file.modified)
   }
+  await refreshOpens()
   const entries = []
   for (const file of files.filter(file => file.name.endsWith('.md')).sort((a, b) => b.modified - a.modified || a.name.localeCompare(b.name))) {
     const markdown = await readFile(file.path, 'utf8')
     const title = (markdown.match(/^# (.+)$/m)?.[1] || file.name.replace(/\.md$/, '')).replace(/[[\]<>]/g, '')
     const url = `/notes/${file.name.split('/').map(encodeURIComponent).join('/').replace(/\.md$/, '')}`
-    entries.push(`- [${title}](${url}) · ${new Date(file.modified).toISOString().slice(0, 10)}`)
+    const opened = opens.get(file.name.replace(/\.md$/, ''))
+    entries.push(`- [${title}](${url}) · ${new Date(file.modified).toISOString().slice(0, 10)}${opened
+      ? ` · opened ${opened}×`
+      : ''}`)
   }
   const index = `# Notes\n\nSearch reports and diagrams. Most recently updated first.\n\n${entries.join('\n') || 'No notes yet. Add Markdown files to your notes directory.'}\n`
   const indexPath = join(target, 'index.md')
