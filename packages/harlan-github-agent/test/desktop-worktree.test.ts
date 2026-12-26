@@ -646,10 +646,10 @@ it('reports the line Worktrunk failed on, not the hooks that passed', () => {
     '    echo "Worktree switch stopped: origin fetch failed." >&2',
     '◎ Running pre-start user:pnpm @ /cache/control.desktop-turn',
     '    timeout 180s pnpm install --frozen-lockfile',
-    '✗ pre-start command failed: pnpm: exit status: 127',
+    '✗ pre-start user:pnpm failed (exit code 127)',
   ].join('\n')
 
-  expect(worktrunkFailure(stderr)).toBe('✗ pre-start command failed: pnpm: exit status: 127')
+  expect(worktrunkFailure(stderr)).toBe('✗ pre-start user:pnpm failed (exit code 127)')
   // The reason used to carry every echoed hook, so a passing check's own text
   // decided how the failure was classified.
   expect(worktrunkFailure(stderr)).not.toContain('fetch failed')

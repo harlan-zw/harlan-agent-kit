@@ -104,8 +104,8 @@ jobs:
       # the real binary. Pin the version, and check the archive before it runs.
       - name: Install Worktrunk
         env:
-          WORKTRUNK_VERSION: v0.74.0
-          WORKTRUNK_SHA256: 28392033912ab0a9027192d9975284787b29f080b4f2fd6298c89fffecf34c1f
+          WORKTRUNK_VERSION: v0.85.1
+          WORKTRUNK_SHA256: abda9cc2e5f1193d3634def3c4da0bddcfe00c5c223bd79824f3b4122c9b8122
         run: |
           archive=worktrunk-x86_64-unknown-linux-musl.tar.xz
           curl --fail --silent --show-error --location --output "$RUNNER_TEMP/$archive" \
