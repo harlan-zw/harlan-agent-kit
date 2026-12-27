@@ -263,9 +263,11 @@ function salvagedTitle(response: string): Promise<string | undefined> {
     })
 }
 
+const FALLBACK_BODY_NOTE = 'The controller published the bare template because the Agent response failed validation. Check the diff for any design decisions.'
+
 function controllerIssueMetadata(task: ClaimedIssueWorkTask, template: string, issueNumbers: readonly number[], title: string): ImplementedAgentResponse {
   const safeTitle = neutralizeGitHubTitle(title)
-  const body = `${template.trimEnd()}\n\n${closesLines(issueNumbers)}`
+  const body = `${template.trimEnd()}\n\n${FALLBACK_BODY_NOTE}\n\n${closesLines(issueNumbers)}`
   return {
     outcome: 'implemented',
     summary: `Implemented ${issueNumbers.map(number => `${task.repository}#${number}`).join(', ')}.`,

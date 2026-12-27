@@ -197,7 +197,7 @@ describe('issueWorkPrompt pull request description', () => {
 
     expect(without).toContain(PULL_REQUEST_BODY_LINES)
     expect(without).toContain('Paste the evidence instead of describing it')
-    expect(without).toContain('list each choice and the main alternative considered')
+    expect(without).toContain('list at most 5 with the main alternative considered')
     expect(without).not.toContain('.pr-lens/graph.json')
     expect(withReference).toContain('write a PR Lens graph document to .pr-lens/graph.json')
     expect(withReference).toContain('Read /kit/skills/pr-lens/references/graph-document.md before you write it.')

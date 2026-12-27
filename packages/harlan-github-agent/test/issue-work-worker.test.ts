@@ -1425,7 +1425,7 @@ describe('issue work pull request metadata', () => {
     })))
   })
 
-  it('keeps the original title when the repair answer loses it', async () => {
+  it('keeps the original title when the repair answer loses it and flags the bare fallback template', async () => {
     const { result } = await runIssueWork({
       texts: [
         answer({ pullRequestBody: 'Closes #12.' }),
@@ -1436,7 +1436,10 @@ describe('issue work pull request metadata', () => {
 
     expect(result).toEqual(ok(expect.objectContaining({
       _tag: 'Publish',
-      publication: expect.objectContaining({ pullRequestTitle: title }),
+      publication: expect.objectContaining({
+        pullRequestTitle: title,
+        pullRequestBody: expect.stringContaining('The controller published the bare template because the Agent response failed validation. Check the diff for any design decisions.'),
+      }),
     })))
   })
 

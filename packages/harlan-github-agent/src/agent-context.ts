@@ -430,7 +430,7 @@ export const PULL_REQUEST_BODY_LINES = `Pull request description rules:
 - State why the change is needed, with one or two sentences on what changed. Never walk through the diff or list touched functions.
 - Paste the evidence instead of describing it: real error lines, before/after output, or user config. Include measured numbers only when they affect review.
 - Name what you are unsure about: abandoned dead ends, deferred follow-ups, or open questions for the reviewer.
-- When you made taste or design decisions not specified in the issue, list each choice and the main alternative considered. Skip this for mechanical fixes.
+- When you made unprompted decisions affecting behavior, UX, or public API, list at most 5 with the main alternative considered. Skip mechanical fixes.
 - Omit verification, testing, or QA sections and mentions of commands you ran; CI reports that.
 - Tick only true checkboxes from the template and delete empty sections. Never write "None" or "N/A".
 - Match length to risk (one to three sentences for a small fix). Use plain words and no em dashes.`
