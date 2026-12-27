@@ -242,6 +242,10 @@ Load only the reference matching what you are building; pull the next one when y
 
 Vary each option across at least three axes: **scale** (48px vs 96px vs 144px), **fill vs outline**, **layout structure** (stacked, split, asymmetric), **visual rhythm**, **type treatment**, **texture/layering**, or **density**. Start option 1 by the book, then escalate each next option on 1 to 2 axes (never swap only accent color). Expose variations via routes (`/pages/index-a.vue`) or `?variant=` query params for in-tab A/B switching. When the user picks one, [record the pick](../lab/SKILL.md#8-record-the-pick).
 
+### Surface Build Decisions
+
+While building, track unprompted taste and layout choices, such as density, hierarchy, component choice, or interaction pattern. At the end of Phase 2, list each choice with the other options considered. Record confirmed choices in the [decisions log](../../references/root-docs.md#decisions-log).
+
 ### Build Gotchas
 
 Framework traps that grep won't reveal:

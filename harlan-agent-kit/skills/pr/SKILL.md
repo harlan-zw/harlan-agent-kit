@@ -110,6 +110,7 @@ Supply the intended base, complete net diff, user intent, effective template, an
 - Include measured benchmarks only. Never estimate a figure.
 - Append the exact AI disclosure and preserve it on every rewrite. Refuse publication if missing or changed.
 - Preserve author notes, attachments, and reviewer decisions outside the requested edit.
+- When implementation made unprompted taste or design choices, list each choice with the main alternative considered. Skip mechanical changes.
 - Include only artifacts selected in [Artifacts](#artifacts).
 
 Re-read the remote body before an update and reconcile concurrent edits. For long user-facing or complex descriptions, polish with Brundlefly `im-part-human`, then recheck template and disclosure rules. Skip `im-part-human` on small or routine pull requests.

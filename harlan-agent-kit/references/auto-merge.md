@@ -7,6 +7,7 @@ GitHub enforces required checks. The label gives no permission to merge manually
 ## When to add the label
 
 Only add the label when the change needs no judgement.
+If implementation involved any unprompted taste or design decision, leave the label off.
 Check the full diff against the current base and head commits.
 If evidence is incomplete or the policy is unclear, leave the label off.
 
