@@ -76,6 +76,68 @@ function scriptedClient(steps: ScriptedResponse[]) {
 }
 
 describe('pull request watch', () => {
+  it.each(['successful read', 'failed read'])('waits for Pulldemon on the current revision after a push during a %s', async (outcome) => {
+    const store = openJournalStore(':memory:', true)
+    const shutdown = new AbortController()
+    let current = open
+    const heads: string[] = []
+    const app = createAgentApp({
+      allowedOrigin: 'https://agent.example.test',
+      dashboardPassword: 'secret',
+      now: () => new Date(),
+      eventIntervalMilliseconds: 5,
+      shutdownSignal: shutdown.signal,
+      store,
+      pullRequestWatch: {
+        state: () => current,
+        observe: async () => ok(undefined),
+        review: async (pull) => {
+          heads.push(pull.headSha)
+          if (heads.length === 1) {
+            current = {
+              ...open,
+              pullRequest: { ...open.pullRequest, headSha: 'new-head' },
+            }
+            if (outcome === 'failed read')
+              throw new Error('Read failed for the old head')
+            return { _tag: 'Ready' }
+          }
+          return { _tag: 'ActionRequired', reason: 'Pulldemon needs a maintainer.' }
+        },
+      },
+    })
+    const client = createControlClient({
+      baseUrl: 'https://agent.example.test',
+      authentication: { _tag: 'Basic', password: 'secret' },
+      fetch: async (input, init) => {
+        const headers = new Headers(init?.headers)
+        headers.set('host', 'agent.example.test')
+        return app.fetch(new Request(input, { ...init, headers }))
+      },
+    })
+    if (client._tag === 'Err')
+      throw new Error(client.error.message)
+    try {
+      const result = await client.value.watchPullRequest(target, {
+        until: 'review',
+        signal: AbortSignal.timeout(1500),
+      })
+      expect(result).toMatchObject({
+        _tag: 'Ok',
+        value: {
+          _tag: 'ActionRequired',
+          pullRequest: { headSha: 'new-head' },
+          reason: 'Pulldemon needs a maintainer.',
+        },
+      })
+      expect(heads).toEqual([open.pullRequest.headSha, 'new-head'])
+    }
+    finally {
+      shutdown.abort()
+      store.close()
+    }
+  })
+
   it.each([
     'RestartRequested',
     'Paused',

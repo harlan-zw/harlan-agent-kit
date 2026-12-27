@@ -329,9 +329,12 @@ Interactive Agents can watch one pull request through the Control CLI:
 harlan-github-agent control watch-pr --repository OWNER/REPOSITORY --number NUMBER --config /absolute/path/to/config.yml
 ```
 
-The authenticated stream reads the Journal. Waiting clients make no repeated GitHub reads.
-The command returns on a confirmed merge, closure, Dismissal, or actionable work without an active Service Task.
-Use `--until merged` to wait through actionable findings. Check Pulldemon review results on GitHub.
+The default stream reads the Journal. It ends on merge, closure, Dismissal or work that needs attention.
+Use `--until merged` to wait through actionable findings.
+Use `--until review --timeout-seconds 600` to check Pulldemon on the current revision.
+This mode reads GitHub once per minute while waiting and starts over when the revision changes.
+Only a trusted successful check and a complete `ready` verdict return `Ready`. Check CI and approvals separately.
+If the installed Pulldemon lacks `resolvePullRequestReview`, the Service reports the gap and leaves the decision to a person.
 `--timeout-seconds` bounds the wait. Repeating the command resumes from stored state after disconnection.
 The initial subscription can bootstrap one missing pull request. It follows later head commits and repairs.
 

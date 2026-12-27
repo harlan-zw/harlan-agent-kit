@@ -75,6 +75,7 @@ import { createPublicTextGuard } from './public-text.ts'
 import { createPublicationScheduler } from './publication-scheduler.ts'
 import { findPullRequestDiagramReference } from './pull-request-diagram.ts'
 import { createPulldBridgeProbe, resolvePulldBridgeConfig } from './pulld-bridge-status.ts'
+import { createPulldReviewReader } from './pulld-review.ts'
 import { reconcileAllRepositories } from './reconcile.ts'
 import { createReleaseNoteWorker } from './release-note-worker.ts'
 import { buildRepositoryMappings, discoverGitHubAppRepositories, discoverLocalCheckouts, discoverUserRepositories, installedWithoutCheckout } from './repository-discovery.ts'
@@ -1657,6 +1658,7 @@ export async function startAgentService(options: StartAgentServiceOptions): Prom
       ? {
           pullRequestWatch: {
             state: store.getPullRequestWatchState,
+            review: createPulldReviewReader({ tokens: routedTokens, appId: config.github.appId }),
             observe: async (target, signal) => {
               const repository = config.repositories.find(repository => repository.enabled && repository.github.toLowerCase() === target.repository.toLowerCase())
               if (repository === undefined)

@@ -5039,20 +5039,6 @@ export function openJournalStore(
       if (blocked?.state._tag === 'ActionRequired' || blocked?.state._tag === 'Failed')
         return { ...observed, _tag: 'ActionRequired', reason: blocked.state.reason }
     }
-    const review = storedReviewForHead(repository.github, number, pullRequest.headSha)
-    if (review._tag === 'Current' && review.run.revisionId === row.revision_id && !active) {
-      if (review.run.outcome._tag === 'Ready' && review.run.gatePublication._tag === 'Published')
-        return { ...observed, _tag: 'Ready' }
-      if (review.run.outcome._tag === 'Blocked') {
-        const findings = review.run.findings.filter(finding => finding._tag === 'Open')
-        const gates = Object.values(review.run.gates).filter(gate => gate._tag === 'Failed')
-        const reasons = [
-          ...findings.map(finding => `${finding.summary} ${finding.nextAction}`),
-          ...gates.map(gate => gate.reason),
-        ]
-        return { ...observed, _tag: 'ActionRequired', reason: reasons.join('\n') || 'Service Review is BLOCKED.' }
-      }
-    }
     return { ...observed, _tag: 'Open' }
   }
 

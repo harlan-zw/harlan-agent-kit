@@ -1,8 +1,18 @@
 # Pull request watching
 
-**Pulld** runs pull request review through GitHub Actions (`pulld / review`). Watch Pulld review and CI runs with `agent-gh run watch` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch` on private repositories), using `--interval 60 --compact`.
+Use the Service Control API for tracked pull requests. Watch GitHub Actions separately for CI.
 
-Use `harlan-github-agent control` below only when `harlan-github-agent` tracks the repository for merge watching or `take_ownership` completion tracking. The CLI streams stored state over an authenticated connection and does not poll GitHub.
+## Wait for review
+
+```bash
+harlan-github-agent control watch-pr --repository OWNER/REPOSITORY --number NUMBER --until review --timeout-seconds 600
+```
+
+Only this mode asks the Service to read Pulldemon’s result from GitHub.
+It checks once per minute while waiting and starts over on a changed revision.
+`Ready` covers review only. Check CI, approvals and merge authority separately.
+For `ActionRequired`, open the linked evidence and follow [Step 6](../SKILL.md#step-6-wait-for-ci-and-pulld-review).
+A timeout leaves review unresolved. Never start a replacement reviewer.
 
 ## Connect
 

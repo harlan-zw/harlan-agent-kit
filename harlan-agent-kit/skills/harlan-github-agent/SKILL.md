@@ -58,8 +58,6 @@ harlan-github-agent control tasks
 harlan-github-agent control incidents
 harlan-github-agent control activity --task TASK_ID
 harlan-github-agent control events --limit 50
-harlan-github-agent control reviews --repository OWNER/REPOSITORY --number NUMBER
-harlan-github-agent control reviews --repository OWNER/REPOSITORY --number NUMBER --head FULL_HEAD_SHA
 ```
 
 Commands print one JSON value. Tagged errors exit with status 1.
@@ -68,11 +66,6 @@ Commands print one JSON value. Tagged errors exit with status 1.
 `activity` returns redacted live activity for a Running or Publishing Task.
 Other known Task states return `TaskActivityUnavailable`, including the current state.
 Only an unknown Task returns `TaskNotFound`.
-Use `reviews` for stored Review findings after a Task completes.
-`reviews` returns `{ runs }`, preserving findings and gates.
-The head filter requires all 40 characters.
-An empty `runs` array means no stored Review matches that query.
-It does not mean Review passed.
 
 Use `watch-pr` to wait through authenticated Service events.
 
@@ -80,8 +73,8 @@ Use `watch-pr` to wait through authenticated Service events.
 harlan-github-agent control watch-pr --repository OWNER/REPOSITORY --number NUMBER --until review --timeout-seconds 600
 ```
 
-Use `--until merged` to wait through actionable findings.
-The default stops for attention after Service Tasks stop owning the head.
+Only `--until review` asks Pulldemon for the current review. Follow [review watching](../pr/references/pull-request-watch.md#wait-for-review).
+Use `--until merged` to wait through actionable findings. The default stops for attention after Service Tasks finish.
 Changed states go to stderr. Terminal state goes to stdout.
 After a Service restart, the watch reconnects by itself for up to 3 minutes.
 Each reconnect writes one `reconnect` line to stderr.
@@ -111,7 +104,6 @@ Use `pause --confirm-global` only when the user asks to stop new Tasks across ev
 For a single repository, use its Pause action in Watching. Resume it when that hold ends.
 Use `resume`, `restart`, `update`, or `cancel --task TASK_ID` for the matching durable control.
 Use `routine-run --routine OWNER/REPOSITORY:NAME` to open a run ahead of its cron.
-Use `stop-review --repository OWNER/REPOSITORY --number NUMBER --head HEAD_SHA` to stop that exact Review.
 
 After configuration changes, use a durable Restart request.
 It lets active Agents and controller writes finish before systemd starts the next process.
@@ -145,7 +137,6 @@ Other configuration changes require Restart.
 Call the Control API directly only when no matching CLI subcommand exists.
 Its Basic-auth username is `agent`.
 Read API response contracts before extracting fields.
-For the Review endpoint, the array lives at `.runs`.
 
 ## Share NuxtSEO credentials with Routines
 
@@ -187,7 +178,7 @@ For daily check-ins, use [daily-checkin](../daily-checkin/SKILL.md).
 For Codex or OpenCode session audits, use [agent-retro](../agent-retro/SKILL.md).
 
 Read [the controller contract](references/controller-contract.md) before changing Service policy, dispatch, configuration, or publication.
-It owns repository eligibility, Approval, Review, Repair, releases, and conflict resolution.
+It owns repository eligibility, Approval, releases and conflict resolution. Pulldemon owns review and review repairs.
 
 Workers may edit only their assigned worktrees when authorized.
 Workers never change GitHub state or Service-owned SQLite data.
