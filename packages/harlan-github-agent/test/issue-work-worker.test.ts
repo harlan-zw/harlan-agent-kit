@@ -1438,7 +1438,7 @@ describe('issue work pull request metadata', () => {
       _tag: 'Publish',
       publication: expect.objectContaining({
         pullRequestTitle: title,
-        pullRequestBody: expect.stringContaining('The controller published the bare template because the Agent description failed validation. Check the diff for any design decisions.'),
+        pullRequestBody: expect.stringContaining('The controller published the bare template because the Agent response failed validation. Check the diff for any design decisions.'),
       }),
     })))
   })

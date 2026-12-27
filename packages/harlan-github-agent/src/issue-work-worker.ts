@@ -263,7 +263,7 @@ function salvagedTitle(response: string): Promise<string | undefined> {
     })
 }
 
-const FALLBACK_BODY_NOTE = 'The controller published the bare template because the Agent description failed validation. Check the diff for any design decisions.'
+const FALLBACK_BODY_NOTE = 'The controller published the bare template because the Agent response failed validation. Check the diff for any design decisions.'
 
 function controllerIssueMetadata(task: ClaimedIssueWorkTask, template: string, issueNumbers: readonly number[], title: string): ImplementedAgentResponse {
   const safeTitle = neutralizeGitHubTitle(title)
