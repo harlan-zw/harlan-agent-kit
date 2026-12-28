@@ -170,11 +170,20 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
 
 Use Pulld for the **current head SHA**. Never reuse CI or review evidence from an older head.
 
-1. Read the current head SHA: `gh pr view NUMBER --json headRefOid --jq .headRefOid`.
-2. Watch GitHub Actions runs for `HEAD_SHA` (`gh run list --commit HEAD_SHA --limit 100`), including the `Pulld` workflow and `pulld / review` check run:
-   - Public repositories: `agent-gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
-   - Verified private repositories: `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
-   - Never use GitHub's default 3-second polling interval. Keep one observer per run ID and record repository, head SHA, and run IDs in the session scratchpad.
+1. Read the current head SHA and pull request URL: `gh pr view NUMBER --json headRefOid,url`.
+2. Wait for GitHub Actions checks and `pulld / review` on `HEAD_SHA`:
+   - On `github.com`, prefer `gh event listen` instead of polling (for verified private repositories, prefix with `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO`; for public repositories, the `gh` shim verifies public visibility via `agent-gh` first):
+     ```bash
+     gh event listen \
+       --resource https://github.com/OWNER/REPO/pull/NUMBER \
+       --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.merge_conflict.v1 \
+       --timeout 15m
+     ```
+   - Earlier events are not replayed and each check suite sends its own event. Start `gh event listen` first, then read current runs (`gh run list --commit HEAD_SHA --limit 100`) and `gh pr checks` once after it prints the attach message, and re-read them after each event (or on exit status `8` timeout) until every required check and `pulld / review` completes.
+   - Fall back to `run watch` only when `gh event listen` is unavailable (older `gh`, account not enabled for Event Streams, subscription limit reached, or non-`github.com` host):
+     - Public repositories: `agent-gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
+     - Verified private repositories: `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
+     - Never use GitHub's default 3-second polling interval or `gh pr checks --watch`. Keep one observer per run ID and record repository, head SHA, and run IDs in the session scratchpad.
    - For Markdown-only pull requests where code jobs skip beside `changes`, count skipped checks as passed.
    - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
 3. Read the Pulld review outcome on `HEAD_SHA`:
@@ -232,7 +241,7 @@ This choice grants no merge authority. Keep [merge requirements](../adversarial-
 Require passing current-head CI, including valid Markdown skips, and no silent or blocking threads.
 Require a passing Pulld verdict or a completed offline decision. Distinguish a handoff for human review from permission to merge.
 
-Check [auto-merge.md](../../references/auto-merge.md). If the current head qualifies for automatic merge, keep a foreground wait until merge (via GitHub checks or [pull request watching](references/pull-request-watch.md) when `harlan-github-agent` tracks the repo), then apply [take-ownership](../take-ownership/SKILL.md) in Completion mode for the merge commit.
+Check [auto-merge.md](../../references/auto-merge.md). If the current head qualifies for automatic merge, keep a foreground wait until merge (on `github.com`, start `gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.state.changed.v1 --timeout 15m` first and read current merge state once after it attaches and again after each event, or use [pull request watching](references/pull-request-watch.md) when `harlan-github-agent` tracks the repo), then apply [take-ownership](../take-ownership/SKILL.md) in Completion mode for the merge commit.
 
 If only Harlan's merge decision remains:
 

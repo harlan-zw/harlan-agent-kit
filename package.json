@@ -36,6 +36,7 @@
     "test:service": "bash scripts/service.test.sh && bash scripts/repository-env.test.sh && bash scripts/worktrunk-config.test.sh && bash scripts/worktrunk-pre-switch.test.sh && bash scripts/worktrunk-pre-start.test.sh && pnpm exec vitest run scripts/worktrunk-state.test.ts scripts/hogwild-update-gate.test.ts && bash scripts/worktree-sweep.test.sh && bash scripts/worktree-sweep-service.test.sh && bash scripts/hogwild-service.test.sh",
     "test:worktree-claim": "bash harlan-agent-kit/scripts/worktree-claim.test.sh",
     "test:cf-d1-routing": "bash harlan-agent-kit/hooks/cf-d1-routing.test.sh",
+    "test:gh-event-listen": "bash harlan-agent-kit/hooks/gh-event-listen.test.sh",
     "test:irreversible-only": "bash harlan-agent-kit/hooks/irreversible-only.test.sh",
     "test:pnpm-only": "bash harlan-agent-kit/hooks/pnpm-only.test.sh",
     "test:wt-only": "bash harlan-agent-kit/hooks/wt-only.test.sh",
