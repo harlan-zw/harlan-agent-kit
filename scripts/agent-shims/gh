@@ -370,6 +370,113 @@ else
   esac
 fi
 
+handle_event_command() {
+  if [ "$action" != listen ]; then
+    printf '%s\n' 'agent-shim: only `gh event listen --resource <pull-request-url>` is allowed in agent sessions.' >&2
+    exit 1
+  fi
+  if [ "${#leading_repo_args[@]}" -gt 0 ]; then
+    printf '%s\n' 'agent-shim: pass --resource https://github.com/OWNER/REPO/pull/NUMBER to gh event listen instead of -R/--repo.' >&2
+    exit 1
+  fi
+  if [ -n "${GH_HOST:-}" ] && [ "${GH_HOST}" != github.com ]; then
+    printf '%s\n' 'agent-shim: gh event listen only permits pull requests on github.com.' >&2
+    exit 1
+  fi
+
+  local resource=''
+  local has_subscription=false
+  local expect_val=''
+  local after_dd=false
+  local arg
+  for arg in "${rest_args[@]}"; do
+    if [ -n "$expect_val" ]; then
+      if [ "$expect_val" = resource ]; then
+        if [ -n "$resource" ] && [ "$resource" != "$arg" ]; then
+          printf '%s\n' 'agent-shim: pass a single --resource URL to gh event listen.' >&2
+          exit 1
+        fi
+        resource=$arg
+      fi
+      expect_val=''
+      continue
+    fi
+    if [ "$after_dd" = true ]; then
+      continue
+    fi
+    case "$arg" in
+      --)
+        after_dd=true
+        ;;
+      -h|--help|--help=true)
+        exec "$real_gh" "$@"
+        ;;
+      --resource)
+        expect_val=resource
+        ;;
+      --resource=*)
+        local val=${arg#--resource=}
+        if [ -n "$resource" ] && [ "$resource" != "$val" ]; then
+          printf '%s\n' 'agent-shim: pass a single --resource URL to gh event listen.' >&2
+          exit 1
+        fi
+        resource=$val
+        ;;
+      --subscription|--subscription=*)
+        has_subscription=true
+        ;;
+      --hostname|--hostname=*|--host|--host=*)
+        printf '%s\n' 'agent-shim: gh event listen only permits pull requests on github.com.' >&2
+        exit 1
+        ;;
+      --event|-q|--jq|-t|--template|--count|--timeout)
+        expect_val=other
+        ;;
+    esac
+  done
+  if [ "$expect_val" = resource ]; then
+    printf '%s\n' 'agent-shim: --resource requires a github.com pull request URL.' >&2
+    exit 1
+  fi
+  if [ "$has_subscription" = true ]; then
+    printf '%s\n' 'agent-shim: --subscription is not allowed in agent sessions; pass --resource https://github.com/OWNER/REPO/pull/NUMBER.' >&2
+    exit 1
+  fi
+  if [[ ! "$resource" =~ ^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/[0-9]+$ ]]; then
+    printf '%s\n' 'agent-shim: gh event listen requires --resource https://github.com/OWNER/REPO/pull/NUMBER.' >&2
+    exit 1
+  fi
+  local event_repo="${BASH_REMATCH[1]}"
+
+  if [ -n "${HARLAN_AGENT_GITHUB_PRIVATE:-}" ]; then
+    local private_repo="${HARLAN_AGENT_GITHUB_PRIVATE}"
+    if [[ ! "$private_repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+      printf '%s\n' 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE must be owner/repo.' >&2
+      exit 1
+    fi
+    if [ "${event_repo,,}" != "${private_repo,,}" ]; then
+      printf 'agent-shim: HARLAN_AGENT_GITHUB_PRIVATE=%s does not match gh event listen resource %s.\n' "$private_repo" "$event_repo" >&2
+      exit 1
+    fi
+    GH_HOST=github.com exec "$real_gh" "$@"
+  fi
+
+  # Public pull requests still require personal gh because Event Streams is not enabled on agent-gh.
+  # Verify through agent-gh first that the target repository is public before touching personal credentials.
+  local event_agent_gh=''
+  event_agent_gh=$(resolve_agent_gh) || {
+    printf '%s\n' 'agent-shim: agent-gh is unavailable; refusing to verify repository visibility for gh event listen.' >&2
+    exit 1
+  }
+  local is_private=''
+  is_private=$(HARLAN_AGENT_GH_SHIM_ROUTED=1 "$event_agent_gh" api "repos/$event_repo" --jq '.private' 2>/dev/null || true)
+  if [ "$is_private" != false ]; then
+    printf 'agent-shim: refusing gh event listen for unverified or private repository %s; set HARLAN_AGENT_GITHUB_PRIVATE=%s for a verified private repository.\n' "$event_repo" "$event_repo" >&2
+    exit 1
+  fi
+  GH_HOST=github.com exec "$real_gh" "$@"
+}
+
 normalize_github_repo_slug() {
   local raw=$1
   raw="${raw%.git}"
@@ -760,6 +867,9 @@ handle_pr_write() {
 
 # Non-read commands (writes, auth status, api user, explicit REST POST/PATCH/PUT/DELETE) pass to real gh.
 if [ "$is_governed_read" = false ]; then
+  if [ "$family" = event ]; then
+    handle_event_command "$@"
+  fi
   if [ "$family" = pr ] && { [ "$action" = create ] || [ "$action" = new ] || [ "$action" = edit ]; }; then
     handle_pr_write "$@"
   fi

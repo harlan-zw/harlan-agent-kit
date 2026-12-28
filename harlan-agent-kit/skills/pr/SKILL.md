@@ -172,7 +172,7 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
 
 1. Read the current head SHA and pull request URL: `gh pr view NUMBER --json headRefOid,url`.
 2. Wait for GitHub Actions checks and `pulld / review` on `HEAD_SHA`:
-   - On `github.com`, prefer `gh event listen` instead of polling:
+   - On `github.com`, prefer `gh event listen` instead of polling (for verified private repositories, prefix with `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO`; for public repositories, the `gh` shim verifies public visibility via `agent-gh` first):
      ```bash
      gh event listen \
        --resource https://github.com/OWNER/REPO/pull/NUMBER \

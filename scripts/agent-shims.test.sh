@@ -864,7 +864,7 @@ else
   pass 'GH_REPO=harlan-zw/gscdump enforces template'
 fi
 
-# 7. Installed ~/.local/bin/gh prefers managed tools/bin/gh over stale shim-real/gh and passes gh event commands through.
+# 7. Installed ~/.local/bin/gh prefers managed tools/bin/gh over stale shim-real/gh and scopes gh event commands.
 reset_logs
 mkdir -p "$fake_home/.local/share/harlan-agent-kit/shim-real"
 cat > "$fake_home/.local/share/harlan-agent-kit/shim-real/gh" <<'EOF'
@@ -874,22 +874,84 @@ exit 1
 EOF
 chmod +x "$fake_home/.local/share/harlan-agent-kit/shim-real/gh"
 
+# Fake agent-gh in fake_home/.local/bin reports owner/public as public and rejects private repos.
+cat > "$fake_home/.local/bin/agent-gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$AGENT_GH_LOG"
+if [ "${1:-}" = api ] && [ "${2:-}" = repos/owner/public ]; then
+  printf 'false\n'
+  exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = repos/owner/private ]; then
+  printf 'true\n'
+  exit 0
+fi
+exit 1
+EOF
+chmod +x "$fake_home/.local/bin/agent-gh"
+
+# Verified public PR succeeds and resolves tools/bin/gh over stale shim-real/gh.
 TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 \
-  gh event listen --resource https://github.com/owner/repo/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m
-if grep -qxF 'token= args=event listen --resource https://github.com/owner/repo/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m' "$trusted_gh_log" \
-  && [ ! -s "$real_gh_log" ] \
-  && [ ! -s "$agent_gh_log" ]; then
-  pass 'installed gh shim prefers tools/bin/gh over stale shim-real/gh for gh event listen'
+  gh event listen --resource https://github.com/owner/public/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m
+if grep -qxF 'token= args=event listen --resource https://github.com/owner/public/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m' "$trusted_gh_log" \
+  && grep -qxF 'api repos/owner/public --jq .private' "$agent_gh_log" \
+  && [ ! -s "$real_gh_log" ]; then
+  pass 'installed gh shim verifies public repo via agent-gh and prefers tools/bin/gh for gh event listen'
 else
   bad "installed gh shim event listen routing failed: trusted=$(cat "$trusted_gh_log") real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
 fi
 
+# Private PR without HARLAN_AGENT_GITHUB_PRIVATE is refused before invoking real gh.
 reset_logs
-TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 gh event subscription list
-if grep -qxF 'token= args=event subscription list' "$trusted_gh_log" && [ ! -s "$agent_gh_log" ]; then
-  pass 'gh event subscription list passes through to real gh in agent sessions'
+if TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 \
+  gh event listen --resource https://github.com/owner/private/pull/12 --event com.github.pull_request.review.submitted.v1 >/dev/null 2>&1; then
+  bad 'gh event listen on private repo without exception should fail'
+elif [ -s "$trusted_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'gh event listen on private repo without exception invoked real gh'
 else
-  bad "gh event subscription list routing failed: trusted=$(cat "$trusted_gh_log") agent=$(cat "$agent_gh_log")"
+  pass 'gh event listen refuses private repo without HARLAN_AGENT_GITHUB_PRIVATE'
+fi
+
+# Private PR with matching HARLAN_AGENT_GITHUB_PRIVATE passes to tools/bin/gh.
+reset_logs
+TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/private \
+  gh event listen --resource https://github.com/owner/private/pull/12 --event com.github.pull_request.review.submitted.v1
+if grep -qxF 'token= args=event listen --resource https://github.com/owner/private/pull/12 --event com.github.pull_request.review.submitted.v1' "$trusted_gh_log" \
+  && [ ! -s "$agent_gh_log" ]; then
+  pass 'gh event listen allows verified private repo with matching HARLAN_AGENT_GITHUB_PRIVATE'
+else
+  bad "private gh event listen failed: trusted=$(cat "$trusted_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
+# Private PR with mismatched HARLAN_AGENT_GITHUB_PRIVATE is refused.
+reset_logs
+if TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 HARLAN_AGENT_GITHUB_PRIVATE=owner/other \
+  gh event listen --resource https://github.com/owner/private/pull/12 --event com.github.pull_request.review.submitted.v1 >/dev/null 2>&1; then
+  bad 'gh event listen with mismatched HARLAN_AGENT_GITHUB_PRIVATE should fail'
+elif [ -s "$trusted_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'gh event listen with mismatched exception invoked real gh'
+else
+  pass 'gh event listen refuses mismatched HARLAN_AGENT_GITHUB_PRIVATE'
+fi
+
+# --subscription and `gh event subscription` are refused in agent sessions.
+reset_logs
+if TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 \
+  gh event listen --subscription sub-123 >/dev/null 2>&1; then
+  bad 'gh event listen --subscription should fail in agent sessions'
+elif [ -s "$trusted_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'gh event listen --subscription invoked real gh'
+else
+  pass 'gh event listen --subscription refused in agent sessions'
+fi
+
+reset_logs
+if TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 gh event subscription list >/dev/null 2>&1; then
+  bad 'gh event subscription list should fail in agent sessions'
+elif [ -s "$trusted_gh_log" ] || [ -s "$real_gh_log" ]; then
+  bad 'gh event subscription list invoked real gh'
+else
+  pass 'gh event subscription list refused in agent sessions'
 fi
 
 [ "$fail" -eq 0 ] || exit 1

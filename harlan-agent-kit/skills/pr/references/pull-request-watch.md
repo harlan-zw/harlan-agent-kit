@@ -9,7 +9,7 @@ gh event listen \
   --timeout 15m
 ```
 
-`gh event listen` prints CloudEvent JSON lines to stdout and status messages to stderr, and exits with status `8` on timeout. Earlier events are not replayed and events can be delivered more than once, so read current checks (`gh pr checks` or `gh run list --commit HEAD_SHA`) once after attach and again after each event. Fall back to `agent-gh run watch --interval 60 --compact` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch --interval 60 --compact` on private repositories) only for non-PR workflow runs or when Event Streams is unavailable.
+`gh event listen` prints CloudEvent JSON lines to stdout and status messages to stderr, and exits with status `8` on timeout. Pass `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO` for verified private repositories; on public repositories the `gh` shim verifies repository visibility through `agent-gh` before attaching. Earlier events are not replayed and events can be delivered more than once, so start the listener first and read current checks (`gh pr checks` or `gh run list --commit HEAD_SHA`) once after attach and again after each event. Fall back to `agent-gh run watch --interval 60 --compact` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch --interval 60 --compact` on private repositories) only for non-PR workflow runs or when Event Streams is unavailable.
 
 Use `harlan-github-agent control` below only when `harlan-github-agent` tracks the repository for merge watching or `take_ownership` completion tracking. The CLI streams stored state over an authenticated connection and does not poll GitHub.
 

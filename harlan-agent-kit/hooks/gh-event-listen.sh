@@ -29,61 +29,139 @@ if [ -n "${GH_HOST:-}" ] && [ "${GH_HOST}" != github.com ]; then
   exit 0
 fi
 
+# Probe only trusted installation paths so an untrusted worktree binary on PATH can never run.
+gh_supports_event_listen() {
+  local candidate=''
+  for candidate in \
+    /run/agent/host-tools/gh \
+    "${HOME:-}/.local/share/harlan-agent-kit/tools/bin/gh" \
+    "${HOME:-}/.local/share/harlan-agent-kit/shim-real/gh" \
+    "${HOME:-}/.local/bin/gh" \
+    /usr/local/bin/gh \
+    /usr/bin/gh \
+    /bin/gh; do
+    [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+    "$candidate" event listen --help >/dev/null 2>&1 && return 0
+    return 1
+  done
+  return 1
+}
+
+# Produces shell-aware command segments where:
+# - comments and heredoc bodies are dropped;
+# - top-level single-quoted strings are replaced with a space (bash never expands `$(...)` inside `'...'`);
+# - double-quoted spans preserve `$var` and `$(...)` with `;|&` neutralized so segment boundaries match `command_code`;
+# - single quotes inside `$(...)` keep their text intact (e.g., `"$(gh api 'repos/o/r/pulls/123')"`).
+expandable_code() {
+  printf '%s\n' "$1" | awk '
+    function scan(line,   i, n, c, rest, opener, out) {
+      out = ""
+      cont = 0
+      i = 1
+      n = length(line)
+      while (i <= n) {
+        c = substr(line, i, 1)
+        if (quote == 1) {
+          if (c == "\047") quote = 0
+          i++
+          continue
+        }
+        if (c == "\\") {
+          if (i == n) cont = 1
+          else if (quote == 2) out = out substr(line, i + 1, 1)
+          i += 2
+          continue
+        }
+        if (quote == 2) {
+          if (c == "\042") { quote = 0; i++; continue }
+          if (substr(line, i, 2) == "$(") { subshell++; out = out "$("; i += 2; continue }
+          if (subshell > 0 && c == ")") { subshell--; out = out ")"; i++; continue }
+          if (subshell > 0 && c == "\047") { i++; continue }
+          out = out (c ~ /[;|&]/ ? " " : c)
+          i++
+          continue
+        }
+        if (c == "#" && (i > 1 ? substr(line, i - 1, 1) : (held == "" ? " " : substr(held, length(held)))) ~ /[[:space:];|&()]/) break
+        if (c == "\047") { quote = 1; out = out " "; i++; continue }
+        if (c == "\042") { quote = 2; i++; continue }
+        if (substr(line, i, 3) == "<<<") { i += 3; continue }
+        if (substr(line, i, 2) == "<<") {
+          rest = substr(line, i)
+          if (match(rest, /^<<-?[[:space:]]*[\047\042]?[A-Za-z_][A-Za-z0-9_]*[\047\042]?/)) {
+            opener = substr(rest, 1, RLENGTH)
+            i += RLENGTH
+            sub(/^<<-?[[:space:]]*/, "", opener)
+            gsub(/[\047\042]/, "", opener)
+            pending = opener
+            continue
+          }
+          i += 2
+          continue
+        }
+        out = out c
+        i++
+      }
+      return out
+    }
+    BEGIN { quote = 0; subshell = 0; body = 0; pending = ""; held = "" }
+    body == 1 {
+      if ($0 ~ "^[[:space:]]*" marker "[[:space:]]*$") body = 0
+      next
+    }
+    {
+      held = held scan($0)
+      if (cont == 1 || quote != 0) next
+      print held
+      held = ""
+      if (pending != "") { marker = pending; pending = ""; body = 1 }
+    }
+    END { if (held != "") print held }
+  ' | tr '\n' ';'
+}
+
 call_targets_non_github_host() {
   local text=$1 host_val=''
-  if [[ "$text" =~ (^|[[:space:]])GH_HOST=([^[:space:]&;|]+) ]]; then
+  if [[ "$text" =~ (^|[[:space:]\(\`])GH_HOST=([^[:space:]\)\`&;|]+) ]]; then
     host_val="${BASH_REMATCH[2]}"
     [ "$host_val" != github.com ] && return 0
   fi
-  if [[ "$text" =~ (^|[^A-Za-z0-9_-])(--hostname|--host)(=|[[:space:]]+)([^[:space:]&;|]+) ]]; then
+  if [[ "$text" =~ (^|[^A-Za-z0-9_-])(--hostname|--host)(=|[[:space:]]+)([^[:space:]\)\`&;|]+) ]]; then
     host_val="${BASH_REMATCH[4]}"
     [ "$host_val" != github.com ] && return 0
   fi
   # Host-qualified repo selector: HOST/OWNER/REPO (space-separated, `=`, or attached `-RHOST/OWNER/REPO`).
-  if [[ "$text" =~ (^|[[:space:]])((-R|--repo)(=|[[:space:]]+)|-R)([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ ]]; then
+  if [[ "$text" =~ (^|[[:space:]\(\`])((-R|--repo)(=|[[:space:]]+)|-R)([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ ]]; then
     host_val="${BASH_REMATCH[5]}"
     [ "$host_val" != github.com ] && return 0
   fi
-  if [[ "$text" =~ https?://([^/[:space:]&;|]+)/ ]]; then
+  # Only pull request URLs identify a target host (avoids matching arbitrary URLs in --search queries).
+  if [[ "$text" =~ https?://([^/[:space:]\)\`&;|]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+ ]]; then
     host_val="${BASH_REMATCH[1]}"
     [ "$host_val" != github.com ] && return 0
   fi
   return 1
 }
 
-gh_supports_event_listen() {
-  local candidate=''
-  if [ -n "${HOME:-}" ] && [ -x "${HOME}/.local/share/harlan-agent-kit/tools/bin/gh" ]; then
-    candidate="${HOME}/.local/share/harlan-agent-kit/tools/bin/gh"
-  elif command -v gh >/dev/null 2>&1; then
-    candidate="$(command -v gh)"
-  else
-    return 1
-  fi
-  "$candidate" event listen --help >/dev/null 2>&1
-}
-
 source "$(dirname "$0")/command-text.sh"
 code=$(command_code "$command")
-# Quote-preserving segments keep quoted hosts, `$var` arguments, and `"$(gh ...)"` command substitutions visible
-# while preserving identical `;|&` command boundaries with `$code`.
 code_quoted=$(command_code "$command" true)
+code_exp=$(expandable_code "$command")
 
 lead_item='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|timeout[[:space:]]+[^[:space:]]+|do|then|else|!'
 gh_bin='([^[:space:]\(\`]*\/)?(agent-)?gh'
 repo_opt='((-R|--repo)[[:space:]]+[^[:space:]]+|--repo=[^[:space:]]+|-R[^[:space:]]+)'
 gh_prefix="^[[:space:]\(\`]*((${lead_item})[[:space:]]+)*${gh_bin}([[:space:]]+${repo_opt})*"
 pr_checks_re="${gh_prefix}[[:space:]]+pr[[:space:]]+checks([[:space:]]|$)"
-# Match gh/agent-gh PR or check reads at command position or inside `$(...)` / backticks.
 gh_poll_read_re="(^|[[:space:]\(\`=])${gh_bin}([[:space:]]+${repo_opt})*[[:space:]]+(pr[[:space:]]+(view|checks|list|status|diff)|run[[:space:]]+list|api[[:space:]]+[^[:space:]]*(pulls(/[0-9]+)?|check-runs|check-suites|reviews|comments|status))([[:space:]\)\`]|$)"
-gh_subshell_read_re="(\\\$\(|\\\$[[:space:]]+|\`)[[:space:]]*((${lead_item})[[:space:]]+)*${gh_bin}([[:space:]]+${repo_opt})*[[:space:]]+(pr[[:space:]]+(view|checks|list|status|diff)|run[[:space:]]+list|api[[:space:]]+[^[:space:]]*(pulls(/[0-9]+)?|check-runs|check-suites|reviews|comments|status))([[:space:]\)\`]|$)"
+gh_subshell_read_re="(\\\$\(|\`)[[:space:]]*((${lead_item})[[:space:]]+)*${gh_bin}([[:space:]]+${repo_opt})*[[:space:]]+(pr[[:space:]]+(view|checks|list|status|diff)|run[[:space:]]+list|api[[:space:]]+[^[:space:]]*(pulls(/[0-9]+)?|check-runs|check-suites|reviews|comments|status))([[:space:]\)\`]|$)"
 sleep_re="^[[:space:]\(\`]*((${lead_item})[[:space:]]+)*([^[:space:]]*/)?sleep[[:space:]]+"
-loop_start_re="^[[:space:]\(\`]*(while|until|for)[[:space:]]+"
-for_var_re="^[[:space:]\(\`]*for[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]+in([[:space:]]|$)"
+loop_start_re="^[[:space:]\(\`]*((do|then|else)[[:space:]]+)*(while|until|for)[[:space:]]+"
+for_var_re="^[[:space:]\(\`]*((do|then|else)[[:space:]]+)*for[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]+in([[:space:]]|$)"
 loop_end_re="^[[:space:]\(\`]*done([[:space:]\)]|$)"
 
 IFS=';|&' read -r -a calls <<< "$code"
 IFS=';|&' read -r -a quoted_calls <<< "$code_quoted"
+IFS=';|&' read -r -a exp_calls <<< "$code_exp"
 for i in "${!calls[@]}"; do
   call="${calls[$i]}"
   qcall="${quoted_calls[$i]:-$call}"
@@ -104,8 +182,9 @@ loop_uses_for_var=false
 for i in "${!calls[@]}"; do
   call="${calls[$i]}"
   qcall="${quoted_calls[$i]:-$call}"
+  ecall="${exp_calls[$i]:-$call}"
   if [[ "$call" =~ $loop_start_re ]]; then
-    loop_kind="${BASH_REMATCH[1]}"
+    loop_kind="${BASH_REMATCH[3]}"
     if [ "$loop_depth" -eq 0 ]; then
       loop_has_sleep=false
       loop_has_gh_read=false
@@ -113,15 +192,16 @@ for i in "${!calls[@]}"; do
       loop_for_var=''
       loop_uses_for_var=false
       if [[ "$call" =~ $for_var_re ]]; then
-        loop_for_var="${BASH_REMATCH[1]}"
+        loop_for_var="${BASH_REMATCH[3]}"
       fi
     fi
     loop_depth=$((loop_depth + 1))
-    # `while`/`until` condition headers run on every iteration; a `for ... in $(gh ...)` header runs once.
-    if [ "$loop_kind" != for ]; then
+    # Outer `for ... in $(gh ...)` runs its header once; `while`/`until` and any nested `for` header run every iteration.
+    if [ "$loop_kind" != for ] || [ "$loop_depth" -gt 1 ]; then
       header_cmd="${call#*"$loop_kind"}"
+      eheader_cmd="${ecall#*"$loop_kind"}"
       qheader_cmd="${qcall#*"$loop_kind"}"
-      if [[ "$header_cmd" =~ $gh_poll_read_re ]] || [[ "$qheader_cmd" =~ $gh_subshell_read_re ]]; then
+      if [[ "$header_cmd" =~ $gh_poll_read_re ]] || [[ "$eheader_cmd" =~ $gh_subshell_read_re ]]; then
         loop_has_gh_read=true
         call_targets_non_github_host "$qheader_cmd" && loop_non_github=true
       fi
@@ -132,10 +212,10 @@ for i in "${!calls[@]}"; do
     if [[ "$call" =~ $sleep_re ]]; then
       loop_has_sleep=true
     fi
-    if [[ "$call" =~ $gh_poll_read_re ]] || [[ "$qcall" =~ $gh_subshell_read_re ]]; then
+    if [[ "$call" =~ $gh_poll_read_re ]] || [[ "$ecall" =~ $gh_subshell_read_re ]]; then
       loop_has_gh_read=true
       call_targets_non_github_host "$qcall" && loop_non_github=true
-      if [ -n "$loop_for_var" ] && [[ "$qcall" =~ \$\{?${loop_for_var}\}?([^A-Za-z0-9_]|$) ]]; then
+      if [ -n "$loop_for_var" ] && [[ "$ecall" =~ \$\{?${loop_for_var}\}?([^A-Za-z0-9_]|$) ]]; then
         loop_uses_for_var=true
       fi
     fi
