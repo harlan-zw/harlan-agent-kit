@@ -60,8 +60,10 @@ expect deny "$(printf 'g\\\nh pr checks 123 --watch')"
 
 # Hand-rolled sleep polling loops over PR or check state.
 expect deny 'while true; do gh pr view 123 --json state; sleep 30; done'
+expect deny 'while true; do state=$(gh pr view 123 --json state); sleep 30; done'
 expect deny 'until gh pr checks 123; do sleep 15; done'
 expect deny 'for i in 1 2 3; do agent-gh run list --commit abc123; sleep 60; done'
+expect deny 'while true; do gh api repos/owner/repo/pulls/123; sleep 30; done'
 expect deny 'while true; do gh api repos/owner/repo/pulls/123/reviews; sleep 30; done'
 expect deny "$(printf 'while true; do\n  gh pr checks 123\n  sleep 20\ndone\n')"
 
@@ -73,8 +75,14 @@ expect allow 'gh run watch 456 --repo owner/repo --interval 60 --compact'
 expect allow 'agent-gh run watch 456 --repo owner/repo --exit-status --interval 60 --compact'
 expect allow 'gh pr view 123 --json headRefOid'
 expect allow 'gh pr view 123 && for i in 1 2; do sleep 1; echo "$i"; done'
+expect allow 'for pr in 1 2 3; do gh pr view $pr --json state; sleep 1; done'
+expect allow 'for pr in 1 2 3; do gh pr view ${pr} --json state; sleep 1; done'
 expect allow 'while true; do echo waiting; sleep 5; done'
 expect allow 'gh pr checks 123 --watch --hostname ghe.example.com'
+expect allow 'GH_HOST=ghe.example.com gh pr checks 123 --watch'
+expect allow 'gh pr checks 123 --repo ghe.example.com/owner/repo --watch'
+expect allow 'gh pr checks https://ghe.example.com/owner/repo/pull/123 --watch'
+expect allow 'while true; do GH_HOST=ghe.example.com gh pr view 123 --json state; sleep 30; done'
 expect allow 'gh pr checks 123 # --watch'
 expect allow 'echo "gh pr checks 123 --watch"'
 expect allow 'rg -n "gh pr checks --watch" docs/'
@@ -102,9 +110,10 @@ printf '{"disabled":["gh-event-listen"]}\n' > "$work/disabled/.claude/hooks.json
 got="$(run "$with_new_gh" 'gh pr checks 123 --watch' "$work/disabled")"
 [ "$got" = allow ] || { printf 'FAIL  expected allow when disabled, got %s\n' "$got"; fail=1; }
 
-# Deny reasons include the gh event listen command.
+# Deny reasons include both the gh event listen command and the run watch fallback.
 got="$(run "$with_new_gh" 'gh pr checks 123 --watch')"
 [[ "$got" == *'gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER'* ]] || { printf 'FAIL  reason lacks gh event listen guidance: %s\n' "$got"; fail=1; }
+[[ "$got" == *'agent-gh run watch RUN_ID --interval 60 --compact'* ]] || { printf 'FAIL  reason lacks run watch fallback: %s\n' "$got"; fail=1; }
 
 [ "$fail" -eq 0 ] && echo 'ok    gh-event-listen'
 exit "$fail"

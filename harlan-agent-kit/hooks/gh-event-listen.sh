@@ -28,12 +28,28 @@ command=$(printf '%s' "$input" | jq -r '.tool_input.command // .tool_input.cmd /
 if [ -n "${GH_HOST:-}" ] && [ "${GH_HOST}" != github.com ]; then
   exit 0
 fi
-if [[ "$command" =~ (^|[^A-Za-z0-9_-])(--hostname|--host)(=|[[:space:]]+)[\'\"]?([^[:space:]\'\"&;|]+) ]]; then
-  host_val="${BASH_REMATCH[4]}"
-  if [ "$host_val" != github.com ]; then
-    exit 0
+
+call_targets_non_github_host() {
+  local text=$1 host_val=''
+  if [[ "$text" =~ (^|[[:space:]])GH_HOST=[\'\"]?([^[:space:]\'\"&;|]+) ]]; then
+    host_val="${BASH_REMATCH[2]}"
+    [ "$host_val" != github.com ] && return 0
   fi
-fi
+  if [[ "$text" =~ (^|[^A-Za-z0-9_-])(--hostname|--host)(=|[[:space:]]+)[\'\"]?([^[:space:]\'\"&;|]+) ]]; then
+    host_val="${BASH_REMATCH[4]}"
+    [ "$host_val" != github.com ] && return 0
+  fi
+  # Host-qualified repo selector: HOST/OWNER/REPO (three path segments).
+  if [[ "$text" =~ (^|[[:space:]])(-R|--repo)(=|[[:space:]]+)[\'\"]?([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+ ]]; then
+    host_val="${BASH_REMATCH[4]}"
+    [ "$host_val" != github.com ] && return 0
+  fi
+  if [[ "$text" =~ https?://([^/[:space:]\'\"&;|]+)/ ]]; then
+    host_val="${BASH_REMATCH[1]}"
+    [ "$host_val" != github.com ] && return 0
+  fi
+  return 1
+}
 
 gh_supports_event_listen() {
   local candidate=''
@@ -51,20 +67,23 @@ source "$(dirname "$0")/command-text.sh"
 code=$(command_code "$command")
 
 lead_item='[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|time|timeout[[:space:]]+[^[:space:]]+|do|then|else|!'
-gh_bin='([^[:space:]]*/)?(agent-)?gh'
+gh_bin='([^[:space:]\(\`]*\/)?(agent-)?gh'
 repo_opt='((-R|--repo)[[:space:]]+[^[:space:]]+|--repo=[^[:space:]]+|-R[^[:space:]]+)'
 gh_prefix="^[[:space:]\(\`]*((${lead_item})[[:space:]]+)*${gh_bin}([[:space:]]+${repo_opt})*"
 pr_checks_re="${gh_prefix}[[:space:]]+pr[[:space:]]+checks([[:space:]]|$)"
-gh_poll_read_re="${gh_prefix}[[:space:]]+(pr[[:space:]]+(view|checks|list|status|diff)|run[[:space:]]+list|api[[:space:]]+[^[:space:]]*(pulls|check-runs|check-suites|reviews|comments|status))([[:space:]]|$)"
+# Match gh/agent-gh PR or check reads at command position or inside `$(...)` / backticks.
+gh_poll_read_re="(^|[[:space:]\(\`=])${gh_bin}([[:space:]]+${repo_opt})*[[:space:]]+(pr[[:space:]]+(view|checks|list|status|diff)|run[[:space:]]+list|api[[:space:]]+[^[:space:]]*(pulls(/[0-9]+)?|check-runs|check-suites|reviews|comments|status))([[:space:]\)\`]|$)"
 sleep_re="^[[:space:]\(\`]*((${lead_item})[[:space:]]+)*([^[:space:]]*/)?sleep[[:space:]]+"
 loop_start_re="^[[:space:]\(\`]*(while|until|for)[[:space:]]+"
+for_var_re="^[[:space:]\(\`]*for[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]+in([[:space:]]|$)"
 loop_end_re="^[[:space:]\(\`]*done([[:space:]\)]|$)"
 
 IFS=';|&' read -r -a calls <<< "$code"
 for call in "${calls[@]}"; do
   if [[ "$call" =~ $pr_checks_re ]] && [[ "$call" =~ [[:space:]]--watch(=true)?([[:space:]]|$) ]]; then
+    call_targets_non_github_host "$call" && continue
     gh_supports_event_listen || exit 0
-    deny 'Use gh event listen instead of polling gh pr checks --watch. Run: gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1 --timeout 15m. Read current checks once after the stream attaches and again after each event.'
+    deny 'Use gh event listen instead of polling gh pr checks --watch. Run: gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1 --timeout 15m. Start the listener first, then read current checks once after attach and again after each event. If Event Streams is unavailable for this account, fall back to agent-gh run watch RUN_ID --interval 60 --compact.'
   fi
 done
 
@@ -72,17 +91,27 @@ done
 loop_depth=0
 loop_has_sleep=false
 loop_has_gh_read=false
+loop_non_github=false
+loop_for_var=''
+loop_uses_for_var=false
 for call in "${calls[@]}"; do
   if [[ "$call" =~ $loop_start_re ]]; then
     if [ "$loop_depth" -eq 0 ]; then
       loop_has_sleep=false
       loop_has_gh_read=false
+      loop_non_github=false
+      loop_for_var=''
+      loop_uses_for_var=false
+      if [[ "$call" =~ $for_var_re ]]; then
+        loop_for_var="${BASH_REMATCH[1]}"
+      fi
     fi
     loop_depth=$((loop_depth + 1))
     # `until gh pr checks ...` puts the read right inside the loop header.
     header_cmd="${call#*"${BASH_REMATCH[1]}"}"
     if [[ "$header_cmd" =~ $gh_poll_read_re ]]; then
       loop_has_gh_read=true
+      call_targets_non_github_host "$header_cmd" && loop_non_github=true
     fi
     continue
   fi
@@ -92,12 +121,16 @@ for call in "${calls[@]}"; do
     fi
     if [[ "$call" =~ $gh_poll_read_re ]]; then
       loop_has_gh_read=true
+      call_targets_non_github_host "$call" && loop_non_github=true
+      if [ -n "$loop_for_var" ] && [[ "$call" =~ \$\{?${loop_for_var}\}?([^A-Za-z0-9_]|$) ]]; then
+        loop_uses_for_var=true
+      fi
     fi
     if [[ "$call" =~ $loop_end_re ]]; then
       loop_depth=$((loop_depth - 1))
-      if [ "$loop_depth" -eq 0 ] && [ "$loop_has_sleep" = true ] && [ "$loop_has_gh_read" = true ]; then
+      if [ "$loop_depth" -eq 0 ] && [ "$loop_has_sleep" = true ] && [ "$loop_has_gh_read" = true ] && [ "$loop_non_github" = false ] && [ "$loop_uses_for_var" = false ]; then
         gh_supports_event_listen || exit 0
-        deny 'Avoid sleep polling loops for GitHub pull requests. Use gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1 --timeout 15m, and read current state after attach and after each event. For non-PR workflow runs, use agent-gh run watch RUN_ID --interval 60 --compact.'
+        deny 'Avoid sleep polling loops for GitHub pull requests. Start gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1 --timeout 15m first, then read current state after attach and after each event. For non-PR workflow runs or accounts without Event Streams, use agent-gh run watch RUN_ID --interval 60 --compact.'
       fi
     fi
   fi
