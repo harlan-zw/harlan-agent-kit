@@ -864,5 +864,33 @@ else
   pass 'GH_REPO=harlan-zw/gscdump enforces template'
 fi
 
+# 7. Installed ~/.local/bin/gh prefers managed tools/bin/gh over stale shim-real/gh and passes gh event commands through.
+reset_logs
+mkdir -p "$fake_home/.local/share/harlan-agent-kit/shim-real"
+cat > "$fake_home/.local/share/harlan-agent-kit/shim-real/gh" <<'EOF'
+#!/usr/bin/env bash
+printf 'stale-shim-real:%s\n' "$*" >> "$REAL_GH_LOG"
+exit 1
+EOF
+chmod +x "$fake_home/.local/share/harlan-agent-kit/shim-real/gh"
+
+TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 \
+  gh event listen --resource https://github.com/owner/repo/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m
+if grep -qxF 'token= args=event listen --resource https://github.com/owner/repo/pull/12 --event com.github.pull_request.review.submitted.v1 --timeout 5m' "$trusted_gh_log" \
+  && [ ! -s "$real_gh_log" ] \
+  && [ ! -s "$agent_gh_log" ]; then
+  pass 'installed gh shim prefers tools/bin/gh over stale shim-real/gh for gh event listen'
+else
+  bad "installed gh shim event listen routing failed: trusted=$(cat "$trusted_gh_log") real=$(cat "$real_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
+reset_logs
+TEST_PATH="$fake_home/.local/bin:$real_bin:/usr/bin:/bin" run_clean HARLAN_AGENT_SHIM=1 gh event subscription list
+if grep -qxF 'token= args=event subscription list' "$trusted_gh_log" && [ ! -s "$agent_gh_log" ]; then
+  pass 'gh event subscription list passes through to real gh in agent sessions'
+else
+  bad "gh event subscription list routing failed: trusted=$(cat "$trusted_gh_log") agent=$(cat "$agent_gh_log")"
+fi
+
 [ "$fail" -eq 0 ] || exit 1
 printf '\nAll agent shim tests passed.\n'

@@ -34,8 +34,12 @@ self_real_dir=$(dirname "$self_file")
 
 resolve_real_binary() {
   local name=$1
-  local dir dir_real candidate cand_real preserved
+  local dir dir_real candidate cand_real preserved managed home_local_bin=''
   preserved="${HOME:-}/.local/share/harlan-agent-kit/shim-real/$name"
+  managed="${HOME:-}/.local/share/harlan-agent-kit/tools/bin/$name"
+  if [ -n "${HOME:-}" ] && [ -d "${HOME}/.local/bin" ]; then
+    home_local_bin=$(cd "${HOME}/.local/bin" 2>/dev/null && pwd -P) || home_local_bin=''
+  fi
   local IFS=':'
   local path_entries=()
   read -r -a path_entries <<< "${PATH:-}"
@@ -44,6 +48,13 @@ resolve_real_binary() {
     [ -d "$dir" ] || continue
     dir_real=$(cd "$dir" 2>/dev/null && pwd -P) || continue
     if [ "$dir_real" = "$self_dir" ] || [ "$dir_real" = "$self_real_dir" ]; then
+      if [ -n "$home_local_bin" ] && { [ "$self_dir" = "$home_local_bin" ] || [ "$self_real_dir" = "$home_local_bin" ]; } && [ -x "$managed" ]; then
+        cand_real=$(readlink -f "$managed")
+        if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+          printf '%s\n' "$managed"
+          return 0
+        fi
+      fi
       if [ -x "$preserved" ]; then
         cand_real=$(readlink -f "$preserved")
         if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
@@ -63,6 +74,13 @@ resolve_real_binary() {
     return 0
   done
 
+  if [ -n "$home_local_bin" ] && { [ "$self_dir" = "$home_local_bin" ] || [ "$self_real_dir" = "$home_local_bin" ]; } && [ -x "$managed" ]; then
+    cand_real=$(readlink -f "$managed")
+    if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then
+      printf '%s\n' "$managed"
+      return 0
+    fi
+  fi
   if [ -x "$preserved" ]; then
     cand_real=$(readlink -f "$preserved")
     if [ "$cand_real" != "$self_file" ] && ! is_public_wrapper_path "$cand_real" && ! is_shim_file "$cand_real"; then

@@ -35,7 +35,7 @@ Dyslexia + ADHD. Answer first, short lines, plain words, bullets. Need-to-knows 
 ## Tools
 
 - When using Claude, default to the newest Opus model unless I select another model.
-- For public GitHub reads, use `agent-gh`; if its token fails, stop and never fall back to Harlan's credentials. For verified private repos, set `HARLAN_AGENT_GITHUB_PRIVATE=owner/repo` on `gh`. Watch tracked PRs through the Service Control API, never `sleep`.
+- For public GitHub reads, use `agent-gh`; if its token fails, stop and never fall back to Harlan's credentials. For verified private repos, set `HARLAN_AGENT_GITHUB_PRIVATE=owner/repo` on `gh`. For pull request waits on `github.com`, use `gh event listen` instead of `gh pr checks --watch` or `sleep` loops. Watch tracked PRs through the Service Control API, never `sleep`.
 - For Cloudflare without `wrangler.*`, prefer `cf` over Wrangler unless I ask for Wrangler. Check `cf --help` or `cf cli search <task>`, and offer to report `cf` failures before falling back.
 - For wide cross-file AST refactors, use the `ripast` Skill. Put one-off scripts in gitignored `scripts/scratchpad/`.
 
