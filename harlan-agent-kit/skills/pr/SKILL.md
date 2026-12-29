@@ -24,7 +24,7 @@ Markdown-only changes may skip code jobs after `changes` passes. Step 6 still ap
 - **`gh pr merge` refuses a pull request that has a child.** Use `gh stack merge`. See [references/stacked-prs.md](references/stacked-prs.md) for stack merge and conflict repair.
 - **Never move unknown changes.** Primary checkout changes may belong to another task. Copy only changes this task owns.
 - **Avoid inline body quotes with `gh pr create` and `gh pr edit`.** Always pass the body via HEREDOC (`<<'EOF'`) or `--body-file`.
-- **CI flakes vs real failures:** if the same check fails twice with different errors, treat it as flaky. Retry a flake at most once.
+- **CI flakes vs real failures:** if the same check fails twice with different errors, treat it as flaky. Retry the failed CI job on the same head at most once.
 - **Answer every review comment, work only what matters.** Run the [review threads](references/review-threads.md) sweep after each push. Fix blocking findings or defects you can prove. Reply once and resolve only allowed threads. Leave human Answered and Follow-up threads open.
 - **Public text follows [comment voice](../../references/comment-voice.md).** Every comment and thread reply follows that full contract. The pull request description follows only its Never publish rule; `pull-request-summary` owns the rest.
 - **Clean up the worktree after merge.** Run `wt remove` in Step 7 so orphaned worktrees do not accumulate.
@@ -134,9 +134,15 @@ Keep the decision and any unresolved risk clear in the description even when rea
 
 ## Step 4: Verify
 
+Keep intermediate commits local. For delegated work on one pull request, only the coordinator pushes.
+Collect the agreed changes and resolve known failures before verifying the combined diff.
+
 Run `check` before pushing (lint, typecheck, tests). Add `pnpm build` when the package publishes a build. Fix all failures first.
 
 ## Step 5: Push and create or update
+
+Push the verified commits together. Every intermediate push can cancel an active review and spend another review job.
+For title or body changes alone, update the pull request in place and keep the current head.
 
 ```bash
 git push -u origin HEAD
@@ -187,7 +193,8 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
      - Verified private repositories: `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch RUN_ID --repo OWNER/REPO --exit-status --interval 60 --compact`.
      - Never use GitHub's default 3-second polling interval or `gh pr checks --watch`. Keep one observer per run ID and record repository, head SHA, and run IDs in the session scratchpad.
    - For Markdown-only pull requests where code jobs skip beside `changes`, count skipped checks as passed.
-   - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
+   - Missing CI or required checks leave CI pending. Pulld alone cannot satisfy CI.
+     Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs) before restarting checks.
 3. Read the Pulldemon decision for the current head, base commit and base branch.
    - For tracked repositories, use the [Service review watch](references/pull-request-watch.md#wait-for-review).
    - Otherwise use `resolvePullRequestReview` from `pulldemon` with the configured publisher and every page of issue comments.
@@ -198,13 +205,15 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
    - If the reader or evidence is missing, partial, conflicting, skipped or stale, link the run and report the gap.
      Never infer approval from labels, visible text, a green check alone or another agent’s assessment.
    - For a confirmed outage, use [Offline review](#offline-review). Leave collapsed follow-ups alone unless requested.
+   - If the daily review budget is exhausted, link the deferred run. Never push or retry to bypass the limit.
    - Never request another review or repair through a comment unless the user asks.
 4. Run the [review threads](references/review-threads.md) sweep for the current head to cover every unresolved inline thread and top-level review comment.
 5. Handle CI failures and any repair that needs help.
    - Fix CI failures from `gh run view RUN_ID --log-failed`. After three failed repairs for one CI cause, ask the user.
    - Pulldemon owns review repairs. Never start a competing fix while a repair is queued, running or awaiting review.
    - If repair is disabled, ineligible or stopped, report why. Preserve the existing [mutation limits](../adversarial-review/references/mutation-authority.md).
-   - For authorized manual fixes, reproduce the defect first. Run focused checks and push a new commit without amending.
+   - For authorized manual fixes, reproduce each defect first. Collect known fixes for this revision in one new commit.
+     Run focused checks and push once. If the remote head changed, reassess the fixes before pushing.
    - For a false positive or non-applicable finding, post one self-identified Agent comment with concrete evidence (or draft it on unowned repos) and ask the user whether to override or rerun `@pulld review`.
    - Count review-driven repair pushes by this Agent across the entire pull request (every reviewer counts). Stop after three pushes and report remaining blocking findings to the user.
    - After any push, restart Step 6 from step 1 for the new head SHA.
