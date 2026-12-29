@@ -334,7 +334,7 @@ Use `--until merged` to wait through actionable findings.
 Use `--until review --timeout-seconds 600` to check Pulldemon on the current revision.
 This mode reads GitHub once per minute while waiting and starts over when the revision changes.
 Only a trusted successful check and a complete `ready` verdict return `Ready`. Check CI and approvals separately.
-If the installed Pulldemon lacks `resolvePullRequestReview`, the Service reports the gap and leaves the decision to a person.
+The Service uses the pinned `pulldemon` package and verifies the live base branch before returning `Ready`.
 `--timeout-seconds` bounds the wait. Repeating the command resumes from stored state after disconnection.
 The initial subscription can bootstrap one missing pull request. It follows later head commits and repairs.
 

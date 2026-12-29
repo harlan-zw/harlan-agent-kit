@@ -65,6 +65,8 @@ For a private repository, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api` in
 
 ### Start missing CI again
 
+Only the [pr Skill](../../pr/SKILL.md) may use this procedure during delivery. Private review only reports missing CI.
+
 If the head still has no GitHub Actions run 15 minutes after the push, start CI again. Do not apply a verdict label.
 
 - **Owned head branch:** if [mutation authority](mutation-authority.md) permits a push, push an empty commit with `git commit --allow-empty -m "ci: rerun checks"`. Then review the new head.

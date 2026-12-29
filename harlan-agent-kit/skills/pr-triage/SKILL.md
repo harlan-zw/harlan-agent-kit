@@ -6,15 +6,7 @@ license: MIT
 
 # PR Triage
 
-Turn the owned PR backlog into a ranked merge queue. Never merge.
-
-Pulldemon handles merge decisions. Follow [the label rules](../../references/auto-merge.md).
-
-## Worktree isolation
-
-Discovery stays read only and may use the primary checkout.
-Before Repair, read and follow the [worktree isolation contract](../../references/worktree-isolation.md).
-Keep mutation in a task-owned `wt` worktree with a live claim. Keep the primary checkout read only.
+Rank the owned PR backlog. Keep triage read only and follow [the label rules](../../references/auto-merge.md).
 
 ## Load contracts
 
@@ -26,11 +18,9 @@ Run `scripts/discover-prs.sh` from this skill directory.
 
 It returns every human-authored open PR in the allowed base repositories. Exclude GitHub Apps and bot accounts unless the user requests `--include-bots`.
 
-Skip automated authors before dispatch, review attempts, or comments. Do not post a skip status.
+For outside authors, flag missing review or repair approval. Triage cannot grant approval.
 
-For an author outside configured `writable_pr_authors`, wait for exact-Revision Review Approval in `harlan-github-agent`. Do not create a status comment before Approval. Require separate fix Approval after open findings and before edits.
-
-If discovery reaches GitHub's 1,000 result cap, stop before mutations and report incomplete discovery.
+If discovery reaches GitHub's 1,000 result cap, report incomplete discovery.
 
 ## Process the backlog
 

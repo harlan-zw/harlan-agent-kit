@@ -20,16 +20,29 @@ const live = {
   base: { ref: pull.baseRef, sha: pull.baseSha },
 }
 
-function read(decision: unknown, changes: { run?: typeof check, live?: typeof live, truncated?: boolean } = {}) {
+function overview(result: string, id = 7, appId = 73) {
+  const data = Buffer.from(JSON.stringify({ result, problems: [] })).toString('base64')
+  return {
+    id,
+    performed_via_github_app: { id: appId },
+    user: { login: 'reviewer[bot]' },
+    body: [
+      `<!-- pulld:overview:pr-${pull.number} -->`,
+      `<!-- pulld:reviewed-sha:${pull.headSha} -->`,
+      `<!-- pulld:reviewed-base-sha:${pull.baseSha} -->`,
+      `<!-- pulld:reviewed-base:${pull.baseRef} -->`,
+      `<!-- pulld:result:v1:${data} -->`,
+    ].join('\n'),
+  }
+}
+
+function read(comments: ReturnType<typeof overview>[], changes: { run?: typeof check, live?: typeof live, truncated?: boolean, branchSha?: string } = {}) {
   const reader = createPulldReviewReader({
     tokens: {
       getToken: async () => ok({ token: 'read-only', expiresAt: '2028-01-01T00:00:00Z' }),
       invalidate: () => undefined,
     },
     appId: 73,
-    resolve: input => input.trust.appId === 73 && input.complete
-      ? decision
-      : { status: 'unverified' },
     fetch: async (input) => {
       const url = new URL(String(input))
       if (url.pathname.endsWith('/check-runs')) {
@@ -39,9 +52,7 @@ function read(decision: unknown, changes: { run?: typeof check, live?: typeof li
         })
       }
       if (url.pathname.endsWith('/comments')) {
-        return Response.json([
-          { id: 7 },
-        ], changes.truncated
+        return Response.json(comments, changes.truncated
           ? {
               headers: { link: '<https://other.example/page>; rel="next"' },
             }
@@ -49,6 +60,11 @@ function read(decision: unknown, changes: { run?: typeof check, live?: typeof li
       }
       if (url.pathname.endsWith('/pulls/24'))
         return Response.json(changes.live ?? live)
+      if (url.pathname.endsWith('/branches/main')) {
+        return Response.json({
+          commit: { sha: changes.branchSha ?? pull.baseSha },
+        })
+      }
       throw new Error('Unexpected read')
     },
   })
@@ -56,7 +72,32 @@ function read(decision: unknown, changes: { run?: typeof check, live?: typeof li
 }
 
 it('returns Ready only for a completed current review with a successful check', async () => {
-  expect(await read({ status: 'completed', verdict: 'ready', commentId: 7 })).toMatchObject({ _tag: 'Ready' })
+  expect(await read([
+    overview('ready'),
+  ])).toMatchObject({ _tag: 'Ready' })
+})
+
+it('does not mix a check with another publisher’s review', async () => {
+  expect(await read([
+    overview('ready', 7, 88),
+  ])).toMatchObject({ _tag: 'ActionRequired' })
+})
+
+it('uses the dedicated review App even when the Service uses a different App', async () => {
+  const app = { id: 6231780, slug: 'pulld-review' }
+  expect(await read([
+    overview('ready', 7, app.id),
+  ], {
+    run: { ...check, app },
+  })).toEqual({ _tag: 'Ready' })
+})
+
+it('withholds Ready when the pull request still reports the old branch tip', async () => {
+  expect(await read([
+    overview('ready'),
+  ], {
+    branchSha: 'e'.repeat(40),
+  })).toMatchObject({ _tag: 'ActionRequired' })
 })
 
 it.each([
@@ -65,7 +106,9 @@ it.each([
   'blocked',
   'dismiss',
 ])('surfaces %s with the review link', async (verdict) => {
-  expect(await read({ status: 'completed', verdict, commentId: 7 })).toMatchObject({
+  expect(await read([
+    overview(verdict),
+  ])).toMatchObject({
     _tag: 'ActionRequired',
     reason: expect.stringContaining('https://github.com/harlan-zw/example/pull/24#issuecomment-7'),
   })
@@ -83,22 +126,25 @@ it.each([
   },
   { truncated: true },
 ])('withholds readiness without trusted evidence %j', async (change) => {
-  expect(await read({ status: 'completed', verdict: 'ready' }, change)).toMatchObject({ _tag: 'ActionRequired' })
+  expect(await read([
+    overview('ready'),
+  ], change)).toMatchObject({ _tag: 'ActionRequired' })
 })
 
 it('links the earlier blocker when a retry is incomplete', async () => {
-  expect(await read({
-    status: 'incomplete',
-    commentId: 9,
-    previousBlocker: { commentId: 7 },
-  })).toMatchObject({
+  expect(await read([
+    overview('reviewing', 9),
+    overview('blocked'),
+  ])).toMatchObject({
     _tag: 'ActionRequired',
     reason: expect.stringContaining('https://github.com/harlan-zw/example/pull/24#issuecomment-7'),
   })
 })
 
 it('waits for the Journal when GitHub has a different base', async () => {
-  expect(await read({ status: 'completed', verdict: 'ready' }, {
+  expect(await read([
+    overview('ready'),
+  ], {
     live: {
       ...live,
       base: {

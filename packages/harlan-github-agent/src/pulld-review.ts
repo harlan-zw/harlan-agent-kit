@@ -1,6 +1,6 @@
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { GitHubPullRequestItem } from './types.ts'
-import * as pulldemon from 'pulldemon'
+import { resolvePullRequestReview } from 'pulldemon'
 import { repositoryTransport } from './pulld-outcome-telemetry.ts'
 
 export type ReviewObservation = { _tag: 'Open' | 'Ready' } | { _tag: 'ActionRequired', reason: string }
@@ -10,15 +10,6 @@ interface Options {
   tokens: GitHubTokenProvider
   appId: number
   fetch?: typeof globalThis.fetch
-  resolve?: (input: {
-    prNumber: number
-    headSha: string
-    baseSha: string
-    baseRef: string
-    comments: readonly unknown[]
-    complete: boolean
-    trust: { appId: number }
-  }) => unknown
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -36,10 +27,7 @@ const reviewAppId = 6231780
 
 /** Only an explicit review watch uses GitHub. The package owns all comment interpretation. */
 export function createPulldReviewReader(options: Options): ReviewReader {
-  const resolve = options.resolve ?? Reflect.get(pulldemon, 'resolvePullRequestReview')
   return async (pull, signal) => {
-    if (typeof resolve !== 'function')
-      return attention('The installed Pulldemon package cannot read reviews. Check the review on GitHub.')
     const { repository, number, headSha, baseSha, baseRef } = pull
     if (!baseRef || pull.draft)
       return attention('Pulldemon needs a base branch and a pull request ready for review.')
@@ -77,7 +65,7 @@ export function createPulldReviewReader(options: Options): ReviewReader {
     if (live?.state !== 'open' || live.draft || record(live.head)?.sha !== headSha || base?.sha !== baseSha || base.ref !== baseRef)
       return { _tag: 'Open' }
 
-    const result = record(resolve({
+    const result = resolvePullRequestReview({
       prNumber: number,
       headSha,
       baseSha,
@@ -85,21 +73,27 @@ export function createPulldReviewReader(options: Options): ReviewReader {
       trust: { appId },
       comments: comments.value.items,
       complete: !comments.value.truncated,
-    }))
-    const link = typeof result?.commentId === 'number'
+    })
+    const link = 'commentId' in result
       ? `${pull.url}#issuecomment-${result.commentId}`
       : pull.url
-    if (result?.status !== 'completed') {
-      const earlier = record(result?.previousBlocker)?.commentId
-      if (typeof earlier === 'number')
-        return attention(`Pulldemon has no complete review. Check the earlier blocker at ${pull.url}#issuecomment-${earlier}`)
+    if (result.status !== 'completed') {
+      if ('previousBlocker' in result && result.previousBlocker)
+        return attention(`Pulldemon has no complete review. Check the earlier blocker at ${pull.url}#issuecomment-${result.previousBlocker.commentId}`)
       return attention(`Pulldemon has no verified result for this revision. Check ${link}`)
     }
     switch (result.verdict) {
-      case 'ready':
-        return run.conclusion === 'success'
-          ? { _tag: 'Ready' }
-          : attention(`The Pulldemon check did not pass. Check ${link}`)
+      case 'ready': {
+        if (run.conclusion !== 'success')
+          return attention(`The Pulldemon check did not pass. Check ${link}`)
+        // GitHub can report the old base on a pull request after the branch advances.
+        const branch = await github.request('read', `${path}/branches/${encodeURIComponent(baseRef)}`)
+        if (branch._tag === 'Err')
+          return unreadable()
+        if (record(record(branch.value.data)?.commit)?.sha !== baseSha)
+          return attention(`The review does not confirm the current tip of ${baseRef}. Check ${link}`)
+        return { _tag: 'Ready' }
+      }
       case 'blocked':
         return attention(`Pulldemon found a blocker. Check the repair at ${link}`)
       case 'dismiss':
