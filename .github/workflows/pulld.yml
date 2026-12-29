@@ -1,18 +1,9 @@
-# Zero-touch Pulld workflow.
-# Set PULLD_RELAY_URL once as an organization or repository variable.
-# Customize review behavior in .pulld.yaml without editing this file.
-
-name: Pulld
+name: Pulld repair pilot
 
 on:
   pull_request:
+    branches: [test/pulld-repair-base-033]
     types: [opened, synchronize, reopened, ready_for_review]
-  issue_comment:
-    types: [created, edited]
-  pull_request_review_comment:
-    types: [created]
-  issues:
-    types: [opened, labeled]
 
 concurrency:
   group: pulld-${{ github.event_name }}-${{ github.event_name == 'pull_request' && (github.event.pull_request.number || github.ref) || github.run_id }}
@@ -29,11 +20,31 @@ permissions:
 jobs:
   pulld:
     if: >-
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft)) &&
-      (github.event_name != 'issue_comment' || (github.event.sender.type == 'User' && ((github.event.action == 'created' && !contains(github.event.comment.body || '', '<!-- pulld:') && (contains(github.event.comment.body || '', '@pulld') || (vars.PULLD_BOT_HANDLE != '' && contains(github.event.comment.body || '', format('@{0}', vars.PULLD_BOT_HANDLE))) || (vars.PULLD_BOT_HANDLE == '' && vars.PULLD_APP_ID != '' && contains(github.event.comment.body || '', '@')))) || (github.event.action == 'edited' && contains(github.event.comment.body || '', '<!-- pulld:action:') && contains(github.event.changes.body.from || '', '<!-- pulld:action:') && contains(github.event.comment.body || '', '[x]'))))) &&
-      (github.event_name != 'pull_request_review_comment' || (github.event.sender.type == 'User' && github.event.action == 'created' && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association) && (github.event.comment.in_reply_to_id != null || contains(github.event.comment.body || '', '@pulld') || (vars.PULLD_BOT_HANDLE != '' && contains(github.event.comment.body || '', format('@{0}', vars.PULLD_BOT_HANDLE))) || (vars.PULLD_BOT_HANDLE == '' && vars.PULLD_APP_ID != '' && contains(github.event.comment.body || '', '@'))))) &&
-      (github.event_name != 'issues' || (github.event.sender.type == 'User' && !(github.event.action == 'opened' && github.event.issue.user.type == 'Bot') && !contains(github.event.issue.body || '', '<!-- pulld:state:') && (github.event.action == 'opened' || (github.event.action == 'labeled' && (github.event.label.name == 'pulld:implement' || github.event.label.name == 'ready')))))
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'test/pulld-repair-case-033' &&
+      github.event.pull_request.user.login == 'harlan-zw' &&
+      !github.event.pull_request.draft
     uses: harlan-zw/pulld/.github/workflows/pulld.yml@v0
+    with:
+      pool: repair-033-521b4ad7-3
+      allow-push-to-pr-branch: true
+      verify: node --test scripts/pilot/remaining-reviews.test.ts
+      wait-for-daemon: 90
     secrets:
       PULLD_APP_PRIVATE_KEY: ${{ secrets.PULLD_APP_PRIVATE_KEY }}
       PULLD_GITHUB_TOKEN: ${{ secrets.PULLD_GITHUB_TOKEN }}
+
+  budget:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/pulld-repair-case-033'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test scripts/pilot/remaining-reviews.test.ts

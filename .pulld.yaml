@@ -3,6 +3,11 @@
 # dashboard UI, SQLite query-cost, and package bundle/CPU checks.
 version: 1
 preset: strict
+autoRepair: true
+allowPushToPrBranch: true
+verify: node --test scripts/pilot/remaining-reviews.test.ts
+policy:
+  repairMaxRounds: 1
 autoMergeLabel: harlan-agent-auto-merge
 prConformance: true
 classifierMode: enforce
