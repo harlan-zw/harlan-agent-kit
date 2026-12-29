@@ -186,24 +186,23 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
      - Never use GitHub's default 3-second polling interval or `gh pr checks --watch`. Keep one observer per run ID and record repository, head SHA, and run IDs in the session scratchpad.
    - For Markdown-only pull requests where code jobs skip beside `changes`, count skipped checks as passed.
    - If `HEAD_SHA` has no CI run, or a required context has not reported, CI has not passed. Runs of `Pulld` alone are not CI. Follow [missing CI runs](../adversarial-review/references/review-contract.md#missing-ci-runs): push an empty commit on an owned branch, or ask the maintainer to close and reopen a fork pull request.
-3. Read the Pulld review outcome on `HEAD_SHA`:
-   - Confirm the `pulld / review` check run completed on `HEAD_SHA`. For a confirmed outage, use [Offline review](#offline-review).
-   - Read the overview (`<!-- pulld:overview:pr-<N> -->`) with `agent-gh api repos/OWNER/REPO/issues/NUMBER/comments --paginate` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh api ...` for private repos).
-   - Trust only overview comments authored by `harlan-github-agent[bot]`, `im-brundlefly`, or `github-actions[bot]`.
-   - For an outage, match the overview link to the trusted check's run on `HEAD_SHA`. The reviewed SHA may be absent or stale.
-   - For a completed verdict, require `<!-- pulld:reviewed-sha:<HEAD_SHA> -->`. Then read the first hidden result, never the visible words. Save the comment body to a file and run:
-     `sed -n 's/^<!-- pulld:result:v1:\(.*\) -->$/\1/p' BODY_FILE | head -1 | base64 -d | jq '{result, partial, open: [.problems[] | select(.state == "open") | {severity, path, line, summary}]}'`
-     - `ready`, `review` or `delicate`, and `partial` is null: Pulld review passed.
-     - `partial` is true: the review did not read the whole change. It has not passed.
-     - `blocked` or `dismiss`: blocking findings require repair.
-     - Any other result: the review has not finished.
-     - No output: an older Pulldemon wrote the comment. `🟢 Ready`, `⚪ Review` or `⚪ Delicate` passed. `🟠 Blocked` requires repair.
-     - Collapsed `<details>` notes: leave untouched unless the user requests them.
-   - Comment commands on owned repositories: post `@pulld review` to trigger an explicit review or `@pulld repair` to request a Pulld repair pass. Customize repo review behavior in `.pulld.yaml`.
+3. Read the Pulldemon decision for the current head, base commit and base branch.
+   - For tracked repositories, use the [Service review watch](references/pull-request-watch.md#wait-for-review).
+   - Otherwise use `resolvePullRequestReview` from `pulldemon` with the configured publisher and every page of issue comments.
+     Require a completed `pulld / review` check from that publisher on this head.
+   - Only a complete `ready` verdict with a successful check satisfies review. Verify CI and approvals separately.
+   - For `review` or `delicate`, ask for maintainer review. For `dismiss`, stop for a decision on the change.
+   - For `blocked`, inspect Pulldemon’s repair first. Keep the finding open until fresh evidence covers the new revision.
+   - If the reader or evidence is missing, partial, conflicting, skipped or stale, link the run and report the gap.
+     Never infer approval from labels, visible text, a green check alone or another agent’s assessment.
+   - For a confirmed outage, use [Offline review](#offline-review). Leave collapsed follow-ups alone unless requested.
+   - Never request another review or repair through a comment unless the user asks.
 4. Run the [review threads](references/review-threads.md) sweep for the current head to cover every unresolved inline thread and top-level review comment.
-5. Repair CI failures and blocking findings:
+5. Handle CI failures and any repair that needs help.
    - Fix CI failures from `gh run view RUN_ID --log-failed`. After three failed repairs for one CI cause, ask the user.
-   - Reproduce and fix blocking Pulld findings and confirmed defects in this task's worktree, run focused checks, commit (never amend published commits), and push.
+   - Pulldemon owns review repairs. Never start a competing fix while a repair is queued, running or awaiting review.
+   - If repair is disabled, ineligible or stopped, report why. Preserve the existing [mutation limits](../adversarial-review/references/mutation-authority.md).
+   - For authorized manual fixes, reproduce the defect first. Run focused checks and push a new commit without amending.
    - For a false positive or non-applicable finding, post one self-identified Agent comment with concrete evidence (or draft it on unowned repos) and ask the user whether to override or rerun `@pulld review`.
    - Count review-driven repair pushes by this Agent across the entire pull request (every reviewer counts). Stop after three pushes and report remaining blocking findings to the user.
    - After any push, restart Step 6 from step 1 for the new head SHA.

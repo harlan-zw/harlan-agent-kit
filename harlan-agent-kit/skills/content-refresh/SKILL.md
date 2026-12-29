@@ -121,7 +121,7 @@ Record new article evidence with the article change, including its updates to sh
 Change a reviewed parent for a foundation correction, not merely to append downstream test evidence.
 Do not add automatic merge labels to Skills or Agent instructions.
 
-Use [adversarial-review](../adversarial-review/SKILL.md) for final PR review.
+Follow [pr](../pr/SKILL.md#step-6-wait-for-ci-and-pulld-review) for the final Pulldemon review.
 Use [take-ownership](../take-ownership/SKILL.md) for authorized delivery and its Completion mode for remaining work and cleanup.
 Wait for pull request CI with `gh event listen` (falling back to `agent-gh run watch --interval 60 --compact`), never `gh pr checks --watch` or sleep-based polling.
 

@@ -4,7 +4,7 @@ Apply this contract before every code, metadata, branch, or comment mutation.
 
 ## Allowed base repositories
 
-Allow PR branch, metadata, and bot status mutations only when the base repository is:
+Allow PR branch, metadata and comment changes only when the base repository is one of these.
 
 1. A non-archived repository whose owner exactly matches the authenticated GitHub login.
 2. `unjs/unhead`.
@@ -34,7 +34,7 @@ A PR head branch is writable only when at least one condition holds:
 2. Its repository equals the base repository.
 3. `maintainerCanModify` is true.
 
-Continue read only when the head is not writable. Record the permission boundary in the bot status.
+If the head is read only, report the permission boundary to the requester.
 
 Adversarial review authority never permits force pushing, amending published commits, dismissing reviews, approving, merging, or pushing the base branch.
 
@@ -44,12 +44,11 @@ Only `take-ownership` may merge a pull request. Allow it only when every conditi
 
 1. The user gave an explicit, unnegated merge instruction for the resolved pull request, and it still applies immediately before merge.
 2. The base repository owner exactly matches the authenticated GitHub login.
-3. A trusted canonical Review reports `READY` for the exact remote head under the [review contract](review-contract.md).
+3. [Pulldemon](../../pr/SKILL.md#step-6-wait-for-ci-and-pulld-review) reports `ready` for the exact head, base commit and base branch.
 4. Required checks and approvals pass for that same head. A required check that never reported has not passed.
 5. The pull request is not a draft and GitHub reports it mergeable.
 
-A canonical Review has the trusted marked comment and matching outcome label required by the review contract.
-Pulld publication and permitted standalone publication both qualify. An independent capacity assessment never qualifies.
+Require the trusted publisher and its successful check. A standalone assessment or label cannot authorize a merge.
 
 Recheck the head, base, gates, and authority immediately before the merge.
 

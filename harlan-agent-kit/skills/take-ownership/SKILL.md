@@ -41,7 +41,7 @@ Use the mutation authority contract for every merge decision.
 Read these completely when they apply:
 
 1. `../pr/SKILL.md` for pull request creation, updates, CI, and review feedback.
-2. `../adversarial-review/SKILL.md` for readiness.
+2. `../pr/references/pull-request-watch.md` for the current Pulldemon review.
 3. `../adversarial-review/references/mutation-authority.md` for mutation and merge authority.
 4. `../unit-tests/SKILL.md` before repairing behavior or validation.
 5. `../../references/worktree-isolation.md` before local mutation or cleanup.
@@ -54,7 +54,7 @@ Verify the intended Chrome profile and the target site's signed-in identity.
 Delegate detailed permissions, review gates, worktree isolation, and publication to those contracts.
 Use [completion](references/completion.md) for the closure ledger and cleanup proof.
 
-Verify CI, `pulld / review`, and deploy workflows directly through GitHub Actions and pull request state.
+Use the Service review watch for tracked pull requests. Verify CI and deploy workflows through GitHub Actions.
 When `harlan-github-agent` tracks the repository with `take_ownership` enabled, you may register completion or watch merge state with [pull request watching](../pr/references/pull-request-watch.md).
 Do not require `harlan-github-agent` registration when `take_ownership` is disabled or the repository is untracked.
 When the watch returns `Merged`, continue Completion for that exact target without waiting for Harlan to repeat the merge.
@@ -88,7 +88,7 @@ Use `pr` to open or update the pull request, verify CI and review, and address b
 If Pulld is offline, follow [Offline review](../pr/SKILL.md#offline-review) before handoff. Preserve the merge authority contract.
 Leave collapsed Pulld follow-ups untouched unless the user requests them.
 
-Recheck CI and the review decision whenever the remote head changes.
+Recheck CI and the review decision whenever the head, base commit or base branch changes.
 Never reuse CI or review evidence from an older commit.
 
 Do not report `VERIFIED` before all applicable delivery and smoke stages complete.
@@ -108,6 +108,7 @@ If newer work supersedes the target, explicitly adopt its commit or cancel owner
 
 ## Repair and recover
 
+For review findings, [check Pulldemon’s repair](../pr/SKILL.md#step-6-wait-for-ci-and-pulld-review) before editing.
 Prove a failure belongs to the owned change before editing.
 
 Add a failing test first for behavior or validation regressions. Apply the smallest useful repair and verify it.

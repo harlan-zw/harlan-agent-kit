@@ -8,7 +8,7 @@ Run this sweep after every push to the pull request, and again before calling th
 
 The sweep prevents silent comments. It does not require implementing every suggestion.
 
-- Fix a finding only when Pulld marks it blocking or when you can prove the defect with a failing command, test, or reproduction.
+- Before fixing any finding, check [repair ownership](../SKILL.md#step-6-wait-for-ci-and-pulld-review). Require proof of the defect.
 - Close low-value bot threads outside Pulld (style, wording, nitpicks) with one Follow-up reply, then resolve the thread.
 - Never change code or push a commit for a low-value thread.
 - Each fix commit counts toward Step 6's limit of three review-driven pushes.
@@ -58,7 +58,7 @@ Skip the pull request author's own comments, the Pulld overview comment (`<!-- p
 
 Pulld owns the inline finding threads it opens and tracks them across pushes.
 
-- **Blocking findings:** reproduce and fix them in this task's worktree, push a new commit, and let the next `pulld / review` run verify the fix.
+- **Blocking findings** follow [Step 6](../SKILL.md#step-6-wait-for-ci-and-pulld-review). Check for an active Pulldemon repair before editing.
 - **False positives or non-applicable findings:** reply with concrete evidence and ask Harlan whether to override or rerun `@pulld review`.
 - **Collapsed `<details>` follow-ups in the overview comment:** leave them untouched unless the user asks to address them.
 - **Resolution rule:** do not auto-resolve Pulld finding threads or any legacy `<!-- review-finding: ... -->` thread during an automatic sweep. Let the next `pulld / review` pass clear verified findings.

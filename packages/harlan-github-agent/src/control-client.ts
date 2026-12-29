@@ -450,6 +450,9 @@ export function createControlClient(options: ControlClientOptions): Result<Contr
       url.search = new URLSearchParams({
         repository: target.repository,
         number: String(target.number),
+        ...(watchOptions.until === 'review'
+          ? { until: 'review' }
+          : {}),
       }).toString()
       return watchPullRequestStream({
         url,
