@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -15,12 +15,12 @@ const pull = {
 }
 const owner = {
   ...pull,
-  chat: 'batch 10',
+  session: 'alpha/42',
   role: 'owner',
   decision: 'Check wording',
   protectedPaths: ['COPY.md'],
 }
-const follower = { ...pull, chat: 'batch 8', role: 'follow' }
+const follower = { ...pull, session: 'bravo/42', role: 'follow' }
 
 it('routes one decision to the owner and keeps other batches and repositories distinct', () => {
   const other = { ...pull, url: 'https://github.com/example/ui/pull/42' }
@@ -34,8 +34,8 @@ it('routes one decision to the owner and keeps other batches and repositories di
   ])).toMatchObject([
     {
       url: pull.url,
-      owner: 'batch 10',
-      followers: ['batch 8'],
+      owner: 'alpha/42',
+      followers: ['bravo/42'],
       action: 'Check wording',
       protectedPaths: ['COPY.md'],
     },
@@ -56,12 +56,12 @@ it.each(['headRefOid', 'baseRefOid'])('drops the old decision after a change to 
 it('withholds conflicting handoffs until one owner remains', () => {
   const [row] = reviewQueue([pull], [
     owner,
-    { ...owner, chat: 'batch 8' },
+    { ...owner, session: 'bravo/42' },
   ])
   expect(row).toMatchObject({
     owner: null,
     action: 'Resolve competing owners.',
-    chats: ['batch 10', 'batch 8'],
+    sessions: ['alpha/42', 'bravo/42'],
   })
 })
 
@@ -79,8 +79,8 @@ it('routes one merge commit for delivery verification across all linked batches'
     { ...pull, state: 'MERGED', mergeCommit },
   ], [owner, follower])).toMatchObject([
     {
-      owner: 'batch 10',
-      followers: ['batch 8'],
+      owner: 'alpha/42',
+      followers: ['bravo/42'],
       action: 'Verify delivery.',
       mergeCommit: mergeCommit.oid,
     },
@@ -93,7 +93,7 @@ it('rejects an invalid revision instead of matching it', () => {
   ])).toThrow(/revision/i)
 })
 
-it('shows outstanding batches in the same chat without duplicating its owner', () => {
+it('shows outstanding batches in the same session without duplicating its owner', () => {
   expect(reviewQueue([pull], [
     {
       ...owner,
@@ -101,18 +101,18 @@ it('shows outstanding batches in the same chat without duplicating its owner', (
     },
   ])).toMatchObject([
     {
-      owner: owner.chat,
+      owner: owner.session,
       batches: ['8', '10'],
     },
   ])
 })
 
-it('distinguishes competing claims from follower chats even without a snapshot', () => {
-  const other = { ...owner, chat: 'batch 9' }
+it('distinguishes competing claims from follower sessions even without a snapshot', () => {
+  const other = { ...owner, session: 'third/42' }
   expect(reviewQueue([], [owner, follower, other])).toMatchObject([
     {
-      ownerClaims: [owner.chat, other.chat],
-      followers: [follower.chat],
+      ownerClaims: [owner.session, other.session],
+      followers: [follower.session],
     },
   ])
 })
@@ -147,18 +147,39 @@ it('names the broken handoff file when its JSON is valid but the revision is mis
   expect(result.stderr).toContain(bad)
 })
 
-it('replaces the same chat handoff when the repository casing changes', ({ onTestFinished }) => {
+it('updates one session across repository casing changes and keeps the other agent’s handoff', ({ onTestFinished }) => {
   const home = mkdtempSync(join(tmpdir(), 'queue-'))
   onTestFinished(() => rmSync(home, { recursive: true, force: true }))
   expect(runQueue(home, owner, 'record').status).toBe(0)
+  expect(runQueue(home, follower, 'record').status).toBe(0)
   expect(runQueue(home, {
     ...owner,
     url: owner.url.replace('app', 'App'),
     decision: 'Check dates',
   }, 'record').status).toBe(0)
-  const dir = join(home, 'scratch/codex-review')
+  const dir = join(home, 'scratch/pr-review')
   const files = readdirSync(dir).map(name => join(dir, name))
   expect(JSON.parse(runQueue(home, [pull], ...files).stdout)).toMatchObject([
-    { action: 'Check dates', owner: owner.chat },
+    {
+      action: 'Check dates',
+      owner: owner.session,
+      followers: [follower.session],
+    },
   ])
+})
+
+it('reads the queue through a symlinked Skill directory', ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'queue-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  const skill = join(home, 'pr-triage')
+  symlinkSync(fileURLToPath(new URL('../', import.meta.url)), skill, 'dir')
+  const result = spawnSync(process.execPath, [
+    '--experimental-strip-types',
+    join(skill, 'scripts/review-queue.ts'),
+  ], {
+    encoding: 'utf8',
+    input: JSON.stringify([pull]),
+  })
+  expect(result.status).toBe(0)
+  expect(result.stdout).toContain(pull.url)
 })

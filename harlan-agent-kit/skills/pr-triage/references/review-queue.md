@@ -1,24 +1,29 @@
-# One review queue across Codex chats
+# One review queue across agent sessions
 
 Keep the handoffs local. They identify who should act. They grant no authority to review, repair, publish or merge.
 
 ## Record a handoff
 
-The chat that opened the pull request owns delivery. Other chats follow it.
-Use the coordinating chat ID for work delegated to a subagent.
-If ownership is unclear, follow and flag the gap. Never guess from a mention or assign two chats to repair it.
+The session that opened the pull request owns delivery. Other sessions follow it.
+Use the coordinating session ID for delegated work.
+If ownership is unclear, follow and flag the gap. Never guess from a mention or assign two sessions to repair it.
 
-Save one private JSON file per pull request and chat under `~/scratch/codex-review/`.
-Keep every linked batch in the same file. Preserve the owner role when the same chat adds a batch.
+Reuse the stable task ID from [worktree isolation](../../../references/worktree-isolation.md).
+If IDs are unique only within an agent, prefix the ID with the agent name, such as `agent-a/42`.
+Without a task ID, run `bash ../../scripts/worktree-claim.sh new-session` once from the PR Triage Skill directory.
+Keep the same ID for the whole task. Pass it as `session` below.
+
+Save one private JSON file per pull request and session under `~/scratch/pr-review/`.
+Keep every linked batch in the same file. Preserve the owner role when the same session adds a batch.
 Replace only your own file atomically.
 Use the exact URL and full head and base commit IDs you checked. Do not copy customer data or review bodies.
 
 From the PR Triage Skill directory, supply the complete current handoff.
 
 ~~~bash
-jq -n --arg url "$url" --arg chat "$chat" --arg head "$head" --arg base "$base" \
+jq -n --arg url "$url" --arg session "$session" --arg head "$head" --arg base "$base" \
   --argjson batches "$batches" --arg decision "$decision" --argjson paths "$paths" \
-  '{url:$url,chat:$chat,batches:$batches,headRefOid:$head,baseRefOid:$base,role:"owner",decision:$decision,protectedPaths:$paths}' |
+  '{url:$url,session:$session,batches:$batches,headRefOid:$head,baseRefOid:$base,role:"owner",decision:$decision,protectedPaths:$paths}' |
   node --experimental-strip-types scripts/review-queue.ts record
 ~~~
 

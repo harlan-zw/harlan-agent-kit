@@ -168,7 +168,7 @@ Keep routine checks (passing tests, fixtures, parser checks) in the session. Pos
 
 ## Step 6: Wait for CI and Pulld review
 
-For a Codex chat, [record a local handoff](../pr-triage/references/chat-queue.md#record-a-handoff) before returning a review decision or blocker.
+[Record a local handoff](../pr-triage/references/review-queue.md#record-a-handoff) before returning a review decision or blocker.
 
 Use Pulld for the **current head SHA**. Never reuse CI or review evidence from an older head.
 

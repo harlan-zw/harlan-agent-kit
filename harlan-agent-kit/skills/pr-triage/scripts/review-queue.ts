@@ -1,9 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
-import { pathToFileURL } from 'node:url'
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -72,7 +71,7 @@ function handoff(input: unknown) {
   const link = {
     batches: batches.map(line),
     ...revision(row),
-    chat: line(row.chat),
+    session: line(row.session),
   }
   if (row.role === 'follow')
     return { ...link, role: 'follow' as const }
@@ -88,7 +87,7 @@ function handoff(input: unknown) {
 
 export function reviewQueue(snapshots: unknown, handoffs: unknown) {
   if (!Array.isArray(snapshots) || !Array.isArray(handoffs))
-    throw new TypeError('Supply arrays of GitHub snapshots and chat handoffs.')
+    throw new TypeError('Supply arrays of GitHub snapshots and session handoffs.')
   const pulls = new Map<string, ReturnType<typeof snapshot>>()
   for (const input of snapshots) {
     const pull = snapshot(input)
@@ -104,8 +103,8 @@ export function reviewQueue(snapshots: unknown, handoffs: unknown) {
   return Array.from(urls, (url) => {
     const pull = pulls.get(url)
     const related = links.filter(link => link.url === url)
-    const chats = [
-      ...new Set(related.map(link => link.chat)),
+    const sessions = [
+      ...new Set(related.map(link => link.session)),
     ]
     const owners = related.filter(link => link.role === 'owner')
     const owner = owners.length === 1
@@ -113,14 +112,14 @@ export function reviewQueue(snapshots: unknown, handoffs: unknown) {
       : undefined
     const group = {
       url,
-      chats,
-      owner: owner?.chat ?? null,
+      sessions,
+      owner: owner?.session ?? null,
       batches: [
         ...new Set(related.flatMap(link => link.batches)),
       ],
-      ownerClaims: owners.map(link => link.chat),
+      ownerClaims: owners.map(link => link.session),
       followers: [
-        ...new Set(related.filter(link => link.role === 'follow').map(link => link.chat)),
+        ...new Set(related.filter(link => link.role === 'follow').map(link => link.session)),
       ],
     }
     if (!pull || pull.state === 'UNAVAILABLE')
@@ -134,7 +133,7 @@ export function reviewQueue(snapshots: unknown, handoffs: unknown) {
     if (!owner) {
       return {
         ...current,
-        action: owners.length ? 'Resolve competing owners.' : 'Identify the owning chat.',
+        action: owners.length ? 'Resolve competing owners.' : 'Identify the owning session.',
       }
     }
     if (pull.state === 'MERGED')
@@ -147,9 +146,9 @@ export function reviewQueue(snapshots: unknown, handoffs: unknown) {
 
 function recordHandoff(input: unknown) {
   const link = handoff(input)
-  const dir = join(homedir(), 'scratch', 'codex-review')
+  const dir = join(homedir(), 'scratch', 'pr-review')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const key = createHash('sha256').update(JSON.stringify([link.url, link.chat])).digest('hex')
+  const key = createHash('sha256').update(JSON.stringify([link.url, link.session])).digest('hex')
   const tmp = join(dir, `.handoff.${randomUUID()}`)
   writeFileSync(tmp, JSON.stringify(link), { flag: 'wx', mode: 0o600 })
   const path = join(dir, `${key}.json`)
@@ -166,7 +165,7 @@ function readHandoff(file: string) {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
   const input: unknown = JSON.parse(readFileSync(0, 'utf8'))
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === 'record')

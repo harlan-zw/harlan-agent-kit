@@ -114,7 +114,7 @@ Run Step 0 through Stage 3 for every sweep. Run Stage 4 only after Harlan approv
 
 ### Stage 4: Quick-win fix pull requests (optional, on approval)
 
-If another Codex batch owns the fix, [follow its pull request](../pr-triage/references/chat-queue.md#record-a-handoff).
+If another session owns the fix, [follow its pull request](../pr-triage/references/review-queue.md#record-a-handoff).
 Reuse the owner’s delivery evidence. Never open a duplicate fix or ask for the same decision twice.
 
 1. Live-recheck user-facing fixes, countdowns, and site state before opening pull requests.
