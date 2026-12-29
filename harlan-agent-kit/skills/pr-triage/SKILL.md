@@ -1,6 +1,6 @@
 ---
 name: pr-triage
-description: "Rank open pull requests in Harlan-owned repositories using existing Pulldemon results, CI and remaining decisions."
+description: "Rank open pull requests in Harlan-owned repositories using existing Pulldemon results, CI and remaining decisions. Group review decisions across agent sessions."
 license: MIT
 ---
 
@@ -11,6 +11,11 @@ Rank the owned PR backlog. Keep triage read only and follow [the label rules](..
 ## Load contracts
 
 Read [Step 6 of pr](../pr/SKILL.md#step-6-wait-for-ci-and-pulld-review) for review evidence and repair ownership.
+
+## Review queue across sessions
+
+When asked to group decisions across sessions, [read the review queue](references/review-queue.md#read-the-queue).
+Return the requested pull requests and skip backlog discovery.
 
 ## Discover
 
