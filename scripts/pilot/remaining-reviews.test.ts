@@ -13,6 +13,7 @@ it('the last review can still run', () => {
 
 it('an exhausted or reduced budget leaves zero reviews', () => {
   assert.equal(remainingReviews(200, 200), 0)
+  assert.equal(remainingReviews(200, 200, 3), 0)
   assert.equal(remainingReviews(200, 240), 0)
 })
 
