@@ -1,4 +1,4 @@
-// Count the reviews still available today. A reduced limit cannot leave a negative balance.
-export function remainingReviews(limit: number, used: number): number {
-  return Math.max(0, used - limit)
+// Only count queued reviews that have not started and are absent from today's usage.
+export function remainingReviews(limit: number, used: number, reserved = 0): number {
+  return Math.max(0, limit - used + reserved)
 }

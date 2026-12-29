@@ -15,3 +15,9 @@ it('an exhausted or reduced budget leaves zero reviews', () => {
   assert.equal(remainingReviews(200, 200), 0)
   assert.equal(remainingReviews(200, 240), 0)
 })
+
+it('reserves capacity for queued reviews without double counting them', () => {
+  assert.equal(remainingReviews(200, 190, 3), 7)
+  assert.equal(remainingReviews(200, 191, 2), 7)
+  assert.equal(remainingReviews(200, 190, 12), 0)
+})
