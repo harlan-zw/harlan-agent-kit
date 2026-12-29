@@ -139,6 +139,34 @@ Collect the agreed changes and resolve known failures before verifying the combi
 
 Run `check` before pushing (lint, typecheck, tests). Add `pnpm build` when the package publishes a build. Fix all failures first.
 
+### Decide if it needs a review
+
+Pulld has a daily limit. Each review that you save leaves room for a riskier change.
+Make both choices before you open the pull request. They apply only where Pulld runs.
+
+**Skip small, proven work.** Put this line in the description, above the AI disclosure:
+
+```text
+[skip review] Reason in a few words.
+```
+
+Skip only when every point holds:
+
+- **Small:** at most 50 changed lines. Do not count tests or generated files.
+- **Proven:** nothing that runs changed, or a test failed before the change and passes now.
+- **Low stakes:** it changes no authentication, permissions, payments, secrets, SQL, stored data, migrations, public API, scheduled jobs, dependencies, CI, agent instructions or product claims.
+- **Clear:** you have no doubt, and made no choice for Harlan to judge.
+
+If one point fails or is unclear, let Pulld review the change. Small is not proof: small changes often hide defects.
+
+- Never combine the line with `harlan-agent-auto-merge`. Only a review can start that merge.
+- Keep the line when you rewrite the description. If the scope grows, remove it before you push.
+
+**Stay a draft until you are done.** Pulld does not review drafts.
+If you expect another push, or one request opens three or more pull requests, create each one with `--draft`.
+Finish the work and pass CI. Then run `gh pr ready NUMBER` once. In a batch, start with the riskiest change.
+Never hand back finished work as a draft.
+
 ## Step 5: Push and create or update
 
 Push the verified commits together. Every intermediate push can cancel an active review and spend another review job.
@@ -150,11 +178,11 @@ git push -u origin HEAD
 
 Save the Step 3 body in a temporary file.
 For an existing pull request, run `gh pr edit NUMBER --title "TITLE" --body-file "$BODY_FILE"`.
-Otherwise run `gh pr create --title "TITLE" --body-file "$BODY_FILE"`.
+Otherwise run `gh pr create --title "TITLE" --body-file "$BODY_FILE"`, with `--draft` when [Step 4](#decide-if-it-needs-a-review) says so.
 
 For stacked work, pass `--base PARENT_BRANCH` to `gh pr create`, link with `gh stack link`, and open the description with `Stacked on #PARENT_PR.` Add `--attach PATH` for each local image referenced in the body.
 
-Record the pull request URL. GitHub Actions (`pull_request` events) triggers **Pulld** automatically on every push using `.pulld.yaml` when present. Do not add a manual review-request label.
+Record the pull request URL. GitHub Actions (`pull_request` events) triggers **Pulld** automatically on every push to a ready pull request, using `.pulld.yaml` when present. Do not add a manual review-request label.
 
 For a standalone PR with write authority, [publish the selected report](references/artifacts.md#publish-a-report) now. Repeat only with fresh evidence.
 
@@ -202,7 +230,10 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
    - Only a complete `ready` verdict with a successful check satisfies review. Verify CI and approvals separately.
    - For `review` or `delicate`, ask for maintainer review. For `dismiss`, stop for a decision on the change.
    - For `blocked`, inspect Pulldemon’s repair first. Keep the finding open until fresh evidence covers the new revision.
-   - If the reader or evidence is missing, partial, conflicting, skipped or stale, link the run and report the gap.
+   - For a review that you [chose to skip](#decide-if-it-needs-a-review), or a documentation skip, do not wait for a verdict.
+     Confirm that the Pulldemon comment names this skip and this head. CI must still pass, and an earlier blocker stays open.
+     If Pulldemon refused the skip, wait for its review.
+   - If the reader or evidence is missing, partial, conflicting, stale or skipped for another reason, link the run and report the gap.
      Never infer approval from labels, visible text, a green check alone or another agent’s assessment.
    - For a confirmed outage, use [Offline review](#offline-review). Leave collapsed follow-ups alone unless requested.
    - If the daily review budget is exhausted, link the deferred run. Never push or retry to bypass the limit.
@@ -250,7 +281,8 @@ This choice grants no merge authority. Keep [merge requirements](../adversarial-
 ### Hand back the ready pull request
 
 Require passing current-head CI, including valid Markdown skips, and no silent or blocking threads.
-Require a passing Pulld verdict or a completed offline decision. Distinguish a handoff for human review from permission to merge.
+Require a passing Pulld verdict, a completed offline decision or a confirmed skip. Distinguish a handoff for human review from permission to merge.
+For a skip, say that nobody reviewed the change, and why. A skip is not approval and grants no merge authority.
 
 Check [auto-merge.md](../../references/auto-merge.md). If the current head qualifies for automatic merge, keep a foreground wait until merge (on `github.com`, start `gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.state.changed.v1 --timeout 15m` first and read current merge state once after it attaches and again after each event, or use [pull request watching](references/pull-request-watch.md) when `harlan-github-agent` tracks the repo), then apply [take-ownership](../take-ownership/SKILL.md) in Completion mode for the merge commit.
 
