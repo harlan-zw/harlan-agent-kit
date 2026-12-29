@@ -1,6 +1,8 @@
 # Pull request watching
 
-**Pulld** runs pull request review through GitHub Actions (`pulld / review`). On `github.com`, prefer `gh event listen` to wait for pull request CI, review, comment, conflict, and state events instead of polling:
+Use the Service Control API for tracked pull requests. Watch GitHub Actions separately for CI.
+
+On `github.com`, use `gh event listen` to follow CI and pull request events.
 
 ```bash
 gh event listen \
@@ -9,9 +11,19 @@ gh event listen \
   --timeout 15m
 ```
 
-`gh event listen` prints CloudEvent JSON lines to stdout and status messages to stderr, and exits with status `8` on timeout. Pass `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO` for verified private repositories; on public repositories the `gh` shim verifies repository visibility through `agent-gh` before attaching. Earlier events are not replayed and events can be delivered more than once, so start the listener first and read current checks (`gh pr checks` or `gh run list --commit HEAD_SHA`) once after attach and again after each event. Fall back to `agent-gh run watch --interval 60 --compact` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch --interval 60 --compact` on private repositories) only for non-PR workflow runs or when Event Streams is unavailable.
+`gh event listen` prints CloudEvent JSON lines to stdout and status messages to stderr, and exits with status `8` on timeout. Pass `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO` for verified private repositories; on public repositories the `gh` shim verifies repository visibility through `agent-gh` before attaching. Earlier events are not replayed and events can be delivered more than once, so start the listener first and read current checks (`agent-gh run list --commit HEAD_SHA` for public repositories) once after attach and again after each event. Fall back to `agent-gh run watch --interval 60 --compact` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch --interval 60 --compact` on private repositories) only for non-PR workflow runs or when Event Streams is unavailable.
 
-Use `harlan-github-agent control` below only when `harlan-github-agent` tracks the repository for merge watching or `take_ownership` completion tracking. The CLI streams stored state over an authenticated connection and does not poll GitHub.
+## Wait for review
+
+```bash
+harlan-github-agent control watch-pr --repository OWNER/REPOSITORY --number NUMBER --until review --timeout-seconds 600
+```
+
+Only this mode asks the Service to read Pulldemon’s result from GitHub.
+It checks once per minute while waiting and starts over on a changed revision.
+`Ready` covers review only. Check CI, approvals and merge authority separately.
+For `ActionRequired`, open the linked evidence and follow [Step 6](../SKILL.md#step-6-wait-for-ci-and-pulld-review).
+A timeout leaves review unresolved. Never start a replacement reviewer.
 
 ## Connect
 

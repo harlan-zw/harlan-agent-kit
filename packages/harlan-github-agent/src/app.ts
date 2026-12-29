@@ -7,6 +7,7 @@ import type { AgentHost, AgentSlotLimits, HostAgentPool, HostCapacity } from './
 import type { PaybackPricing } from './payback.ts'
 import type { createPullRequestDiffSource } from './pull-request-diff.ts'
 import type { PullRequestWatchState, PullRequestWatchTarget } from './pull-request-watch.ts'
+import type { ReviewObservation, ReviewReader } from './pulld-review.ts'
 import type { HandoffController } from './repository-handoffs.ts'
 import type { Result } from './result.ts'
 import type { SessionController } from './session-controller.ts'
@@ -41,6 +42,7 @@ export interface AgentAppOptions {
   pullRequestDiff?: ReturnType<typeof createPullRequestDiffSource>
   registerCompletion?: JournalStore['registerCompletion']
   pullRequestWatch?: {
+    review?: ReviewReader
     state: (repository: string, number: number) => PullRequestWatchState | null
     observe: (target: PullRequestWatchTarget, signal: AbortSignal) => Promise<Result<void, string>>
   }
@@ -1181,16 +1183,63 @@ export function createAgentApp(options: AgentAppOptions): H3 {
     const stream = createEventStream(event)
     let previous = JSON.stringify(initial)
     let stopped = false
-    const interval = setInterval(() => {
+    const review = query.get('until') === 'review'
+      ? watch.review
+      : undefined
+    const closed = new AbortController()
+    let pending = false
+    let revision = ''
+    let nextRead = 0
+    const interval = setInterval(async () => {
       if (!authorization.valid()) {
         shutdown()
         return
       }
-      const next = readState()
+      let next = readState()
       if (next === null) {
         stop()
         void stream.close()
         return
+      }
+      if (review && next._tag === 'Open' && !pending) {
+        const pull = next.pullRequest
+        const key = JSON.stringify([
+          pull.headSha,
+          pull.baseSha,
+          pull.baseRef,
+          pull.draft,
+        ])
+        if (key !== revision || Date.now() >= nextRead) {
+          pending = true
+          revision = key
+          nextRead = Date.now() + 60_000
+          let result: ReviewObservation
+          try {
+            result = await review(pull, AbortSignal.any([
+              closed.signal,
+              event.req.signal,
+              AbortSignal.timeout(30_000),
+            ]))
+          }
+          catch {
+            result = { _tag: 'ActionRequired', reason: 'The Service could not read Pulldemon. Check the review on GitHub.' }
+          }
+          finally {
+            pending = false
+          }
+          if (stopped || !authorization.valid())
+            return
+          const fresh = readState()
+          if (fresh?._tag !== 'Open' || fresh.pullRequest.headSha !== pull.headSha
+            || fresh.pullRequest.baseSha !== pull.baseSha || fresh.pullRequest.baseRef !== pull.baseRef
+            || fresh.pullRequest.draft !== pull.draft) {
+            return
+          }
+          next = {
+            ...fresh,
+            ...result,
+          }
+        }
       }
       const serialized = JSON.stringify(next)
       if (serialized !== previous) {
@@ -1205,6 +1254,7 @@ export function createAgentApp(options: AgentAppOptions): H3 {
       if (stopped)
         return
       stopped = true
+      closed.abort()
       clearInterval(interval)
       clearInterval(heartbeat)
       authorization.close()

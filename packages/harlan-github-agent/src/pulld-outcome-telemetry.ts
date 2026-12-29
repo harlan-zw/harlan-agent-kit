@@ -40,7 +40,7 @@ function graphQLRateLimited(data: unknown): boolean {
 }
 
 /** Observe each HTTP response before Pulldemon can fall back from GraphQL to REST. */
-function repositoryTransport(input: CollectionInput, repo: string, initialToken: string) {
+export function repositoryTransport(input: Pick<CollectionInput, 'tokens' | 'signal' | 'fetch'>, repo: string, initialToken: string) {
   const send = input.fetch ?? globalThis.fetch
   let token = initialToken
   let retried = false
