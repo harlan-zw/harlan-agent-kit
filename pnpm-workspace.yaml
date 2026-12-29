@@ -7,7 +7,7 @@ minimumReleaseAgeExclude:
   - '@opencode/schema@2.0.27'
   - '@opencode/util@2.0.27'
   - eslint-plugin-harlanzw@0.24.0
-  - pulldemon@0.33.0
+  - pulldemon@0.34.0
 
 trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 262800
@@ -156,7 +156,7 @@ catalog:
   nuxt-skew-protection: ^2.0.5
   obuild: ^0.4.45
   octokit: ^5.0.5
-  pulldemon: 0.33.0
+  pulldemon: 0.34.0
   saxes: ^6.0.0
   semver: ^7.8.6
   srvx: ^1.0.8

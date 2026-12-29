@@ -121,8 +121,8 @@ catalogs:
       specifier: ^5.0.5
       version: 5.0.5
     pulldemon:
-      specifier: 0.33.0
-      version: 0.33.0
+      specifier: 0.34.0
+      version: 0.34.0
     saxes:
       specifier: ^6.0.0
       version: 6.0.0
@@ -347,7 +347,7 @@ importers:
         version: 5.0.5
       pulldemon:
         specifier: 'catalog:'
-        version: 0.33.0
+        version: 0.34.0
       saxes:
         specifier: 'catalog:'
         version: 6.0.0
@@ -6756,8 +6756,8 @@ packages:
   prosemirror-view@1.44.4:
     resolution: {integrity: sha512-en23VTenVnc5O2Mes9akMWcwuzVBSP32RLqRVH9n/aHqiVuz1dkQdDBPuE+S20HLVe7C2n66rrCgFBoHzJ7fOg==}
 
-  pulldemon@0.33.0:
-    resolution: {integrity: sha512-YqIZuf/zO5wyx+HL1V6z26mBp89JO9cPedURvPRqhcjJwFt8R38VkQzUWEJGhw87gIPcSUZLKeU105rGwW9srw==}
+  pulldemon@0.34.0:
+    resolution: {integrity: sha512-YO9/+738K66SH78tMZtQ9CefeQVIJhLjKFJG4uFE65E322GAWBfXP2acPFpen5uIeVZXtjOMzjowVwS/wFS0vg==}
     engines: {node: '>=24.0.0'}
     hasBin: true
 
@@ -15738,7 +15738,7 @@ snapshots:
       prosemirror-state: 1.4.4
       prosemirror-transform: 1.13.0
 
-  pulldemon@0.33.0:
+  pulldemon@0.34.0:
     dependencies:
       yaml: 2.9.1
 
