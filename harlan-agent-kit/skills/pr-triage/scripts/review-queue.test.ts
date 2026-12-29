@@ -1,10 +1,11 @@
-import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { reviewQueue } from './review-queue.ts'
 
 const pull = {
@@ -125,6 +126,12 @@ it('keeps explicitly requested pulls when GitHub is unavailable before any hando
   ])
 })
 
+function queueHome() {
+  const home = mkdtempSync(join(tmpdir(), 'queue-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  return home
+}
+
 function runQueue(home: string, input: unknown, ...args: string[]) {
   return spawnSync(process.execPath, [
     '--experimental-strip-types',
@@ -137,9 +144,8 @@ function runQueue(home: string, input: unknown, ...args: string[]) {
   })
 }
 
-it('names the broken handoff file when its JSON is valid but the revision is missing', ({ onTestFinished }) => {
-  const home = mkdtempSync(join(tmpdir(), 'queue-'))
-  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+it('names the broken handoff file when its JSON is valid but the revision is missing', () => {
+  const home = queueHome()
   const bad = join(home, 'broken-handoff.json')
   writeFileSync(bad, JSON.stringify({ ...owner, headRefOid: null }))
   const result = runQueue(home, [pull], bad)
@@ -147,9 +153,8 @@ it('names the broken handoff file when its JSON is valid but the revision is mis
   expect(result.stderr).toContain(bad)
 })
 
-it('updates one session across repository casing changes and keeps the other agent’s handoff', ({ onTestFinished }) => {
-  const home = mkdtempSync(join(tmpdir(), 'queue-'))
-  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+it('updates one session across repository casing changes and keeps the other agent’s handoff', () => {
+  const home = queueHome()
   expect(runQueue(home, owner, 'record').status).toBe(0)
   expect(runQueue(home, follower, 'record').status).toBe(0)
   expect(runQueue(home, {
@@ -168,9 +173,8 @@ it('updates one session across repository casing changes and keeps the other age
   ])
 })
 
-it('reads the queue through a symlinked Skill directory', ({ onTestFinished }) => {
-  const home = mkdtempSync(join(tmpdir(), 'queue-'))
-  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+it('reads the queue through a symlinked Skill directory', () => {
+  const home = queueHome()
   const skill = join(home, 'pr-triage')
   symlinkSync(fileURLToPath(new URL('../', import.meta.url)), skill, 'dir')
   const result = spawnSync(process.execPath, [
@@ -182,4 +186,127 @@ it('reads the queue through a symlinked Skill directory', ({ onTestFinished }) =
   })
   expect(result.status).toBe(0)
   expect(result.stdout).toContain(pull.url)
+})
+
+const merged = {
+  ...pull,
+  state: 'MERGED',
+  mergeCommit: {
+    oid: 'c'.repeat(40),
+  },
+}
+
+it('completes each linked batch once and leaves other revisions and pull requests alone', () => {
+  const home = queueHome()
+  const records = [
+    {
+      ...owner,
+      batches: ['8'],
+    },
+    {
+      ...follower,
+      batches: ['8', '10'],
+    },
+    {
+      ...owner,
+      session: 'other',
+      baseRefOid: 'd'.repeat(40),
+    },
+    {
+      ...owner,
+      url: pull.url.replace('app', 'ui'),
+    },
+  ]
+  const paths = records.map(item => runQueue(home, item, 'record').stdout.trim())
+  const finish = () => runQueue(home, merged, 'complete', 'VERIFIED', merged.mergeCommit.oid)
+  const result = JSON.parse(finish().stdout)
+  expect(result.sessions.toSorted()).toEqual([owner.session, follower.session])
+  expect(result.batches.toSorted()).toEqual(['10', '8'])
+  expect(paths.map(path => existsSync(path))).toEqual([false, false, true, true])
+  expect(JSON.parse(finish().stdout)).toEqual(result)
+})
+
+it('recovers the receipt with late batches only for the same merge and revision', () => {
+  const home = queueHome()
+  const finish = (snapshot = merged) => JSON.parse(runQueue(home, snapshot, 'complete', 'VERIFIED', snapshot.mergeCommit.oid).stdout)
+  runQueue(home, {
+    ...owner,
+    batches: ['8'],
+  }, 'record')
+  finish()
+  runQueue(home, {
+    ...follower,
+    batches: ['8', '10'],
+  }, 'record')
+  expect(finish()).toMatchObject({
+    sessions: [owner.session, follower.session],
+    batches: ['8', '10'],
+  })
+  expect(finish({
+    ...merged,
+    headRefOid: 'd'.repeat(40),
+  }).sessions).toEqual([])
+  expect(finish({
+    ...merged,
+    mergeCommit: {
+      oid: 'e'.repeat(40),
+    },
+  }).sessions).toEqual([])
+})
+
+it('keeps the handoff if the receipt cannot be saved', () => {
+  const home = queueHome()
+  const path = runQueue(home, owner, 'record').stdout.trim()
+  writeFileSync(join(home, 'scratch/pr-review/completed'), 'unavailable')
+  const result = runQueue(home, merged, 'complete', 'VERIFIED', merged.mergeCommit.oid)
+  expect(result.status).not.toBe(0)
+  expect(existsSync(path)).toBe(true)
+})
+
+it.each([
+  [merged, 'BLOCKED', merged.mergeCommit.oid],
+  [merged, 'PARTIAL', merged.mergeCommit.oid],
+  [
+    merged,
+    'VERIFIED',
+    'f'.repeat(40),
+  ],
+  [pull, 'VERIFIED', merged.mergeCommit.oid],
+] as const)('keeps handoffs without verified delivery of the exact merge (case %#)', (snapshot, status, sha) => {
+  const home = queueHome()
+  const path = runQueue(home, owner, 'record').stdout.trim()
+  const result = runQueue(home, snapshot, 'complete', status, sha)
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain('Supply verified delivery of the current merge commit.')
+  expect(existsSync(path)).toBe(true)
+})
+
+it('preserves a concurrent replacement with a newer head in the same session', async () => {
+  const home = queueHome()
+  const path = runQueue(home, owner, 'record').stdout.trim()
+  const newer = {
+    ...owner,
+    headRefOid: 'd'.repeat(40),
+    decision: 'Check new wording',
+  }
+  const snapshot = join(home, 'snapshot.json')
+  writeFileSync(snapshot, JSON.stringify(merged))
+  const fd = openSync(snapshot, 'r')
+  const finish = spawn(process.execPath, [
+    '--experimental-strip-types',
+    fileURLToPath(new URL('./review-queue.ts', import.meta.url)),
+    'complete',
+    'VERIFIED',
+    merged.mergeCommit.oid,
+  ], {
+    env: { ...process.env, HOME: home },
+    stdio: [fd, 'ignore', 'inherit'],
+  })
+  closeSync(fd)
+  const exit = once(finish, 'close')
+  expect(runQueue(home, newer, 'record').status).toBe(0)
+  expect((await exit)[0]).toBe(0)
+  expect(JSON.parse(runQueue(home, [newer], path).stdout)).toMatchObject([
+    { action: newer.decision },
+  ])
 })

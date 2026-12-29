@@ -35,6 +35,7 @@ When the revision changes, replace the old handoff only after checking the new r
 
 ## Read the queue
 
+Read only `~/scratch/pr-review/*.json`. Keep completed receipts out of the queue.
 Use the requested sessions or batches to select pull request URLs. Without a scope, use all outstanding URLs.
 Collect each distinct URL once. Include any explicitly requested pull requests without handoffs.
 Read each with `agent-gh pr view "$url" --json url,headRefOid,baseRefOid,state,mergeCommit`.
@@ -57,4 +58,22 @@ Keep missing owners and conflicting claims visible. Resolve ownership before any
 After a confirmed merge, reuse [Completion](../../pr/references/pull-request-watch.md#register-completion-after-manual-merge) evidence for that exact merge commit.
 If the Service owns Completion, follow its result. Otherwise, the owner checks any missing delivery evidence once.
 Link that result to all listed batches. Keep blocked deliveries visible.
-After reporting delivery or closure, retire only the matching handoffs. Leave newer revisions and unrelated files alone.
+After verified delivery, [complete the handoffs](#complete-the-handoffs) from Take Ownership. Keep triage read only.
+For closure without merge, report closure and retire only the matching handoffs.
+
+## Complete the handoffs
+
+Only run this during Take Ownership after all required delivery and smoke checks succeed.
+Set `delivery_status` and `verified_merge_sha` from the verified delivery record.
+Fetch a fresh [GitHub snapshot](#read-the-queue) for this pull request. Save the single JSON object as `snapshot`.
+Run the command from the PR Triage Skill directory.
+
+~~~bash
+node --experimental-strip-types scripts/review-queue.ts complete "$delivery_status" "$verified_merge_sha" < "$snapshot"
+~~~
+
+The command requires `VERIFIED` and matches the verified commit to GitHub's merge commit.
+It saves a private receipt in `~/scratch/pr-review/completed/` before retiring handoffs for the exact URL, head and base.
+It uses the same lock as `record`. Repeat after interruption to recover all sessions and batches for that revision and merge.
+Attach the returned sessions and batches to the delivery record.
+Keep unmatched revisions for reconciliation. Never use the merge alone as proof of delivery.

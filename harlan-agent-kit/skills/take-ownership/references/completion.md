@@ -138,6 +138,14 @@ Move briefs to shipped only after delivery verification.
 
 Preserve exact revisions, commands, URLs, and smoke assertions for handoffs.
 
+When resuming [registered Completion after manual merge](../../pr/references/pull-request-watch.md#register-completion-after-manual-merge), check the Service result for that repository and pull request.
+Confirm the merged head and `evidence.mergeSha` against fresh GitHub state.
+If the result is `Completed` and covers every required delivery and smoke check, use `VERIFIED` and `evidence.mergeSha` locally.
+Registration alone proves no delivery. Finish missing checks first.
+
+For each verified merged pull request, [complete its local handoffs](../../pr-triage/references/review-queue.md#complete-the-handoffs) before cleanup.
+Keep handoffs for blocked, incomplete or cancelled delivery.
+
 Issue comments, issue closure, review replies, and publications keep normal approval requirements.
 
 Draft the exact text when publication approval is missing.

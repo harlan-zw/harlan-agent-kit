@@ -97,6 +97,8 @@ and [CLI instructions](https://docs.github.com/en/copilot/how-tos/copilot-cli/cu
 ## Skills
 
 Personal Skills live in [`harlan-agent-kit/skills/`](./harlan-agent-kit/skills).
+On the desktop, `pnpm sync:context` links personal Skills into OpenCode and Copilot from the same checkout.
+Use `pnpm check:context` to find missing or changed links. The sync preserves unrelated Skills.
 Portable Skills come from [Brundlefly](https://github.com/harlan-zw/brundlefly) and [Ripast](https://github.com/harlan-zw/ripast).
 The [Ripast skill](https://github.com/harlan-zw/ripast/blob/main/packages/cli/skills/ripast/SKILL.md) lives in Ripast's repository.
 The declaration pins its source commit.

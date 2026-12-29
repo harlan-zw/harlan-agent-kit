@@ -14,6 +14,10 @@ If the controller starts an `agent-retro` Routine, follow [scheduled Routine mod
 Use its supplied evidence instead of the transcript export below.
 Do not run the interactive export, analysts, or publish steps in scheduled mode.
 
+## Measure coordination
+
+When asked to count repeated human prompts, use [the coordination counter](references/coordination.md) and stop here.
+
 ## Where the evidence lives
 
 Service worker evidence is on Hogwild. Desktop Codex sessions also exist locally. Read only.

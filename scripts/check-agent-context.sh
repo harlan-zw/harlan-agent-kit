@@ -23,7 +23,7 @@ SKILLD_MANIFEST="$REPO_ROOT/.skills/skilld.json"
 PLUGIN_CHECKOUT="${HARLAN_AGENT_PLUGIN_CHECKOUT:-$HOME/pkg/harlan-agent-kit}"
 # The manifest owns the hook list, so this check derives it too.
 source "$REPO_ROOT/scripts/agent-context-hooks.sh"
-source "$REPO_ROOT/scripts/copilot-context.sh"
+source "$REPO_ROOT/scripts/linked-skills.sh"
 mapfile -t PLUGIN_HOOKS < <(agent_context_installed_hooks "$PLUGIN_HOOKS_DIR" "$SOURCE_MANIFEST")
 SKILL="$REPO_ROOT/harlan-agent-kit/skills/ts-design-patterns/SKILL.md"
 EXPECTED_HOME=$(mktemp -d)
@@ -59,12 +59,14 @@ cmp -s "$EXPECTED_WORKER" "$WORKER_INSTALLED" || bad "Worker instructions differ
 for source in "$REPO_ROOT"/harlan-agent-kit/skills/*/SKILL.md; do
   name=$(basename "$(dirname "$source")")
   target="$PLUGIN_CHECKOUT/harlan-agent-kit/skills/$name"
-  link="$TARGET_HOME/.copilot/skills/$name"
-  if [ ! -L "$link" ] || [ "$(readlink "$link")" != "$target" ] || [ ! -f "$link/SKILL.md" ]; then
-    bad "Copilot Skill is missing or differs: $name. Run pnpm sync:context."
-  fi
+  for dir in "${linked_skill_dirs[@]}"; do
+    link="$TARGET_HOME/$dir/$name"
+    if [ ! -L "$link" ] || [ "$(readlink "$link")" != "$target" ] || [ ! -f "$link/SKILL.md" ]; then
+      bad "Skill is missing or differs: $link. Run pnpm sync:context."
+    fi
+  done
   if [ -e "$TARGET_HOME/.agents/skills/$name" ] || [ -L "$TARGET_HOME/.agents/skills/$name" ]; then
-    bad "Copilot Skill conflicts with shared Skills: $name."
+    bad "Personal Skill conflicts with shared Skills: $name."
   fi
 done
 

@@ -23,7 +23,7 @@ if [ ! -f "$script_dir/agent-context-hooks.sh" ]; then
   exit 1
 fi
 source "$script_dir/agent-context-hooks.sh"
-source "$script_dir/copilot-context.sh"
+source "$script_dir/linked-skills.sh"
 installed_hook_files=()
 # The stable paths the opencode plugin resolves the hooks and the manifest from.
 hooks_install_suffix='.local/share/harlan-agent-kit/hooks'
@@ -240,12 +240,12 @@ sync_local() {
   if [ "$target_home" = "$HOME" ] && [ "${HARLAN_AGENT_PLUGINS_UPDATE:-1}" = 1 ] && [ -d "$plugin_checkout/.git" ]; then
     node --experimental-strip-types "$plugins_sync" --checkout "$plugin_checkout" --update-checkout
   fi
-  copilot_context_preflight "$target_home" "$plugin_checkout" "$repo_root"
+  linked_skills_preflight "$target_home" "$plugin_checkout" "$repo_root"
   mkdir -p "$target_home/.claude" "$target_home/.codex" "$target_home/.gemini" \
     "$target_home/$(dirname "$worker_context_install_suffix")"
   local_staging=$(mktemp -d "$target_home/.agent-context.XXXXXX")
   render_sources "$local_staging"
-  copilot_context_install "$target_home" "$plugin_checkout" "$local_staging/AGENTS.md" "$local_staging" "$repo_root"
+  linked_skills_install "$target_home" "$plugin_checkout" "$local_staging/AGENTS.md" "$local_staging" "$repo_root"
   chmod 644 "$local_staging/CLAUDE.md" "$local_staging/AGENTS.md" "$local_staging/GEMINI.md" "$local_staging/worker.md"
   mv "$local_staging/CLAUDE.md" "$target_home/.claude/CLAUDE.md"
   mv "$local_staging/AGENTS.md" "$target_home/.codex/AGENTS.md"
