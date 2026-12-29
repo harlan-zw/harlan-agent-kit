@@ -1,4 +1,4 @@
-import type { RepairOutcome } from 'pulldemon'
+import type { RepairOutcome, ReviewDelayReason } from 'pulldemon'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { GitHubPullRequestItem } from './types.ts'
 import { resolvePullRequestReview } from 'pulldemon'
@@ -25,6 +25,16 @@ function attention(reason: string): ReviewObservation {
 
 // Harlan's dedicated review App can differ from the Service App.
 const reviewAppId = 6231780
+
+const delayMessages: Record<ReviewDelayReason, string> = {
+  daily_budget: 'Pulldemon reached its daily review limit.',
+  paused: 'Reviews were paused.',
+  plan_limit: 'The agent reached its plan limit.',
+  daemon_busy: 'The review machine was busy.',
+  daemon_offline: 'The review machine was offline.',
+  provider_capacity: 'The agent provider reached a limit.',
+  deferred: 'Pulldemon deferred the review.',
+}
 
 const repairMessages: Record<RepairOutcome, string> = {
   disabled: 'Automatic repair was off.',
@@ -88,9 +98,12 @@ export function createPulldReviewReader(options: Options): ReviewReader {
       ? `${pull.url}#issuecomment-${result.commentId}`
       : pull.url
     if (result.status !== 'completed') {
+      const delay = 'capacityReason' in result && result.capacityReason
+        ? delayMessages[result.capacityReason]
+        : undefined
       if ('previousBlocker' in result && result.previousBlocker)
-        return attention(`Pulldemon has no complete review. Check the earlier blocker at ${pull.url}#issuecomment-${result.previousBlocker.commentId}`)
-      return attention(`Pulldemon has no verified result for this revision. Check ${link}`)
+        return attention(`${delay ?? 'Pulldemon has no complete review.'} Check the earlier blocker at ${pull.url}#issuecomment-${result.previousBlocker.commentId}`)
+      return attention(`${delay ?? 'Pulldemon has no verified result for this revision.'} Check ${link}`)
     }
     switch (result.verdict) {
       case 'ready': {

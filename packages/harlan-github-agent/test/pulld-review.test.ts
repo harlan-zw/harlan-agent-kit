@@ -132,6 +132,47 @@ it.each([
   ], change)).toMatchObject({ _tag: 'ActionRequired' })
 })
 
+function deferred(deferredReason?: string) {
+  const data = Buffer.from(JSON.stringify({ result: 'deferred', problems: [], deferredReason })).toString('base64')
+  return {
+    ...overview('deferred', 8),
+    body: [
+      `<!-- pulld:overview:pr-${pull.number} -->`,
+      `<!-- pulld:retry:v1:deferred:${pull.headSha}:${pull.baseSha}:main -->`,
+      `<!-- pulld:result:v1:${data} -->`,
+    ].join('\n'),
+  }
+}
+
+it.each([
+  ['daily_budget', 'daily review limit'],
+  ['paused', 'Reviews were paused'],
+  ['plan_limit', 'plan limit'],
+  [undefined, 'deferred the review'],
+])('explains a deferred review (%s) without granting readiness', async (reason, message) => {
+  expect(await read([
+    deferred(reason),
+  ], {
+    run: { ...check, conclusion: 'neutral' },
+  })).toMatchObject({
+    _tag: 'ActionRequired',
+    reason: expect.stringContaining(message),
+  })
+})
+
+it('reports the delay and links the earlier blocker', async () => {
+  const result = await read([
+    overview('blocked'),
+    deferred('daily_budget'),
+  ], {
+    run: { ...check, conclusion: 'failure' },
+  })
+  expect(result).toMatchObject({
+    _tag: 'ActionRequired',
+    reason: expect.stringMatching(/daily review limit.*#issuecomment-7/),
+  })
+})
+
 function repairCheck(outcome: string) {
   return {
     ...check,
