@@ -173,6 +173,7 @@ jobs:
           pnpm test:wt-only
           pnpm test:irreversible-only
           pnpm test:cf-d1-routing
+          pnpm test:gh-event-listen
           pnpm test:hit-log
           pnpm test:wt-worktree
           pnpm test:worktree-claim

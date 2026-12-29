@@ -123,7 +123,7 @@ Do not add automatic merge labels to Skills or Agent instructions.
 
 Follow [pr](../pr/SKILL.md#step-6-wait-for-ci-and-pulld-review) for the final Pulldemon review.
 Use [take-ownership](../take-ownership/SKILL.md) for authorized delivery and its Completion mode for remaining work and cleanup.
-Wait for CI using gh run watch or gh pr checks --watch, never sleep-based polling.
+Wait for pull request CI with `gh event listen` (falling back to `agent-gh run watch --interval 60 --compact`), never `gh pr checks --watch` or sleep-based polling.
 
 Verify every published route, title, description, canonical, internal link, and downloadable example.
 Check representative desktop/mobile pages, native figures, image loading, and real client navigation.

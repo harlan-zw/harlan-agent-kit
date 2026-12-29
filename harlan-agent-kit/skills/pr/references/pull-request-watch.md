@@ -2,6 +2,17 @@
 
 Use the Service Control API for tracked pull requests. Watch GitHub Actions separately for CI.
 
+On `github.com`, use `gh event listen` to follow CI and pull request events.
+
+```bash
+gh event listen \
+  --resource https://github.com/OWNER/REPO/pull/NUMBER \
+  --event com.github.pull_request.check_suite.status.changed.v1,com.github.pull_request.review.submitted.v1,com.github.pull_request.comment.created.v1,com.github.pull_request.state.changed.v1,com.github.pull_request.merge_conflict.v1 \
+  --timeout 15m
+```
+
+`gh event listen` prints CloudEvent JSON lines to stdout and status messages to stderr, and exits with status `8` on timeout. Pass `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO` for verified private repositories; on public repositories the `gh` shim verifies repository visibility through `agent-gh` before attaching. Earlier events are not replayed and events can be delivered more than once, so start the listener first and read current checks (`agent-gh run list --commit HEAD_SHA` for public repositories) once after attach and again after each event. Fall back to `agent-gh run watch --interval 60 --compact` (or `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh run watch --interval 60 --compact` on private repositories) only for non-PR workflow runs or when Event Streams is unavailable.
+
 ## Wait for review
 
 ```bash
@@ -79,4 +90,4 @@ After a handoff, read remote state when Harlan reports a merge or requests follo
 
 If the Service restarts or drops the connection, the watch reconnects for up to 3 minutes and resumes from stored state. If it still fails, run the command again. Established watches read only local state.
 
-If the Control CLI is unavailable, report the error and inspect GitHub directly on demand. Do not replace the watch with a polling loop of `gh pr view` calls.
+If the Control CLI is unavailable, use `gh event listen --resource https://github.com/OWNER/REPO/pull/NUMBER --event com.github.pull_request.state.changed.v1 --timeout 15m` on `github.com`, or report the error and inspect GitHub directly on demand. Do not replace the watch with a polling loop of `gh pr view` calls.
