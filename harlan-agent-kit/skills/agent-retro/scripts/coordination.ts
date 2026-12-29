@@ -1,5 +1,6 @@
-import { readFileSync, realpathSync } from 'node:fs'
+import { realpathSync } from 'node:fs'
 import process from 'node:process'
+import { text } from 'node:stream/consumers'
 
 const promptCounts = {
   continue: 0,
@@ -88,4 +89,4 @@ function* readTurns(input: string) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename)
-  console.log(JSON.stringify(measureCoordination(readTurns(readFileSync(0, 'utf8')))))
+  console.log(JSON.stringify(measureCoordination(readTurns(await text(process.stdin)))))

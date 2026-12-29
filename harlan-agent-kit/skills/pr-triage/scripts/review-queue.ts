@@ -4,6 +4,7 @@ import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, rea
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
+import { json } from 'node:stream/consumers'
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -258,7 +259,7 @@ function completeHandoffs(input: unknown, status: string, verifiedCommit: string
 }
 
 if (process.argv[1] && import.meta.filename === realpathSync(process.argv[1])) {
-  const input: unknown = JSON.parse(readFileSync(0, 'utf8'))
+  const input: unknown = await json(process.stdin)
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === 'record')
     process.stdout.write(`${updateQueue(dir => recordHandoff(dir, input))}\n`)
