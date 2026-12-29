@@ -21,3 +21,8 @@ it('reserves capacity for queued reviews without double counting them', () => {
   assert.equal(remainingReviews(200, 191, 2), 7)
   assert.equal(remainingReviews(200, 190, 12), 0)
 })
+
+it('keeps the final slot available until a review reserves it', () => {
+  assert.equal(remainingReviews(200, 198, 1), 1)
+  assert.equal(remainingReviews(200, 198, 2), 0)
+})
