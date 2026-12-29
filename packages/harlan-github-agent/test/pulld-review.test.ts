@@ -24,6 +24,7 @@ function overview(result: string, id = 7, appId = 73) {
   const data = Buffer.from(JSON.stringify({ result, problems: [] })).toString('base64')
   return {
     id,
+    updated_at: '2026-01-01T00:00:00Z',
     performed_via_github_app: { id: appId },
     user: { login: 'reviewer[bot]' },
     body: [
@@ -129,6 +130,57 @@ it.each([
   expect(await read([
     overview('ready'),
   ], change)).toMatchObject({ _tag: 'ActionRequired' })
+})
+
+function repairCheck(outcome: string) {
+  return {
+    ...check,
+    conclusion: 'failure',
+    completed_at: '2026-01-01T00:00:01Z',
+    external_id: `pulld:open-problem:pr-24:repair:v1:7:${pull.baseSha}:main:${outcome}`,
+  }
+}
+
+it.each([
+  ['disabled', 'Automatic repair was off'],
+  ['skipped', 'Pulldemon skipped the repair'],
+  ['failed', 'Automatic repair failed'],
+  ['no_push', 'without a push'],
+  ['pushed', 'review of the new commit'],
+])('explains a %s repair while keeping the blocker', async (outcome, message) => {
+  expect(await read([
+    overview('blocked'),
+  ], {
+    run: repairCheck(outcome),
+  })).toMatchObject({
+    _tag: 'ActionRequired',
+    reason: expect.stringContaining(message),
+  })
+})
+
+it('does not claim an older check attempted a repair', async () => {
+  expect(await read([
+    overview('blocked'),
+  ], {
+    run: { ...check, conclusion: 'failure' },
+  })).toMatchObject({
+    _tag: 'ActionRequired',
+    reason: expect.stringContaining('repair outcome is unknown'),
+  })
+})
+
+it('waits for the new revision if a repair pushed during the read', async () => {
+  expect(await read([
+    overview('blocked'),
+  ], {
+    run: repairCheck('pushed'),
+    live: {
+      ...live,
+      head: {
+        sha: 'd'.repeat(40),
+      },
+    },
+  })).toEqual({ _tag: 'Open' })
 })
 
 it('links the earlier blocker when a retry is incomplete', async () => {

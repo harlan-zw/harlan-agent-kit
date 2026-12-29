@@ -1,3 +1,4 @@
+import type { RepairOutcome } from 'pulldemon'
 import type { GitHubTokenProvider } from './github-auth.ts'
 import type { GitHubPullRequestItem } from './types.ts'
 import { resolvePullRequestReview } from 'pulldemon'
@@ -24,6 +25,14 @@ function attention(reason: string): ReviewObservation {
 
 // Harlan's dedicated review App can differ from the Service App.
 const reviewAppId = 6231780
+
+const repairMessages: Record<RepairOutcome, string> = {
+  disabled: 'Automatic repair was off.',
+  skipped: 'Pulldemon skipped the repair. Read the review check for details.',
+  failed: 'Automatic repair failed. Read the review check for details.',
+  no_push: 'The repair ended without a push.',
+  pushed: 'Pulldemon pushed a patch. Wait for a review of the new commit.',
+}
 
 /** Only an explicit review watch uses GitHub. The package owns all comment interpretation. */
 export function createPulldReviewReader(options: Options): ReviewReader {
@@ -71,6 +80,7 @@ export function createPulldReviewReader(options: Options): ReviewReader {
       baseSha,
       baseRef,
       trust: { appId },
+      checkRun: run,
       comments: comments.value.items,
       complete: !comments.value.truncated,
     })
@@ -94,8 +104,10 @@ export function createPulldReviewReader(options: Options): ReviewReader {
           return attention(`The review does not confirm the current tip of ${baseRef}. Check ${link}`)
         return { _tag: 'Ready' }
       }
-      case 'blocked':
-        return attention(`Pulldemon found a blocker. Check the repair at ${link}`)
+      case 'blocked': {
+        const message = result.repair ? repairMessages[result.repair] : 'The repair outcome is unknown.'
+        return attention(`Pulldemon found a blocker. ${message} See ${link}`)
+      }
       case 'dismiss':
         return attention(`Decide whether to continue this change. See ${link}`)
       case 'review':

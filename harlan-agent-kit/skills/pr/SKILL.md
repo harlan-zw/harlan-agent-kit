@@ -198,7 +198,7 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
 3. Read the Pulldemon decision for the current head, base commit and base branch.
    - For tracked repositories, use the [Service review watch](references/pull-request-watch.md#wait-for-review).
    - Otherwise use `resolvePullRequestReview` from `pulldemon` with the configured publisher and every page of issue comments.
-     Require a completed `pulld / review` check from that publisher on this head.
+     Require a completed `pulld / review` check from that publisher on this head. Pass it as `checkRun`.
    - Only a complete `ready` verdict with a successful check satisfies review. Verify CI and approvals separately.
    - For `review` or `delicate`, ask for maintainer review. For `dismiss`, stop for a decision on the change.
    - For `blocked`, inspect Pulldemon’s repair first. Keep the finding open until fresh evidence covers the new revision.
@@ -211,6 +211,7 @@ Use Pulld for the **current head SHA**. Never reuse CI or review evidence from a
 5. Handle CI failures and any repair that needs help.
    - Fix CI failures from `gh run view RUN_ID --log-failed`. After three failed repairs for one CI cause, ask the user.
    - Pulldemon owns review repairs. Never start a competing fix while a repair is queued, running or awaiting review.
+   - For a blocked verdict, read `decision.repair`. If absent, the outcome is unknown. If `pushed`, follow the new commit.
    - If repair is disabled, ineligible or stopped, report why. Preserve the existing [mutation limits](../adversarial-review/references/mutation-authority.md).
    - For authorized manual fixes, reproduce each defect first. Collect known fixes for this revision in one new commit.
      Run focused checks and push once. If the remote head changed, reassess the fixes before pushing.
