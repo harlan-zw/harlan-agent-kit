@@ -320,11 +320,17 @@ export default defineTask({
 ```
 
 ```ts
+// server/utils/reindex.ts
+export function startReindex(_operator: Operator) {
+  return runTask('search:reindex', { payload: {} })
+}
+```
+
+```ts
 // server/api/admin/reindex.post.ts (manual trigger)
-export default defineApiHandler(async (event) => {
-  await requireAdmin(event)
-  const { result } = await runTask('search:reindex', { payload: {} })
-  return { result }
+export default defineEventHandler(async (event) => {
+  const operator = await requireAdmin(event) // returns the proof that the next call needs
+  return startReindex(operator)
 })
 ```
 
@@ -354,7 +360,7 @@ Tasks payloads are `Record<string, unknown>`; type them at the call site, not in
 **Seam.** Adopt Laravel's pattern, where each package ships its own migrations registered with the framework's runner. The schema's interface (the typed table definitions) is **composable across layers**; the migration timeline is **globally ordered by timestamp filename**, applied by a host-owned runner that discovers all layer migration paths.
 
 - **Each layer owns**: its schema fragment, its migrations folder, its own `drizzle.config.ts` (so `drizzle-kit generate` works per-layer).
-- **One physical database can mean one timeline.** When the layers share a D1 database and one drizzle-kit snapshot chain, keep one migrations folder in the host. Per-layer folders fork the chain. Split the schema files, not the timeline.
+- **One physical database means one timeline.** When the layers share a D1 database and one drizzle-kit snapshot chain, keep one migrations folder in the host. Per-layer folders fork the chain. Split the schema files, not the timeline.
 - **The host owns**: a barrel re-exporting layers' tables (so app code has a single import surface for typed queries), and the **migration runner** that discovers `layers/*/server/database/migrations/` + the host's own migrations, orders by filename, and applies them.
 
 This is structurally the Laravel `loadMigrationsFrom()` pattern; the runner is the small piece Drizzle doesn't ship.
@@ -404,7 +410,7 @@ The runner (`server/database/migrate.ts`) is a ~30-line function: ensures `_migr
 
 - **Layer assumes the host's schema.** A layer importing tables from `~~/server/database/schema` (the host barrel) instead of its own. The layer is no longer a vertical — it's just code organised in a layer-shaped folder.
 - **One global `server/database/schema.ts` for everything.** Defeats the layer-as-vertical principle; every feature change forces edits in the host. Use the barrel pattern instead.
-- **Host-only migrations folder when layers exist.** The host ends up owning migrations whose schema source is in a layer — change-locality is broken (table change in layer X requires a migration edit in host).
+- **Host-only migrations folder for separate databases.** The host then owns migrations whose schema source is in a layer, so a table change in one place needs a migration edit in another. One shared database with one snapshot chain is the exception: see "One physical database" above.
 - **`drizzle-kit push` against a layer schema in production.** Push skips the migration timeline; only safe in dev. Production runs through the migration runner only.
 - **Cross-layer SQL FKs without the finishing-migration pattern.** Will fail with "table doesn't exist" if migrations interleave wrong.
 - **Layer-owned `_migrations` tracking.** The tracking table is per-DB, not per-layer. One `_migrations` table for the whole app; the `layer` column distinguishes sources.
