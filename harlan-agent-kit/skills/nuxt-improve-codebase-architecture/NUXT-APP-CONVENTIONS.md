@@ -34,7 +34,9 @@ export function provideOrderForm(initial?: Partial<OrderInput>) {
 
 **Gap.** A page renders a "Delete" button that calls `DELETE /api/posts/:id`, which 403s server-side. The user sees and clicks an action that was never available. Or the UI hides actions inconsistently because each component re-derives "can I?" in its own way.
 
-**Seam.** The pure predicate from a server policy (NITRO-CONVENTIONS.md §2) lives in `shared/policies/`. The server's `authorize()` and the client's `useCanX()` composable both call the same predicate.
+**Seam.** The pure predicate from a server policy (NITRO-CONVENTIONS.md §2) lives in `shared/policies/`. The server's access function and the client's `useCanX()` composable both call the same predicate.
+
+Share the whole decision, not only the role matrix: the subject, the resource, the read-only or impersonated session, and the plan. Two gates that share the role check still drift on the rest.
 
 **Template.**
 
@@ -115,6 +117,14 @@ export function usePostList(params?: MaybeRef<{ tag?: string }>) {
 }
 ```
 
+**One schema, both ends.** `$fetch<Post>()` is an unchecked claim. The handler returns through a schema in `shared/contracts/`, and the client parses with the same one.
+
+**One key family per resource.** Every key for one resource starts from one function, and a write invalidates the family root. A write that lists member keys by hand forgets the next one.
+
+**Loading, empty, and failed are three states.** Do not draw a failed read as "no data".
+
+`@harlan-zw/nuxt-use-query` gives typed queries, mutations, and invalidation. Look there first.
+
 For resources that need mutations + local cache invalidation + optimistic updates, **promote to a service composable** (VUE-CONVENTIONS.md §1) — the async resource becomes private to the service. The service exposes typed methods (`create`, `update`, `delete`); components call methods, not `$fetch`.
 
 ## 4. App-wide SSR-safe state (`useState` + service composable)
@@ -149,17 +159,20 @@ export function provideCurrentUser() {
 
 Tests pass `{ state: ref<User | null>(null), fetchMe: vi.fn() }` and unit-test without Nuxt at all.
 
+**A tenant change is a new document.** App state, query caches, and open requests all belong to the old tenant. Reload the document, and do it for every way to change the tenant.
+
 **Scope mistakes.** `useState` keys colliding (treat as private to the service, feature-prefix them); subtree-scoped state stuffed into `useState` leaks across pages/SSR.
 
 ## Forbidden patterns
 
 Always wrong on the Nuxt app side. Surface as fixes, never as candidates.
 
-- **F1. `useFetch`/`useAsyncData` against per-principal data, keyed only by URL.** Default key = URL; one user's response hydrates another's render (shared payload, HTTP cache, SSR payload reuse). Include the principal in `key`, or fetch through a service composable that invalidates on auth change.
+- **F1. `useFetch`/`useAsyncData` against per-principal data, keyed only by URL.** Default key = URL; one user's response hydrates another's render (shared payload, HTTP cache, SSR payload reuse). Include the principal in `key`, or fetch through a service composable that invalidates on auth change. The key alone is not enough when the server reads the tenant from the session: another tab changes it, and this page reads and writes the wrong tenant under a correct key. Send the tenant that the page shows, and refuse a mismatch on the server.
 - **F2. Top-level reactive state in a composable file.** `const x = ref(...)` at module scope is shared across SSR requests — every visitor sees the last visitor's value. Use `useState(key, init)`, or scope inside a factory + `provide` (VUE-CONVENTIONS.md §1).
 - **F3. `useState` outside a setup/composable.** Module top-level, plain util, or middleware return — throws on server. Legal only in `setup`, composables, Nuxt plugin `setup`, `defineNuxtRouteMiddleware`.
 - **F4. `$fetch` to an internal route from `server/`.** Doubles the request, loses `event.context`. Call the underlying server util directly.
 - **F5. Client policy drift from server policy.** `useCanX()` re-implementing the predicate instead of importing from `shared/policies/` (§2). UI shows actions the server refuses.
 - **F6. Async resource composable with no transform, no shared key, single caller.** `() => useAsyncData('foo', () => $fetch('/api/foo'))` used once. Inline; the composable is import indirection without locality.
+- **F7. A query or watcher in route middleware.** It has no component scope, so each navigation leaves one more running. Use `$fetch` or read the cache.
 
 A Nuxt app-side feature audit: which of VUE-CONVENTIONS.md §1–§3 + this file's §1–§4 is missing? Each gap is a candidate.

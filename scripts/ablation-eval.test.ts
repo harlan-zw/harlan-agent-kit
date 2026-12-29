@@ -516,7 +516,11 @@ describe('discoverEvalCases and buildAblationPlan', () => {
       'vitals-review-linked-few-visits',
     ],
     ['improve-ts-pkg-architecture', 'improve-ts-pkg-architecture-public-subpath'],
-    ['nuxt-improve-codebase-architecture', 'nuxt-improve-codebase-architecture-request-state'],
+    [
+      'nuxt-improve-codebase-architecture',
+      'nuxt-improve-codebase-architecture-request-state',
+      'nuxt-architecture-forgotten-check',
+    ],
     ['pkg-conform', 'pkg-conform-published-entry'],
     ['sentry-checkin', 'sentry-checkin-ambiguous-project'],
     ['harlan-github-agent', 'harlan-github-agent-interrupted-watch'],

@@ -22,11 +22,17 @@ In Nuxt: nitro storage drivers (swap `redis` for `memory` in tests), `$fetch` mo
 
 Your own services across a network boundary. Define a **port** at the seam; transport is injected as an **adapter**. Tests use in-memory; production uses HTTP/gRPC/queue.
 
+The deadline is part of the port. A platform binding does not pass through global `fetch`, so a global timeout does not cover it.
+
 In Nuxt: a Nuxt module exposing a composable-shaped port (`useFoo()` returns a typed client). Production calls `$fetch`; test adapter is in-memory. Wire via `runtimeConfig` or module option.
 
 ### 4. True external (Mock)
 
 Third-party services (Stripe, Twilio, OpenAI, etc.) you don't control. The deepened module takes the external dependency as an injected port; tests provide a mock adapter.
+
+A port that spends money takes its budget proof as a required argument. An optional `onCall` hook is a missing seam: one caller forgets it, and nobody sees the spend. See [ENFORCEMENT.md](ENFORCEMENT.md#types-that-close-a-category).
+
+Ask a provider for a capability, never for its name. `provider === 'vercel'` treats each new provider as the default.
 
 In Nuxt: typically a Nuxt module that takes the SDK client as a factory in its options, defaults to the real client, and accepts a fake in tests. Hooks (`billing:charge`) let other modules/layers observe without coupling to the SDK.
 
@@ -66,6 +72,16 @@ For logic that doesn't need Nuxt at all, three seams sit in increasing strength:
 3. **Nuxt module / layer** — framework-coupled, integrates via `addImports`, `addServerHandler`, hooks, etc.
 
 Each step up accepts more coupling for more leverage. The default is the lowest one that works.
+
+### Seams across repositories
+
+The ladder has a fourth step: a published package that several sites consume. Harlan's live in `harlan-nuxt` (`nuxt-cloudflare`, `nuxt-cf-jobs`, `nuxt-domain-events`, `nuxt-use-query`, `nuxt-wide-events`, `nuxt-sentry`, `nuxt-checkin`, `mcp-oauth`).
+
+- **Look there before you hand-roll.** Read the package's README and its installed version for jobs, events, D1 helpers, queries, logging, and OAuth policy.
+- **A match in a second site is a package candidate, not a port.** Copying the fix to each site makes the next fix cost the same again.
+- **Read every site first.** An extraction from one site keeps only that site's knowledge.
+- **Finish it.** The package has a consumer, and the source copies are deleted. A package with no consumer receives no production fixes and goes stale.
+- **Differences need a reason.** Record a deliberate difference where it lives. Any other difference is a bug in one of the copies.
 
 ### When `packages/*` earns its keep
 

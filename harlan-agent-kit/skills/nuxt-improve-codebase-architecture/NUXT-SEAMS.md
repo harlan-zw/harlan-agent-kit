@@ -23,6 +23,8 @@ A directory that *is* a Nuxt project, merged into the host. Pages, components, p
 - **Interface**: the layer's public components, composables, pages, and any hooks/options it documents.
 - **Test surface**: run the layer as its own Nuxt app via `@nuxt/test-utils`.
 - **Deepening signal**: cross-cutting feature folders that import from each other in tangled ways and could instead live as separate layers with explicit overrides.
+- **`extends` is composition, not the import graph.** Sibling feature layers import each other without extending each other. Take the declared graph from each `package.json`, and count import cycles before you split a layer.
+- **An alias bypasses `exports`.** When the app maps a layer's package name to its directory, TypeScript and the bundler skip the `exports` map. A path that looks private still resolves, and a bare subpath can resolve to a directory and break the build.
 - **Schema + migrations**: a layer can own its own DB tables and migration files (Laravel-package-style) — see [NITRO-CONVENTIONS.md](NITRO-CONVENTIONS.md) §9 for the host-orchestrated runner that makes per-layer migrations work with Drizzle.
 - **Default: disable auto-import scanning at the layer boundary.** A new layer's `nuxt.config.ts` should ship with `components: []` and `imports: { dirs: [] }`. Layers are merged into the host's global auto-import registry by default, which silently leaks every `components/`, `composables/`, and `utils/` file into the consuming app — readers can't tell which layer a symbol came from, two layers with the same filename collide, and the layer stops being a vertical with a chosen public surface. Force the author to opt back in (per-dir, prefixed) for anything intended as public surface; everything else stays internal and gets reached via explicit `#layers/<name>/...` imports. Cross-layer auto-import is also covered as a smell at line 144 below — this rule is the setup-time prevention.
 
@@ -90,6 +92,7 @@ The seam between build-time config and runtime values. `runtimeConfig` is for en
 - **When**: a value must be configurable at runtime (`runtimeConfig`) or compile-time (`appConfig`).
 - **Interface**: the typed shape declared in `nuxt.config.ts`.
 - **Deepening signal**: env vars read directly via `process.env` scattered across the codebase — pull them through `runtimeConfig`.
+- **The full path of a key**: declared, read, bound on the platform, passed by the deploy workflow, and marked required or optional. A key that misses one step is a switch that does nothing.
 
 ### Component (`components/`, `addComponent`)
 
@@ -102,6 +105,7 @@ Auto-imported component seam. The slot + props + emits surface is the interface.
 The **app-side** route guard seam (nuxt server + client). Distinct from `server/middleware/` (per-request, nitro scope). Three flavours: global (`middleware/auth.global.ts`, runs on every nav), named (opted into via `definePageMeta`), and inline (defined in `definePageMeta({ middleware: [...] })`). Interface: the `(to, from)` signature plus the navigation-result return shape (`navigateTo`, `abortNavigation`, `false`).
 
 - **Anti-pattern**: an `onMounted` redirect inside a page component instead of route middleware.
+- **Anti-pattern**: a query or a watcher inside route middleware. No component scope disposes it, so each navigation leaves one more running.
 
 ### Layout (`layouts/default.vue`, `<NuxtLayout name="...">`)
 
@@ -150,7 +154,7 @@ The vue-router customisation seam: history mode, scroll behaviour, custom routes
 
 The **naming seam** for auto-discovered exports, and a *scope-enforcer*: `utils/` and `composables/` auto-import into the app graph; `server/utils/` into nitro only; `shared/utils/` and `shared/types/` into *both* (Nuxt ≥3.14). Nested subdirs aren't scanned — extend `imports.dirs` / `nitro.imports.dirs` to opt in. Directory choice is the scope decision.
 
-**Don't rely on auto-import across scopes or layers.** When an import crosses `shared/` ↔ `server/` ↔ `app/` or a layer boundary, write it explicitly (`#shared/...`, `#layers/...`, or a relative path). Auto-import is invisible (reader can't tell which layer/scope `parseOrder()` came from), order-sensitive across layer overrides, and the scopes have separate module graphs (same name may resolve to different implementations server vs client). Auto-import is fine *within* a single scope for obvious cases.
+**Don't rely on auto-import across scopes or layers.** When an import crosses `shared/` ↔ `server/` ↔ `app/` or a layer boundary, write it explicitly (`#shared/...`, or the layer's package name or `#layers/...` alias). Use one spelling for each layer. A relative path across layers hides the dependency from text-based lint. Auto-import is invisible (reader can't tell which layer/scope `parseOrder()` came from), order-sensitive across layer overrides, and the scopes have separate module graphs (same name may resolve to different implementations server vs client). Auto-import is fine *within* a single scope for obvious cases.
 
 ### Type-level seam (TypeScript module augmentation)
 
@@ -171,6 +175,7 @@ Auto-import makes every file in `components/`, `composables/`, `utils/`, `server
 - **Default**: feature-local, colocated with consumer, `_`-prefixed (`components/checkout/_LineItemRow.vue`, `composables/checkout/_useCartTotals.ts`) or under `_internal/` when ≥3 internals share a feature. Imported by relative path inside the feature.
 - **Promote to global** only when `scan --tsconfig .nuxt/tsconfig.json` shows callers in **≥2 unrelated feature dirs** AND the name reads unambiguously in all of them.
 - **Reuse within one feature** justifies a feature-local shared file, not promotion.
+- **`internal/` covers both graphs.** Treat `server/internal/` like `app/internal/`: no other layer imports it, in any spelling.
 
 One-time `nuxt.config.ts` setup so Nuxt skips `_`-prefixed paths:
 
