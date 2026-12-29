@@ -114,6 +114,9 @@ Run Step 0 through Stage 3 for every sweep. Run Stage 4 only after Harlan approv
 
 ### Stage 4: Quick-win fix pull requests (optional, on approval)
 
+If another Codex batch owns the fix, [follow its pull request](../pr-triage/references/chat-queue.md#record-a-handoff).
+Reuse the owner’s delivery evidence. Never open a duplicate fix or ask for the same decision twice.
+
 1. Live-recheck user-facing fixes, countdowns, and site state before opening pull requests.
 2. After Harlan approves quick-win fixes, launch parallel `wt` worktree subagents: one per owning repo, splitting multi-fix waves in one repo by disjoint file ownership so worktrees do not conflict.
 3. Add failing synthetic non-PII regression tests first, including non-ASCII and Unicode fixtures (Persian, Arabic, CJK, Cyrillic, accented Latin) for URL, brand, or text parsing fixes. Enforce `GLOSSARY.md`, `COPY.md`, and passing lint, typecheck, and tests. For Nuxt commands in non-interactive shells, run `NUXT_TELEMETRY_DISABLED=1 ... < /dev/null`.

@@ -1,6 +1,6 @@
 ---
 name: pr-triage
-description: "Triage all open pull requests in Harlan-owned repositories. Use to repair, rank, sign off, or decide merge order across the PR backlog."
+description: "Triage all open pull requests in Harlan-owned repositories. Use to group review decisions across Codex chats, repair, rank, sign off, or decide merge order across the PR backlog."
 license: MIT
 ---
 
@@ -9,6 +9,11 @@ license: MIT
 Turn the owned PR backlog into a ranked merge queue. Never merge.
 
 Pulldemon handles merge decisions. Follow [the label rules](../../references/auto-merge.md).
+
+## Read-only chat queue
+
+When asked to group decisions across chats, [read the chat queue](references/chat-queue.md#read-the-queue) and return it.
+Skip backlog review, repair and publication in this mode. Never merge.
 
 ## Worktree isolation
 
