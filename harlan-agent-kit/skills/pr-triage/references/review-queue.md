@@ -5,7 +5,7 @@ Keep the handoffs local. They identify who should act. They grant no authority t
 ## Record a handoff
 
 The session that opened the pull request owns delivery. Other sessions follow it.
-Use the coordinating session ID for delegated work.
+For delegated work, send handoff details to the coordinator. Only the coordinator writes for that session.
 If ownership is unclear, follow and flag the gap. Never guess from a mention or assign two sessions to repair it.
 
 Reuse the stable task ID from [worktree isolation](../../../references/worktree-isolation.md).
@@ -35,13 +35,14 @@ When the revision changes, replace the old handoff only after checking the new r
 
 ## Read the queue
 
-Use the handoffs for the requested work. If no scope was given, use all outstanding handoffs.
+Use the requested sessions or batches to select pull request URLs. Without a scope, use all outstanding URLs.
 Collect each distinct URL once. Include any explicitly requested pull requests without handoffs.
 Read each with `agent-gh pr view "$url" --json url,headRefOid,baseRefOid,state,mergeCommit`.
 For verified private repositories, use `HARLAN_AGENT_GITHUB_PRIVATE=OWNER/REPO gh`.
 For a failed lookup, include `{"url":"<requested URL>","state":"UNAVAILABLE"}`. If the public token fails, stop. Never reuse an older snapshot.
 
-From the Skill directory, run this with the selected handoff files as arguments.
+For each selected URL, include every matching handoff across all sessions and batches. Match URLs without regard to case.
+From the Skill directory, pass each matching file exactly once. Omit files for unrelated URLs.
 Set `snapshots` to a fresh JSON array file.
 
 ~~~bash
@@ -53,6 +54,7 @@ If evidence changed, show the current blocker. Never carry a previous sign-off a
 Group related decisions. Show one row per pull request with its link, revision, owner, followers, batches and next action.
 Keep missing owners and conflicting claims visible. Resolve ownership before any repair.
 
-After a confirmed merge, the owner checks delivery once for the merge commit.
+After a confirmed merge, reuse [Completion](../../pr/references/pull-request-watch.md#register-completion-after-manual-merge) evidence for that exact merge commit.
+If the Service owns Completion, follow its result. Otherwise, the owner checks any missing delivery evidence once.
 Link that result to all listed batches. Keep blocked deliveries visible.
 After reporting delivery or closure, retire only the matching handoffs. Leave newer revisions and unrelated files alone.
