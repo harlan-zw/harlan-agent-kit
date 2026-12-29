@@ -34,6 +34,8 @@ This skill is _informed_ by the project's domain model (`GLOSSARY.md`, `docs/arc
 - [LANGUAGE.md](LANGUAGE.md) — full vocabulary and principles.
 - [DEEPENING.md](DEEPENING.md) — dependency categories, seam ladder (`shared/` → `packages/*` → Nuxt module/layer), testing strategy.
 - [NUXT-SEAMS.md](NUXT-SEAMS.md) — catalogue of Nuxt's framework-native seams and the scope boundaries between nitro / nuxt server / nuxt client.
+- [ENFORCEMENT.md](ENFORCEMENT.md): how to hold a decision with a type, a shared package, a lint rule, or CI, and how to prove that the guard fires.
+- [PROBES.md](PROBES.md): cheap searches that find real faults.
 - [NITRO-CONVENTIONS.md](NITRO-CONVENTIONS.md) — server-side conventions Nitro doesn't ship (validators, policies, presenters, error handling, service providers, event/listener registry, tasks, job dispatch, per-layer schema + migrations).
 - [VUE-CONVENTIONS.md](VUE-CONVENTIONS.md) — framework-agnostic Vue patterns (service composables as factory + `provide` + `use`, component thinness).
 - [NUXT-APP-CONVENTIONS.md](NUXT-APP-CONVENTIONS.md) — Nuxt-specific app layer (`$fetch` as port, async resource composables, `useState` for SSR-safe app-wide state, client policy mirror).
@@ -60,7 +62,7 @@ Choose an inspection only when it can change the next decision:
 
 | Command | What it surfaces |
 | --- | --- |
-| `pnpm dlx @ripast/cli unused --tsconfig .nuxt/tsconfig.json --exports local` | Top-level declarations with zero project references -> deletion-test slam-dunks |
+| `pnpm dlx @ripast/cli unused --tsconfig .nuxt/tsconfig.json --exports local` | Private declarations with zero project references -> deletion-test slam-dunks. It does not report an exported function that nothing imports |
 | `pnpm dlx @ripast/cli tree --exports exported --tsconfig .nuxt/tsconfig.json` | Public surface per file -> shallow modules (tiny interface + tiny impl) |
 | `pnpm dlx @ripast/cli tree --exports local --tsconfig .nuxt/tsconfig.json` | Internals per file -> locality opportunities |
 | `pnpm dlx @ripast/cli css-class-scan --glob 'app/**,layers/**,components/**,pages/**'` | Class-token inventory -> design-token consolidation candidates |
@@ -81,7 +83,11 @@ Read the project's domain glossary and any ADRs in the area first. Then orient o
 - Which Nuxt extension points are already in use: `modules/`, `layers/`, `plugins/`, `composables/`, `server/api`, `server/middleware`, `nitro` plugins, `runtimeConfig`, `app:*`/`nitro:*`/`build:*` hooks, `addImports`, `addServerHandler`, `addComponent`, `addPlugin`?
 - Where does the project hand-roll its own seam (a singleton, a custom plugin pattern, a global registry) instead of using one Nuxt provides?
 
-For a small or focused Nuxt app or module, inspect the relevant files directly. For a large codebase or multi-layer workspace, delegate a read-only exploration sub-agent to walk the codebase. Note friction signals:
+Run the [PROBES.md](PROBES.md) searches that fit the boundary. File size and shallow modules rank below a fault that you can show.
+
+For a small or focused Nuxt app or module, inspect the relevant files directly. For a large codebase or multi-layer workspace, delegate read-only audits by slice: layer graph and lint, handlers, access, data, jobs and events, providers and spend, app state, config and public surfaces, then each large domain layer. Give every auditor one written brief that asks for the command behind each count, an attempt to disprove each finding, and the enforcement level. Verify the top findings yourself before you act on them.
+
+Note friction signals:
 
 - Feature requires bouncing across `composables/`, `plugins/`, `server/api`, `runtimeConfig` — `scan --graph mermaid` spanning ≥3 Nuxt scopes = no central seam.
 - **Shallow modules**: composable wrapping a single `useState`, plugin providing one untyped value, server util that's a one-line `$fetch` passthrough. Spot via `tree --exports exported`.
@@ -91,6 +97,8 @@ For a small or focused Nuxt app or module, inspect the relevant files directly. 
 - Walk the convention files for missing seams: each "Gap" entry is a candidate when present in the codebase.
 - **Cross-scope leaks.** `types/`/`utils/`/`constants/` imported from both `server/` and `composables/` — move to `shared/`. Detect with `scan --graph mermaid`: importer set straddling both = leak.
 - **Import-time side effects** in `shared/`, composables, or server utils — fire in every consumer, break SSR/treeshaking/tests.
+- **A claim of enforcement.** When a comment, ADR, or check says that a rule holds, find the mechanism and prove that it fires. See [ENFORCEMENT.md](ENFORCEMENT.md#prove-that-it-bites).
+- **The same seam in another repository.** Search the sibling sites and the shared packages before you design one. See [DEEPENING.md](DEEPENING.md#seams-across-repositories).
 
 ### 2. Present candidates
 
@@ -99,6 +107,7 @@ Present a numbered list of deepening opportunities. For each candidate:
 - **Files** — which files/modules are involved (include the Nuxt-flavoured paths: `modules/foo.ts`, `layers/billing/`, `server/api/x.post.ts`, `plugins/auth.client.ts`, `composables/useBar.ts`, `nuxt.config.ts`)
 - **Problem** — why the current architecture is causing friction
 - **Solution** — plain English description of what would change, named in Nuxt terms (e.g. *"collapse these three plugins and two composables into a single Nuxt module that registers `addImports` for the public composables and an `app:created` hook for the singleton wiring"*)
+- **Enforcement** — the level from [ENFORCEMENT.md](ENFORCEMENT.md), the exact type or rule, and how many existing violations it reports
 - **Benefits** — explained in terms of locality and leverage, and also in how tests would improve (e.g. *"the module can be tested with `@nuxt/test-utils` against a fixture; today the plugin's behaviour can only be observed through a full app boot"*)
 
 **Use GLOSSARY.md for the domain, [LANGUAGE.md](LANGUAGE.md) for the architecture, [NUXT-SEAMS.md](NUXT-SEAMS.md) for the framework seam, and the relevant convention file + section number when the candidate is a convention gap.** Example phrasings: *"the Order intake module exposed as a Nuxt layer"*, *"establish NITRO-CONVENTIONS.md §1 for the Order create handler"* — not *"the FooBarHandler"*, not *"the Order service"*.
@@ -110,13 +119,13 @@ Present a numbered list of deepening opportunities. For each candidate:
 - **Renames or file reshuffles** dressed up as architecture. Note separately or skip.
 - **Smuggles import-time side effects.**
 - **Already matches a NITRO/VUE/NUXT-APP convention.**
-- **Meta-handler with no work.** `defineApiHandler` earns its keep only when ≥2 of {validation, auth, presenter, domain-error mapping} fire per call.
+- **Meta-handler with no work.** `defineApiHandler` earns its keep only when ≥2 of {validation, auth, response contract, error mapping, request id, telemetry} fire per call. Once a codebase has one, every private route uses it. A bare handler loses the shared error and log behaviour.
 - **Render-factory composable.** Mostly `h()` calls / column defs / template output with little reactive state. Acceptable at ≥4 callers; otherwise inline or slot-scope.
 - **Promotes to global auto-import without cross-feature consumers.** Reject if `scan --tsconfig .nuxt/tsconfig.json` shows callers in a single feature dir — keep colocated + `_`-prefixed. Promote only at ≥2 unrelated feature consumers. See [NUXT-SEAMS.md](NUXT-SEAMS.md) §"Internal vs global scope".
 - **Bundled-concern composable** fusing ≥3 concerns (fetch + cache + optimistic + rollback + retry) with no override seams.
 - **Wrapper-collapse without project-wide caller audit.** A "delete this pass-through wrapper, inline into N callers" candidate is invalid until `scan <Wrapper> --kind identifier-reference,import-specifier` (no `--glob`) has been run and every caller's consumed-shape verified. Wrappers in most cases have cross-layer callers (admin pages, ad-hoc usages) that don't share the "obvious" caller's state shape; collapsing on a partial census produces a narrower interface that breaks the outliers at typecheck.
 - **Config threaded through ≥3 layers unchanged** = missing seam. Consume at creation layer or place adapter at deepest meaningful seam.
-- **Single-reader `runtimeConfig` key.** Confirm with `scan --kind property,member-access`; one hit = fails unless genuinely env-overridable at deploy.
+- **Single-reader `runtimeConfig` key.** A key with no reader, or a reader with no key, is a fault to fix. For one reader, confirm with `scan --kind property,member-access`; one hit = fails unless genuinely env-overridable at deploy.
 - **Hides `event` behind a global accessor.** Server abstractions thread `H3Event` through — reject module-level singletons, ambient `useRuntimeConfig()` without `event`, implicit `getRequestEvent()`.
 - **Contradicts a current ADR without a load-bearing reason.**
 
@@ -125,6 +134,8 @@ Present a numbered list of deepening opportunities. For each candidate:
 **ADR conflicts**: if a candidate contradicts an existing ADR, only surface it when the friction is real enough to warrant revisiting the ADR. Mark it clearly (e.g. _"contradicts ADR-0007 — but worth reopening because…"_). Don't list every theoretical refactor an ADR forbids.
 
 Do NOT propose interfaces yet. Ask the user: "Which of these would you like to explore?"
+
+If the user already asked for fixes, do not stop here. State the ranked order, take the candidates in that order, and use §3 only for a decision that is the user's to make.
 
 ### 3. Grilling loop
 
@@ -147,3 +158,12 @@ Side effects happen inline as decisions crystallize:
   | Design-token / class migration | `pnpm dlx @ripast/cli css-class-rename --map tokens.json --apply` (seed via `css-class-scan`) |
 
   All mutating commands default to dry-run; preview, then `--apply`. `--verify` blocks on new type diagnostics — fix them, never `--no-verify`. Edit is only correct for single-file or <5-match changes.
+
+### 4. Enforce
+
+A refactor is finished when the old shape cannot come back:
+
+1. Fix every caller that the new type or rule reports.
+2. Delete the old path. An extraction is finished only when the source copy is gone.
+3. Add the guard at the level named in the candidate, and watch it fail once.
+4. Land live faults first, in small changes. Stack the type or rule change on top.

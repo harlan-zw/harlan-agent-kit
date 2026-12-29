@@ -49,7 +49,7 @@ Spawn up to 3 parallel sub-agents, each designing a different *interface shape* 
 - **Validator** (NITRO-CONVENTIONS.md §1): Agent A returns a function `(event) => parsed | throws`; Agent B returns a tuple `[parse, schema]` for reuse on the client; Agent C returns an object `{ parse, partial, openApiSchema }` to drive docs + client + server from one definition.
 - **Policy** (NITRO-CONVENTIONS.md §2 / NUXT-APP-CONVENTIONS.md §2): Agent A is a pure predicate `(user, resource) => boolean`; Agent B is a method-on-resource `post.canBe('updated', user)`; Agent C is a registry `defineAbility(user).can('update', post)`.
 - **Service composable** (VUE-CONVENTIONS.md §1): Agent A is the factory + provide + use triplet; Agent B is a class wrapped in `reactive()`; Agent C is a single composable that auto-detects scope (returns existing instance if already provided, else creates one).
-- **Error handling** (NITRO-CONVENTIONS.md §4): Agent A is a `DomainError` hierarchy + handler wrapper; Agent B is `Result<T, E>` returns from server modules; Agent C is a tagged-union error object passed through `event.context.error`.
+- **Error handling** (NITRO-CONVENTIONS.md §4): Agent A is a tagged `Result<T>` with a closed code union, mapped once in the handler factory; Agent B is a thrown error that carries a code from the same union; Agent C is one error union per module, translated at its interface.
 
 Each sub-agent's brief includes the convention file's "Gap" + "Seam" entries plus the constraints from Step 1.
 

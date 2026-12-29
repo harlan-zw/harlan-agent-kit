@@ -58,6 +58,8 @@ export function createOrderFormService(deps: {
     input.value.items = input.value.items.filter(i => i.sku !== sku)
   }
   async function submit() {
+    if (submitting.value)
+      return null
     submitting.value = true
     errors.value = {}
     try {
@@ -158,6 +160,8 @@ describe('OrderFormService', () => {
   })
 })
 ```
+
+**Latest wins.** An async function that writes shared state checks that it is still the newest call before it writes. Without that, a slow old response paints under a new label. Count the calls, or pass an `AbortSignal`.
 
 IO injected as ports (`deps.submit`); tests pass mocks. **Remote-but-owned** category from DEEPENING.md at the composable level. The factory/provide split keeps `provide()` out of test paths (it throws outside setup).
 
