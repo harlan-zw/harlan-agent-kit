@@ -13,20 +13,13 @@ Keep every linked batch in the same file. Preserve the owner role when the same 
 Replace only your own file atomically.
 Use the exact URL and full head and base commit IDs you checked. Do not copy customer data or review bodies.
 
+From the PR Triage Skill directory, supply the complete current handoff.
+
 ~~~bash
-# Set the verified repository, number, stable chat ID, batches, commits, decision and protected paths first.
-(
-  set -eu
-  umask 077
-  dir="$HOME/scratch/codex-review"
-  mkdir -p "$dir"
-  tmp=$(mktemp "$dir/.handoff.XXXXXXXX")
-  jq -n --arg url "$url" --arg chat "$chat" --arg head "$head" --arg base "$base" \
-    --argjson batches "$batches" --arg decision "$decision" --argjson paths "$paths" \
-    '{url:$url,chat:$chat,batches:$batches,headRefOid:$head,baseRefOid:$base,role:"owner",decision:$decision,protectedPaths:$paths}' > "$tmp"
-  key=$(printf '%s\n' "$url" "$chat" | sha256sum | cut -d' ' -f1)
-  mv "$tmp" "$dir/$key.json"
-)
+jq -n --arg url "$url" --arg chat "$chat" --arg head "$head" --arg base "$base" \
+  --argjson batches "$batches" --arg decision "$decision" --argjson paths "$paths" \
+  '{url:$url,chat:$chat,batches:$batches,headRefOid:$head,baseRefOid:$base,role:"owner",decision:$decision,protectedPaths:$paths}' |
+  node --experimental-strip-types scripts/review-queue.ts record
 ~~~
 
 Use a JSON list of short batch names. Supply `[]` for work without batches.

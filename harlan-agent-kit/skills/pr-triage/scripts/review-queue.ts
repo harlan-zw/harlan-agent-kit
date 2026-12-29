@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
@@ -142,8 +145,32 @@ export function reviewQueue(snapshots: unknown, handoffs: unknown) {
   })
 }
 
+function recordHandoff(input: unknown) {
+  const link = handoff(input)
+  const dir = join(homedir(), 'scratch', 'codex-review')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const key = createHash('sha256').update(JSON.stringify([link.url, link.chat])).digest('hex')
+  const tmp = join(dir, `.handoff.${randomUUID()}`)
+  writeFileSync(tmp, JSON.stringify(link), { flag: 'wx', mode: 0o600 })
+  const path = join(dir, `${key}.json`)
+  renameSync(tmp, path)
+  return path
+}
+
+function readHandoff(file: string) {
+  try {
+    return handoff(JSON.parse(readFileSync(file, 'utf8')))
+  }
+  catch (cause) {
+    throw new Error(`Check the handoff in ${file}.`, { cause })
+  }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const snapshots: unknown = JSON.parse(readFileSync(0, 'utf8'))
-  const handoffs = process.argv.slice(2).map(file => JSON.parse(readFileSync(file, 'utf8')) as unknown)
-  process.stdout.write(`${JSON.stringify(reviewQueue(snapshots, handoffs), null, 2)}\n`)
+  const input: unknown = JSON.parse(readFileSync(0, 'utf8'))
+  const args = process.argv.slice(2)
+  if (args.length === 1 && args[0] === 'record')
+    process.stdout.write(`${recordHandoff(input)}\n`)
+  else
+    process.stdout.write(`${JSON.stringify(reviewQueue(input, args.map(readHandoff)), null, 2)}\n`)
 }

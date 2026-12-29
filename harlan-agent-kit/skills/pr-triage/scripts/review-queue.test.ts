@@ -1,3 +1,9 @@
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { reviewQueue } from './review-queue.ts'
 
@@ -116,5 +122,43 @@ it('keeps explicitly requested pulls when GitHub is unavailable before any hando
     { url: pull.url, state: 'UNAVAILABLE' },
   ], [])).toMatchObject([
     { url: pull.url, action: 'Refresh GitHub state.' },
+  ])
+})
+
+function runQueue(home: string, input: unknown, ...args: string[]) {
+  return spawnSync(process.execPath, [
+    '--experimental-strip-types',
+    fileURLToPath(new URL('./review-queue.ts', import.meta.url)),
+    ...args,
+  ], {
+    env: { ...process.env, HOME: home },
+    encoding: 'utf8',
+    input: JSON.stringify(input),
+  })
+}
+
+it('names the broken handoff file when its JSON is valid but the revision is missing', ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'queue-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  const bad = join(home, 'broken-handoff.json')
+  writeFileSync(bad, JSON.stringify({ ...owner, headRefOid: null }))
+  const result = runQueue(home, [pull], bad)
+  expect(result.status).not.toBe(0)
+  expect(result.stderr).toContain(bad)
+})
+
+it('replaces the same chat handoff when the repository casing changes', ({ onTestFinished }) => {
+  const home = mkdtempSync(join(tmpdir(), 'queue-'))
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }))
+  expect(runQueue(home, owner, 'record').status).toBe(0)
+  expect(runQueue(home, {
+    ...owner,
+    url: owner.url.replace('app', 'App'),
+    decision: 'Check dates',
+  }, 'record').status).toBe(0)
+  const dir = join(home, 'scratch/codex-review')
+  const files = readdirSync(dir).map(name => join(dir, name))
+  expect(JSON.parse(runQueue(home, [pull], ...files).stdout)).toMatchObject([
+    { action: 'Check dates', owner: owner.chat },
   ])
 })
