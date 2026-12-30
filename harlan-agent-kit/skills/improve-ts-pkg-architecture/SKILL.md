@@ -23,6 +23,8 @@ Keep mutation in a task-owned `wt` worktree with a live claim. Keep the primary 
 - [TS-PKG-SEAMS.md](TS-PKG-SEAMS.md) — catalogue of TS-package-native seams (`exports`, conditional exports, `packages/*`, catalogs, `bin`, hookable, unplugin, citty).
 - [PKG-CONVENTIONS.md](PKG-CONVENTIONS.md) — package conventions (factory shape, options + hooks, error modes, CLI shape, treeshake invariants, fixture layout, runtime portability).
 - [INTERFACE-DESIGN.md](INTERFACE-DESIGN.md): design-it-twice for chosen candidates, using parallel sub-agents when comparing distinct alternatives justifies the setup cost.
+- [ENFORCEMENT.md](../nuxt-improve-codebase-architecture/ENFORCEMENT.md): how to hold a decision with a type, a lint rule, or CI, and how to prove that the guard fires.
+- [PROBES.md](../nuxt-improve-codebase-architecture/PROBES.md): cheap searches that find real faults. Skip the rows about Nuxt and D1.
 - [code-comments.md](../../references/code-comments.md) — the comment contract for any code this skill writes.
 
 ## Process
@@ -71,6 +73,14 @@ Orient on the package shape:
 - Which TS-package-native seams are already used: subpath exports, conditional exports (`types`/`import`/`node`/`browser`/`workerd`), `packages/*`, `catalog:` versions, `hookable` hooks, `unplugin`/factory shape, `citty` subcommands, `c12` config loading?
 - Where does the package hand-roll its own seam (a singleton in a top-level file, a global `EventEmitter`, a custom plugin registry, ad-hoc env reads) instead of using one the ecosystem provides?
 
+Run the [PROBES.md](../nuxt-improve-codebase-architecture/PROBES.md) searches that fit the boundary. A fault that you can show ranks above a shallow module. For a package with a CLI, a local store, or a published client, also check:
+
+- **Consent.** Which flag skips a question about deletion? A flag for output, such as `--json`, is not consent.
+- **Shared files.** Each read, change, and write of one file: which processes hold the same lock?
+- **Released clients.** Send the last published version an answer from the new server, and the new version an answer from the old one.
+- **Test suite.** Which commands does it run for real, and in whose home folder? Before you start it, point `HOME` and the XDG folders at a temporary folder.
+- **Boundaries in lint.** Derive the list of banned imports from `package.json`. A rule can ban a package that does not exist.
+
 For a small or focused package, inspect the relevant files directly. For a large monorepo or unfamiliar codebase, delegate a read-only exploration sub-agent to walk the codebase. Note friction signals:
 
 - **Shallow modules** — files re-exporting one function, factories that just `new` a class, utils that wrap one-liners. Spot via `tree --exports exported`.
@@ -112,6 +122,8 @@ Use `scan <symbol> --kind identifier-reference,import-specifier` to locate candi
 **ADR conflicts**: if a candidate contradicts an existing ADR, only surface it when the friction is real enough to warrant revisiting the ADR. Mark it clearly (e.g. _"contradicts ADR-0007 — but worth reopening because…"_). Don't list every theoretical refactor an ADR forbids.
 
 Do NOT propose interfaces yet. Ask the user: "Which of these would you like to explore?"
+
+If the user already asked for fixes, do not stop here. State the ranked order, take the candidates in that order, and finish each one as [ENFORCEMENT.md](../nuxt-improve-codebase-architecture/ENFORCEMENT.md) says: fix every caller, delete the old path, and watch the guard fail once.
 
 ### 3. Grilling loop
 

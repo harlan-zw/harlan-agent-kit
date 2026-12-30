@@ -87,6 +87,8 @@ Run the [PROBES.md](PROBES.md) searches that fit the boundary. File size and sha
 
 For a small or focused Nuxt app or module, inspect the relevant files directly. For a large codebase or multi-layer workspace, delegate read-only audits by slice: layer graph and lint, handlers, access, data, jobs and events, providers and spend, app state, config and public surfaces, then each large domain layer. Give every auditor one written brief that asks for the command behind each count, an attempt to disprove each finding, and the enforcement level. Verify the top findings yourself before you act on them.
 
+Before anybody runs a test suite, a generator, or a CLI, check what it writes. Point `HOME` and the XDG folders at a temporary folder when it resolves a user path. A CLI suite once ran its own `reset` command on the real local data of the person who started it.
+
 Note friction signals:
 
 - Feature requires bouncing across `composables/`, `plugins/`, `server/api`, `runtimeConfig` — `scan --graph mermaid` spanning ≥3 Nuxt scopes = no central seam.
@@ -167,3 +169,5 @@ A refactor is finished when the old shape cannot come back:
 2. Delete the old path. An extraction is finished only when the source copy is gone.
 3. Add the guard at the level named in the candidate, and watch it fail once.
 4. Land live faults first, in small changes. Stack the type or rule change on top.
+5. For money, access, customer data, deletion, or migrations, give the finished branch to a separate reviewer before you open the pull request. Ask for the harm that the change adds, not only for the fault that it closes. Return the findings to the author, who has the context.
+6. Merge every open branch into one local branch that you never push, and run all checks there. Two green branches can break each other.
